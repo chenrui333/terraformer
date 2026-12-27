@@ -143,6 +143,7 @@ func (g *GuardDutyGenerator) loadOrganizationAdminAccounts(svc *guarddutySDKRead
 			return err
 		}
 		for _, adminAccount := range page.AdminAccounts {
+			g.countUnready(guardDutyOrganizationAdminAccountImportable(adminAccount), guardDutyOrganizationAdminAccountResourceType, guardDutyOrganizationAdminAccountResourceID(StringValue(adminAccount.AdminAccountId)), importreport.ReasonDeleted)
 			resource, ok := newGuardDutyOrganizationAdminAccountResource(adminAccount)
 			if !ok {
 				continue
@@ -209,6 +210,9 @@ func (g *GuardDutyGenerator) loadIPSets(svc *guarddutySDKReader, detectorID stri
 			if err != nil {
 				return err
 			}
+			if ipSet != nil {
+				g.countUnready(ipSet.Status != guarddutytypes.IpSetStatusDeleted, guardDutyIPSetResourceType, guardDutyChildResourceID(detectorID, ipSetID), importreport.ReasonDeleted)
+			}
 			resource, ok := newGuardDutyIPSetResource(detectorID, ipSetID, ipSet)
 			if !ok {
 				continue
@@ -241,6 +245,9 @@ func (g *GuardDutyGenerator) loadThreatIntelSets(svc *guarddutySDKReader, detect
 			}
 			if err != nil {
 				return err
+			}
+			if threatIntelSet != nil {
+				g.countUnready(threatIntelSet.Status != guarddutytypes.ThreatIntelSetStatusDeleted, guardDutyThreatIntelSetResourceType, guardDutyChildResourceID(detectorID, threatIntelSetID), importreport.ReasonDeleted)
 			}
 			resource, ok := newGuardDutyThreatIntelSetResource(detectorID, threatIntelSetID, threatIntelSet)
 			if !ok {
@@ -276,6 +283,9 @@ func (g *GuardDutyGenerator) loadMembers(svc *guarddutySDKReader, detectorID str
 			}
 			if err != nil {
 				return err
+			}
+			if member != nil {
+				g.countUnready(guardDutyMemberRelationshipImportable(StringValue(member.RelationshipStatus)), guardDutyMemberResourceType, guardDutyMemberResourceID(detectorID, accountID), awsStateReason(StringValue(member.RelationshipStatus)))
 			}
 			resource, ok := newGuardDutyMemberResource(detectorID, accountID, member)
 			if !ok {

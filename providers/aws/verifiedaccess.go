@@ -98,6 +98,9 @@ func (g *VerifiedAccessGenerator) loadVerifiedAccessEndpoints(svc *ec2SDKReader)
 			return err
 		}
 		for _, endpoint := range page.VerifiedAccessEndpoints {
+			if endpoint.Status != nil {
+				g.countUnready(verifiedAccessEndpointStatusImportable(endpoint.Status), verifiedAccessEndpointResourceType, StringValue(endpoint.VerifiedAccessEndpointId), awsStateReason(string(endpoint.Status.Code)))
+			}
 			if resource, ok := newVerifiedAccessEndpointResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}

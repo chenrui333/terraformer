@@ -61,6 +61,7 @@ func (g *MemoryDBGenerator) loadClusters(svc memorydb.DescribeClustersAPIClient)
 			return err
 		}
 		for _, cluster := range page.Clusters {
+			g.countUnready(memoryDBClusterStatusImportable(StringValue(cluster.Status)), memoryDBClusterResourceType, StringValue(cluster.Name), awsStateReason(StringValue(cluster.Status)))
 			if resource, ok := newMemoryDBClusterResource(cluster); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -77,6 +78,7 @@ func (g *MemoryDBGenerator) loadACLs(svc memorydb.DescribeACLsAPIClient) error {
 			return err
 		}
 		for _, acl := range page.ACLs {
+			g.countUnready(memoryDBDefaultACL(StringValue(acl.Name)) || memoryDBACLStatusImportable(StringValue(acl.Status)), memoryDBACLResourceType, StringValue(acl.Name), awsStateReason(StringValue(acl.Status)))
 			if resource, ok := newMemoryDBACLResource(acl); ok {
 				g.Resources = append(g.Resources, resource)
 			}

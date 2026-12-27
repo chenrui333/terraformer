@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/fastly/go-fastly/v19/fastly"
 )
 
@@ -20,7 +21,11 @@ func (g *UserGenerator) loadUsers(client *fastly.Client, customerID string) erro
 	}
 	for _, user := range users {
 		userID := fastly.ToValue(user.UserID)
-		if userID == "" || user.DeletedAt != nil {
+		if userID == "" {
+			continue
+		}
+		if user.DeletedAt != nil {
+			g.CountSkipped(importreport.ReasonDeleted, "fastly_user", userID)
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

@@ -30,10 +30,11 @@ func newCmdRoot(run *importRun) *cobra.Command {
 		Version:       terraformerVersion.Version,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			run.ctx = cmd.Context()
-			if err := run.ctx.Err(); err != nil {
+			if err := run.checkOutcomeFlags(cmd); err != nil {
 				return err
 			}
-			if err := run.checkOutcomeFlags(cmd); err != nil {
+			run.cmd = cmd
+			if err := run.ctx.Err(); err != nil {
 				return err
 			}
 			// Reject even a lone --bucket rather than silently writing locally.
@@ -101,6 +102,9 @@ func Execute() error {
 // end writes the report after the command. A strict refusal has its own exit
 // code only if automation can read why.
 func (run *importRun) end(err error) error {
+	if err != nil {
+		run.reportEarly(err)
+	}
 	_, refused := errors.AsType[*strictError](err)
 	if err != nil && !refused && run.report != nil {
 		run.report.SetStopped()
@@ -109,7 +113,7 @@ func (run *importRun) end(err error) error {
 	if refused && reportErr != nil {
 		err = errors.New(err.Error())
 	}
-	return errors.Join(err, reportErr)
+	return errors.Join(err, reportErr, run.held.close())
 }
 
 // ExitStatus distinguishes completed reviews and refused strict imports from

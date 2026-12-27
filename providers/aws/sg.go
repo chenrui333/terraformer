@@ -383,13 +383,15 @@ func (g *SecurityGenerator) InitResources() error {
 		// Filter before cycle detection: references to shared or default groups
 		// must not force a managed group to split its inline rules.
 		for _, group := range page.SecurityGroups {
+			reason := importreport.Reason("")
 			if StringValue(group.OwnerId) != accountID {
-				left[StringValue(group.GroupId)] = importreport.ReasonOwnership
-				continue
+				reason = importreport.ReasonOwnership
+			} else if StringValue(group.GroupName) == "default" {
+				reason = importreport.ReasonProviderManaged // nobody else can use this name
 			}
-			// Only AWS can give a group this name.
-			if StringValue(group.GroupName) == "default" {
-				left[StringValue(group.GroupId)] = importreport.ReasonProviderManaged
+			if reason != "" {
+				left[StringValue(group.GroupId)] = reason
+				g.countKept(reason, "security_group", StringValue(group.GroupId))
 				continue
 			}
 			resourcesToFilter = append(resourcesToFilter, group)

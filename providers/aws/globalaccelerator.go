@@ -14,6 +14,7 @@ import (
 	globalacceleratortypes "github.com/aws/aws-sdk-go-v2/service/globalaccelerator/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -91,6 +92,9 @@ func (g *GlobalAcceleratorGenerator) loadAccelerators(svc *globalaccelerator.Cli
 			}
 			if err != nil {
 				return err
+			}
+			if accelerator != nil {
+				g.countUnready(accelerator.Status == globalacceleratortypes.AcceleratorStatusDeployed, globalAcceleratorAcceleratorResourceType, globalAcceleratorImportID(StringValue(accelerator.AcceleratorArn)), importreport.ReasonNotReady)
 			}
 			if resource, ok := newGlobalAcceleratorAcceleratorResource(accelerator); ok {
 				g.Resources = append(g.Resources, resource)
@@ -198,6 +202,9 @@ func (g *GlobalAcceleratorGenerator) loadCustomRoutingAccelerators(svc *globalac
 					return err
 				}
 				continue
+			}
+			if accelerator != nil {
+				g.countUnready(accelerator.Status == globalacceleratortypes.CustomRoutingAcceleratorStatusDeployed, globalAcceleratorCustomRoutingAcceleratorResourceType, globalAcceleratorImportID(StringValue(accelerator.AcceleratorArn)), importreport.ReasonNotReady)
 			}
 			if resource, ok := newGlobalAcceleratorCustomRoutingAcceleratorResource(accelerator); ok {
 				g.Resources = append(g.Resources, resource)

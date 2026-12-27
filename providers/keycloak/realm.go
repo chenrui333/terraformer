@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
 
@@ -145,8 +144,7 @@ func (g RealmGenerator) createLdapMapperResources(realmID, providerName string, 
 			mapperName = reflect.ValueOf(mapper).Interface().(*keycloak.LdapHardcodedAttributeMapper).Name
 			mapperType = "hardcoded_attribute"
 		default:
-			g.CountUnread(importreport.ReasonUnsupported, "keycloak_ldap_custom_mapper")
-			continue
+			continue // countUnknownLDAPMappers reports it
 		}
 		name = "ldap_" + mapperType + "_mapper_" + normalizeResourceName(realmID) + "_" + normalizeResourceName(providerName) + "_" + normalizeResourceName(mapperName)
 		for k, v := range mapperNames {

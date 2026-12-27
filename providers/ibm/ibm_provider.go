@@ -8,6 +8,7 @@ import (
 	"regexp"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const DefaultRegion = "us-south"
@@ -24,6 +25,8 @@ type IBMProvider struct { //nolint
 	ResourceGroup string
 	Region        string
 	VPC           string
+	filtered      map[string]map[string]int      // see DroppedByFilters
+	duplicates    map[string][]importreport.Skip // see DroppedDuplicates
 }
 
 func (p *IBMProvider) Init(args []string) error {

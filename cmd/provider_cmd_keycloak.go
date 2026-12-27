@@ -67,12 +67,17 @@ func newCmdKeycloakImporter(options ImportOptions) *cobra.Command {
 				caCert = "-"
 			}
 			if len(targets) > 0 {
-				originalPathPattern := options.PathPattern
-				for _, target := range targets {
+				paths, err := scopePaths(options, "keycloak", targets, func(target string) string {
+					return strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+target)
+				})
+				if err != nil {
+					return err
+				}
+				for i, target := range targets {
 					provider := newKeycloakProvider()
 					log.Println(provider.GetName() + " importing realm " + target)
-					options.PathPattern = originalPathPattern
-					options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+target)
+					options := options
+					options.PathPattern = paths[i]
 					err := Import(provider, options, []string{url, basePath, clientID, clientSecret, realm, strconv.FormatInt(clientTimeout, 10), caCert, strconv.FormatBool(tlsInsecureSkipVerify), strconv.FormatBool(redHatSSO), target})
 					if err != nil {
 						return err

@@ -40,4 +40,5 @@ def case(key):
         version, [*imported, *refused],
         {kind: sorted(item['id'] for item in imported if item['properties']['type'] == api) for api, kind in kinds.items()})
     # No plan contains the refused ones, but the import reads them.
-    return {**fixture, 'reads': [item['id'] for item in imported]}
+    return {**fixture, 'reads': [item['id'] for item in imported],
+            'strict_exempt': {'not-found': 'the filter leaves the factory out with an ID that does not exist'}}

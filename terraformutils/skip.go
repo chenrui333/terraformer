@@ -19,16 +19,26 @@ func (s *Service) CollectSkips(skips *importreport.Skips) { s.skips = skips }
 // it is not counted. One that names it makes the import incomplete, whatever
 // the reason is. Use the full Terraform type.
 func (s *Service) CountSkipped(reason importreport.Reason, resourceType, id string) {
-	if excluded, exact := s.matchesID(resourceType, id); !excluded {
-		s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: exact})
+	excluded, exact := s.matchesID(resourceType, id)
+	switch {
+	case excluded:
+	case exact:
+		s.CountNamed(reason, resourceType, id)
+	default:
+		s.CountObjects(reason, resourceType, 1)
 	}
 }
 
 // CountNamed is CountSkipped for services with their own form of ID, which know
-// if a filter asks for the object. Only call it for objects that filters select.
-func (s *Service) CountNamed(reason importreport.Reason, resourceType string, requested bool) {
-	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: requested})
+// that an ID filter names the object. The ID is the value of the filter.
+func (s *Service) CountNamed(reason importreport.Reason, resourceType, id string) {
+	s.skips.Name(id) // skipped, not missing
+	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: true})
 }
+
+// FoundID says that an object answers to this value of an ID filter, which is
+// not the ID that the object has here.
+func (s *Service) FoundID(id string) { s.skips.Name(id) }
 
 // CountObjects is CountSkipped for objects that match the filters or have no
 // known ID.

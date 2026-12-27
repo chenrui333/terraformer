@@ -32,4 +32,5 @@ def case(key):
         return inventory(method, host, path, query, headers, body)
 
     fixture['route'] = route
+    fixture['strict_exempt'] = {'not-found': 'the filter leaves the account out with an ID that does not exist'}
     return fixture

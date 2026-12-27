@@ -13,6 +13,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -50,10 +51,13 @@ func initMonitorResources(service *DatadogService, name string, create func(stri
 		if m.GetId() <= 0 || m.GetType() == "" {
 			return errors.New("datadog: missing monitor ID or type")
 		}
+		id := strconv.FormatInt(m.GetId(), 10)
 		// Synthetics owns these even when explicitly requested by ID.
-		if m.GetType() != datadogV1.MONITORTYPE_SYNTHETICS_ALERT {
-			resources = append(resources, create(strconv.FormatInt(m.GetId(), 10)))
+		if m.GetType() == datadogV1.MONITORTYPE_SYNTHETICS_ALERT {
+			service.CountSkipped(importreport.ReasonProviderManaged, "datadog_"+name, id)
+			return nil
 		}
+		resources = append(resources, create(id))
 		return nil
 	}
 

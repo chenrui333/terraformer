@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/service/efs"
 	efstypes "github.com/aws/aws-sdk-go-v2/service/efs/types"
@@ -150,6 +151,7 @@ func (g *EfsGenerator) loadBackupPolicies(svc *efs.Client) error {
 			if backupResponse == nil || backupResponse.BackupPolicy == nil {
 				continue
 			}
+			g.countUnready(efsBackupPolicyStatusImportable(backupResponse.BackupPolicy.Status), efsBackupPolicyResourceType, fileSystemID, importreport.ReasonNotReady)
 			if resource, ok := newEFSBackupPolicyResource(fileSystemID, backupResponse.BackupPolicy.Status); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -169,6 +171,7 @@ func (g *EfsGenerator) loadReplicationConfigurations(svc *efs.Client, localRegio
 			return err
 		}
 		for _, replication := range page.Replications {
+			g.countUnreadyReplication(replication, localRegion)
 			if resource, ok := newEFSReplicationConfigurationResource(replication, localRegion); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -309,6 +312,25 @@ func efsReplicationConfigurationImportID(replication efstypes.ReplicationConfigu
 		return sourceFileSystemID, true
 	}
 	return "", false
+}
+
+func (g *EfsGenerator) countUnreadyReplication(replication efstypes.ReplicationConfigurationDescription, localRegion string) {
+	if _, ok := efsReplicationConfigurationImportID(replication, localRegion); ok {
+		return
+	}
+	id := StringValue(replication.SourceFileSystemId)
+	sourceRegion := StringValue(replication.SourceFileSystemRegion)
+	remote := localRegion != "" && sourceRegion != "" && localRegion != sourceRegion
+	for _, destination := range replication.Destinations {
+		if StringValue(destination.FileSystemId) == "" || (remote && StringValue(destination.Region) != localRegion) {
+			continue
+		}
+		if remote {
+			id = StringValue(destination.FileSystemId)
+		}
+		g.countUnready(efsReplicationStatusImportable(destination.Status), efsReplicationConfigurationResourceType, id, awsStateReason(string(destination.Status)))
+		return
+	}
 }
 
 func efsReplicationStatusImportable(status efstypes.ReplicationStatus) bool {

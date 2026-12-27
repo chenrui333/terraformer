@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // During discovery store parent identities, not labels: a later page or
@@ -61,11 +62,12 @@ func (g *IBMService) finishInventory() error {
 
 // A toolchain authorization policy is also listed by account-wide IAM. Keep
 // the toolchain-specific representation only while its source still exists;
-// typed filters can remove a toolchain without removing its policy.
-func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) {
+// typed filters can remove a toolchain without removing its policy. The results
+// count these policies, and the copies that IAM lists.
+func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) (filtered, duplicates int) {
 	tools, selected := services["ibm_cd_toolchain"]
 	if !selected {
-		return
+		return 0, 0
 	}
 	sources := make(map[string]bool)
 	for i := range tools {
@@ -80,23 +82,42 @@ func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) {
 		}
 		ref, _ := r.AdditionalFields["source_resource_instance_id"].(string)
 		if !sources[ref] {
+			filtered++
 			return true
 		}
 		owned[r.InstanceState.ID] = true
 		return false
 	})
 	if iam, ok := services["ibm_iam"]; ok && len(owned) != 0 {
-		services["ibm_iam"] = slices.DeleteFunc(iam, func(r terraformutils.Resource) bool {
+		kept := slices.DeleteFunc(iam, func(r terraformutils.Resource) bool {
 			return r.InstanceInfo.Type == "ibm_iam_authorization_policy" && owned[r.InstanceState.ID]
 		})
+		duplicates = len(iam) - len(kept)
+		services["ibm_iam"] = kept
 	}
+	return filtered, duplicates
 }
+
+// DroppedByFilters returns what PostProcessImportResources removed from each
+// service because a filter excludes its parent.
+func (p *IBMProvider) DroppedByFilters() map[string]map[string]int { return p.filtered }
+
+// DroppedDuplicates returns what PostProcessImportResources removed from each
+// service because another service already has it.
+func (p *IBMProvider) DroppedDuplicates() map[string][]importreport.Skip { return p.duplicates }
 
 // COS, Key Protect and other selectors all emit ibm_resource_instance. Only
 // the provider sees names from different selectors together. Qualify collisions
 // before plan validation, leaving unrelated names and import IDs untouched.
 func (p *IBMProvider) PostProcessImportResources(services map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
-	reconcileToolchainPolicies(services)
+	p.filtered, p.duplicates = nil, nil
+	filtered, duplicates := reconcileToolchainPolicies(services)
+	if filtered != 0 {
+		p.filtered = map[string]map[string]int{"ibm_cd_toolchain": {"ibm_iam_authorization_policy": filtered}}
+	}
+	if duplicates != 0 {
+		p.duplicates = map[string][]importreport.Skip{"ibm_iam": {{Reason: importreport.ReasonDuplicate, Type: "ibm_iam_authorization_policy", Objects: duplicates}}}
+	}
 	owners := make(map[string]string)
 	for _, rows := range services {
 		for i := range rows {

@@ -6,12 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
@@ -135,6 +138,11 @@ func (g *OpenSearchGenerator) loadDomains(svc *opensearchSDKReader) ([]opensearc
 			continue
 		}
 		domain := *domainOutput.DomainStatus
+		reason := awsStateReason(string(domain.DomainProcessingStatus))
+		if aws.ToBool(domain.Deleted) {
+			reason = importreport.ReasonDeleted
+		}
+		g.countUnready(openSearchDomainImportable(domain), openSearchDomainResourceType, openSearchDomainImportID(domain), reason)
 		if resource, ok := newOpenSearchDomainResource(domain); ok {
 			g.Resources = append(g.Resources, resource)
 			domains = append(domains, domain)
@@ -184,6 +192,7 @@ func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearchSDKReader) error {
 			}
 		}
 		for _, endpoint := range output.VpcEndpoints {
+			g.countUnready(openSearchVPCEndpointStatusImportable(endpoint.Status), openSearchVPCEndpointResourceType, openSearchVPCEndpointImportID(endpoint), awsStateReason(string(endpoint.Status)))
 			if resource, ok := newOpenSearchVPCEndpointResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -214,6 +223,7 @@ func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearchSDKReader, 
 				return err
 			}
 			for _, association := range page.DomainPackageDetailsList {
+				g.countUnready(openSearchPackageAssociationImportable(association), openSearchPackageAssociationResourceType, openSearchPackageAssociationImportID(association), awsStateReason(string(association.DomainPackageStatus)))
 				if resource, ok := newOpenSearchPackageAssociationResource(association); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -235,6 +245,9 @@ func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearchSDKReader) 
 			return err
 		}
 		for _, connection := range page.Connections {
+			if status := connection.ConnectionStatus; status != nil {
+				g.countUnready(slices.Contains([]opensearchtypes.OutboundConnectionStatusCode{opensearchtypes.OutboundConnectionStatusCodeActive, opensearchtypes.OutboundConnectionStatusCodeApproved, opensearchtypes.OutboundConnectionStatusCodePendingAcceptance}, status.StatusCode), openSearchOutboundConnectionResourceType, openSearchOutboundConnectionImportID(connection), awsStateReason(string(status.StatusCode)))
+			}
 			if resource, ok := newOpenSearchOutboundConnectionResource(connection); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -255,6 +268,9 @@ func (g *OpenSearchGenerator) loadInboundConnectionAccepters(svc *opensearchSDKR
 			return err
 		}
 		for _, connection := range page.Connections {
+			if status := connection.ConnectionStatus; status != nil {
+				g.countUnready(status.StatusCode == opensearchtypes.InboundConnectionStatusCodeActive, openSearchInboundConnectionAccepterResourceType, openSearchInboundConnectionAccepterImportID(connection), awsStateReason(string(status.StatusCode)))
+			}
 			if resource, ok := newOpenSearchInboundConnectionAccepterResource(connection); ok {
 				g.Resources = append(g.Resources, resource)
 			}

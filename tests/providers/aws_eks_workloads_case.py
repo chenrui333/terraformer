@@ -133,5 +133,6 @@ def case(key):
                f"{identities}/{pod}", policies],
     )
     fixture["identity"] = identity
+    fixture["strict_exempt"] = {"not-found": "the filter names a node group in another region"}
     fixture["imports"] = {("aws_eks_pod_identity_association", pod): f"{name},{pod}"}
     return fixture

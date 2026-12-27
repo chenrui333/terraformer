@@ -217,9 +217,20 @@ silence. Each helper takes a reason code from `terraformutils/importreport`.
 | A list that you skip on purpose, such as an optional service | `CountUnread` |
 | An error | Return it. Add `importreport.WithReason` if the code would be wrong. |
 
+`--strict-accept` takes no `CountUnread`, except with `ReasonOperatorInput` for a
+list that needs a filter from the user. If you know the objects, count them.
+
 Use `ReasonUnavailable` only if the service itself says that it does not offer
 the feature. If the answer could also be a missing permission, use
 `ReasonPermission`. Pass the full Terraform type, never a name or an ID.
+
+Some codes let a strict import pass, for example `ReasonProviderManaged`. Use them
+only for what the service says about the object. A name or a default flag that a
+user could also have chosen is a guess, and needs another code.
+
+A hook that drops a refreshed resource must count it. Terraformer compares the
+resources before and after the hooks and reports the rest as `unexplained`. If a
+filter on one type also excludes another type, call `CountFiltered`.
 
 ## Unsupported resources metadata
 
@@ -284,8 +295,8 @@ with an error.
 | `opsgenie` | [Shuts down 2027-12-15](https://www.atlassian.com/software/opsgenie/migration) | Remove after the shutdown |
 | `auth0_rule`, `auth0_rule_config` | [End 2028-01-31](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
 | `azurerm_redis_cache` | [Ends 2028-09-30](https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq) | Remove after the end date; add `azurerm_managed_redis` |
-| `ibm_cis_filter` | [API unsupported after 2025-07-30](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) | Add `ibm_cis_ruleset`, then remove |
-| `ibm_cis_waf_group`, `ibm_cis_waf_package` | [Deprecated by the provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.12.0/website/docs/r/cis_waf_package.html.markdown), no end date found | Add `ibm_cis_ruleset`, then remove |
+| `ibm_cis_filter` | [API unsupported after 2025-07-30](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) | Keep until CIS removes the API. Filters of a rule that a ruleset type imports are skipped |
+| `ibm_cis_waf_group`, `ibm_cis_waf_package` | [Deprecated by the provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.12.0/website/docs/r/cis_waf_package.html.markdown), no end date found | Keep for domains that do not use managed rules yet |
 | `vault_ad_secret_role` | [Engine support ended, removal planned for early 2025](https://developer.hashicorp.com/vault/docs/updates/deprecation) | Keep for older Vault servers |
 | `openstack_blockstorage_volume_v1`, `openstack_blockstorage_volume_v2` | [Block Storage v2 was removed in Xena](https://docs.openstack.org/releasenotes/cinder/xena.html) | Keep for older clouds, on provider 1.54.1 |
 | `pagerduty_ruleset`, `pagerduty_ruleset_rule` | [Ended in the web app on 2025-01-31, API still works](https://docs.pagerduty.com/ai-automation/aiops/rulesets) | Keep for export |
@@ -516,6 +527,11 @@ must leave the previous generation unchanged. Next it loses each one alone,
 with a fresh output path so that the guard against smaller inventories cannot
 hide an ignored error. Every import must exit with the ordinary error status,
 record the failure in its report and publish nothing. A crash does not count.
+
+Each case also runs with `--strict` and the outcome report. The import must
+either publish the same files as without it, or exit 8, publish nothing and give
+a reason. It then runs again and accepts these reasons.
+
 List every operation Terraformer uses to find resources, not only
 the first. A request the fixture does not model fails the case at any stage,
 even if the client ignores the response. Cases can add:
@@ -529,6 +545,10 @@ even if the client ignores the response. Cases can add:
   is deliberately tolerated.
 - `denied`: a function that builds the denial for services with their own error
   format.
+- `strict_exempt`: `{reason code: reason}` for a code that blocks `--strict` and
+  that `--strict-accept` does not take.
+- `outcome`: `{(reason code, type): number}` with every skip of the case.
+- `missing_filter`: an ID filter that matches nothing. The outcome must report it.
 - `optional_probes`: `{"METHOD host operation": reason}` for a request that is
   expected to have no answer.
 

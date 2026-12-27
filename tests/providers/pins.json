@@ -586,6 +586,12 @@
       "ibm_cd_toolchain_tool_custom": "P",
       "ibm_cd_toolchain_tool_githubconsolidated": "P",
       "ibm_cd_toolchain_tool_pipeline": "P",
+      "ibm_cis": "P",
+      "ibm_cis_domain": "P",
+      "ibm_cis_filter": "P",
+      "ibm_cis_ruleset": "P",
+      "ibm_cis_ruleset_entrypoint_version": "P",
+      "ibm_cis_ruleset_rule": "P",
       "ibm_cos_bucket": "I",
       "ibm_is_ike_policy": "P",
       "ibm_is_ipsec_policy": "P"

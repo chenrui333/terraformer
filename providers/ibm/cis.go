@@ -442,6 +442,22 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			return err
 		}
 
+		rulesetService, err := core.NewBaseService(&core.ServiceOptions{
+			URL:           endpoint,
+			Authenticator: &core.BearerTokenAuthenticator{BearerToken: bluemixToken},
+		})
+		if err != nil {
+			return err
+		}
+		instanceScope := &cisScope{service: rulesetService, crn: crn, name: c.Name, dependsOn: cisDependsOn, seen: map[string]bool{}}
+		rulesets, err := g.readRulesets(instanceScope)
+		if err != nil {
+			return err
+		}
+		if err := g.addRulesets(instanceScope, rulesets, func(*cisRuleset, *cisRule) bool { return false }); err != nil {
+			return err
+		}
+
 		// Origin pool
 		gblOpts := &globalloadbalancerpoolsv0.GlobalLoadBalancerPoolsV0Options{
 			URL:           endpoint,
@@ -550,79 +566,14 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			// IBM Network CIS WAF Package
-			cisWAFPackagesOpt := &wafrulepackagesapiv1.WafRulePackagesApiV1Options{
-				URL: endpoint,
-				Authenticator: &core.BearerTokenAuthenticator{
-					BearerToken: bluemixToken,
-				},
-				Crn:    &crn,
-				ZoneID: &zoneID,
-			}
-			cisWAFPackageClient, err := wafrulepackagesapiv1.NewWafRulePackagesApiV1(cisWAFPackagesOpt)
-			if err != nil {
-				return err
-			}
-			wafPackages, err := cisPages(func(number int64) (page[wafrulepackagesapiv1.WafPackagesResponseResultItem], error) {
-				list, _, err := cisWAFPackageClient.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{Page: &number, PerPage: &perPage})
-				if err != nil || list == nil {
-					return page[wafrulepackagesapiv1.WafPackagesResponseResultItem]{}, pageError(err)
-				}
-				if list.ResultInfo == nil {
-					return page[wafrulepackagesapiv1.WafPackagesResponseResultItem]{}, fmt.Errorf("missing page information")
-				}
-				info := list.ResultInfo
-				return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
-			}, func(item *wafrulepackagesapiv1.WafPackagesResponseResultItem) *string { return item.ID })
+			zoneScope := &cisScope{service: rulesetService, crn: crn, zone: zoneID, name: zoneID, dependsOn: domainDependsOn, seen: instanceScope.seen}
+			zoneRulesets, err := g.readRulesets(zoneScope)
 			if err != nil {
 				return err
 			}
 
-			for _, wafPkg := range wafPackages {
-				cisWAFPackageOpt := &wafrulepackagesapiv1.GetWafPackageOptions{
-					PackageID: wafPkg.ID,
-				}
-				wafPkg, _, err := cisWAFPackageClient.GetWafPackage(cisWAFPackageOpt)
-				if err != nil {
-					return err
-				}
-
-				if wafPkg.Result != nil && wafPkg.Result.ActionMode != nil {
-					g.Resources = append(g.Resources, g.loadWafRulePackage(crn, *z.ID, *wafPkg.Result.ID, *wafPkg.Result.ActionMode, *wafPkg.Result.Sensitivity, domainDependsOn))
-
-					// CIS waf-groups
-					cisWAFGroupOpt := &wafrulegroupsapiv1.WafRuleGroupsApiV1Options{
-						URL: endpoint,
-						Authenticator: &core.BearerTokenAuthenticator{
-							BearerToken: bluemixToken,
-						},
-						Crn:    &crn,
-						ZoneID: &zoneID,
-					}
-					cisWAFGroupClient, err := wafrulegroupsapiv1.NewWafRuleGroupsApiV1(cisWAFGroupOpt)
-					if err != nil {
-						return err
-					}
-					wafGroups, err := cisPages(func(number int64) (page[wafrulegroupsapiv1.WafRuleProperties], error) {
-						list, _, err := cisWAFGroupClient.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{
-							PkgID: wafPkg.Result.ID, Page: &number, PerPage: &perPage,
-						})
-						if err != nil || list == nil {
-							return page[wafrulegroupsapiv1.WafRuleProperties]{}, pageError(err)
-						}
-						if list.ResultInfo == nil {
-							return page[wafrulegroupsapiv1.WafRuleProperties]{}, fmt.Errorf("missing page information")
-						}
-						info := list.ResultInfo
-						return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
-					}, func(item *wafrulegroupsapiv1.WafRuleProperties) *string { return item.ID })
-					if err != nil {
-						return err
-					}
-					for _, wafGrp := range wafGroups {
-						g.Resources = append(g.Resources, g.loadWafGroups(crn, *z.ID, *wafPkg.Result.ID, *wafGrp.ID, domainDependsOn))
-					}
-				}
+			if err := g.addWAFPackages(endpoint, bluemixToken, crn, zoneID, migratedCISWAF(zoneRulesets), domainDependsOn); err != nil {
+				return err
 			}
 
 			// Rate Limit
@@ -656,9 +607,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			for _, rl := range rateLimits {
-				g.Resources = append(g.Resources, g.loadRateLimit(crn, *z.ID, *rl.ID, domainDependsOn))
-			}
+			g.addRateLimits(zoneScope, rateLimits, zoneRulesets)
 
 			// Firewall -  Lockdown
 			firewallOpts := &zonelockdownv1.ZoneLockdownV1Options{
@@ -957,25 +906,29 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			filterList, _, err := filterClient.ListAllFilters(&filtersv1.ListAllFiltersOptions{
+			filterList, response, err := filterClient.ListAllFilters(&filtersv1.ListAllFiltersOptions{
 				Crn:            &crn,
 				ZoneIdentifier: &zoneID,
 				XAuthUserToken: &bluemixToken,
 			})
-			if err != nil {
-				return err
-			}
-			if filterList == nil {
-				return fmt.Errorf("empty CIS list response")
-			}
-			if info := filterList.ResultInfo; info != nil {
-				if err := checkCISCount(len(filterList.Result), info.Count, info.TotalCount); err != nil {
+			var filters []filtersv1.FilterObject
+			switch {
+			case err != nil:
+				if err := g.skipRefused(response, err, false, "cis_filter"); err != nil {
 					return err
 				}
+			case filterList == nil:
+				return fmt.Errorf("empty CIS list response")
+			default:
+				if info := filterList.ResultInfo; info != nil {
+					if err := checkCISCount(len(filterList.Result), info.Count, info.TotalCount); err != nil {
+						return err
+					}
+				}
+				filters = filterList.Result
 			}
-
-			for _, f := range filterList.Result {
-				g.Resources = append(g.Resources, g.loadFilters(crn, *z.ID, *f.ID, domainDependsOn))
+			if err := g.addFiltersAndRulesets(zoneScope, filters, zoneRulesets); err != nil {
+				return err
 			}
 
 			// Cache Settings
@@ -1023,6 +976,132 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 	}
 
 	return g.finishInventory()
+}
+
+// addWAFPackages imports the WAF settings of a domain that does not use managed
+// rules yet.
+func (g *CISGenerator) addWAFPackages(endpoint, token, crn, zoneID string, migrated bool, dependsOn []string) error {
+	perPage := int64(100)
+	authenticator := &core.BearerTokenAuthenticator{BearerToken: token}
+	packages, err := wafrulepackagesapiv1.NewWafRulePackagesApiV1(&wafrulepackagesapiv1.WafRulePackagesApiV1Options{
+		URL: endpoint, Authenticator: authenticator, Crn: &crn, ZoneID: &zoneID,
+	})
+	if err != nil {
+		return err
+	}
+	groups, err := wafrulegroupsapiv1.NewWafRuleGroupsApiV1(&wafrulegroupsapiv1.WafRuleGroupsApiV1Options{
+		URL: endpoint, Authenticator: authenticator, Crn: &crn, ZoneID: &zoneID,
+	})
+	if err != nil {
+		return err
+	}
+	var response *core.DetailedResponse
+	listed, err := cisPages(func(number int64) (page[wafrulepackagesapiv1.WafPackagesResponseResultItem], error) {
+		list, current, err := packages.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{Page: &number, PerPage: &perPage})
+		if number == 1 { // A later refusal is not a missing feature.
+			response = current
+		}
+		if err != nil || list == nil {
+			return page[wafrulepackagesapiv1.WafPackagesResponseResultItem]{}, pageError(err)
+		}
+		if list.ResultInfo == nil {
+			return page[wafrulepackagesapiv1.WafPackagesResponseResultItem]{}, fmt.Errorf("missing page information")
+		}
+		info := list.ResultInfo
+		return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+	}, func(item *wafrulepackagesapiv1.WafPackagesResponseResultItem) *string { return item.ID })
+	if err != nil {
+		return g.skipRefused(response, err, migrated, "cis_waf_package", "cis_waf_group")
+	}
+
+	for _, item := range listed {
+		wafPackage, response, err := packages.GetWafPackage(&wafrulepackagesapiv1.GetWafPackageOptions{PackageID: item.ID})
+		if err != nil {
+			if err := g.skipRefused(response, err, migrated, "cis_waf_package", "cis_waf_group"); err != nil {
+				return err
+			}
+			continue
+		}
+		if wafPackage.Result == nil || wafPackage.Result.ActionMode == nil {
+			continue
+		}
+		id := *wafPackage.Result.ID
+		g.Resources = append(g.Resources, g.loadWafRulePackage(crn, zoneID, id, *wafPackage.Result.ActionMode, *wafPackage.Result.Sensitivity, dependsOn))
+
+		wafGroups, err := cisPages(func(number int64) (page[wafrulegroupsapiv1.WafRuleProperties], error) {
+			list, current, err := groups.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{PkgID: &id, Page: &number, PerPage: &perPage})
+			if number == 1 {
+				response = current
+			}
+			if err != nil || list == nil {
+				return page[wafrulegroupsapiv1.WafRuleProperties]{}, pageError(err)
+			}
+			if list.ResultInfo == nil {
+				return page[wafrulegroupsapiv1.WafRuleProperties]{}, fmt.Errorf("missing page information")
+			}
+			info := list.ResultInfo
+			return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+		}, func(item *wafrulegroupsapiv1.WafRuleProperties) *string { return item.ID })
+		if err := g.skipRefused(response, err, migrated, "cis_waf_group"); err != nil {
+			return err
+		}
+		for _, group := range wafGroups {
+			g.Resources = append(g.Resources, g.loadWafGroups(crn, zoneID, id, *group.ID, dependsOn))
+		}
+	}
+	return nil
+}
+
+// addRateLimits decides who owns the rate limits of a domain. CIS upgraded the
+// old ones to rules, and nothing links the two forms. The rules win unless the
+// user selects an old object by ID.
+func (g *CISGenerator) addRateLimits(s *cisScope, limits []zoneratelimitsv1.RatelimitObject, rulesets []cisRuleset) {
+	upgraded := slices.ContainsFunc(rulesets, func(ruleset cisRuleset) bool {
+		return ruleset.Phase == cisRateLimits && slices.ContainsFunc(ruleset.rules, func(rule cisRule) bool { return rule.supported })
+	})
+	resources := make([]terraformutils.Resource, len(limits))
+	for i, limit := range limits {
+		resources[i] = g.loadRateLimit(s.crn, s.zone, *limit.ID, s.dependsOn)
+		s.oldLimits = s.oldLimits || g.selectsID("cis_rate_limit", resources[i])
+	}
+	if upgraded && !s.oldLimits {
+		for _, resource := range resources {
+			g.CountSkipped(importreport.ReasonDuplicate, "ibm_cis_rate_limit", resource.InstanceState.ID)
+		}
+		return
+	}
+	g.Resources = append(g.Resources, resources...)
+}
+
+// addFiltersAndRulesets decides who owns a custom rule. After the migration to
+// rulesets, CIS still returns a filter with the same expression for each one.
+// The ruleset has the whole rule, so it wins unless the user selects the old
+// object by ID.
+func (g *CISGenerator) addFiltersAndRulesets(s *cisScope, filters []filtersv1.FilterObject, rulesets []cisRuleset) error {
+	converted, owned := map[string]bool{}, map[string]bool{}
+	for _, ruleset := range rulesets {
+		if ruleset.Phase == cisCustomRules {
+			for _, rule := range ruleset.rules {
+				if rule.supported {
+					converted[rule.Expression] = true
+				}
+			}
+		}
+	}
+	for _, filter := range filters {
+		resource := g.loadFilters(s.crn, s.zone, *filter.ID, s.dependsOn)
+		if filter.Expression != nil && converted[*filter.Expression] {
+			if g.selects(cisRulesetTypes...) || !g.selectsID("cis_filter", resource) {
+				g.CountSkipped(importreport.ReasonDuplicate, "ibm_cis_filter", s.id(*filter.ID))
+				continue
+			}
+			owned[*filter.Expression] = true
+		}
+		g.Resources = append(g.Resources, resource)
+	}
+	return g.addRulesets(s, rulesets, func(ruleset *cisRuleset, rule *cisRule) bool {
+		return ruleset.Phase == cisCustomRules && owned[rule.Expression] || ruleset.Phase == cisRateLimits && s.oldLimits
+	})
 }
 
 func makeDependsOn(dependsOn []string, resource string) []string {

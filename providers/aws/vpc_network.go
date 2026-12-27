@@ -76,12 +76,20 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, list := range page.PrefixLists {
-				if aws.ToString(list.OwnerId) != account || aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
+				id := aws.ToString(list.PrefixListId)
+				if aws.ToString(list.OwnerId) != account {
+					g.countForeign(prefixKind, id)
+					continue
+				}
+				if aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
+					g.countKept(importreport.ReasonUnsupported, prefixKind, id) // IPAM writes its entries, and Terraform would, too
 					continue
 				}
 				switch list.State {
 				case types.PrefixListStateCreateComplete, types.PrefixListStateModifyComplete, types.PrefixListStateRestoreComplete:
-					g.add(prefixKind, aws.ToString(list.PrefixListId))
+					g.add(prefixKind, id)
+				default:
+					g.countUnready(false, prefixKind, id, awsStateReason(string(list.State)))
 				}
 			}
 		}
@@ -194,11 +202,22 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, gateway := range page.EgressOnlyInternetGateways {
-				if len(gateway.Attachments) != 1 || gateway.Attachments[0].State != types.AttachmentStatusAttached {
+				id := aws.ToString(gateway.EgressOnlyInternetGatewayId)
+				if len(gateway.Attachments) != 1 {
+					g.countKept(importreport.ReasonNotReady, egressKind, id)
 					continue
 				}
-				if _, owned := vpcs[aws.ToString(gateway.Attachments[0].VpcId)]; owned {
-					g.add(egressKind, aws.ToString(gateway.EgressOnlyInternetGatewayId))
+				vpc, state := aws.ToString(gateway.Attachments[0].VpcId), gateway.Attachments[0].State
+				_, owned := vpcs[vpc]
+				switch {
+				case unavailable[vpc]:
+					g.countKept(importreport.ReasonNotReady, egressKind, id)
+				case !owned:
+					g.countForeign(egressKind, id)
+				case state != types.AttachmentStatusAttached:
+					g.countUnready(false, egressKind, id, awsStateReason(string(state)))
+				default:
+					g.add(egressKind, id)
 				}
 			}
 		}
@@ -220,7 +239,15 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 		}
 		for _, option := range page.DhcpOptions {
 			id := aws.ToString(option.DhcpOptionsId)
-			if id == "" || aws.ToString(option.OwnerId) != account || !customDHCP(option.DhcpConfigurations, region) {
+			if aws.ToString(option.OwnerId) != account {
+				g.countForeign(dhcpKind, id)
+				continue
+			}
+			if id == "" || !customDHCP(option.DhcpConfigurations, region) {
+				if sets {
+					// A user can have created a set with the default values.
+					g.countKept(importreport.ReasonUnsupported, dhcpKind, id)
+				}
 				continue
 			}
 			if sets {

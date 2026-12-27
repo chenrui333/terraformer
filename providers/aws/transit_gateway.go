@@ -58,6 +58,7 @@ func (g *TransitGatewayGenerator) addTransitGatewayResource(tgw types.TransitGat
 	}
 	// Ownership decides which side of a peering we manage, whatever the state.
 	localTGWs[transitGatewayID] = struct{}{}
+	g.countUnready(!addResource || tgw.State == types.TransitGatewayStateAvailable || tgw.State == types.TransitGatewayStateModifying, "aws_ec2_transit_gateway", transitGatewayID, awsStateReason(string(tgw.State)))
 	if !addResource || (tgw.State != types.TransitGatewayStateAvailable && tgw.State != types.TransitGatewayStateModifying) {
 		return
 	}
@@ -102,10 +103,17 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeT
 		}
 		for _, tgwrt := range page.TransitGatewayRouteTables {
 			id := StringValue(tgwrt.TransitGatewayRouteTableId)
-			if tgwrt.State != types.TransitGatewayRouteTableStateAvailable || id == "" {
+			if id == "" {
 				continue
 			}
 			if _, owned := local[StringValue(tgwrt.TransitGatewayId)]; !owned {
+				if g.shouldLoadTransitGatewayResource(transitGatewayRouteTableResourceType) {
+					g.countForeign(transitGatewayRouteTableResourceType, id)
+				}
+				continue
+			}
+			if tgwrt.State != types.TransitGatewayRouteTableStateAvailable {
+				g.countUnready(!g.shouldLoadTransitGatewayResource(transitGatewayRouteTableResourceType), transitGatewayRouteTableResourceType, id, awsStateReason(string(tgwrt.State)))
 				continue
 			}
 			if loadChildren != nil {
@@ -153,8 +161,12 @@ func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKRea
 		for _, tgwa := range page.TransitGatewayVpcAttachments {
 			// A RAM participant can own the VPC attachment without owning the
 			// gateway; the gateway owner sees the same attachment as an accepter.
+			g.countUnready(StringValue(tgwa.VpcOwnerId) != accountID || tgwa.State == types.TransitGatewayAttachmentStateAvailable, "aws_ec2_transit_gateway_vpc_attachment", StringValue(tgwa.TransitGatewayAttachmentId), awsStateReason(string(tgwa.State)))
 			if tgwa.State != types.TransitGatewayAttachmentStateAvailable ||
 				StringValue(tgwa.VpcOwnerId) != accountID || StringValue(tgwa.TransitGatewayAttachmentId) == "" {
+				if StringValue(tgwa.VpcOwnerId) != accountID {
+					g.countForeign(transitGatewayVpcAttachmentResourceType, StringValue(tgwa.TransitGatewayAttachmentId))
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -196,6 +208,11 @@ func (g *TransitGatewayGenerator) getTransitGatewayPeeringAttachments(svc *ec2SD
 			resource, ok := newTransitGatewayPeeringAttachmentResource(att, localTGWs,
 				loadAttachments && awsIDFilterAllows(requested, id), loadAccepters && accepters[id])
 			if !ok {
+				if att.State != types.TransitGatewayAttachmentStateAvailable && att.RequesterTgwInfo != nil {
+					_, local := localTGWs[StringValue(att.RequesterTgwInfo.TransitGatewayId)]
+					g.countUnready(!local || !loadAttachments, transitGatewayPeeringAttachmentResourceType, id, awsStateReason(string(att.State)))
+					g.countUnready(local || !loadAccepters || !accepters[id], transitGatewayPeeringAttachmentAccepterType, id, awsStateReason(string(att.State)))
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, resource)
@@ -263,6 +280,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 				return err
 			}
 			for _, assoc := range assocPage.Associations {
+				g.countUnready(assoc.State == types.TransitGatewayAssociationStateAssociated || StringValue(assoc.TransitGatewayAttachmentId) == "", "aws_ec2_transit_gateway_route_table_association", tableID+"_"+StringValue(assoc.TransitGatewayAttachmentId), awsStateReason(string(assoc.State)))
 				if assoc.State != types.TransitGatewayAssociationStateAssociated || StringValue(assoc.TransitGatewayAttachmentId) == "" {
 					continue
 				}
@@ -297,6 +315,11 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 				return err
 			}
 			for _, prop := range propPage.TransitGatewayRouteTablePropagations {
+				reason := importreport.ReasonNotReady
+				if prop.State == types.TransitGatewayPropagationStateDisabling || prop.State == types.TransitGatewayPropagationStateDisabled {
+					reason = importreport.ReasonDeleted
+				}
+				g.countUnready(prop.State == types.TransitGatewayPropagationStateEnabled || StringValue(prop.TransitGatewayAttachmentId) == "", "aws_ec2_transit_gateway_route_table_propagation", tableID+"_"+StringValue(prop.TransitGatewayAttachmentId), reason)
 				if prop.State != types.TransitGatewayPropagationStateEnabled || StringValue(prop.TransitGatewayAttachmentId) == "" {
 					continue
 				}
@@ -339,6 +362,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayConnects(svc ec2.DescribeTran
 			return err
 		}
 		for _, connect := range page.TransitGatewayConnects {
+			g.countUnready(transitGatewayAttachmentImportable(connect.State), transitGatewayConnectResourceType, StringValue(connect.TransitGatewayAttachmentId), awsStateReason(string(connect.State)))
 			if resource, ok := newTransitGatewayConnectResource(connect); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -359,6 +383,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayConnectPeers(svc ec2.Describe
 			return err
 		}
 		for _, peer := range page.TransitGatewayConnectPeers {
+			g.countUnready(transitGatewayConnectPeerImportable(peer.State), transitGatewayConnectPeerResourceType, StringValue(peer.TransitGatewayConnectPeerId), awsStateReason(string(peer.State)))
 			if resource, ok := newTransitGatewayConnectPeerResource(peer); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -379,6 +404,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayMulticastDomains(svc ec2.Desc
 			return err
 		}
 		for _, domain := range page.TransitGatewayMulticastDomains {
+			g.countUnready(transitGatewayMulticastDomainImportable(domain.State), transitGatewayMulticastDomainResourceType, StringValue(domain.TransitGatewayMulticastDomainId), awsStateReason(string(domain.State)))
 			if resource, ok := newTransitGatewayMulticastDomainResource(domain); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -396,6 +422,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayMeteringPolicies(svc transitG
 		return err
 	}
 	for _, policy := range policies {
+		g.countUnready(!loadPolicies || transitGatewayMeteringPolicyImportable(policy.State), transitGatewayMeteringPolicyResourceType, StringValue(policy.TransitGatewayMeteringPolicyId), awsStateReason(string(policy.State)))
 		if resource, ok := newTransitGatewayMeteringPolicyResource(policy); ok {
 			if loadPolicies {
 				g.Resources = append(g.Resources, resource)
@@ -447,7 +474,11 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2SDKReade
 			return err
 		}
 		for _, table := range page.TransitGatewayPolicyTables {
-			if _, owned := localTGWs[StringValue(table.TransitGatewayId)]; !owned || table.State != types.TransitGatewayPolicyTableStateAvailable {
+			if _, owned := localTGWs[StringValue(table.TransitGatewayId)]; !owned {
+				continue
+			}
+			if table.State != types.TransitGatewayPolicyTableStateAvailable {
+				g.countUnready(!loadTables, transitGatewayPolicyTableResourceType, StringValue(table.TransitGatewayPolicyTableId), awsStateReason(string(table.State)))
 				continue
 			}
 			id := StringValue(table.TransitGatewayPolicyTableId)
@@ -486,6 +517,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTableAssociations(svc *
 			if StringValue(association.TransitGatewayPolicyTableId) != policyTableID {
 				continue
 			}
+			g.countUnready(association.State == types.TransitGatewayAssociationStateAssociated, transitGatewayPolicyTableAssociationType, transitGatewayCompositeID(policyTableID, StringValue(association.TransitGatewayAttachmentId)), awsStateReason(string(association.State)))
 			if resource, ok := newTransitGatewayPolicyTableAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -514,6 +546,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayPrefixListReferences(svc *ec2
 			if StringValue(reference.TransitGatewayRouteTableId) != routeTableID {
 				continue
 			}
+			g.countUnready(reference.State == types.TransitGatewayPrefixListReferenceStateAvailable, transitGatewayPrefixListReferenceResourceType, transitGatewayCompositeID(routeTableID, StringValue(reference.PrefixListId)), awsStateReason(string(reference.State)))
 			if resource, ok := newTransitGatewayPrefixListReferenceResource(reference); ok {
 				g.Resources = append(g.Resources, resource)
 			}

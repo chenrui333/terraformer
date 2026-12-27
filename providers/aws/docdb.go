@@ -149,6 +149,7 @@ func (g *DocDBGenerator) getEventSubscriptions(svc docdb.DescribeEventSubscripti
 			return err
 		}
 		for _, subscription := range page.EventSubscriptionsList {
+			g.countUnready(docDBEventSubscriptionStatusImportable(StringValue(subscription.Status)), "aws_docdb_event_subscription", StringValue(subscription.CustSubscriptionId), awsStateReason(StringValue(subscription.Status)))
 			if resource, ok := newDocDBEventSubscriptionResource(subscription); ok {
 				g.Resources = append(g.Resources, resource)
 			}
