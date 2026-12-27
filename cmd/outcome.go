@@ -3,12 +3,14 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/spf13/cobra"
 )
 
 // exitStrict follows the detailed exit codes of the review commands (2 to 7).
@@ -51,6 +53,18 @@ func (e *strictError) Error() string {
 		}
 	}
 	return text.String()
+}
+
+// checkStarted refuses a provider command that selected nothing, if the user
+// asked for a check or a summary. Without a scope there is neither.
+func (run *importRun) checkStarted(cmd *cobra.Command) error {
+	if !run.strict && (run.path == "" || run.format != reportOutcome) || run.report != nil && run.report.CurrentScope() >= 0 {
+		return nil
+	}
+	if parent := cmd.Parent(); parent == nil || parent.Name() != "import" && parent.Name() != "plan" || cmd.Flags().Lookup("resources") == nil {
+		return nil // for example the list of services
+	}
+	return errors.New("nothing was imported: --resources and --excludes select no service")
 }
 
 // publishPending ends a strict command. It publishes every scope, or nothing

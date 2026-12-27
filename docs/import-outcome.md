@@ -26,6 +26,9 @@ terraformer import aws --resources=vpc,sns --regions=us-east-1 \
 
 Codes 2 to 7 belong to the [review commands](getting-started.md#automation).
 
+Both options need at least one service. If `--excludes` removes all of them, the
+command exits 1.
+
 A strict command first discovers and checks every region and project, and then
 publishes. It keeps all of them in memory until then. If one of them is
 incomplete, existing files stay as they were. Without `--strict`, a command
