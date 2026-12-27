@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
@@ -61,6 +63,49 @@ func TestOptionalSkipReasons(t *testing.T) {
 		}
 		if got := skips.All(); !slices.Equal(got, want) {
 			t.Errorf("%v: got %v, want %v", tc.err, got, want)
+		}
+	}
+}
+
+// Only a writer in another region proves that the region imports the cluster.
+func TestGlobalClusterReasons(t *testing.T) {
+	member := func(region string) []rdstypes.GlobalClusterMember {
+		return []rdstypes.GlobalClusterMember{{IsWriter: aws.Bool(true), DBClusterArn: aws.String("arn:aws:rds:" + region + ":123456789012:cluster:orders")}}
+	}
+	for _, tc := range []struct {
+		status, engine string
+		members        []rdstypes.GlobalClusterMember
+		want           importreport.Reason
+	}{
+		{"available", "aurora-mysql", member("us-west-2"), importreport.ReasonOwnership},
+		{"available", "aurora-mysql", nil, importreport.ReasonUnsupported},
+		{"available", "docdb", member("us-west-2"), importreport.ReasonUnsupported},
+		{"modifying", "aurora-mysql", member("us-west-2"), importreport.ReasonNotReady},
+	} {
+		cluster := rdstypes.GlobalCluster{Status: &tc.status, Engine: &tc.engine, GlobalClusterMembers: tc.members}
+		if rdsLocalGlobalCluster(cluster, "us-east-1") {
+			t.Errorf("%+v is local", tc)
+		}
+		if got := rdsGlobalClusterSkip(cluster, "us-east-1"); got != tc.want {
+			t.Errorf("%+v: got %s", tc, got)
+		}
+	}
+	for members, want := range map[string]importreport.Reason{
+		"": importreport.ReasonNotReady,
+		`<GlobalReplicationGroupMember><Role>PRIMARY</Role><ReplicationGroupRegion>us-west-2</ReplicationGroupRegion></GlobalReplicationGroupMember>`: importreport.ReasonOwnership,
+		`<GlobalReplicationGroupMember><Role>PRIMARY</Role><ReplicationGroupRegion>us-east-1</ReplicationGroupRegion></GlobalReplicationGroupMember>`: importreport.ReasonNotReady,
+	} {
+		g, svc := elastiCacheTestDiscovery(t, func(string) (int, string) {
+			return 200, `<GlobalReplicationGroups><GlobalReplicationGroup><Status>available</Status><GlobalReplicationGroupId>abcde-orders</GlobalReplicationGroupId>
+				<Members>` + members + `</Members></GlobalReplicationGroup></GlobalReplicationGroups>`
+		})
+		skips := &importreport.Skips{}
+		g.CollectSkips(skips)
+		if err := g.loadGlobalReplicationGroups(svc, "us-east-1"); err != nil {
+			t.Fatal(err)
+		}
+		if got := skips.All(); len(got) != 1 || got[0].Reason != want {
+			t.Errorf("%q: got %v, want %s", members, got, want)
 		}
 	}
 }

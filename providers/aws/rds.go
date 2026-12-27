@@ -705,6 +705,24 @@ func rdsLocalGlobalCluster(cluster rdstypes.GlobalCluster, region string) bool {
 	return local
 }
 
+// rdsGlobalClusterSkip returns why rdsLocalGlobalCluster refused a cluster. The
+// region that has its writer imports it, but a cluster can have no writer.
+func rdsGlobalClusterSkip(cluster rdstypes.GlobalCluster, region string) importreport.Reason {
+	if rdsForeignEngine(cluster.Engine) {
+		return importreport.ReasonUnsupported // no service imports these
+	}
+	if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
+		return importreport.ReasonNotReady
+	}
+	for _, member := range cluster.GlobalClusterMembers {
+		writer, err := arn.Parse(StringValue(member.DBClusterArn))
+		if aws.ToBool(member.IsWriter) && err == nil && writer.Service == "rds" && writer.Region != "" && writer.Region != region {
+			return importreport.ReasonOwnership
+		}
+	}
+	return importreport.ReasonUnsupported
+}
+
 func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) error {
 	p := rds.NewDescribeGlobalClustersPaginator(svc, &rds.DescribeGlobalClustersInput{})
 	seen := awsPageTokens{}
@@ -722,11 +740,7 @@ func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) e
 				continue
 			}
 			if !rdsLocalGlobalCluster(cluster, region) {
-				reason := importreport.ReasonOwnership
-				if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
-					reason = importreport.ReasonNotReady
-				}
-				if err := g.skipResource(reason, "rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
+				if err := g.skipResource(rdsGlobalClusterSkip(cluster, region), "rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
 					return err
 				}
 				continue

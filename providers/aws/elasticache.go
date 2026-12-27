@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -203,7 +204,11 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 			}
 			if primary == "" {
 				reason := importreport.ReasonNotReady
-				if status := StringValue(globalReplicationGroup.Status); status == "available" || status == "primary-only" {
+				// The region that has the primary imports the group.
+				if slices.ContainsFunc(globalReplicationGroup.Members, func(member elasticachetypes.GlobalReplicationGroupMember) bool {
+					other := StringValue(member.ReplicationGroupRegion)
+					return StringValue(member.Role) == "PRIMARY" && other != "" && other != region
+				}) {
 					reason = importreport.ReasonOwnership
 				}
 				if err := g.skipResource(reason, "elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
