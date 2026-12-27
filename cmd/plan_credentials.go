@@ -40,7 +40,7 @@ func savedPlanArgs(provider string, args []string, discovery bool) ([]string, er
 			}
 		}
 	case "gitlab":
-		count, secret, endpoints = 3, 1, []int{2}
+		count, secret, endpoints = 4, 1, []int{2}
 	case "heroku":
 		count, secret = 2, 0
 	case "kafka":
