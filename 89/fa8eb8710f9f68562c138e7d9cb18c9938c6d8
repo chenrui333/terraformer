@@ -1,0 +1,18 @@
+.github/workflows/probe-headroom.yml
+  h_9df9c32c3f321d 6,15,18
+probe/replay.sh
+  h_9df9c32c3f321d 1-24
+probe/watch.go.txt
+  h_9df9c32c3f321d 1-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "89fa8eb8710f9f68562c138e7d9cb18c9938c6d8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
