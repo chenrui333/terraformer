@@ -1,0 +1,20 @@
+cmd/outcome_test.go
+  h_9df9c32c3f321d 602,607-613,624-625
+docs/import-outcome.md
+  h_9df9c32c3f321d 154-156
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 423-429
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 132,162-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a5edb67330b2c3979a6454f28088990b5ed9c3eb",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
