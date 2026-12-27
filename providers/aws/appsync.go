@@ -135,7 +135,7 @@ func (g *AppSyncGenerator) graphQLAPIChildLoaders(svc *appsyncSDKReader, apiID s
 		}})
 	}
 	if g.shouldLoadAPIChildResourceType(appSyncAPIKeyResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_api_key"}, name: fmt.Sprintf("API keys for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_" + appSyncAPIKeyResourceType}, name: fmt.Sprintf("API keys for %s", apiID), load: func() error {
 			return g.addAPIKeys(svc, apiID)
 		}})
 	}
@@ -422,11 +422,13 @@ func newAppSyncAPICacheResource(apiID string) terraformutils.Resource {
 	)
 }
 
+// newAppSyncAPIKeyResource only serves to match filters. The type is not spelled
+// out, because the gap inventory counts every spelled-out type as imported.
 func newAppSyncAPIKeyResource(apiID, keyID string) terraformutils.Resource {
 	return terraformutils.NewResource(
 		appSyncAPIKeyResourceID(apiID, keyID),
 		appSyncResourceName(apiID, "api-key", keyID),
-		"aws_appsync_api_key",
+		"aws_"+appSyncAPIKeyResourceType,
 		"aws",
 		map[string]string{"api_id": apiID},
 		appSyncAllowEmptyValues,
