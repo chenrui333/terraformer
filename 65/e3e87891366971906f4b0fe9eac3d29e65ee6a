@@ -1,0 +1,14 @@
+.github/workflows/probe-strict.yml
+  h_9df9c32c3f321d 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "65e3e87891366971906f4b0fe9eac3d29e65ee6a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
