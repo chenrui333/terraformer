@@ -1,0 +1,30 @@
+.github/workflows/probe-state.yml
+  h_9df9c32c3f321d 33-40,42
+providers/ibm/ibm_cd_toolchain.go
+  h_9df9c32c3f321d 192-195,197,393-396,398
+tests/providers/azurerm_linkedservice_case.py
+  h_9df9c32c3f321d 1-40
+tests/providers/cloudflare_spectrum_case.py
+  h_9df9c32c3f321d 1-37
+tests/providers/functional.py
+  h_9df9c32c3f321d 19-20,185-190,199
+tests/providers/functional.sh
+  h_9df9c32c3f321d 41,50-53,57-61
+tests/providers/ibm_toolchain_case.py
+  h_9df9c32c3f321d 1-113
+tests/providers/panos_proxy_case.py
+  h_9df9c32c3f321d 1-12
+tests/providers/panos_settings_case.py
+  h_9df9c32c3f321d 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bbd91270f6861d384a900711fe058cf682c5b7dc",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
