@@ -4,6 +4,7 @@ package review
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -572,11 +573,19 @@ func TestUpgradeIsDeterministicAndReadOnly(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				info, err := entry.Info()
+				// Windows updates the entry of a file in its folder late.
+				info, err := os.Stat(path)
 				if err != nil {
 					return err
 				}
-				list = append(list, fmt.Sprint(path, info.Mode(), info.Size(), info.ModTime()))
+				list = append(list, fmt.Sprint(path, info.Mode()))
+				if !entry.IsDir() {
+					data, err := os.ReadFile(path)
+					if err != nil {
+						return err
+					}
+					list = append(list, fmt.Sprintf("%v %x", info.ModTime(), sha256.Sum256(data)))
+				}
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -600,7 +609,7 @@ func TestUpgradeIsDeterministicAndReadOnly(t *testing.T) {
 			}
 		}
 	}
-	if files() != was {
-		t.Error("the command changed its input")
+	if now := files(); now != was {
+		t.Errorf("the command changed its input from\n%s\nto\n%s", was, now)
 	}
 }

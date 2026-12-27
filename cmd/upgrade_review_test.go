@@ -8,6 +8,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/provideraddr"
 	"github.com/chenrui333/terraformer/internal/retired"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 // The upgrade review prints only types of providers in the shared list. A
@@ -29,14 +30,9 @@ func TestRetiredTypesAgree(t *testing.T) {
 		{"datadog", "datadog_integration_aws"}, {"fastly", "fastly_service_v1"}, {"honeycombio", "honeycombio_board"}, {"honeycombio", "honeycombio_flexible_board"},
 		{"ionoscloud", "ionoscloud_mongo_user"}, {"logzio", "logzio_alert"}, {"octopusdeploy", "octopusdeploy_feed"}, {"okta", "okta_inline_hook"},
 	} {
-		plan := ImportPlan{Provider: tc.provider, Options: ImportOptions{Filter: []string{tc.kind + "=id"}}}
-		if tc.kind == "honeycombio_board" || tc.kind == "logzio_alert" {
-			plan.Options.Filter = nil // still valid in filters
-			if retired.Resource(tc.kind) == nil {
-				t.Errorf("%s is not retired", tc.kind)
-			}
-		}
-		if err := plan.checkSelectors(); plan.Options.Filter != nil && (err != nil) != (retired.Resource(tc.kind) != nil) {
+		row := terraformutils.NewSimpleResource("id", "name", tc.kind, tc.provider, nil)
+		plan := ImportPlan{Provider: tc.provider, ImportedResource: map[string][]terraformutils.Resource{"other": {row}}}
+		if err := plan.checkSelectors(); (err != nil) != (retired.Resource(tc.kind) != nil) {
 			t.Errorf("%s: plan %v, review %v", tc.kind, err, retired.Resource(tc.kind))
 		}
 	}
