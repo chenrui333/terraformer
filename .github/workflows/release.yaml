@@ -15,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing tag to publish; leave empty to run a snapshot preflight.
+        description: Existing tag to publish, from main only; leave empty to run a snapshot preflight.
         required: false
         type: string
       native_smoke:
-        description: Run verified snapshot binaries on each native platform (main snapshots only)
+        description: Run verified snapshot binaries on each native platform (needs an empty release_tag)
         type: boolean
         default: false
       review_binaries:
@@ -53,10 +53,10 @@ jobs:
     timeout-minutes: 60
 
     steps:
-    - name: Reject incompatible snapshot options
-      if: inputs.native_smoke && (inputs.release_tag != '' || github.ref != 'refs/heads/main')
+    - name: Reject incompatible options
+      if: inputs.release_tag != '' && (inputs.native_smoke || github.ref != 'refs/heads/main')
       run: |
-        echo "::error::Native smoke tests require main and an empty release_tag. For tag recovery, disable native_smoke."
+        echo "::error::Publishing a release_tag requires main without native_smoke. For a snapshot, leave release_tag empty."
         exit 1
     # Allow room for a cold build or two copies of the unpacked matrix
     # when staging cannot hardlink. Keep cleanup for smaller runner images.
@@ -371,7 +371,7 @@ jobs:
 
   native-smoke:
     name: Execute snapshot (${{ matrix.target }})
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag == '' && inputs.native_smoke
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == '' && inputs.native_smoke
     needs: snapshot
     permissions:
       actions: read
@@ -472,7 +472,11 @@ jobs:
 
   release:
     name: Release
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && !inputs.native_smoke)
+    # The only job with write access. It needs a pushed tag, or an existing tag
+    # recovered from main. A branch snapshot never starts it.
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '' && !inputs.native_smoke)
     needs: snapshot
     runs-on: ubuntu-latest
     timeout-minutes: 240

@@ -152,6 +152,14 @@ assert_rejected() {
   assert_rejected 'ambiguous opt-in' 'unsupported REVIEW_BINARIES=yes'
 )
 
+# A branch cannot become a release, or reach the GitHub API at all.
+mkdir bin
+printf '#!/bin/sh\necho "$@" >> "%s/gh-calls"\n' "$fixture" > bin/gh
+chmod +x bin/gh
+MODE=release RELEASE_REF=development-1 PATH="$fixture/bin:$PATH" \
+  assert_rejected 'a release from a branch' 'requires a v-prefixed tag'
+[[ ! -e gh-calls ]]
+
 # build/check-review.sh runs the accepting path with a real binary.
 mkdir smoke
 assert_smoke_rejected() {
