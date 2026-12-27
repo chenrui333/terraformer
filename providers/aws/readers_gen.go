@@ -2270,10 +2270,6 @@ func (c *sagemakerSDKReader) ListDataQualityJobDefinitions(ctx context.Context, 
 	return (*sagemaker.Client)(c).ListDataQualityJobDefinitions(ctx, in, opts...)
 }
 
-func (c *sagemakerSDKReader) ListDeviceFleets(ctx context.Context, in *sagemaker.ListDeviceFleetsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDeviceFleetsOutput, error) {
-	return (*sagemaker.Client)(c).ListDeviceFleets(ctx, in, opts...)
-}
-
 func (c *sagemakerSDKReader) ListDomains(ctx context.Context, in *sagemaker.ListDomainsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDomainsOutput, error) {
 	return (*sagemaker.Client)(c).ListDomains(ctx, in, opts...)
 }

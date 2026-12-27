@@ -2772,12 +2772,25 @@
     {
       "resource": "aws_sagemaker_device",
       "service_family": "sagemaker",
-      "reason": "SageMaker devices are high-cardinality edge inventory under device fleets and need filtered follow-up design.",
-      "evidence": "Terraform AWS provider imports devices by fleet and device name, while ListDevices can enumerate many individual edge devices. This lane keeps durable fleet-level inventory and defers per-device import to avoid unbounded generated configuration.",
-      "status": "deferred",
+      "reason": "AWS ended SageMaker Edge Manager, so there is nothing to discover or refresh.",
+      "evidence": "AWS deleted all devices and device fleets after April 26, 2024, and says that applications that call the Edge Manager APIs no longer work.",
+      "status": "unsupported",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
-        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sagemaker_device"
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sagemaker_device",
+        "https://docs.aws.amazon.com/sagemaker/latest/dg/edge-eol.html"
+      ]
+    },
+    {
+      "resource": "aws_sagemaker_device_fleet",
+      "service_family": "sagemaker",
+      "reason": "AWS ended SageMaker Edge Manager, so there is nothing to discover or refresh.",
+      "evidence": "AWS deleted all devices and device fleets after April 26, 2024, and says that applications that call the Edge Manager APIs no longer work.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sagemaker_device_fleet",
+        "https://docs.aws.amazon.com/sagemaker/latest/dg/edge-eol.html"
       ]
     },
     {
