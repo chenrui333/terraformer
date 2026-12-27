@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.21.0 — 2026-12-27
 
-Generated files no longer contain many credentials that earlier releases wrote
-to them, and imports from more than a dozen providers no longer leave
+Generated files contain far fewer of the credentials that earlier releases
+wrote to them, and imports from more than a dozen providers no longer leave
 resources out silently. Read the upgrade steps before you import again.
 
-### Credentials stay out of generated files
+### Fewer credentials in generated files
 
 * **AWS:** `SecureString` parameters, CloudFront distributions with origin
   header values, Cognito providers with a client secret and AppSync API keys
@@ -17,8 +17,9 @@ resources out silently. Read the upgrade steps before you import again.
 * Selecting a skipped object by exact ID stops the import and shows the reason.
   IBM Cloud toolchain tools are imported instead, with a hash that you must
   replace before Terraform recreates the tool.
-* Generated state marks sensitive attributes. An import warns when a
-  credential still reaches configuration.
+* Generated state marks the attributes that the provider declares sensitive.
+  An import warns when a known credential argument still reaches
+  configuration. See [what can still be written](#known-limits-in-0210).
 
 ### Imports are complete, or they fail
 
@@ -46,6 +47,15 @@ resources out silently. Read the upgrade steps before you import again.
 * VPN connections on a virtual private gateway, Azure web apps, storage
   accounts and Redis no longer get conflicting or rejected arguments.
 
+### A small offline review binary
+
+* Releases now include `terraformer-review` for Linux, macOS and Windows. It
+  has the commands that read local files, such as `compare`, `adopt` and
+  `assess`, but no cloud SDK, network or credential code, and needs less than
+  7 MiB. [Install it](docs/review-binary.md#get-it) on a machine that must not
+  reach a cloud.
+* A download pattern such as `terraformer-*-linux-amd64` also matches it.
+
 ### Review and assess
 
 * [`assess`](docs/assurance.md) names the key, line and fix for a manifest
@@ -64,6 +74,8 @@ resources out silently. Read the upgrade steps before you import again.
 * Replaying 100,000 resources peaks at about 340 MiB instead of 445 MiB. This
   does not change the generated files.
 * Assessing 100,000 resources uses 16 to 40% less memory.
+* `terraformer version` starts in 25 ms instead of 30 ms and needs 108 MiB
+  instead of 134 MiB on the Linux test machine.
 
 ### Removed
 
@@ -93,16 +105,35 @@ resources out silently. Read the upgrade steps before you import again.
 8. Import Cloudflare zone settings, CAA records, Spectrum applications and
    Kubernetes manifests again if an earlier release generated their state.
 
-### Known limits
+### Known limits in 0.21.0
 
+* **State can still contain secrets.** Terraformer does not warn about
+  passwords and keys that a provider computes, for example
+  `aws_cognito_user_pool_client.client_secret`, the passwords and URIs of
+  `digitalocean_database_*`, `okta_app_oauth.client_secret`,
+  `launchdarkly_environment.api_key` and `ionoscloud_s3_key.secret_key`.
+* **Configuration can still contain secrets, with a warning:**
+  * the data of `kubernetes_secret_v1` and `kubernetes_secret_v1_data`
+  * `heroku_app.config_vars`
+  * plain text variables of `cloudflare_pages_project`
+  * Slack, Microsoft Teams and custom headers of `logzio_endpoint`
+  * the Sumo Logic address of `auth0_log_stream`
+  * the values of `aws_ssm_parameter` of type `String` and `StringList`
+  * `aws_glue_connection` properties without a known credential name
+  * URLs of GitHub webhooks with a token that Terraformer does not recognize
+  * free text of AWS AppConfig, MWAA, DMS wallets and maintenance window tasks
+* **Without a warning:** AWS Lambda environment variables, API Gateway mapping
+  templates and EventBridge target input, GitHub Actions variables, Fastly VCL
+  and dictionaries, Google Cloud Run metadata, and fields inside
+  `kubernetes_manifest`. Review generated files before you share them.
+* A plan that you edited, or that an older source build wrote, is checked for
+  credentials in AWS only. Generate a new plan instead.
 * Inventories of Lambda aliases and function URLs are always `incomplete`,
   because reading every function would also return environment variables.
-* Some credentials cannot be told apart from ordinary settings, for example
-  Lambda environment variables. Review generated files before you share them.
-* The review-only binary is not part of the downloads. [Build it from
-  source](docs/review-binary.md).
+* Provider behavior is tested against synthetic services with the pinned
+  provider versions, not against live accounts.
 
-**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.20.0...main
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.20.0...v0.21.0
 
 ## 0.20.0 — 2026-12-26
 
