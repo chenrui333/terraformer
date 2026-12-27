@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const testTags = `{"data":{"actor":{"entity":{"tagsWithMetadata":[{"key":"team","values":[{"mutable":true,"value":"platform"}]}]}}}}`
@@ -176,6 +177,36 @@ func TestTagsUseEntityGUID(t *testing.T) {
 	}
 	if want := []string{"MTIzfFNZTlRIfE1PTklUT1J8bW9uaXRvci1pZA", "MTIzfEFJT1BTfENPTkRJVElPTnw0"}; !slices.Equal(ids, want) {
 		t.Errorf("got %q, want the two entities with their own tags %q", ids, want)
+	}
+}
+
+// An account ID that does not belong to the key makes every GUID wrong.
+func TestTagsOfMissingEntitiesAreReported(t *testing.T) {
+	useTransport(t, &recordingTransport{fail: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/graphql" {
+			return false
+		}
+		body, _ := io.ReadAll(r.Body)
+		entity := "null"
+		if strings.Contains(string(body), `"MTIzfFNZTlRIfE1PTklUT1J8bW9uaXRvci1pZA"`) {
+			entity = `{"guid":"MTIzfFNZTlRIfE1PTklUT1J8bW9uaXRvci1pZA","tagsWithMetadata":[]}` // no tags
+		}
+		_, _ = io.WriteString(w, `{"data":{"actor":{"entity":`+entity+`}}}`)
+		return true
+	}})
+	var provider NewRelicProvider
+	if err := provider.Init([]string{"api-key", "123", "US"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.InitService("tags", false); err != nil {
+		t.Fatal(err)
+	}
+	var skips importreport.Skips
+	provider.GetService().CollectSkips(&skips)
+	err := provider.GetService().InitResources()
+	want := []importreport.Skip{{Reason: importreport.ReasonIncompleteDiscovery, Type: "newrelic_entity_tags", Objects: 2}}
+	if err != nil || len(provider.GetService().GetResources()) != 0 || !slices.Equal(skips.All(), want) {
+		t.Errorf("got %d resources, skips %v and %v, want none and %v", len(provider.GetService().GetResources()), skips.All(), err, want)
 	}
 }
 
