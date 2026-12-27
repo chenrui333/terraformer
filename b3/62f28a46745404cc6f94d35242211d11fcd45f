@@ -1,0 +1,24 @@
+cmd/import.go
+  h_9df9c32c3f321d 477
+cmd/outcome.go
+  h_9df9c32c3f321d 156-178
+cmd/outcome_test.go
+  h_9df9c32c3f321d 460-479
+providers/ibm/ibm_provider.go
+  h_9df9c32c3f321d 27
+providers/ibm/inventory.go
+  h_9df9c32c3f321d 64-66,69,84,95,98-101,106-109
+providers/ibm/ownership_test.go
+  h_9df9c32c3f321d 62-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b362f28a46745404cc6f94d35242211d11fcd45f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

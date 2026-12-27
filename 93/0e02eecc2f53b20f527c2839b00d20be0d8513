@@ -1,0 +1,60 @@
+cmd/discovery_diagnostics_test.go
+  h_9df9c32c3f321d 35
+cmd/import.go
+  h_9df9c32c3f321d 119,120-121,123,138-140,148,156,161-168,434-435,449,464,487,517,607,612,615-616,619,621,628,632,636,638,640,642,646
+cmd/outcome.go
+  h_9df9c32c3f321d 13,28,81-82,110-155,156-187
+cmd/outcome_test.go
+  h_9df9c32c3f321d 6,8,13,17,19,22,24,86,156,159-160,496-583,584-652,654-713,757-758,799-800,813,839
+docs/import-outcome.md
+  h_9df9c32c3f321d 8-9,34-41,62-64,106,124-154,163,171-172
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 7-8,20-24,30-31,122,127-129,132,138
+providers/azure/arm_inventory.go
+  h_9df9c32c3f321d 273-282
+providers/gcp/selection.go
+  h_9df9c32c3f321d 102-107
+terraformutils/filter_check.go
+  h_9df9c32c3f321d 1-224
+terraformutils/filter_check_test.go
+  h_9df9c32c3f321d 1-96
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 9,21-34,46,89,99,102-104,115,133-144,155,282-371,421,423,427-429,431,467-470,475-476,513,518-531,534,558,566-567,579-585,587,591-592,598,602-609,625-632,635
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 89,134-152,155-156,169,185,201,216,220,238,256,265-288,291-330
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 41,43,62,64,88-97,156-180
+terraformutils/importreport/reason_test.go
+  h_9df9c32c3f321d 48
+terraformutils/importreport/report.go
+  h_9df9c32c3f321d 77-79
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 20-31,179
+terraformutils/skip.go
+  h_9df9c32c3f321d 22-28,33-36
+cmd/held.go
+  h_9df9c32c3f321d 1-110
+cmd/held_unix.go
+  h_9df9c32c3f321d 1-22
+cmd/held_windows.go
+  h_9df9c32c3f321d 1-17
+cmd/root.go
+  h_9df9c32c3f321d 112
+docs/aws.md
+  h_9df9c32c3f321d 884
+providers/aws/s3control.go
+  h_9df9c32c3f321d 140,143-144
+providers/aws/s3control_test.go
+  h_9df9c32c3f321d 7,16,226-227,232-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "930e02eecc2f53b20f527c2839b00d20be0d8513",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
