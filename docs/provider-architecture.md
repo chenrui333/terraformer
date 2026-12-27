@@ -357,10 +357,27 @@ authorized read-only live environment. A pin alone is not evidence of a
 successful run. Recheck affected families before carrying forward stronger
 claims to another version.
 
+The same run checks generated state and configuration without an API. For each
+type it builds states from the schema, converts them as an import does, and
+asks the pinned plugin whether it can read the state, accepts the configuration
+and plans no change. Run it for one provider with Docker:
+
+```sh
+go test -c -o cmd.test ./cmd
+python3 tests/providers/qualify.py inventory.json --provider auth0 --state cmd.test
+```
+
+`state-report` then lists the findings per type, what could not be tested and
+why, arguments that exclude each other, and arguments whose empty value the
+provider rejects. A finding fails the run. Fix it, or record why nothing can be
+done in `tests/providers/state.json` as `"<check> <path>": "<reason>"`. A
+decision without a finding also fails. The check does not know what an API
+returns, so it proves neither discovery nor a refresh.
+
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select
 comma-separated registry types or individual `type_family` cases. Each plugin
-is installed once. Kubernetes and Helm run together as a
+is installed once, and an `opt_in` version is offered only to its own cases. Kubernetes and Helm run together as a
 separate fixture. Terraformer must discover the expected IDs, read them back
 and produce a zero-change plan with both Terraform and OpenTofu.
 

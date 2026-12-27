@@ -1,0 +1,8 @@
+{
+  "kubernetes": {
+    "kubernetes_manifest": {
+      "config field_manager": "only a configuration has this block; no import sets it",
+      "config wait": "only a configuration has this block; no import sets it"
+    }
+  }
+}

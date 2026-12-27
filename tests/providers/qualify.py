@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Verify Terraform's signed installs; never configure a provider or use live state."""
 import argparse
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,8 @@ import urllib.request
 
 PINS = Path(__file__).with_name('pins.json')
 DECISIONS = Path(__file__).with_name('sensitive.json')
+STATE_DECISIONS = Path(__file__).with_name('state.json')
+IMAGE = 'python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3'
 
 
 def catalog(source):
@@ -19,7 +22,7 @@ def catalog(source):
         return {entry['version']: entry['protocols'] for entry in json.load(response)['versions']}
 
 
-def exported_schema(terraform, source, version, mirror=None):
+def exported_schema(terraform, source, version, mirror=None, inspect=None):
     name = source.split('/')[1]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
@@ -41,7 +44,42 @@ def exported_schema(terraform, source, version, mirror=None):
         if mirror:
             directory = Path(address) / version
             shutil.copytree(root / '.terraform/providers' / directory, mirror / directory)
+        if inspect:
+            inspect(root / '.terraform/providers' / address / version)
         return schema[address]
+
+
+def check_state(binary, name, types, report, collected, package):
+    """Compare generated configuration and state with a plugin, without a network."""
+    plugin, = (file for file in package.glob('*/terraform-provider-*') if file.is_file())
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        (root / 'types.json').write_text(json.dumps(sorted(types)))
+        subprocess.run([
+            'docker', 'run', '--rm', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
+            '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', '/tmp:rw,exec,nosuid,size=512m',
+            '-v', f'{root}:/work', '-v', f'{plugin.resolve()}:/plugin/{plugin.name}:ro', '-v', f'{binary.resolve()}:/state.test:ro',
+            '-e', 'HOME=/tmp', '-e', 'AWS_EC2_METADATA_DISABLED=true', '-e', 'CHECKPOINT_DISABLE=1',
+            '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}',
+            '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
+            IMAGE, '/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'], check=False)
+        results = json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists() else []
+    report.mkdir(exist_ok=True)
+    (report / f'{name}-{package.name}.json').write_text(json.dumps(results, indent=2))
+    collected.extend(results)
+
+
+def state_errors(table, types, results):
+    """Fail for a finding without a decision, and for a decision without a finding."""
+    found = {(result['type'], f"{finding['check']} {finding.get('path', '')}".strip()): finding['detail']
+             for result in results for finding in result.get('findings') or ()}
+    decided = {(kind, key) for kind, keys in table.items() for key in keys}
+    for kind in sorted(set(types) - {result['type'] for result in results}):
+        yield f'{kind}: the state check did not finish'
+    for kind, key in sorted(found.keys() - decided):
+        yield f'{kind}: {key}: {found[kind, key]}'
+    for kind, key in sorted(decided - found.keys()):
+        yield f'{kind}: {key}: decision in state.json without a finding'
 
 
 def changes(before, after, path):
@@ -130,11 +168,14 @@ def decision_errors(table, name, required):
 def main():
     pins = json.loads(PINS.read_text())
     decisions = json.loads(DECISIONS.read_text())
+    state_decisions = json.loads(STATE_DECISIONS.read_text())
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inventory', type=Path)
     parser.add_argument('--provider', choices=sorted(pins))
     parser.add_argument('--candidate', help='also compare this exact upstream release with the selected primary pin')
     parser.add_argument('--mirror', type=Path, help='retain verified primary binaries for offline functional tests')
+    parser.add_argument('--state', type=Path, metavar='TEST_BINARY', help='also check generated configuration and state with this ./cmd test binary')
+    parser.add_argument('--state-report', type=Path, default=Path('state-report'), help='directory for the results of --state')
     args = parser.parse_args()
     if args.candidate and not args.provider:
         parser.error('--candidate requires --provider')
@@ -155,14 +196,15 @@ def main():
                 protocols[pin[key]['version']] = pin[key].get('protocol', pin['protocol'])
         if not versions or set(versions.values()) != set(protocols):
             raise ValueError(f'{name}: regenerate the inventory after changing pins')
-        sensitive = set()
+        sensitive, state = set(), []
         for version in sorted(set(versions.values())):
             if protocols[version] not in releases.get(version, []):
                 raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
             types = types_for_version(pin, versions, version)
             primary = version == pin['version']
             print(source, version, len(types), 'managed types', flush=True)
-            schema = exported_schema(terraform, source, version, args.mirror if primary else None)
+            inspect = args.state and partial(check_state, args.state, name, types, args.state_report, state)
+            schema = exported_schema(terraform, source, version, args.mirror if primary else None, inspect)
             sensitive.update(sensitive_arguments(schema, types))
             errors = list(verify(schema, types))
             failures.extend(f'{source} {version}: {err}' for err in errors)
@@ -172,6 +214,8 @@ def main():
                 candidate = exported_schema(terraform, source, args.candidate)
                 failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
         failures.extend(f'{source}: {err}' for err in decision_errors(decisions, name, sensitive))
+        if args.state:
+            failures.extend(f'{source}: {err}' for err in state_errors(state_decisions.get(name, {}), versions, state))
     if failures:
         raise SystemExit('\n'.join(failures))
 

@@ -6,7 +6,7 @@ import re
 import unittest
 
 import functional
-from qualify import DECISIONS, decision_errors, sensitive_arguments, types_for_version, verify, version_for_case
+from qualify import DECISIONS, decision_errors, sensitive_arguments, state_errors, types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -48,6 +48,17 @@ class DriftTest(unittest.TestCase):
             'test_item.filter: new required input', 'test_item.filter.level: changed type or nesting',
             'test_item.filter.level: new required input'])
         self.assertEqual(list(verify(old, ['test_item'], old)), [])
+
+
+class StateDecisionTest(unittest.TestCase):
+    def test_new_stale_and_missing_results(self):
+        table = {'test_a': {'config wait': 'no import sets it', 'zero size': 'fixed since'}}
+        results = [{'type': 'test_a', 'findings': [{'check': 'config', 'path': 'wait', 'detail': 'Unsupported argument'},
+                                                   {'check': 'zero', 'path': 'ttl', 'detail': 'expected ttl to be at least 1'}]},
+                   {'type': 'test_b', 'findings': [{'check': 'state', 'detail': 'cannot read it'}]}, {'type': 'test_c'}]
+        self.assertEqual(list(state_errors(table, ['test_a', 'test_b', 'test_c', 'test_d'], results)), [
+            'test_d: the state check did not finish', 'test_a: zero ttl: expected ttl to be at least 1',
+            'test_b: state: cannot read it', 'test_a: zero size: decision in state.json without a finding'])
 
 
 class SensitiveDecisionTest(unittest.TestCase):

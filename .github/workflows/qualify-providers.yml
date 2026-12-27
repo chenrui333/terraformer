@@ -98,7 +98,8 @@ jobs:
       - name: Export registered resource inventory
         if: github.event_name != 'push' && !inputs.functional
         run: |
-          go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
+          go test -c -o "$RUNNER_TEMP/cmd.test" -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd
+          (cd cmd && "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
           python3 -m unittest discover -s tests/providers -p 'test_*.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'push' && !inputs.functional
@@ -115,7 +116,7 @@ jobs:
           echo 'e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b  terraform.zip' | sha256sum --check -
           unzip -q terraform.zip terraform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Compare signed provider schemas
+      - name: Compare signed provider schemas and check generated state
         if: github.event_name != 'push' && !inputs.functional
         env:
           PROVIDER: ${{ inputs.provider }}
@@ -124,7 +125,12 @@ jobs:
           args=()
           if [[ -n "$PROVIDER" ]]; then args+=(--provider "$PROVIDER"); fi
           if [[ -n "$CANDIDATE" ]]; then args+=(--candidate "$CANDIDATE"); fi
-          python3 tests/providers/qualify.py inventory.json "${args[@]}"
+          python3 tests/providers/qualify.py inventory.json --state "$RUNNER_TEMP/cmd.test" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && github.event_name != 'push' && !inputs.functional }}
+        with:
+          name: state-report
+          path: state-report
       - name: Run local discovery, refresh and no-change plans
         if: github.event_name == 'push' || inputs.functional
         env:
