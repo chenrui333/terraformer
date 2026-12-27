@@ -189,7 +189,12 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			resources = append(resources, g.loadPL(plID, plName, plIDref))
 
 			// Get pipeline
+			pipelineURL, err := cdtektonpipelinev2.GetServiceURLForRegion(g.Args["region"].(string))
+			if err != nil {
+				return nil, err
+			}
 			cdTektonPipelineServiceOptions := &cdtektonpipelinev2.CdTektonPipelineV2Options{
+				URL: envFallBack([]string{"IBMCLOUD_TEKTON_PIPELINE_ENDPOINT"}, pipelineURL),
 				Authenticator: &core.IamAuthenticator{
 					ApiKey: apiKey,
 				},
@@ -385,7 +390,12 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 			fmt.Println("=== FOUND TOOLCHAIN", tcID, "WITH NAME", tcName)
 
 			// Get tools
+			toolchainURL, err := cdtoolchainv2.GetServiceURLForRegion(region)
+			if err != nil {
+				return err
+			}
 			toolchainClientOptions := &cdtoolchainv2.CdToolchainV2Options{
+				URL: envFallBack([]string{"IBMCLOUD_TOOLCHAIN_ENDPOINT"}, toolchainURL),
 				Authenticator: &core.IamAuthenticator{
 					ApiKey: apiKey,
 				},
