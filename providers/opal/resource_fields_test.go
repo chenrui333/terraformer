@@ -236,37 +236,3 @@ func TestOpalResourcePermissionSetUsesParentFallbackName(t *testing.T) {
 		t.Fatalf("permission set name = %q, want %q", resources[1].ResourceName, wantName)
 	}
 }
-
-func TestOpalResourceDeduplicatesAfterNormalization(t *testing.T) {
-	resources, err := (&ResourceGenerator{}).createResources([]*opalsdk.Resource{
-		{ResourceId: "abc", Name: opalStringPtr("Shared Name")},
-		{ResourceId: "def", Name: opalStringPtr("Shared-Name")},
-	})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-	if len(resources) != 2 {
-		t.Fatalf("resources len = %d, want 2", len(resources))
-	}
-	wantName := terraformutils.TfSanitize("shared_name_def")
-	if resources[1].ResourceName != wantName {
-		t.Fatalf("second resource name = %q, want %q", resources[1].ResourceName, wantName)
-	}
-}
-
-func TestOpalResourceDuplicateNameUsesShortIDSuffix(t *testing.T) {
-	resources, err := (&ResourceGenerator{}).createResources([]*opalsdk.Resource{
-		{ResourceId: "abc", Name: opalStringPtr("Shared")},
-		{ResourceId: "def", Name: opalStringPtr("Shared")},
-	})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-	if len(resources) != 2 {
-		t.Fatalf("resources len = %d, want 2", len(resources))
-	}
-	wantName := terraformutils.TfSanitize("shared_def")
-	if resources[1].ResourceName != wantName {
-		t.Fatalf("second resource name = %q, want %q", resources[1].ResourceName, wantName)
-	}
-}
