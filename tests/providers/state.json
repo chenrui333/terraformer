@@ -2,6 +2,156 @@
   "aws": {
     "*": {
       "crash plan": "Some framework types read the configured client while they plan. The functional cases plan them."
+    },
+    "aws_acm_certificate": {
+      "untested configuration": "the provider rejects its write-only key without a Terraform version"
+    },
+    "aws_appintegrations_event_integration": {
+      "untested configuration": "needs an event source name"
+    },
+    "aws_backup_restore_testing_plan": {
+      "untested configuration": "needs a selection algorithm and a schedule"
+    },
+    "aws_bedrockagent_data_source": {
+      "untested configuration": "needs one kind of data source with its own arguments"
+    },
+    "aws_bedrockagent_knowledge_base": {
+      "untested configuration": "needs one kind of knowledge base with its own arguments"
+    },
+    "aws_cloudfront_vpc_origin": {
+      "untested configuration": "needs a protocol policy and TLS versions"
+    },
+    "aws_dx_gateway": {
+      "untested configuration": "needs a 64-bit ASN"
+    },
+    "aws_ec2_transit_gateway_connect_peer": {
+      "untested configuration": "needs an address range from a fixed list"
+    },
+    "aws_eks_fargate_profile": {
+      "untested service": "the service keeps only children of a cluster in the same import"
+    },
+    "aws_eks_identity_provider_config": {
+      "untested service": "the service keeps only children of a cluster in the same import"
+    },
+    "aws_eks_node_group": {
+      "untested service": "the service keeps only children of a cluster in the same import"
+    },
+    "aws_iam_saml_provider": {
+      "untested configuration": "needs a metadata document of 1000 characters"
+    },
+    "aws_iot_topic_rule": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "aws_lexv2models_intent": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "aws_lexv2models_slot": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "aws_medialive_channel": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "aws_medialive_input_security_group": {
+      "untested configuration": "needs CIDR rules"
+    },
+    "aws_organizations_organizational_unit": {
+      "untested configuration": "needs the ID of a root or unit"
+    },
+    "aws_pinpointsmsvoicev2_phone_number": {
+      "untested configuration": "needs a country code"
+    },
+    "aws_quicksight_vpc_connection": {
+      "untested configuration": "needs IDs of subnets and security groups"
+    },
+    "aws_rekognition_stream_processor": {
+      "untested configuration": "needs nested streams"
+    },
+    "aws_route53_resolver_endpoint": {
+      "untested configuration": "needs two different addresses"
+    },
+    "aws_sagemaker_data_quality_job_definition": {
+      "untested configuration": "needs nested job settings"
+    },
+    "aws_ssm_default_patch_baseline": {
+      "untested configuration": "needs the ID of a baseline"
+    },
+    "aws_wafv2_rule_group": {
+      "config name": "only the generated state has empty names here; AWS requires them",
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "aws_wafv2_web_acl": {
+      "config key": "only the generated state has empty names here; AWS requires them",
+      "config metric_name": "only the generated state has empty names here; AWS requires them",
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    }
+  },
+  "azurerm": {
+    "azurerm_data_factory_linked_service_data_lake_storage_gen2": {
+      "untested configuration": "needs a complete service principal"
+    },
+    "azurerm_data_factory_linked_service_kusto": {
+      "untested configuration": "needs a complete service principal"
+    },
+    "azurerm_ssh_public_key": {
+      "untested configuration": "needs a real SSH key"
+    }
+  },
+  "cloudflare": {
+    "cloudflare_account_member": {
+      "untested configuration": "needs either roles or policies"
+    },
+    "cloudflare_list": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "cloudflare_ruleset": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    }
+  },
+  "commercetools": {
+    "commercetools_type": {
+      "untested configuration": "needs a language tag as a map key"
+    }
+  },
+  "datadog": {
+    "datadog_apm_retention_filter": {
+      "untested configuration": "needs a number in text form"
+    },
+    "datadog_dashboard": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "datadog_dashboard_v2": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "datadog_integration_aws_account": {
+      "untested configuration": "needs one form of authentication",
+      "untested service": "the service imports only a complete role-based configuration, which this check cannot build"
+    },
+    "datadog_observability_pipeline": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "datadog_on_call_escalation_policy": {
+      "untested configuration": "needs a delay in a fixed range"
+    },
+    "datadog_powerpack": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "datadog_powerpack_v2": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "datadog_security_monitoring_suppression": {
+      "crash plan": "the provider reads its configured client while it plans"
+    },
+    "datadog_service_definition_yaml": {
+      "untested configuration": "needs a service definition document"
+    },
+    "datadog_software_catalog": {
+      "untested configuration": "needs an entity document"
+    },
+    "datadog_team_connection": {
+      "untested configuration": "needs a nested team"
+    },
+    "datadog_team_notification_rule": {
+      "untested configuration": "needs one kind of notification"
     }
   },
   "fastly": {
@@ -9,19 +159,159 @@
       "hook service_v1": "the hook asks the API whether the list is empty, and there is no client here"
     }
   },
+  "google": {
+    "google_compute_reservation": {
+      "crash plan": "the provider reads its configured client while it plans"
+    },
+    "google_container_cluster": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    }
+  },
+  "google-beta": {
+    "google_compute_reservation": {
+      "crash plan": "the provider reads its configured client while it plans"
+    },
+    "google_container_cluster": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    }
+  },
+  "helm": {
+    "helm_release": {
+      "config set_sensitive": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
+      "zero set_sensitive.type": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
+      "zero set_sensitive.value": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere"
+    }
+  },
+  "honeycombio": {
+    "honeycombio_trigger": {
+      "untested configuration": "needs a threshold with an operator"
+    }
+  },
+  "ibm": {
+    "ibm_cd_tekton_pipeline_trigger_property": {
+      "untested service": "the service keeps only properties of a trigger in the same import"
+    },
+    "ibm_cd_toolchain_tool_bitbucketgit": {
+      "config type": "the generated repository has no type; the API returns one for each repository",
+      "invalid": "the generated repository has no type; the API returns one for each repository"
+    },
+    "ibm_cd_toolchain_tool_githubconsolidated": {
+      "config type": "the generated repository has no type; the API returns one for each repository",
+      "invalid": "the generated repository has no type; the API returns one for each repository"
+    },
+    "ibm_cd_toolchain_tool_gitlab": {
+      "config type": "the generated repository has no type; the API returns one for each repository",
+      "invalid": "the generated repository has no type; the API returns one for each repository"
+    },
+    "ibm_cd_toolchain_tool_hostedgit": {
+      "config type": "the generated repository has no type; the API returns one for each repository",
+      "invalid": "the generated repository has no type; the API returns one for each repository"
+    }
+  },
   "kubernetes": {
     "*": {
       "untested service": "A cluster lists the services, so no hook runs here. The functional cases cover them."
+    },
+    "kubernetes_cluster_role_binding_v1": {
+      "untested configuration": "needs a matching role kind and API group"
+    },
+    "kubernetes_cron_job_v1": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "kubernetes_daemon_set_v1": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "kubernetes_deployment_v1": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "kubernetes_job_v1": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
     "kubernetes_manifest": {
       "config field_manager": "only a configuration has this block; no import sets it",
       "config wait": "only a configuration has this block; no import sets it",
       "untested configuration": "the argument has no fixed type, so no generated value is a valid manifest"
+    },
+    "kubernetes_pod_v1": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "kubernetes_replication_controller_v1": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "kubernetes_role_binding_v1": {
+      "untested configuration": "needs a matching role kind and API group"
+    },
+    "kubernetes_stateful_set_v1": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    }
+  },
+  "logzio": {
+    "logzio_endpoint": {
+      "untested configuration": "needs a known endpoint type"
+    }
+  },
+  "okta": {
+    "okta_event_hook": {
+      "untested service": "the service refuses the generated URL, because it could hold a credential"
+    }
+  },
+  "openstack": {
+    "openstack_networking_secgroup_rule_v2": {
+      "untested configuration": "needs a direction and an address type"
+    }
+  },
+  "pagerduty": {
+    "pagerduty_schedule": {
+      "untested configuration": "needs layers with times"
     }
   },
   "panos": {
     "*": {
       "untested service": "PAN-OS v2 hooks accept only the object that discovery found. The functional cases run them."
+    },
+    "panos_external_dynamic_list": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "panos_ike_crypto_profile": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_loopback_interface": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_nat_policy_rules": {
+      "hook nat_policy_rules": "the hook compares the rules with discovery, which did not run"
+    },
+    "panos_panorama_ike_crypto_profile": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_panorama_loopback_interface": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_panorama_template_variable": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_panorama_tunnel_interface": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_panorama_vlan_interface": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_security_policy_rules": {
+      "hook security_policy_rules": "the hook compares the rules with discovery, which did not run"
+    },
+    "panos_tunnel_interface": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_virtual_router": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "panos_vlan_interface": {
+      "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    }
+  },
+  "tencentcloud": {
+    "tencentcloud_cos_bucket": {
+      "untested configuration": "needs a bucket name with an account number"
     }
   }
 }

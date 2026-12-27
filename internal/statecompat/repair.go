@@ -22,7 +22,10 @@ type builder struct {
 	fixed    string // argument that has to stay in the configuration
 }
 
-const maxRepairs = 40
+const (
+	maxRepairs = 40
+	maxText    = 2000
+)
 
 // repair changes a tree until the provider accepts it.
 func (b *builder) repair(t tree) (tree, []Problem, error) {
@@ -327,7 +330,8 @@ func candidates(typ cty.Type, message string) []cty.Value {
 	var texts []string
 	var ints []int64
 	add := func(text string) {
-		if text = strings.TrimSpace(text); text != "" && !slices.Contains(texts, text) {
+		// A message quotes the last value, so derived ones could grow forever.
+		if text = strings.TrimSpace(text); text != "" && len(text) <= maxText && !slices.Contains(texts, text) {
 			texts = append(texts, text)
 		}
 	}
