@@ -193,10 +193,16 @@ func TestSearchForRejectedValuesIsBounded(t *testing.T) {
 	if dropped := validator.dropRejected(t.Context(), r); len(dropped) != 1 || r.Item["rule"].([]any)[136].(map[string]any)["port"] != nil || calls > 40 {
 		t.Errorf("left out %d arguments after %d validations", len(dropped), calls)
 	}
+	calls, rejects = 0, func(id int64) bool { return id%5 == 0 }
+	if dropped := validator.dropRejected(t.Context(), resource()); len(dropped) != 40 {
+		t.Errorf("left out %d arguments instead of the 40 rejected ones", len(dropped))
+	}
 	// What the limit leaves untested stays out, so the result is valid.
 	calls, rejects = 0, func(id int64) bool { return id%2 == 0 }
-	if dropped := validator.dropRejected(t.Context(), resource()); len(dropped) < 100 || calls > maxValidations {
-		t.Errorf("left out %d arguments after %d validations", len(dropped), calls)
+	dropped := validator.dropRejected(t.Context(), resource())
+	rejected, untested := split(dropped)
+	if len(dropped) < 100 || calls > maxValidations || len(untested) == 0 || len(rejected) == 0 || len(rejected) > 100 {
+		t.Errorf("rejected %d arguments and left %d untested after %d validations", len(rejected), len(untested), calls)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

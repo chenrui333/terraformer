@@ -63,7 +63,14 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 							if len(dropped) == 0 {
 								continue
 							}
-							log.Printf("[WARN] %s.%s: left out %s, which the provider does not accept with the other values", job.r.InstanceInfo.Type, job.r.ResourceName, describe(dropped))
+							rejected, untested := split(dropped)
+							if len(rejected) != 0 {
+								log.Printf("[WARN] %s.%s: left out %s, which the provider does not accept with the other values", job.r.InstanceInfo.Type, job.r.ResourceName, describe(rejected))
+							}
+							if len(untested) != 0 {
+								log.Printf("[WARN] %s.%s: also left out %d values of %s without testing them, because the search for rejected values reached its limit of %d validations; compare them with the state",
+									job.r.InstanceInfo.Type, job.r.ResourceName, len(untested), describe(untested), maxValidations)
+							}
 							job.skips.Omitted(job.r.InstanceInfo.Type, len(dropped))
 						}
 					})
@@ -204,6 +211,9 @@ func (s *valueSearch) restoreAccepted(candidates []argument) (dropped []argument
 	}
 	for _, allowed := range []int{0, 1} { // First those that the provider requires.
 		for _, path := range order {
+			if allowed == 0 && s.left == 0 {
+				break // It misses nothing.
+			}
 			groups[path] = s.restore(groups[path], allowed)
 		}
 	}
@@ -216,7 +226,13 @@ func (s *valueSearch) restoreAccepted(candidates []argument) (dropped []argument
 // restore returns the arguments that the provider does not accept. It halves a
 // group with one of them, so that a single one among many is found quickly.
 func (s *valueSearch) restore(group []argument, allowed int) []argument {
-	if len(group) == 0 || s.stopped() {
+	if len(group) == 0 {
+		return nil
+	}
+	if s.stopped() {
+		for i := range group {
+			group[i].untested = true
+		}
 		return group
 	}
 	restoreAll(group)
@@ -234,6 +250,17 @@ func (s *valueSearch) restore(group []argument, allowed int) []argument {
 	}
 	half := len(group) / 2
 	return append(s.restore(group[:half:half], allowed), s.restore(group[half:], allowed)...)
+}
+
+func split(dropped []argument) (rejected, untested []argument) {
+	for _, c := range dropped {
+		if c.untested {
+			untested = append(untested, c)
+		} else {
+			rejected = append(rejected, c)
+		}
+	}
+	return rejected, untested
 }
 
 // describe lists the outermost paths, without values.
@@ -303,6 +330,8 @@ type argument struct {
 	parent map[string]any
 	name   string
 	value  any
+	// untested is set if the search ended before it could try the value.
+	untested bool
 }
 
 // findArguments lists the innermost ones first, so that a block without any
@@ -318,7 +347,7 @@ func findArguments(found []argument, path []string, item map[string]any, attribu
 			found = eachObject(found, here, value, block.Nesting == configschema.NestingMap, block.Attributes, block.BlockTypes, match)
 		}
 		if (block == nil || block.MinItems == 0) && match(attr, value) {
-			found = append(found, argument{strings.Join(here, "."), item, name, value})
+			found = append(found, argument{path: strings.Join(here, "."), parent: item, name: name, value: value})
 		}
 	}
 	return found
