@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 // Callers must reject a non-empty Errors: GraphQL returns HTTP 200 for them.
