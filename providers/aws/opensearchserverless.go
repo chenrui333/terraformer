@@ -116,6 +116,7 @@ func (g *OpenSearchServerlessGenerator) loadCollections(svc *opensearchserverles
 				return err
 			}
 			for _, collection := range output.CollectionDetails {
+				g.countUnready(openSearchServerlessCollectionStatusImportable(collection.Status), openSearchServerlessCollectionResourceType, openSearchServerlessCollectionImportID(collection), awsStateReason(string(collection.Status)))
 				if resource, ok := newOpenSearchServerlessCollectionResource(collection); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -275,6 +276,9 @@ func (g *OpenSearchServerlessGenerator) loadVPCEndpoints(svc *opensearchserverle
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
+		}
+		for _, summary := range page.VpcEndpointSummaries {
+			g.countUnready(summary.Status == opensearchserverlesstypes.VpcEndpointStatusActive, openSearchServerlessVPCEndpointResourceType, StringValue(summary.Id), awsStateReason(string(summary.Status)))
 		}
 		ids := openSearchServerlessVPCEndpointIDs(page.VpcEndpointSummaries)
 		for _, chunk := range openSearchServerlessStringChunks(ids, 100) {

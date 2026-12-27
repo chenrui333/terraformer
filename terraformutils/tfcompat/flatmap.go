@@ -153,8 +153,13 @@ func HCL2ValueFromFlatmap(m map[string]string, ty cty.Type) (cty.Value, error) {
 		panic(fmt.Sprintf("HCL2ValueFromFlatmap called on %#v", ty))
 	}
 
-	return hcl2ValueFromFlatmapObject(m, "", ty.AttributeTypes(), "")
+	return hcl2ValueFromFlatmapObject(m, "", concreteType(ty).AttributeTypes(), "")
 }
+
+// Optional attributes constrain configuration, not state. A block that one list
+// element lacks would otherwise have a different type than in the next element,
+// which cty refuses with a panic.
+func concreteType(ty cty.Type) cty.Type { return ty.WithoutOptionalAttributesDeep() }
 
 func hcl2ValueFromFlatmapValue(m map[string]string, key string, ty cty.Type) (cty.Value, error) {
 	var val cty.Value

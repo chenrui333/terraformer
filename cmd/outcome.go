@@ -63,10 +63,58 @@ func (run *importRun) checkStarted(cmd *cobra.Command) error {
 	if !run.strict && (run.path == "" || run.format != reportOutcome) || run.report != nil && run.report.CurrentScope() >= 0 {
 		return nil
 	}
-	if parent := cmd.Parent(); parent == nil || parent.Name() != "import" && parent.Name() != "plan" || cmd.Flags().Lookup("resources") == nil {
+	if !importsProvider(cmd) {
 		return nil // for example the list of services
 	}
 	return errors.New("nothing was imported: --resources and --excludes select no service")
+}
+
+func importsProvider(cmd *cobra.Command) bool {
+	parent := cmd.Parent()
+	return parent != nil && (parent.Name() == "import" || parent.Name() == "plan") && cmd.Flags().Lookup("resources") != nil
+}
+
+// reportEarly adds a failure that ended an import before its first scope, for
+// example because the target could not be reached. Without it, --report would
+// write no file, and automation could not tell why.
+func (run *importRun) reportEarly(failure error) {
+	if run.cmd == nil || run.path == "" || run.report != nil && run.report.CurrentScope() >= 0 {
+		return
+	}
+	event := importreport.ResourceEvent{
+		Service: run.cmd.Name(), Status: importreport.StatusFailed, Category: importreport.ClassifyError(failure),
+		Error: failure.Error(), Reason: importreport.ReasonFor(failure, importreport.ReasonOperatorInput),
+	}
+	options := ImportOptions{run: run}
+	flags := run.cmd.Flags()
+	switch {
+	case importsProvider(run.cmd):
+		i := slices.IndexFunc(providers, func(p providerDescriptor) bool { return p.key == run.cmd.Name() })
+		if i < 0 {
+			return
+		}
+		options.Plan = run.cmd.Parent().Name() == "plan"
+		options.PathPattern = flags.Lookup("path-pattern").Value.String()
+		options.State = flags.Lookup("state").Value.String()
+		if filters, err := flags.GetStringSlice("filter"); err == nil {
+			options.Filter = filters
+		}
+		provider := providers[i].create()
+		event.Service = provider.GetName()
+		options.beginScope(options.startReport(), provider)
+	case run.cmd.Name() == "plan" && run.cmd.Parent().Name() == "import" && !run.cmd.HasSubCommands():
+		event.Error = "plan replay failed" // the plan can contain credentials
+		run.command = importreport.CommandReplay
+		options.startReport().BeginScope("", 0, importreport.Output{
+			Kind: "configuration", State: "local", Location: publicLocation(DefaultPathPattern),
+		})
+	default:
+		return
+	}
+	run.report.FailScope(run.report.CurrentScope(), event)
+	if run.ctx != nil && run.ctx.Err() != nil {
+		run.report.ScopeCancelled()
+	}
 }
 
 // publishPending ends a strict command. It publishes every scope, or nothing

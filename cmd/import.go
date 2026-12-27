@@ -109,7 +109,9 @@ const DefaultState = "local"
 
 // An importRun spans the scopes of one command, never saved plan data.
 type importRun struct {
-	ctx    context.Context
+	ctx context.Context
+	// cmd is the command to run, once its flags are valid.
+	cmd    *cobra.Command
 	report *importreport.Report
 	path   string
 	// format is the encoding of the report file.

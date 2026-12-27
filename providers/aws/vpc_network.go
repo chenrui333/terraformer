@@ -89,7 +89,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				case types.PrefixListStateCreateComplete, types.PrefixListStateModifyComplete, types.PrefixListStateRestoreComplete:
 					g.add(prefixKind, id)
 				default:
-					g.countState(prefixKind, id, string(list.State))
+					g.countUnready(false, prefixKind, id, awsStateReason(string(list.State)))
 				}
 			}
 		}
@@ -203,17 +203,21 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 			}
 			for _, gateway := range page.EgressOnlyInternetGateways {
 				id := aws.ToString(gateway.EgressOnlyInternetGatewayId)
-				if len(gateway.Attachments) != 1 || gateway.Attachments[0].State != types.AttachmentStatusAttached {
+				if len(gateway.Attachments) != 1 {
 					g.countKept(importreport.ReasonNotReady, egressKind, id)
 					continue
 				}
-				vpc := aws.ToString(gateway.Attachments[0].VpcId)
-				if _, owned := vpcs[vpc]; owned {
-					g.add(egressKind, id)
-				} else if unavailable[vpc] {
+				vpc, state := aws.ToString(gateway.Attachments[0].VpcId), gateway.Attachments[0].State
+				_, owned := vpcs[vpc]
+				switch {
+				case unavailable[vpc]:
 					g.countKept(importreport.ReasonNotReady, egressKind, id)
-				} else {
+				case !owned:
 					g.countForeign(egressKind, id)
+				case state != types.AttachmentStatusAttached:
+					g.countUnready(false, egressKind, id, awsStateReason(string(state)))
+				default:
+					g.add(egressKind, id)
 				}
 			}
 		}

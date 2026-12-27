@@ -172,10 +172,9 @@ func listKendraIndices(svc *kendraSDKReader) ([]kendratypes.IndexConfigurationSu
 
 func (g *KendraGenerator) loadIndices(indices []kendratypes.IndexConfigurationSummary) {
 	for _, index := range indices {
+		g.countUnready(kendraIndexImportable(index.Status), kendraIndexResourceType, StringValue(index.Id), awsStateReason(string(index.Status)))
 		if resource, ok := newKendraIndexResource(index); ok {
 			g.Resources = append(g.Resources, resource)
-		} else {
-			g.countState("kendra_index", StringValue(index.Id), string(index.Status))
 		}
 	}
 }
@@ -196,6 +195,7 @@ func (g *KendraGenerator) loadDataSources(svc *kendraSDKReader, indices []kendra
 				return err
 			}
 			for _, dataSource := range page.SummaryItems {
+				g.countUnready(kendraDataSourceImportable(dataSource.Status), kendraDataSourceResourceType, kendraChildImportID(StringValue(dataSource.Id), indexID), awsStateReason(string(dataSource.Status)))
 				if resource, ok := newKendraDataSourceResource(indexID, dataSource); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -221,6 +221,7 @@ func (g *KendraGenerator) loadFaqs(svc *kendraSDKReader, indices []kendratypes.I
 				return err
 			}
 			for _, faq := range page.FaqSummaryItems {
+				g.countUnready(kendraFaqImportable(faq.Status), kendraFaqResourceType, kendraChildImportID(StringValue(faq.Id), indexID), awsStateReason(string(faq.Status)))
 				if resource, ok := newKendraFaqResource(indexID, faq); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -246,6 +247,7 @@ func (g *KendraGenerator) loadQuerySuggestionsBlockLists(svc *kendraSDKReader, i
 				return err
 			}
 			for _, blockList := range page.BlockListSummaryItems {
+				g.countUnready(kendraQuerySuggestionsBlockListImportable(blockList.Status), kendraQuerySuggestionsBlockListResourceType, kendraChildImportID(StringValue(blockList.Id), indexID), awsStateReason(string(blockList.Status)))
 				if resource, ok := newKendraQuerySuggestionsBlockListResource(indexID, blockList); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -271,6 +273,7 @@ func (g *KendraGenerator) loadThesauri(svc *kendraSDKReader, indices []kendratyp
 				return err
 			}
 			for _, thesaurus := range page.ThesaurusSummaryItems {
+				g.countUnready(kendraThesaurusImportable(thesaurus.Status), kendraThesaurusResourceType, kendraChildImportID(StringValue(thesaurus.Id), indexID), awsStateReason(string(thesaurus.Status)))
 				if resource, ok := newKendraThesaurusResource(indexID, thesaurus); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -296,6 +299,7 @@ func (g *KendraGenerator) loadExperiences(svc *kendraSDKReader, indices []kendra
 				return err
 			}
 			for _, experience := range page.SummaryItems {
+				g.countUnready(kendraExperienceImportable(experience.Status), kendraExperienceResourceType, kendraChildImportID(StringValue(experience.Id), indexID), awsStateReason(string(experience.Status)))
 				if resource, ok := newKendraExperienceResource(indexID, experience); ok {
 					g.Resources = append(g.Resources, resource)
 				}

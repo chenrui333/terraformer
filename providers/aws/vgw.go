@@ -22,7 +22,7 @@ func (g *VpnGatewayGenerator) createResources(vpnGws *ec2.DescribeVpnGatewaysOut
 	var resources []terraformutils.Resource
 	for _, vpnGw := range vpnGws.VpnGateways {
 		if vpnGw.State == types.VpnStateDeleted || vpnGw.State == types.VpnStateDeleting {
-			g.countState("vpn_gateway", StringValue(vpnGw.VpnGatewayId), string(vpnGw.State))
+			g.countUnready(false, "aws_vpn_gateway", StringValue(vpnGw.VpnGatewayId), awsStateReason(string(vpnGw.State)))
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

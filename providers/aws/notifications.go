@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/notifications"
 	notificationstypes "github.com/aws/aws-sdk-go-v2/service/notifications/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -75,6 +76,7 @@ func (g *NotificationsGenerator) loadNotificationConfigurations(svc *notificatio
 			return nil, err
 		}
 		for _, configuration := range page.NotificationConfigurations {
+			g.countUnready(configuration.Status != notificationstypes.NotificationConfigurationStatusDeleting, notificationsNotificationConfigurationResourceType, notificationsNotificationConfigurationImportID(StringValue(configuration.Arn)), importreport.ReasonDeleted)
 			resource, ok := newNotificationsNotificationConfigurationResource(configuration)
 			if !ok {
 				continue

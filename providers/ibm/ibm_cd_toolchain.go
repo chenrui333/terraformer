@@ -209,12 +209,7 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			}
 
 			// Definitions
-			for _, def := range tektonPipeline.Definitions {
-				defID := fmt.Sprintf("%s/%s", plID, *(def.ID))
-				defName := normalizeResourceName("definition", false)
-
-				resources = append(resources, g.loadPLDef("ibm_cd_tekton_pipeline_definition", defID, defName, plIDref, plID))
-			}
+			resources = append(resources, g.loadDefinitions(ref, plIDref, tektonPipeline.Definitions)...)
 
 			// Properties
 			for _, prop := range tektonPipeline.Properties {
@@ -253,6 +248,17 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 		}
 	}
 	return resources, nil
+}
+
+func (g *ToolchainGenerator) loadDefinitions(ref toolRef, plIDref string, definitions []cdtektonpipelinev2.Definition) []terraformutils.Resource {
+	resources := make([]terraformutils.Resource, 0, len(definitions))
+	toolchainID, pipelineID, _ := strings.Cut(ref.id, "/")
+	for _, def := range definitions {
+		defID := fmt.Sprintf("%s/%s", pipelineID, *(def.ID))
+		defName := normalizeResourceName("definition", false)
+		resources = append(resources, g.loadPLDef("ibm_cd_tekton_pipeline_definition", defID, defName, plIDref, toolchainID))
+	}
+	return resources
 }
 
 // Called within InitResources when IBM_CD_TOOLCHAIN_INCLUDE_S2S is set
@@ -581,6 +587,8 @@ func (g *ToolchainGenerator) TektonPipelinePostProcess(i int, _ terraformutils.R
 
 // PostConvertHook helper to add repo depends_on to tekton pipeline definitions
 func (g *ToolchainGenerator) TektonDefinitionPostProcess(i int, _ terraformutils.Resource, repos map[string](map[string]string)) {
+	tcID, _ := g.Resources[i].Item["toolchain_id_actual"].(string)
+	delete(g.Resources[i].Item, "toolchain_id_actual")
 	defSource, ok := g.Resources[i].Item["source"].([]interface{})
 	if !ok || len(defSource) == 0 {
 		return
@@ -597,14 +605,10 @@ func (g *ToolchainGenerator) TektonDefinitionPostProcess(i int, _ terraformutils
 	if !ok {
 		return
 	}
-	tcID, ok := g.Resources[i].Item["toolchain_id_actual"]
-	if !ok {
-		return
-	}
-	if repo, ok := repos[tcID.(string)][defPropsMap["url"].(string)]; ok {
+	url, _ := defPropsMap["url"].(string)
+	if repo, ok := repos[tcID][url]; ok {
 		g.Resources[i].Item["depends_on"] = []string{repo}
 	}
-	delete(g.Resources[i].Item, "toolchain_id_actual")
 }
 
 // PostConvertHook helper to add tool refs to tekton pipeline properties and additional escape appconfig substitution

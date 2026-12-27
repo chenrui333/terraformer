@@ -114,6 +114,7 @@ func (g *TranscribeGenerator) loadLanguageModels(svc *transcribeSDKReader) error
 			return err
 		}
 		for _, model := range page.Models {
+			g.countUnready(transcribeLanguageModelImportable(model.ModelStatus), transcribeLanguageModelResourceType, StringValue(model.ModelName), awsStateReason(string(model.ModelStatus)))
 			if resource, ok := newTranscribeLanguageModelResource(model); ok {
 				g.Resources = append(g.Resources, resource)
 			}

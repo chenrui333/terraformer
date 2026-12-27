@@ -4,10 +4,14 @@ package ibm
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/IBM/continuous-delivery-go-sdk/v2/cdtektonpipelinev2"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -131,5 +135,36 @@ func TestCatalogLogicalGroupCount(t *testing.T) {
 	got, err := serviceInstances(newIAMSession(t, nil), "cloud-object-storage")
 	if err != nil || len(got) != 2 || got[0].ID != "legacy" || got[1].ID != "modern" {
 		t.Fatalf("logical group lost child services: %v, %v", got, err)
+	}
+}
+
+// A definition can only be created after the tool that connects its repository.
+func TestPipelineDefinitionDependsOnItsRepository(t *testing.T) {
+	const repository = "https://github.com/example/service"
+	var g ToolchainGenerator
+	for _, toolchain := range []string{"other", "toolchain"} {
+		tool := g.loadTool("ibm_cd_toolchain_tool_githubconsolidated", toolchain+"/repo", "github_"+toolchain, "")
+		tool.InstanceState.Attributes["toolchain_id"] = toolchain
+		tool.Item = map[string]interface{}{"parameters": []interface{}{map[string]interface{}{"repo_url": repository}}}
+		g.Resources = append(g.Resources, tool)
+	}
+	ref := toolRef{id: "toolchain/pipeline"}
+	definitions := g.loadDefinitions(ref, "${ibm_cd_toolchain_tool_pipeline.x.tool_id}", []cdtektonpipelinev2.Definition{{ID: core.StringPtr("a")}, {ID: core.StringPtr("b")}})
+	for i, url := range []string{repository, "https://github.com/example/unknown"} {
+		definitions[i].Item = maps.Clone(definitions[i].AdditionalFields)
+		definitions[i].Item["source"] = []interface{}{map[string]interface{}{"properties": []interface{}{map[string]interface{}{"url": url}}}}
+	}
+	g.Resources = append(g.Resources, definitions...)
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []any{[]string{"ibm_cd_toolchain_tool_githubconsolidated.tfer--github_toolchain"}, nil} {
+		definition := g.Resources[2+i]
+		if got := definition.Item["depends_on"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("definition %d depends on %v, want %v", i, got, want)
+		}
+		if _, leaked := definition.Item["toolchain_id_actual"]; leaked || definition.InstanceState.ID != []string{"pipeline/a", "pipeline/b"}[i] {
+			t.Errorf("unexpected definition %+v", definition)
+		}
 	}
 }

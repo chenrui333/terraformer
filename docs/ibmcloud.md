@@ -96,10 +96,17 @@ resource types, not additional selectors.
     * `ibm_cis_rate_limit`
     * `ibm_cis_routing`
         * CIS answers the same way when the plan lacks range applications, rate limits or smart routing and when the API key lacks permission. Terraformer logs and skips those three types. Select one with a filter to make a refusal stop the import.
+    * `ibm_cis_ruleset`
+    * `ibm_cis_ruleset_entrypoint_version`
+    * `ibm_cis_ruleset_rule`
+        * Each rule has one owner. Entry points, for example the custom rules or the managed rules of a domain, use `ibm_cis_ruleset_entrypoint_version`. Other rulesets of yours use `ibm_cis_ruleset`. If a ruleset has rules that neither type can hold, such as rate limits, Terraformer writes one `ibm_cis_ruleset_rule` for each rule instead.
+        * The IBM provider does not read rules from CIS, so a plan does not show changes that someone makes in the console. Import again to get them. If you destroy `ibm_cis_ruleset` or `ibm_cis_ruleset_rule`, the rules are deleted. If you destroy an entry point, they stay.
+        * The provider would lose some settings in an update, for example a skip rule without logs, a sensitivity level, or an override without `enabled`. Terraformer skips such rules and counts them as `unsupported`. Rulesets that IBM manages are skipped.
     * `ibm_cis_tls_settings`
     * `ibm_cis_waf_group`
     * `ibm_cis_waf_package`
-        * IBM replaced [filters and firewall rules](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) with custom rules, and does not support the Filters API after July 30, 2025. The provider deprecates both WAF types. Terraformer does not import `ibm_cis_ruleset`, their replacement.
+        * IBM replaced [filters and firewall rules](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) with custom rules, and does not support the Filters API after July 30, 2025. The provider deprecates both WAF types. If CIS refuses to list filters, WAF packages or rulesets, Terraformer skips only that type and reports the reason. Select the type with a filter to make a refusal stop the import.
+        * CIS returns a filter for each custom rule. Terraformer imports the custom rule and skips a filter with the same expression. To keep a filter, select it by ID. Terraformer then leaves its rule out of the ruleset types.
 *   `ibm_cloud_sysdig_monitor`
     * `ibm_resource_instance`
 *   `ibm_cloud_watson_machine_learning`

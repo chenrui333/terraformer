@@ -148,10 +148,9 @@ func listLexV2Bots(svc lexmodelsv2.ListBotsAPIClient) ([]lexv2types.BotSummary, 
 
 func (g *LexV2ModelsGenerator) loadLexV2Bots(bots []lexv2types.BotSummary) {
 	for _, bot := range bots {
+		g.countUnready(lexV2BotImportable(bot.BotStatus), lexV2BotResourceType, StringValue(bot.BotId), awsStateReason(string(bot.BotStatus)))
 		if resource, ok := newLexV2BotResource(bot); ok {
 			g.Resources = append(g.Resources, resource)
-		} else {
-			g.countState("lexv2models_bot", StringValue(bot.BotId), string(bot.BotStatus))
 		}
 	}
 }
@@ -168,6 +167,7 @@ func (g *LexV2ModelsGenerator) loadLexV2BotChildren(svc *lexmodelsv2SDKReader, b
 		}
 		for _, locale := range locales {
 			localeID := StringValue(locale.LocaleId)
+			g.countUnready(localeID == "" || !loadBotLocales || lexV2BotLocaleImportable(locale.BotLocaleStatus), lexV2BotLocaleResourceType, lexV2BotLocaleImportID(localeID, botID, lexV2DraftBotVersion), awsStateReason(string(locale.BotLocaleStatus)))
 			if localeID == "" || !lexV2BotLocaleImportable(locale.BotLocaleStatus) {
 				continue
 			}

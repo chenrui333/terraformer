@@ -153,6 +153,7 @@ func (g *RekognitionGenerator) loadProjects(svc *rekognitionSDKReader) error {
 			return err
 		}
 		for _, project := range page.ProjectDescriptions {
+			g.countUnready(rekognitionProjectImportable(project.Status), rekognitionProjectResourceType, rekognitionProjectNameFromARN(StringValue(project.ProjectArn)), awsStateReason(string(project.Status)))
 			if resource, ok := newRekognitionProjectResource(project); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -172,6 +173,7 @@ func (g *RekognitionGenerator) loadStreamProcessors(svc *rekognitionSDKReader) e
 			return err
 		}
 		for _, processor := range page.StreamProcessors {
+			g.countUnready(rekognitionStreamProcessorImportable(processor.Status), rekognitionStreamProcessorResourceType, StringValue(processor.Name), awsStateReason(string(processor.Status)))
 			if resource, ok := newRekognitionStreamProcessorResource(processor); ok {
 				g.Resources = append(g.Resources, resource)
 			}

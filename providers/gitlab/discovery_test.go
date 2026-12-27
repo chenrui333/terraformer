@@ -14,6 +14,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 )
 
@@ -55,7 +56,7 @@ func TestGitLabDiscoveryExcludesVariablesAndSharedResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projects, err := createProjects(t.Context(), client, "team")
+	projects, err := createProjects(t.Context(), client, "team", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +78,106 @@ func TestGitLabDiscoveryExcludesVariablesAndSharedResources(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("discovered %v; want %v", got, want)
+	}
+}
+
+// Subgroups are imported on request. Otherwise the import says that it leaves
+// them out, unless the user chose that.
+func TestGitLabSubgroups(t *testing.T) {
+	serve := func(t *testing.T, refused bool) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			query := req.URL.Query()
+			switch path := strings.TrimPrefix(req.URL.Path, "/api/v4"); path {
+			case "/groups/team":
+				fmt.Fprint(w, `{"id":42,"full_path":"team"}`)
+			case "/groups/team/descendant_groups":
+				if query.Get("all_available") != "true" {
+					t.Error("subgroups without a membership were excluded")
+				}
+				switch {
+				case refused:
+					w.WriteHeader(http.StatusForbidden)
+					fmt.Fprint(w, `{"message":"403 Forbidden"}`)
+				case query.Get("page") == "2":
+					fmt.Fprint(w, `[{"id":44,"full_path":"team/a/b"}]`)
+				default:
+					w.Header().Set("X-Next-Page", "2")
+					fmt.Fprint(w, `[{"id":43,"full_path":"team/a"},{"id":45,"full_path":"team/a__b"}]`)
+				}
+			case "/groups/team/projects":
+				if query.Get("include_subgroups") == "true" {
+					fmt.Fprint(w, `[{"id":91,"path_with_namespace":"team/app"},{"id":92,"path_with_namespace":"team/a/app"},{"id":93,"path_with_namespace":"team/a__app"}]`)
+					return
+				}
+				fmt.Fprint(w, `[{"id":91,"path_with_namespace":"team/app"}]`)
+			case "/groups/42/members", "/groups/43/members", "/groups/44/members", "/groups/45/members":
+				fmt.Fprint(w, `[{"id":17,"username":"alex"}]`)
+			default:
+				if !strings.HasPrefix(path, "/projects/") {
+					t.Errorf("unexpected API request: %s", path)
+				}
+				fmt.Fprint(w, `[]`)
+			}
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	all := []string{"42", "42:17", "43", "43:17", "44", "44:17", "45", "45:17"}
+	for _, tc := range []struct {
+		name, service, choice, filter string
+		refused, fails                bool
+		want                          []string
+		skips                         []importreport.Skip
+	}{
+		{name: "groups", service: "groups", want: all[:2], skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_group", Objects: 3}}},
+		{name: "one requested", service: "groups", filter: "44", want: all[:2], skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_group", Objects: 1, Requested: true}}},
+		{name: "all groups", service: "groups", choice: "true", want: all},
+		{name: "one group", service: "groups", choice: "false", want: all[:2]},
+		{name: "refused", service: "groups", refused: true, want: all[:2], skips: []importreport.Skip{{Reason: importreport.ReasonPermission, Type: "gitlab_group", Lists: 1}}},
+		{name: "refused but needed", service: "groups", choice: "true", refused: true, fails: true},
+		{name: "projects", service: "projects", want: []string{"91"}, skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_project", Lists: 3}}},
+		{name: "all projects", service: "projects", choice: "true", want: []string{"91", "92", "93"}},
+		{name: "projects of one group", service: "projects", choice: "false", want: []string{"91"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &GitLabProvider{}
+			if err := provider.Init([]string{"team", "fixture", serve(t, tc.refused).URL, tc.choice}); err != nil {
+				t.Fatal(err)
+			}
+			if err := provider.InitService(tc.service, false); err != nil {
+				t.Fatal(err)
+			}
+			if tc.filter != "" {
+				if err := provider.Service.ParseFilters([]string{"group=" + tc.filter}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			skips := &importreport.Skips{}
+			provider.Service.CollectSkips(skips)
+			if err := provider.Service.InitResources(); (err != nil) != tc.fails {
+				t.Fatalf("got error %v", err)
+			}
+			var got []string
+			addresses := map[string]bool{}
+			for _, r := range provider.Service.GetResources() {
+				got = append(got, r.InstanceState.ID)
+				addresses[r.InstanceInfo.Id] = true
+			}
+			if tc.fails {
+				return
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) || len(addresses) != len(got) {
+				t.Errorf("got %v at %d addresses, want %v", got, len(addresses), tc.want)
+			}
+			if found := skips.All(); !slices.Equal(found, tc.skips) {
+				t.Errorf("counted %v, want %v", found, tc.skips)
+			}
+		})
+	}
+	if err := (&GitLabProvider{}).Init([]string{"team", "fixture", "", "yes"}); err == nil {
+		t.Error("accepted an unknown choice")
 	}
 }
 

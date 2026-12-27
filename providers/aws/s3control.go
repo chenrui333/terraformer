@@ -243,6 +243,7 @@ func (g *S3ControlGenerator) loadMultiRegionAccessPoints(svc *s3controlSDKReader
 			return err
 		}
 		for _, accessPoint := range page.AccessPoints {
+			g.countUnready(s3ControlMultiRegionAccessPointImportable(accessPoint), s3ControlMultiRegionAccessPointResourceType, s3ControlColonImportID(accountID, StringValue(accessPoint.Name)), awsStateReason(string(accessPoint.Status)))
 			if resource, ok := newS3ControlMultiRegionAccessPointResource(accountID, accessPoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}

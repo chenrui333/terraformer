@@ -123,6 +123,7 @@ func (g *MediaLiveGenerator) GetMultiplexes(svc *medialiveSDKReader) error {
 		}
 		for _, multiplex := range page.Multiplexes {
 			multiplexID := StringValue(multiplex.Id)
+			g.countUnready(mediaLiveMultiplexStateImportable(multiplex.State), mediaLiveMultiplexResourceType, mediaLiveMultiplexImportID(multiplexID), awsStateReason(string(multiplex.State)))
 			if resource, ok := newMediaLiveMultiplexResource(multiplex); ok {
 				g.Resources = append(g.Resources, resource)
 				if err := g.loadOptional(fmt.Sprintf("programs of MediaLive multiplex %q", multiplexID), func() error {

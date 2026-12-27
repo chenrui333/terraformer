@@ -247,10 +247,9 @@ func listBedrockAgentPrompts(svc *bedrockagentSDKReader) ([]bedrockagenttypes.Pr
 
 func (g *BedrockAgentGenerator) loadAgents(agents []bedrockagenttypes.AgentSummary) {
 	for _, agent := range agents {
+		g.countUnready(bedrockAgentAgentImportable(agent.AgentStatus), bedrockAgentAgentResourceType, StringValue(agent.AgentId), awsStateReason(string(agent.AgentStatus)))
 		if resource, ok := newBedrockAgentAgentResource(agent); ok {
 			g.Resources = append(g.Resources, resource)
-		} else {
-			g.countState("bedrockagent_agent", StringValue(agent.AgentId), string(agent.AgentStatus))
 		}
 	}
 }
@@ -334,6 +333,7 @@ func (g *BedrockAgentGenerator) loadAgentAliases(svc *bedrockagentSDKReader, age
 				return err
 			}
 			for _, alias := range page.AgentAliasSummaries {
+				g.countUnready(bedrockAgentAgentAliasImportable(alias.AgentAliasStatus), bedrockAgentAgentAliasResourceType, bedrockAgentAgentAliasImportID(StringValue(alias.AgentAliasId), agentID), awsStateReason(string(alias.AgentAliasStatus)))
 				if resource, ok := newBedrockAgentAgentAliasResource(agentID, alias); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -468,8 +468,8 @@ func getBedrockAgentKnowledgeBaseAssociation(svc *bedrockagentSDKReader, agentID
 func (g *BedrockAgentGenerator) loadKnowledgeBases(svc *bedrockagentSDKReader, knowledgeBases []bedrockagenttypes.KnowledgeBaseSummary) error {
 	for _, summary := range knowledgeBases {
 		knowledgeBaseID := StringValue(summary.KnowledgeBaseId)
+		g.countUnready(bedrockAgentKnowledgeBaseImportable(summary.Status), bedrockAgentKnowledgeBaseResourceType, knowledgeBaseID, awsStateReason(string(summary.Status)))
 		if knowledgeBaseID == "" || !bedrockAgentKnowledgeBaseImportable(summary.Status) {
-			g.countState("bedrockagent_knowledge_base", knowledgeBaseID, string(summary.Status))
 			continue
 		}
 		knowledgeBase, err := getBedrockAgentKnowledgeBase(svc, knowledgeBaseID)
@@ -511,6 +511,7 @@ func (g *BedrockAgentGenerator) loadDataSources(svc *bedrockagentSDKReader, know
 		}
 		for _, summary := range dataSources {
 			dataSourceID := StringValue(summary.DataSourceId)
+			g.countUnready(dataSourceID == "" || bedrockAgentDataSourceImportable(summary.Status), bedrockAgentDataSourceResourceType, bedrockAgentDataSourceImportID(dataSourceID, knowledgeBaseID), awsStateReason(string(summary.Status)))
 			if dataSourceID == "" || !bedrockAgentDataSourceImportable(summary.Status) {
 				continue
 			}
@@ -558,8 +559,8 @@ func getBedrockAgentDataSource(svc *bedrockagentSDKReader, knowledgeBaseID, data
 func (g *BedrockAgentGenerator) loadFlows(svc *bedrockagentSDKReader, flows []bedrockagenttypes.FlowSummary) error {
 	for _, flow := range flows {
 		flowID := StringValue(flow.Id)
+		g.countUnready(bedrockAgentFlowImportable(flow.Status), bedrockAgentFlowResourceType, flowID, awsStateReason(string(flow.Status)))
 		if flowID == "" || !bedrockAgentFlowImportable(flow.Status) {
-			g.countState("bedrockagent_flow", flowID, string(flow.Status))
 			continue
 		}
 		flowOutput, err := getBedrockAgentFlow(svc, flowID)

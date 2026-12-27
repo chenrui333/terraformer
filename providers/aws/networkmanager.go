@@ -49,6 +49,7 @@ func (g *NetworkManagerGenerator) InitResources() error {
 			return err
 		}
 		for _, globalNetwork := range page.GlobalNetworks {
+			g.countUnready(!loadGlobalNetworks || networkManagerGlobalNetworkImportable(globalNetwork), networkManagerGlobalNetworkResourceType, StringValue(globalNetwork.GlobalNetworkId), awsStateReason(string(globalNetwork.State)))
 			if !networkManagerGlobalNetworkImportable(globalNetwork) {
 				continue
 			}
@@ -115,6 +116,7 @@ func (g *NetworkManagerGenerator) loadNetworkManagerSites(svc *networkmanagerSDK
 			return err
 		}
 		for _, site := range page.Sites {
+			g.countUnready(networkManagerSiteImportable(site), networkManagerSiteResourceType, StringValue(site.SiteId), awsStateReason(string(site.State)))
 			if resource, ok := newNetworkManagerSiteResource(site); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -136,6 +138,7 @@ func (g *NetworkManagerGenerator) loadNetworkManagerDevices(svc *networkmanagerS
 			return err
 		}
 		for _, device := range page.Devices {
+			g.countUnready(networkManagerDeviceImportable(device), networkManagerDeviceResourceType, StringValue(device.DeviceId), awsStateReason(string(device.State)))
 			if resource, ok := newNetworkManagerDeviceResource(device); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -157,6 +160,7 @@ func (g *NetworkManagerGenerator) loadNetworkManagerLinks(svc *networkmanagerSDK
 			return err
 		}
 		for _, link := range page.Links {
+			g.countUnready(networkManagerLinkImportable(link), networkManagerLinkResourceType, StringValue(link.LinkId), awsStateReason(string(link.State)))
 			if resource, ok := newNetworkManagerLinkResource(link); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -178,6 +182,7 @@ func (g *NetworkManagerGenerator) loadNetworkManagerConnections(svc *networkmana
 			return err
 		}
 		for _, connection := range page.Connections {
+			g.countUnready(networkManagerConnectionImportable(connection), networkManagerConnectionResourceType, StringValue(connection.ConnectionId), awsStateReason(string(connection.State)))
 			if resource, ok := newNetworkManagerConnectionResource(connection); ok {
 				g.Resources = append(g.Resources, resource)
 			}

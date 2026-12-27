@@ -345,6 +345,7 @@ func (g *SageMakerGenerator) loadAlgorithms(svc *sagemakerSDKReader) error {
 		return err
 	}
 	for _, algorithm := range algorithms {
+		g.countUnready(sageMakerAlgorithmImportable(algorithm.AlgorithmStatus), sageMakerAlgorithmResourceType, StringValue(algorithm.AlgorithmName), awsStateReason(string(algorithm.AlgorithmStatus)))
 		if resource, ok := newSageMakerAlgorithmResource(algorithm); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -405,6 +406,7 @@ func (g *SageMakerGenerator) loadEndpoints(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, endpoint := range page.Endpoints {
+			g.countUnready(sageMakerEndpointImportable(endpoint.EndpointStatus), sageMakerEndpointResourceType, StringValue(endpoint.EndpointName), awsStateReason(string(endpoint.EndpointStatus)))
 			if resource, ok := newSageMakerEndpointResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -421,6 +423,7 @@ func (g *SageMakerGenerator) loadDomains(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, domain := range page.Domains {
+			g.countUnready(sageMakerDomainImportable(domain.Status), sageMakerDomainResourceType, StringValue(domain.DomainId), awsStateReason(string(domain.Status)))
 			if resource, ok := newSageMakerDomainResource(domain); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -439,7 +442,8 @@ func (g *SageMakerGenerator) loadUserProfiles(svc *sagemakerSDKReader) error {
 		for _, userProfile := range page.UserProfiles {
 			domainID := StringValue(userProfile.DomainId)
 			userProfileName := StringValue(userProfile.UserProfileName)
-			if domainID == "" || userProfileName == "" || !sageMakerUserProfileImportable(userProfile.Status) {
+			if domainID == "" || userProfileName == "" ||
+				g.countUnreadySageMaker(sageMakerUserProfileImportable(userProfile.Status), sageMakerUserProfileResourceType, string(userProfile.Status)) {
 				continue
 			}
 			userProfileOutput, err := getSageMakerUserProfile(svc, domainID, userProfileName)
@@ -449,12 +453,25 @@ func (g *SageMakerGenerator) loadUserProfiles(svc *sagemakerSDKReader) error {
 				}
 				return err
 			}
+			if userProfileOutput != nil {
+				g.countUnready(sageMakerUserProfileImportable(userProfileOutput.Status), sageMakerUserProfileResourceType, sageMakerUserProfileImportID(StringValue(userProfileOutput.UserProfileArn)), awsStateReason(string(userProfileOutput.Status)))
+			}
 			if resource, ok := newSageMakerUserProfileResource(userProfileOutput); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
 	}
 	return nil
+}
+
+// Some lists name no ARN, which is the import ID of their objects. Only an ID
+// filter needs a read to find out if it names an object that is not ready.
+func (g *SageMakerGenerator) countUnreadySageMaker(ready bool, resourceType, status string) bool {
+	if ready || g.RequestedByID(resourceType) {
+		return false
+	}
+	g.CountObjects(awsStateReason(status), resourceType, 1)
+	return true
 }
 
 func getSageMakerUserProfile(svc *sagemakerSDKReader, domainID, userProfileName string) (*sagemaker.DescribeUserProfileOutput, error) {
@@ -472,7 +489,8 @@ func (g *SageMakerGenerator) loadSpaces(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, space := range page.Spaces {
-			if StringValue(space.DomainId) == "" || StringValue(space.SpaceName) == "" || !sageMakerSpaceImportable(space.Status) {
+			if StringValue(space.DomainId) == "" || StringValue(space.SpaceName) == "" ||
+				g.countUnreadySageMaker(sageMakerSpaceImportable(space.Status), sageMakerSpaceResourceType, string(space.Status)) {
 				continue
 			}
 			spaceOutput, err := getSageMakerSpace(svc, StringValue(space.DomainId), StringValue(space.SpaceName))
@@ -481,6 +499,9 @@ func (g *SageMakerGenerator) loadSpaces(svc *sagemakerSDKReader) error {
 					continue
 				}
 				return err
+			}
+			if spaceOutput != nil {
+				g.countUnready(sageMakerSpaceImportable(spaceOutput.Status), sageMakerSpaceResourceType, StringValue(spaceOutput.SpaceArn), awsStateReason(string(spaceOutput.Status)))
 			}
 			if resource, ok := newSageMakerSpaceResource(spaceOutput); ok {
 				g.Resources = append(g.Resources, resource)
@@ -509,7 +530,7 @@ func (g *SageMakerGenerator) loadApps(svc *sagemakerSDKReader) error {
 				StringValue(app.DomainId) == "" ||
 				app.AppType == "" ||
 				(StringValue(app.SpaceName) == "" && StringValue(app.UserProfileName) == "") ||
-				!sageMakerAppImportable(app.Status) {
+				g.countUnreadySageMaker(sageMakerAppImportable(app.Status), sageMakerAppResourceType, string(app.Status)) {
 				continue
 			}
 			appOutput, err := getSageMakerApp(svc, app)
@@ -518,6 +539,9 @@ func (g *SageMakerGenerator) loadApps(svc *sagemakerSDKReader) error {
 					continue
 				}
 				return err
+			}
+			if appOutput != nil {
+				g.countUnready(sageMakerAppImportable(appOutput.Status), sageMakerAppResourceType, StringValue(appOutput.AppArn), awsStateReason(string(appOutput.Status)))
 			}
 			if resource, ok := newSageMakerAppResource(appOutput); ok {
 				g.Resources = append(g.Resources, resource)
@@ -574,10 +598,9 @@ func listSageMakerImages(svc sagemaker.ListImagesAPIClient) ([]sagemakertypes.Im
 
 func (g *SageMakerGenerator) loadImages(images []sagemakertypes.Image) {
 	for _, image := range images {
+		g.countUnready(sageMakerImageImportable(image.ImageStatus), sageMakerImageResourceType, StringValue(image.ImageName), awsStateReason(string(image.ImageStatus)))
 		if resource, ok := newSageMakerImageResource(image); ok {
 			g.Resources = append(g.Resources, resource)
-		} else {
-			g.countState("sagemaker_image", StringValue(image.ImageName), string(image.ImageStatus))
 		}
 	}
 }
@@ -595,6 +618,7 @@ func (g *SageMakerGenerator) loadImageVersions(svc *sagemakerSDKReader, images [
 				return err
 			}
 			for _, version := range page.ImageVersions {
+				g.countUnready(sageMakerImageVersionImportable(version.ImageVersionStatus), sageMakerImageVersionResourceType, sageMakerImageVersionImportID(imageName, sageMakerInt32Value(version.Version)), awsStateReason(string(version.ImageVersionStatus)))
 				if resource, ok := newSageMakerImageVersionResource(imageName, version); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -642,6 +666,7 @@ func (g *SageMakerGenerator) loadNotebookInstances(svc *sagemakerSDKReader) erro
 		return err
 	}
 	for _, notebook := range notebooks {
+		g.countUnready(sageMakerNotebookInstanceImportable(notebook.NotebookInstanceStatus), sageMakerNotebookInstanceResourceType, StringValue(notebook.NotebookInstanceName), awsStateReason(string(notebook.NotebookInstanceStatus)))
 		if resource, ok := newSageMakerNotebookInstanceResource(notebook); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -696,6 +721,7 @@ func (g *SageMakerGenerator) loadFeatureGroups(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, group := range page.FeatureGroupSummaries {
+			g.countUnready(sageMakerFeatureGroupImportable(group.FeatureGroupStatus), sageMakerFeatureGroupResourceType, StringValue(group.FeatureGroupName), awsStateReason(string(group.FeatureGroupStatus)))
 			if resource, ok := newSageMakerFeatureGroupResource(group); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -719,10 +745,9 @@ func listSageMakerModelPackageGroups(svc sagemaker.ListModelPackageGroupsAPIClie
 
 func (g *SageMakerGenerator) loadModelPackageGroups(groups []sagemakertypes.ModelPackageGroupSummary) {
 	for _, group := range groups {
+		g.countUnready(sageMakerModelPackageGroupImportable(group.ModelPackageGroupStatus), sageMakerModelPackageGroupResourceType, StringValue(group.ModelPackageGroupName), awsStateReason(string(group.ModelPackageGroupStatus)))
 		if resource, ok := newSageMakerModelPackageGroupResource(group); ok {
 			g.Resources = append(g.Resources, resource)
-		} else {
-			g.countState("sagemaker_model_package_group", StringValue(group.ModelPackageGroupName), string(group.ModelPackageGroupStatus))
 		}
 	}
 }
@@ -770,6 +795,9 @@ func (g *SageMakerGenerator) loadPipelines(svc *sagemakerSDKReader) error {
 				}
 				return err
 			}
+			if pipelineOutput != nil {
+				g.countUnready(sageMakerPipelineImportable(pipelineOutput.PipelineStatus), sageMakerPipelineResourceType, pipelineName, awsStateReason(string(pipelineOutput.PipelineStatus)))
+			}
 			if resource, ok := newSageMakerPipelineResource(pipelineOutput); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -786,6 +814,7 @@ func (g *SageMakerGenerator) loadProjects(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, project := range page.ProjectSummaryList {
+			g.countUnready(sageMakerProjectImportable(project.ProjectStatus), sageMakerProjectResourceType, StringValue(project.ProjectName), awsStateReason(string(project.ProjectStatus)))
 			if resource, ok := newSageMakerProjectResource(project); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -829,6 +858,7 @@ func (g *SageMakerGenerator) loadMonitoringSchedules(svc *sagemakerSDKReader) er
 			return err
 		}
 		for _, schedule := range page.MonitoringScheduleSummaries {
+			g.countUnready(sageMakerMonitoringScheduleImportable(schedule.MonitoringScheduleStatus), sageMakerMonitoringScheduleResourceType, StringValue(schedule.MonitoringScheduleName), awsStateReason(string(schedule.MonitoringScheduleStatus)))
 			if resource, ok := newSageMakerMonitoringScheduleResource(schedule); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -869,6 +899,7 @@ func (g *SageMakerGenerator) loadMLflowApps(svc *sagemakerSDKReader) error {
 		return err
 	}
 	for _, app := range apps {
+		g.countUnready(sageMakerMLflowAppImportable(app.Status), sageMakerMLflowAppResourceType, StringValue(app.Arn), awsStateReason(string(app.Status)))
 		if resource, ok := newSageMakerMLflowAppResource(app); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -895,6 +926,7 @@ func (g *SageMakerGenerator) loadMLflowTrackingServers(svc *sagemakerSDKReader) 
 		return err
 	}
 	for _, server := range servers {
+		g.countUnready(sageMakerMLflowTrackingServerImportable(server.TrackingServerStatus), sageMakerMLflowTrackingServerResourceType, StringValue(server.TrackingServerName), awsStateReason(string(server.TrackingServerStatus)))
 		if resource, ok := newSageMakerMLflowTrackingServerResource(server); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -923,6 +955,7 @@ func (g *SageMakerGenerator) loadWorkforces(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, workforce := range page.Workforces {
+			g.countUnready(workforce.OidcConfig != nil || sageMakerWorkforceImportable(workforce.Status), sageMakerWorkforceResourceType, StringValue(workforce.WorkforceName), awsStateReason(string(workforce.Status)))
 			if resource, ok := newSageMakerWorkforceResource(workforce); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -955,6 +988,7 @@ func (g *SageMakerGenerator) loadFlowDefinitions(svc *sagemakerSDKReader) error 
 			return err
 		}
 		for _, definition := range page.FlowDefinitionSummaries {
+			g.countUnready(sageMakerFlowDefinitionImportable(definition.FlowDefinitionStatus), sageMakerFlowDefinitionResourceType, StringValue(definition.FlowDefinitionName), awsStateReason(string(definition.FlowDefinitionStatus)))
 			if resource, ok := newSageMakerFlowDefinitionResource(definition); ok {
 				g.Resources = append(g.Resources, resource)
 			}

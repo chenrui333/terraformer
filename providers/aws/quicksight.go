@@ -201,6 +201,7 @@ func listQuickSightNamespaces(svc quicksight.ListNamespacesAPIClient, accountID 
 
 func (g *QuickSightGenerator) loadNamespaces(accountID string, namespaces []quicksighttypes.NamespaceInfoV2) {
 	for _, namespace := range namespaces {
+		g.countUnready(quickSightNamespaceImportable(namespace.CreationStatus), quickSightNamespaceResourceType, quickSightNamespaceImportID(accountID, StringValue(namespace.Name)), awsStateReason(string(namespace.CreationStatus)))
 		if resource, ok := newQuickSightNamespaceResource(accountID, namespace); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -349,6 +350,7 @@ func (g *QuickSightGenerator) loadVPCConnections(svc *quicksightSDKReader, accou
 		return err
 	}
 	for _, connection := range connections {
+		g.countUnready(quickSightVPCConnectionImportable(connection.Status), quickSightVPCConnectionResourceType, quickSightVPCConnectionImportID(accountID, StringValue(connection.VPCConnectionId)), awsStateReason(string(connection.Status)))
 		if resource, ok := newQuickSightVPCConnectionResource(accountID, connection); ok {
 			g.Resources = append(g.Resources, resource)
 		}

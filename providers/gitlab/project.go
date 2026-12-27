@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 )
 
@@ -25,22 +26,35 @@ func (g *ProjectGenerator) InitResources() error {
 	}
 
 	group := g.Args["group"].(string)
-	resources, err := createProjects(ctx, client, group)
+	resources, err := createProjects(ctx, client, group, g.Args["subgroups"] == subgroupsInclude)
 	if err != nil {
 		return err
 	}
 	g.Resources = append(g.Resources, resources...)
 
+	if g.Args["subgroups"] == subgroupsInclude {
+		return nil // the list of projects contains those of subgroups
+	}
+	subgroups, err := g.selectSubgroups(ctx, client, group, "gitlab_project")
+	if err != nil {
+		return err
+	}
+	for range subgroups {
+		g.CountUnread(importreport.ReasonOperatorInput, "gitlab_project")
+	}
 	return nil
 }
 
-func createProjects(ctx context.Context, client *gitlab.Client, group string) ([]terraformutils.Resource, error) {
+func createProjects(ctx context.Context, client *gitlab.Client, group string, subgroups bool) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	opt := &gitlab.ListGroupProjectsOptions{
 		WithShared: new(false),
 		ListOptions: gitlab.ListOptions{
 			PerPage: 100,
 		},
+	}
+	if subgroups {
+		opt.IncludeSubGroups = &subgroups
 	}
 
 	for {

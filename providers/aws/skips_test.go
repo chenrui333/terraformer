@@ -12,20 +12,15 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
-func TestStateReasons(t *testing.T) {
-	for state, want := range map[string]importreport.Reason{
-		"creating": importreport.ReasonNotReady, "": importreport.ReasonNotReady, "DELETE_FAILED": importreport.ReasonNotReady,
-		"deleting": importreport.ReasonDeleted, "PENDING_DELETION": importreport.ReasonDeleted, "delete-complete": importreport.ReasonDeleted,
-	} {
-		s, skips := &AWSService{}, &importreport.Skips{}
-		s.ProviderName = "aws"
-		s.CollectSkips(skips)
-		s.countState("sample_thing", "a", state)
-		s.countState("aws_sample_thing", "", state)
-		if got := skips.All(); !slices.Equal(got, []importreport.Skip{{Reason: want, Type: "aws_sample_thing", Objects: 1}}) {
-			t.Errorf("%q: counted %v, want %s", state, got, want)
-		}
-	}
+// Reports name full Terraform types, whatever name the caller uses.
+func TestUnreadyObjectsHaveFullTypes(t *testing.T) {
+	s, skips := &AWSService{}, &importreport.Skips{}
+	s.CollectSkips(skips)
+	s.countUnready(false, "sample_thing", "a", importreport.ReasonDeleted)
+	s.countUnready(false, "aws_sample_thing", "b", importreport.ReasonDeleted)
+	s.countUnready(false, "aws_sample_thing", "", importreport.ReasonDeleted)
+	s.countUnready(true, "aws_sample_thing", "c", importreport.ReasonDeleted)
+	checkSkips(t, skips, importreport.Skip{Reason: importreport.ReasonDeleted, Type: "aws_sample_thing", Objects: 2})
 }
 
 // A participant of a shared VPC sees what only the owner can manage.

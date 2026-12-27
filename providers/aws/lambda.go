@@ -568,6 +568,7 @@ func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader,
 			}
 			for _, config := range page.ProvisionedConcurrencyConfigs {
 				qualifier, ok := function.qualifier(StringValue(config.FunctionArn))
+				g.countUnready(!ok || qualifier == "" || config.Status == lambdatypes.ProvisionedConcurrencyStatusEnumReady, "aws_lambda_provisioned_concurrency_config", lambdaProvisionedConcurrencyConfigImportID(function.name, qualifier), awsStateReason(string(config.Status)))
 				if !ok || qualifier == "" || config.Status != lambdatypes.ProvisionedConcurrencyStatusEnumReady ||
 					aws.ToInt32(config.AllocatedProvisionedConcurrentExecutions) <= 0 {
 					continue
@@ -650,6 +651,7 @@ func (g *LambdaGenerator) addEventSourceMappings(svc *lambdaSDKReader) error {
 			eventSourceARN := StringValue(mapping.EventSourceArn)
 			functionARN := StringValue(mapping.FunctionArn)
 			state := StringValue(mapping.State)
+			g.countUnready(functionARN == "" || state == "Enabled" || state == "Disabled", "aws_lambda_event_source_mapping", mappingUUID, awsStateReason(state))
 			if mappingUUID == "" || functionARN == "" || (state != "Enabled" && state != "Disabled") ||
 				(eventSourceARN == "") == (mapping.SelfManagedEventSource == nil) {
 				continue
