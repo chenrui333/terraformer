@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestBackupVaultLockConfigured(t *testing.T) {
@@ -376,6 +378,8 @@ func TestBackupSkipsManagedPlans(t *testing.T) {
 		t.Fatalf("unexpected read %s", r.URL.Path)
 		return nil, nil
 	})}
+	skips := &importreport.Skips{}
+	g.CollectSkips(skips)
 	cfg, err := g.generateConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -385,6 +389,9 @@ func TestBackupSkipsManagedPlans(t *testing.T) {
 	}
 	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != own {
 		t.Fatalf("resources = %+v", g.Resources)
+	}
+	if got, want := skips.All(), []importreport.Skip{{Reason: importreport.ReasonProviderManaged, Type: "aws_backup_plan", Objects: 2}}; !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
 	}
 	for _, id := range []string{automatic, policy} {
 		if !strings.Contains(output.String(), id) {

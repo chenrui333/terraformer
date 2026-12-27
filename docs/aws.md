@@ -999,7 +999,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_security_group_rule` (if a rule cannot be inlined)
     * `aws_vpc_security_group_egress_rule` (only with `SPLIT_SG_RULES=standalone`)
     * `aws_vpc_security_group_ingress_rule` (only with `SPLIT_SG_RULES=standalone`)
-    * By default, groups list their rules inline. Set `SPLIT_SG_RULES=standalone` to write one resource per rule ID instead and leave `ingress` and `egress` out of every group. This also needs `ec2:DescribeSecurityGroupRules`. Any other value writes `aws_security_group_rule` resources. Never mix the forms on one group: Terraform removes the rules that an inline list does not contain.
+    * By default, groups list their rules inline. Set `SPLIT_SG_RULES=standalone` to write one resource per rule ID instead and leave `ingress` and `egress` out of every group. This also needs `ec2:DescribeSecurityGroupRules`. Rules of default groups and of groups that other accounts own are skipped and counted in the import report. Any other value writes `aws_security_group_rule` resources. Never mix the forms on one group: Terraform removes the rules that an inline list does not contain.
     * Discovery skips the VPC default group and groups not owned by the caller's account. References to those groups remain external IDs.
 *   `sns`
     * `aws_sns_topic`

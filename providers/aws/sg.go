@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	simplegraph "gonum.org/v1/gonum/graph/simple"
 	"gonum.org/v1/gonum/graph/topo"
 )
@@ -102,8 +103,9 @@ func groupRuleMode() string {
 }
 
 // addStandaloneRules writes one resource for each rule ID of the given groups,
-// all of which createResources left without inline rules.
-func (g *SecurityGenerator) addStandaloneRules(svc *ec2SDKReader, groups []types.SecurityGroup) error {
+// all of which createResources left without inline rules. It reports the rules
+// of the groups that discovery left out.
+func (g *SecurityGenerator) addStandaloneRules(svc *ec2SDKReader, groups []types.SecurityGroup, left map[string]importreport.Reason) error {
 	managed := make(map[string]bool, len(groups))
 	for _, group := range groups {
 		managed[StringValue(group.GroupId)] = group.VpcId != nil
@@ -121,7 +123,18 @@ func (g *SecurityGenerator) addStandaloneRules(svc *ec2SDKReader, groups []types
 		for i := range page.SecurityGroupRules {
 			rule := &page.SecurityGroupRules[i]
 			id := StringValue(rule.SecurityGroupRuleId)
+			kind := "aws_vpc_security_group_ingress_rule"
+			if aws.ToBool(rule.IsEgress) {
+				kind = "aws_vpc_security_group_egress_rule"
+			}
 			if !managed[StringValue(rule.GroupId)] {
+				reason, detail := left[StringValue(rule.GroupId)], "discovery left out its security group"
+				if reason == "" {
+					reason, detail = importreport.ReasonIncompleteDiscovery, "the list of security groups did not include its group"
+				}
+				if err := g.skipResource(reason, kind, id, detail); err != nil {
+					return err
+				}
 				continue
 			}
 			if id == "" || rule.IsEgress == nil {
@@ -132,10 +145,6 @@ func (g *SecurityGenerator) addStandaloneRules(svc *ec2SDKReader, groups []types
 			// every type. Rules for all protocols must not have ports.
 			if strings.HasPrefix(StringValue(rule.IpProtocol), "icmp") {
 				attributes["from_port"], attributes["to_port"] = fmt.Sprint(aws.ToInt32(rule.FromPort)), fmt.Sprint(aws.ToInt32(rule.ToPort))
-			}
-			kind := "aws_vpc_security_group_ingress_rule"
-			if *rule.IsEgress {
-				kind = "aws_vpc_security_group_egress_rule"
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(id, id, kind, "aws", attributes, SgAllowEmptyValues, map[string]interface{}{}))
 		}
@@ -362,6 +371,7 @@ func (g *SecurityGenerator) InitResources() error {
 	seen := awsPageTokens{}
 	p := ec2.NewDescribeSecurityGroupsPaginator(svc, &ec2.DescribeSecurityGroupsInput{})
 	var resourcesToFilter []types.SecurityGroup
+	left := make(map[string]importreport.Reason)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -373,7 +383,13 @@ func (g *SecurityGenerator) InitResources() error {
 		// Filter before cycle detection: references to shared or default groups
 		// must not force a managed group to split its inline rules.
 		for _, group := range page.SecurityGroups {
-			if StringValue(group.GroupName) == "default" || StringValue(group.OwnerId) != accountID {
+			if StringValue(group.OwnerId) != accountID {
+				left[StringValue(group.GroupId)] = importreport.ReasonOwnership
+				continue
+			}
+			// Only AWS can give a group this name.
+			if StringValue(group.GroupName) == "default" {
+				left[StringValue(group.GroupId)] = importreport.ReasonProviderManaged
 				continue
 			}
 			resourcesToFilter = append(resourcesToFilter, group)
@@ -384,7 +400,7 @@ func (g *SecurityGenerator) InitResources() error {
 	})
 	g.Resources = g.createResources(resourcesToFilter)
 	if groupRuleMode() == groupRulesStandalone && len(resourcesToFilter) != 0 {
-		return g.addStandaloneRules(svc, resourcesToFilter)
+		return g.addStandaloneRules(svc, resourcesToFilter, left)
 	}
 	return nil
 }
