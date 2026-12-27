@@ -57,10 +57,27 @@ if old.exists() and len(json.loads(old.read_text())['resources']) > len(names):
     # Like Terraformer, refuse to replace a larger inventory.
     report.write_text('{"events": [{"status": "failed"}]}')
     sys.exit(1)
+strict, code = '--strict' in sys.argv, 0
+if strict:
+    accept = next((a.removeprefix('--strict-accept=').split(',') for a in sys.argv if a.startswith('--strict-accept=')), [])
+    codes = ['credential'] if mode.startswith('skips') else ['permission'] if mode == 'denied-list' else []
+    missing = any(a.startswith('--filter=') for a in sys.argv) and mode != 'missing-ignored'
+    rows = [{'code': c, 'type': 'fake', 'expected': False, 'accepted': c in accept and mode != 'skips-stubborn', 'objects': 1, 'unread_lists': 0}
+            for c in codes + ['not-found'] * missing]
+    code = 8 if any(not r['accepted'] for r in rows) else 0
+    published = code == 0 or mode == 'skips-published'
+    imported = len(names) if published else 0
+    report.write_text(json.dumps({'published': code == 0, 'not_found': int(missing), 'scopes': [
+        {'reasons': [], 'counts': {'imported': imported}, 'services': [{'reasons': rows}]}]}))
+    if mode == 'skips-exit0':
+        code = 0
+    if not published:
+        sys.exit(code)
 out.mkdir(parents=True, exist_ok=True)
 state = {'resources': [{'mode': 'managed', 'type': 'fake', 'instances': [{'attributes': {'id': n}}]} for n in names]}
 (out / 'terraform.tfstate').write_text(json.dumps(state))
-(out / 'main.tf').write_text('' if mode == 'lossy' else 'route = "kept"\n')
+(out / 'main.tf').write_text('' if mode == 'lossy' else 'route = "kept"\n' + '# strict\n' * (strict and mode == 'strict-differs'))
+sys.exit(code)
 '''
 
 
@@ -112,6 +129,18 @@ class HarnessTest(unittest.TestCase):
 
     def test_complete_import_passes(self):
         self.qualify()
+
+    def test_strict_imports(self):
+        self.qualify('skips', outcome={('credential', 'fake'): 1}, missing_filter='fake=absent')
+        self.rejects('exit 0 with .*credential', 'skips-exit0')
+        self.rejects('a refused import published files', 'skips-published')
+        self.rejects('did not accept|exit', 'skips-stubborn')
+        self.rejects('blocked by .*permission', 'denied-list')
+        self.qualify('denied-list', strict_exempt={'permission': 'synthetic optional feature'})
+        self.rejects('strict_exempt is stale', strict_exempt={'permission': 'synthetic optional feature'})
+        self.rejects('strict output differs', 'strict-differs')
+        self.rejects('wrong outcome', 'skips', outcome={})
+        self.rejects('a missing ID was not reported', 'missing-ignored', missing_filter='fake=absent')
 
     def test_lost_configuration(self):
         self.rejects('lost route', 'lossy')

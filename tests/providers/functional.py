@@ -180,6 +180,69 @@ def individual_denials(case):
     return [operation for operation in single if operation is not True and operation not in exempt]
 
 
+ACCEPTABLE = {'credential', 'not-ready', 'operator-input', 'unsupported'}
+
+
+def check_strict(case, root, run, check, args, observed, server):
+    """--strict publishes the default output or nothing, and says why."""
+    want = published(root / 'generated')
+    exempt = documented(case, 'strict_exempt')
+
+    def attempt(name, *extra):
+        fresh, report = root / name, root / f'{name}.json'
+        server.requests.clear()  # some fixtures refuse to serve a page twice
+        code = run(root, *args, *extra, '--strict', '--report-format=outcome', f'--report={report}',
+                   f'--path-output={fresh}', allow=(0, 8))
+        check(report.read_bytes(), 'outcome')
+        outcome = json.loads(report.read_text())
+        rows = [row for scope in outcome['scopes'] for part in [scope, *scope['services']] for row in part['reasons']]
+        blocking = {row['code'] for row in rows if not row['expected'] and not row['accepted']}
+        output = published(fresh) if fresh.exists() else {}
+        if (code == 0) != (not blocking) or outcome['published'] != (code == 0):
+            raise RuntimeError(f'{name}: exit {code} with {sorted(blocking)}')
+        if code == 8 and fresh.exists() and files_under(fresh):
+            raise RuntimeError(f'{name}: a refused import published files')
+        if code == 0 and not extra_filters(extra) and output != want:
+            changed = sorted(p for p in output.keys() | want.keys() if output.get(p) != want.get(p))
+            raise RuntimeError(f'{name}: strict output differs: {changed}')
+        text = json.dumps(outcome)
+        if shown := [i for values in observed.values() for i in values if len(str(i)) > 8 and str(i) in text]:
+            raise RuntimeError(f'{name}: the outcome names {shown[:3]}')
+        return outcome, rows, blocking
+
+    outcome, rows, blocking = attempt('strict')
+    imported = sum(scope['counts']['imported'] for scope in outcome['scopes'])
+    if not blocking and imported != sum(map(len, observed.values())):
+        raise RuntimeError(f'the outcome counts {imported} imported resources')
+    if unknown := blocking - ACCEPTABLE - set(exempt):
+        raise RuntimeError(f'strict import is blocked by {sorted(unknown)}: '
+                           + json.dumps([row for row in rows if row['code'] in unknown]))
+    if unused := set(exempt) - blocking:
+        raise RuntimeError(f'strict_exempt is stale: {sorted(unused)}')
+    if blocking and not exempt:
+        _, _, left = attempt('accepted', '--strict-accept=' + ','.join(sorted(blocking)))
+        if left:
+            raise RuntimeError(f'did not accept {sorted(left)}')
+    if 'outcome' in case:
+        got = {(row['code'], row.get('type', '')): row['objects'] + row['unread_lists'] for row in rows}
+        if got != case['outcome']:
+            raise RuntimeError(f'wrong outcome: {got}')
+    if 'missing_filter' in case:
+        outcome, rows, blocking = attempt('missing', '--filter=' + case['missing_filter'])
+        if outcome['not_found'] != 1 or 'not-found' not in blocking:
+            raise RuntimeError(f'a missing ID was not reported: {rows}')
+    print('STRICT', json.dumps(sorted({(row['code'], row.get('type', '')) for row in rows})), flush=True)
+
+
+def extra_filters(extra):
+    return any(arg.startswith('--filter') for arg in extra)
+
+
+def published(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob('*'))
+            if p.is_file() and p.suffix in ('.tf', '.tfstate') and '.terraform' not in p.parts}
+
+
 def qualify(key, case, root, server):
     probes = documented(case, 'optional_probes')
     single_denials = individual_denials(case)
@@ -200,15 +263,15 @@ def qualify(key, case, root, server):
         if any(secret in data for secret in protected):
             raise RuntimeError(f'credential or remote response leaked into {stage}')
 
-    def run(directory, *args, expect_failure=False):
+    def run(directory, *args, expect_failure=False, allow=()):
         proc = subprocess.run(args, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=120)
         check(proc.stdout, args[0])
         # A crash or signal is also nonzero, but it is not a handled denial.
-        if proc.returncode != int(expect_failure):
+        if proc.returncode != int(expect_failure) and proc.returncode not in allow:
             print(proc.stdout.decode(errors='replace')[-2800:])
             raise RuntimeError(f'{args[0]} {args[1]} exited {proc.returncode}')
-        return proc.stdout
+        return proc.returncode if allow else proc.stdout
 
     def require(paths):
         missing = set(paths).difference(server.requests)
@@ -283,6 +346,9 @@ def qualify(key, case, root, server):
     if after != before:
         changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
         raise RuntimeError(f'rediscovery changed output: {changed}')
+    check_strict(case, root, run, check, args, observed, server)
+    if files_under(generated) != before:
+        raise RuntimeError('strict imports changed the default output')
     if 'other_account' in case:
         original = case['route']
         case['route'] = case['other_account']()

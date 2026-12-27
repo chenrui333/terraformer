@@ -198,6 +198,14 @@ Use `ReasonUnavailable` only if the service itself says that it does not offer
 the feature. If the answer could also be a missing permission, use
 `ReasonPermission`. Pass the full Terraform type, never a name or an ID.
 
+Some codes let a strict import pass, for example `ReasonProviderManaged`. Use them
+only for what the service says about the object. A name or a default flag that a
+user could also have chosen is a guess, and needs another code.
+
+A hook that drops a refreshed resource must count it. Terraformer compares the
+resources before and after the hooks and reports the rest as `unexplained`. If a
+filter on one type also excludes another type, call `CountFiltered`.
+
 ## Unsupported resources metadata
 
 Use provider-local `unsupported_resources.json` files when investigation finds
@@ -466,6 +474,11 @@ must leave the previous generation unchanged. Next it loses each one alone,
 with a fresh output path so that the guard against smaller inventories cannot
 hide an ignored error. Every import must exit with the ordinary error status,
 record the failure in its report and publish nothing. A crash does not count.
+
+Each case also runs with `--strict` and the outcome report. The import must
+either publish the same files as without it, or exit 8, publish nothing and give
+a reason. It then runs again and accepts these reasons.
+
 List every operation Terraformer uses to find resources, not only
 the first. A request the fixture does not model fails the case at any stage,
 even if the client ignores the response. Cases can add:
@@ -479,6 +492,10 @@ even if the client ignores the response. Cases can add:
   is deliberately tolerated.
 - `denied`: a function that builds the denial for services with their own error
   format.
+- `strict_exempt`: `{reason code: reason}` for a code that blocks `--strict` and
+  that `--strict-accept` does not take.
+- `outcome`: `{(reason code, type): number}` with every skip of the case.
+- `missing_filter`: an ID filter that matches nothing. The outcome must report it.
 - `optional_probes`: `{"METHOD host operation": reason}` for a request that is
   expected to have no answer.
 

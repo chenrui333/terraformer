@@ -22,8 +22,10 @@ def case(key):
                                        'schedule': {'monthlyOccurrences': [{'day': 'Monday'}]}}})
     children = {'integrationRuntimes': [], 'linkedservices': [], 'pipelines': [pipeline], 'triggers': [trigger], 'datasets': [],
                 'dataflows': []}
-    return arm_case(['--resources=data_factory', '--filter=Type=data_factory;Name=id;Value=unselected'],
-                    {BASE + factories: (version, [managed(factory)], [factory]), **GROUP_LIST,
-                     **{f'{factory_id}/{kind}': (version, items) for kind, items in children.items()}},
-                    version, [pipeline, trigger],
-                    {'azurerm_data_factory_pipeline': [pipeline['id']], 'azurerm_data_factory_trigger_schedule': [trigger['id']]})
+    fixture = arm_case(['--resources=data_factory', '--filter=Type=data_factory;Name=id;Value=unselected'],
+                       {BASE + factories: (version, [managed(factory)], [factory]), **GROUP_LIST,
+                        **{f'{factory_id}/{kind}': (version, items) for kind, items in children.items()}},
+                       version, [pipeline, trigger],
+                       {'azurerm_data_factory_pipeline': [pipeline['id']], 'azurerm_data_factory_trigger_schedule': [trigger['id']]})
+    fixture['strict_exempt'] = {'not-found': 'the filter leaves the factory out with an ID that does not exist'}
+    return fixture
