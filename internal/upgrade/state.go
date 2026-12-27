@@ -100,7 +100,7 @@ func readState(ctx context.Context, src io.Reader, visit func(*object, []string)
 			if in.Status != "" && !o.tainted {
 				return errState
 			}
-			if err := o.describe(jsontext.Value(in.Attributes), in.Flat); err != nil {
+			if err := o.describe(in.Attributes, in.Flat); err != nil {
 				return err
 			}
 			visit(&o, in.Dependencies)

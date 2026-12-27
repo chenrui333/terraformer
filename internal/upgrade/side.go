@@ -70,8 +70,6 @@ func newSide(name string) *side {
 		providers: make(map[[2]string]bool), gaps: make(map[string]int), names: make(map[string]string)}
 }
 
-func (s *side) supplied() bool { return s.files+s.states+len(s.gaps) != 0 }
-
 // intern keeps one copy of the few type and argument names.
 func (s *side) intern(name string) string {
 	if known, ok := s.names[name]; ok {
@@ -99,7 +97,7 @@ func (s *side) addFolder(ctx context.Context, path string) error {
 		}
 		if err != nil {
 			s.gaps["unreadable-folder"]++
-			return nil
+			return nil //nolint:nilerr // the report has the gap
 		}
 		name := entry.Name()
 		if entry.IsDir() {
@@ -132,10 +130,10 @@ func (s *side) addFolder(ctx context.Context, path string) error {
 			folders[dir] = at
 			s.roots = append(s.roots, root{name: filepath.ToSlash(relative)})
 		}
-		switch {
-		case name == manifestName:
+		switch name {
+		case manifestName:
 			s.addManifest(path, at)
-		case name == stateName:
+		case stateName:
 			return s.addState(ctx, path, at)
 		default:
 			s.addConfig(path, at)

@@ -306,7 +306,7 @@ func (r *review) folders(matched []int32) []int32 {
 		pairs[i] = -1
 		best := 0
 		for j := range r.new.roots {
-			p := pair{int32(i), int32(j)} //nolint:gosec // bounded by the number of folders
+			p := pair{int32(i), int32(j)}
 			n := 2 * votes[p]
 			if !r.old.roots[i].file && !r.new.roots[j].file && r.old.roots[i].name == r.new.roots[j].name {
 				n++ // the same name decides a draw, or an empty folder
@@ -336,7 +336,7 @@ func (r *review) compare(news objectIndex) {
 			}
 			o, n := &r.old.objects[i], &r.new.objects[j]
 			if _, taken := owner[j]; !taken && (!exact || o.typ == n.typ && o.address == n.address) {
-				owner[j] = int32(i) //nolint:gosec // bounded by memory
+				owner[j] = int32(i)
 			}
 		}
 	}
@@ -360,7 +360,7 @@ func (r *review) compare(news objectIndex) {
 		case j < 0 && (!collision || o.credential || o.foreign):
 			r.compareAlone(o, j, pair)
 		case j < 0:
-		case owner[j] == int32(i): //nolint:gosec // bounded by memory
+		case owner[j] == int32(i):
 			r.comparePair(o, &r.new.objects[j], pair)
 		case o.foreign:
 			r.single(o, &r.new.objects[j], group{code: "wrong-service", effect: Destroy})
@@ -498,7 +498,7 @@ func (r *review) matchTypes(matched []int32) {
 		if _, repeated := set[raw]; repeated {
 			i = several
 		}
-		set[raw] = int32(i) //nolint:gosec // bounded by memory
+		set[raw] = int32(i)
 	}
 	for j := range r.new.objects {
 		if n := &r.new.objects[j]; !taken[j] && n.opaque && !n.deposed && !oldTypes[n.typ] {
@@ -527,7 +527,7 @@ func (r *review) compareArguments(o *object, before, after *resourceBlock, addre
 		g.argument = publicArgument(g.argument)
 		r.find(g, o.address, address, r.old.roots[o.root].name, 0)
 	}
-	has := func(list []string, name string) bool { return slices.Contains(list, name) }
+	has := slices.Contains[[]string]
 	covered := func(name string) bool {
 		return after.ignoreAll || has(after.args, name) || has(after.open, name) || has(after.ignored, name)
 	}

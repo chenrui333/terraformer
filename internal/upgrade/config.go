@@ -54,22 +54,23 @@ func readConfig(src io.Reader, visit func(*fragment)) error {
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		if err != nil && !errors.Is(err, io.EOF) {
+		last := errors.Is(err, io.EOF)
+		if err != nil && !last {
 			return errConfig
 		}
-		last := err != nil
 		// Such a line can also be inside of a heredoc or a comment. Then the
 		// part has no meaning yet, and grows.
 		if !last && (len(part) < next || !bytes.Equal(bytes.TrimRight(line, "\r\n"), []byte("}")) || !startsLine(part, len(line))) {
 			continue
 		}
 		var f fragment
-		if f.parse(part) == nil {
+		switch {
+		case f.parse(part) == nil:
 			visit(&f)
 			part, next = part[:0], 0
-		} else if last {
+		case last:
 			return errConfig
-		} else {
+		default:
 			next = 2 * len(part)
 		}
 		if last {

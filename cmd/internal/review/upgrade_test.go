@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -227,20 +228,20 @@ func TestUpgradeOrganizations(t *testing.T) {
 // Terraformer 0.21.0 and earlier wrote every cluster as DocumentDB and Neptune.
 func TestUpgradeDatabases(t *testing.T) {
 	cluster := object{"id": "canary-db", "arn": canaryARN, "engine": "aurora-postgresql"}
-	real := object{"id": "canary-docs", "arn": canaryARN + "-docs", "engine": "docdb"}
-	next := (&output{}).add("aws_rds_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", real)
+	docs := object{"id": "canary-docs", "arn": canaryARN + "-docs", "engine": "docdb"}
+	next := (&output{}).add("aws_rds_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", docs)
 	for name, tc := range map[string]struct {
 		old  *output
 		want []string
 	}{
 		"imported three times": {
 			(&output{}).add("aws_rds_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_db", cluster).
-				add("aws_neptune_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", real),
+				add("aws_neptune_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", docs),
 			[]string{"duplicate-owner destroy aws_docdb_cluster x1", "duplicate-owner destroy aws_neptune_cluster x1", "duplicate-owner destroy aws_rds_cluster x1",
 				"wrong-service destroy aws_docdb_cluster aws_rds_cluster x1", "wrong-service destroy aws_neptune_cluster aws_rds_cluster x1"},
 		},
 		"only by the wrong service": {
-			(&output{}).add("aws_docdb_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", real),
+			(&output{}).add("aws_docdb_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", docs),
 			[]string{"wrong-service destroy aws_docdb_cluster aws_rds_cluster x1"},
 		},
 	} {
@@ -250,7 +251,7 @@ func TestUpgradeDatabases(t *testing.T) {
 		})
 	}
 	// The new import did not select rds.
-	r := reviewUpgrade(t, 2, "--old", (&output{}).add("aws_docdb_cluster", "canary_db", cluster).folder(t), "--new", (&output{}).add("aws_docdb_cluster", "canary_docs", real).folder(t))
+	r := reviewUpgrade(t, 2, "--old", (&output{}).add("aws_docdb_cluster", "canary_db", cluster).folder(t), "--new", (&output{}).add("aws_docdb_cluster", "canary_docs", docs).folder(t))
 	expect(t, &r.Inferred, "wrong-service destroy aws_docdb_cluster x1")
 }
 
@@ -569,18 +570,19 @@ func TestUpgradeIsDeterministicAndReadOnly(t *testing.T) {
 	files := func() string {
 		var list []string
 		for _, root := range []string{before, after} {
-			if err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+			tree := os.DirFS(root)
+			if err := fs.WalkDir(tree, ".", func(path string, entry fs.DirEntry, err error) error {
 				if err != nil {
 					return err
 				}
 				// Windows updates the entry of a file in its folder late.
-				info, err := os.Stat(path)
+				info, err := fs.Stat(tree, path)
 				if err != nil {
 					return err
 				}
 				list = append(list, fmt.Sprint(path, info.Mode()))
 				if !entry.IsDir() {
-					data, err := os.ReadFile(path)
+					data, err := fs.ReadFile(tree, path)
 					if err != nil {
 						return err
 					}
