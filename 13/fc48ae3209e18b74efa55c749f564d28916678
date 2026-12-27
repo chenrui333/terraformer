@@ -1,0 +1,16 @@
+providers/cloudflare/dns.go
+  h_9df9c32c3f321d 121-123
+providers/cloudflare/dns_test.go
+  h_9df9c32c3f321d 6,187-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13fc48ae3209e18b74efa55c749f564d28916678",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
