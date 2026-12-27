@@ -400,7 +400,7 @@ require (
 	github.com/hashicorp/go-cleanhttp v0.5.2
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
-	github.com/hashicorp/hcl/v2 v2.25.0
+	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/heimweh/go-pagerduty v0.0.0-20261203180707-a75062e83a4e
 	github.com/heroku/heroku-go/v6 v6.1.0
