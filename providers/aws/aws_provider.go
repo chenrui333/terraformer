@@ -174,6 +174,7 @@ func (p AWSProvider) GetResourceConnections() map[string]map[string][]string {
 			"sg": []string{
 				"egress.security_groups", "id",
 				"ingress.security_groups", "id",
+				"referenced_security_group_id", "id",
 				"security_group_id", "id",
 				"source_security_group_id", "id",
 			},
