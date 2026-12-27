@@ -228,8 +228,6 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 	if err != nil {
 		return nil, s.crash("validate", err)
 	}
-	// The old plugin SDK validates arguments in random order.
-	slices.SortStableFunc(found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return found, nil
 }
 
@@ -614,11 +612,15 @@ func (s *subject) exclusive() []string {
 
 var messageName = regexp.MustCompile(`"([a-z][a-z0-9_]*)"`)
 
+// messagePath lists all arguments that a message names, so that a new one needs
+// a decision of its own.
 func messagePath(message string) string {
-	if match := messageName.FindStringSubmatch(message); match != nil {
-		return match[1]
+	var names []string
+	for _, match := range messageName.FindAllStringSubmatch(message, -1) {
+		names = append(names, match[1])
 	}
-	return ""
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), ",")
 }
 
 func shorten(text string) string {

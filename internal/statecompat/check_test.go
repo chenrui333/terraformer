@@ -5,6 +5,7 @@ package statecompat
 import (
 	"context"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -293,5 +294,28 @@ func TestExclusiveArguments(t *testing.T) {
 	}
 	if result := check(t, typ); !slices.Equal(result.Exclusive, []string{"computed_later (computed): conflicts with name"}) {
 		t.Fatalf("exclusive = %q", result.Exclusive)
+	}
+}
+
+func TestResultsDoNotDependOnTheOrderOfMessages(t *testing.T) {
+	diag := func(message string) []byte {
+		out := protowire.AppendTag(nil, 1, protowire.VarintType)
+		out = protowire.AppendVarint(out, 1)
+		out = protowire.AppendTag(out, 2, protowire.BytesType)
+		return protowire.AppendString(out, message)
+	}
+	response := func(messages ...string) (out []byte) {
+		for _, message := range messages {
+			out = protowire.AppendTag(out, 2, protowire.BytesType)
+			out = protowire.AppendBytes(out, diag(message))
+		}
+		return out
+	}
+	one, two := problems(response("b", "a", "c"), 2), problems(response("c", "b", "a"), 2)
+	if len(one) != 3 || !reflect.DeepEqual(one, two) {
+		t.Errorf("problems = %v and %v", one, two)
+	}
+	if got := messagePath(`"key" is required. "action" is required. "key" is required.`); got != "action,key" {
+		t.Errorf("path = %q", got)
 	}
 }
