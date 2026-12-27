@@ -3,8 +3,11 @@
 package kubernetes
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -42,22 +45,26 @@ func (m *MetadataPatch) InitResources() error {
 	if err != nil {
 		return err
 	}
-	lists, err := clients.preferred()
+	apis, err := clients.preferred()
 	if err != nil {
 		return err
 	}
-	return m.initResources(clients.dynamic, lists)
+	m.countUnreadGroups(m.terraformType(), apis.unread)
+	return m.initResources(clients.dynamic, apis.lists)
 }
 
-func kubernetesPreferredResources(dc discovery.DiscoveryInterface) ([]*metav1.APIResourceList, error) {
+func kubernetesPreferredResources(dc discovery.DiscoveryInterface) (clusterAPIs, error) {
 	lists, err := dc.ServerPreferredResources()
+	apis := clusterAPIs{lists: lists}
 	if err != nil {
-		if len(lists) == 0 || !discovery.IsGroupDiscoveryFailedError(err) {
-			return nil, err
+		failed, partial := errors.AsType[*discovery.ErrGroupDiscoveryFailed](err)
+		if len(lists) == 0 || !partial {
+			return clusterAPIs{}, err
 		}
 		log.Printf("kubernetes: discovery skipped unavailable API groups: %v", err)
+		apis.unread = slices.SortedFunc(maps.Keys(failed.Groups), func(a, b schema.GroupVersion) int { return strings.Compare(a.String(), b.String()) })
 	}
-	return lists, nil
+	return apis, nil
 }
 
 func (m *MetadataPatch) initResources(client dynamic.Interface, lists []*metav1.APIResourceList) error {

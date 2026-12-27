@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type GroupGenerator struct {
@@ -23,6 +24,7 @@ func (g *GroupGenerator) InitResources() error {
 	}
 	if groupResponse.Items == nil {
 		log.Printf("[WARNING] expected a response containing groups but received 'nil' instead.")
+		g.CountUnread(importreport.ReasonIncompleteDiscovery, "")
 		return nil
 	}
 	groups := *groupResponse.Items

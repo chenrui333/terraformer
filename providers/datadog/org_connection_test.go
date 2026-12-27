@@ -9,6 +9,7 @@ import (
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestOrgConnectionDenial(t *testing.T) {
@@ -41,8 +42,17 @@ func TestOrgConnectionDenial(t *testing.T) {
 				t.Fatal(err)
 			}
 			provider.Service.(*OrgConnectionGenerator).Filter = tc.filter
-			if err := provider.Service.InitResources(); (err != nil) != tc.fails {
+			skips := &importreport.Skips{}
+			provider.Service.CollectSkips(skips)
+			err := provider.Service.InitResources()
+			if (err != nil) != tc.fails {
 				t.Errorf("InitResources() error = %v, want failure %t", err, tc.fails)
+			}
+			if denied := importreport.ReasonFor(err, "") == importreport.ReasonPermission; denied != (tc.fails && tc.status == http.StatusForbidden) {
+				t.Errorf("reason of %v is a denial: %t", err, denied)
+			}
+			if got := skips.All(); (len(got) == 1 && got[0] == importreport.Skip{Reason: importreport.ReasonPermission, Type: "datadog_org_connection", Lists: 1}) == tc.fails {
+				t.Errorf("counted %v", got)
 			}
 		})
 	}

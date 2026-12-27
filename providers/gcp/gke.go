@@ -178,8 +178,8 @@ func (g *GkeGenerator) selectClusters(clusters []*container.Cluster) ([]*contain
 			continue
 		}
 		if i := slices.IndexFunc(outside, kind.selected); i >= 0 {
-			return nil, importreport.Guidance(fmt.Sprintf("the google_%s filter selects cluster %q outside the selected regions; use --regions=%s, or --regions=global for every location",
-				kind.name, outside[i].Name, locationRegion(outside[i].Location)))
+			return nil, importreport.WithReason(importreport.ReasonOperatorInput, importreport.Guidance(fmt.Sprintf("the google_%s filter selects cluster %q outside the selected regions; use --regions=%s, or --regions=global for every location",
+				kind.name, outside[i].Name, locationRegion(outside[i].Location))))
 		}
 	}
 	users := slices.Clone(inside)
@@ -204,7 +204,7 @@ func (g *GkeGenerator) selectClusters(clusters []*container.Cluster) ([]*contain
 		refused := (selectable && slices.Contains(ids, fullID(c))) || !slices.ContainsFunc(users, func(user *container.Cluster) bool {
 			return clusterSelected(user) && (!selectable || user.Name == c.Name)
 		})
-		if err := ineligible(gkeCluster, c.Name, "Cloud Composer manages it", refused); err != nil {
+		if err := g.ineligible(importreport.ReasonProviderManaged, gkeCluster, c.Name, "Cloud Composer manages it", refused); err != nil {
 			return nil, err
 		}
 	}

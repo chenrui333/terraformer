@@ -137,9 +137,10 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader
 	if !ok {
 		const reason = "S3 account public access block: effective settings may come from an Organizations policy. Keep an existing block in configuration or remove it from state without destroying it"
 		if awsHasTypedFilter(g.Filter, s3AccountPublicAccessBlockResourceType) {
-			return importreport.Guidance("cannot establish local ownership of " + reason)
+			return importreport.WithReason(importreport.ReasonUnsupported, importreport.Guidance("cannot establish local ownership of "+reason))
 		}
 		log.Print("Skipping " + reason)
+		g.CountUnread(importreport.ReasonUnsupported, s3AccountPublicAccessBlockResourceType)
 		return nil
 	}
 	g.Resources = append(g.Resources, resource)
@@ -288,10 +289,10 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 		if !ok {
 			const reason = "cannot verify access point ownership, bucket owner or VPC configuration"
 			if policies && policyIDs[pointARN] {
-				return g.skipResource(s3ControlAccessPointPolicyResourceType, pointARN, reason)
+				return g.skipResource(importreport.ReasonUnsupported, s3ControlAccessPointPolicyResourceType, pointARN, reason)
 			}
 			id := s3ControlAccessPointImportID(accountID, apiName, apiName)
-			return g.skipResource(s3ControlAccessPointResourceType, id, reason)
+			return g.skipResource(importreport.ReasonUnsupported, s3ControlAccessPointResourceType, id, reason)
 		}
 		if s3ControlAccessPointAPIName(name, pointARN) != apiName {
 			return errors.New("GetAccessPoint returned a different access point")
@@ -326,7 +327,7 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 			} else if a, err := arn.Parse(id); err == nil && a.Service == "s3-outposts" && a.AccountID == accountID {
 				names[id] = true
 			} else {
-				return g.skipResource(s3ControlAccessPointResourceType, id, "expected a local account-id:name or Outposts ARN")
+				return g.skipResource(importreport.ReasonOperatorInput, s3ControlAccessPointResourceType, id, "expected a local account-id:name or Outposts ARN")
 			}
 		}
 		for id := range policyIDs {
@@ -336,7 +337,7 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 					continue
 				}
 			}
-			return g.skipResource(s3ControlAccessPointPolicyResourceType, id, "expected a local access point ARN")
+			return g.skipResource(importreport.ReasonOperatorInput, s3ControlAccessPointPolicyResourceType, id, "expected a local access point ARN")
 		}
 		for _, name := range slices.Sorted(maps.Keys(names)) {
 			if err := load(name); err != nil {
@@ -361,6 +362,7 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 			if pointARN != "" {
 				if a, err := arn.Parse(pointARN); err != nil || a.AccountID != accountID {
 					log.Printf("Skipping S3 access point %q: ARN does not identify a local access point", pointARN)
+					g.CountSkipped(importreport.ReasonOwnership, s3ControlAccessPointResourceType, pointARN)
 					continue
 				}
 			}

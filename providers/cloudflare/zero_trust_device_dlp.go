@@ -76,7 +76,7 @@ func zeroTrustDeviceDLPResourceType(resource zeroTrustDeviceDLPRawResource) stri
 	return strings.ToLower(zeroTrustDeviceDLPString(resource, "type"))
 }
 
-func runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery, filters []terraformutils.ResourceFilter) error {
+func (s *CloudflareService) runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery, filters []terraformutils.ResourceFilter) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -93,7 +93,7 @@ func runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery,
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
 			if zeroTrustDeviceDLPOptionalDiscoveryError(err) {
-				logCloudflareFeatureUnavailable("Zero Trust device/DLP "+discovery.name, discovery.account)
+				s.skipFeature("Zero Trust device/DLP "+discovery.name, discovery.account)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare Zero Trust device/DLP %s for %s: %w", discovery.name, discovery.account, err)
@@ -579,7 +579,7 @@ func (g *ZeroTrustDeviceDLPGenerator) appendDLPSettingsResource(ctx context.Cont
 }
 
 func (g *ZeroTrustDeviceDLPGenerator) appendZeroTrustDeviceDLPResources(ctx context.Context, api *cf.API, accountID string) error {
-	return runZeroTrustDeviceDLPDiscoveries([]zeroTrustDeviceDLPDiscovery{
+	return g.runZeroTrustDeviceDLPDiscoveries([]zeroTrustDeviceDLPDiscovery{
 		{
 			name:    "device default profile",
 			account: accountID,

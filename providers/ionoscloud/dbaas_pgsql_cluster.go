@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	dbaas "github.com/ionos-cloud/sdk-go-dbaas-postgres"
 )
 
@@ -23,6 +24,7 @@ func (g DBaaSPgSQLClusterGenerator) createResources(
 				"[WARNING] 'nil' values in the response for db cluster with ID %v, skipping this resource.\n",
 				*cluster.Id,
 			)
+			g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 			continue
 		}
 		resources = append(resources, terraformutils.NewResource(
@@ -40,7 +42,7 @@ func (g DBaaSPgSQLClusterGenerator) createResources(
 func (g *DBaaSPgSQLClusterGenerator) InitResources() error {
 	client := g.generateClient()
 	dbaasAPIClient := client.DBaaSPgSQLApiClient
-	clusters, err := helpers.AllItems(dbaasAPIClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
+	clusters, err := helpers.AllItems(g.unreadList, dbaasAPIClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
 	if err != nil {
 		return err
 	}

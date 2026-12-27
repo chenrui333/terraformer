@@ -150,7 +150,7 @@ func TestCloudflareAddressMapImportableSkipsManagedMaps(t *testing.T) {
 
 func TestRunCloudflareNetworkEdgeDiscoveriesRollsBackFailedDiscovery(t *testing.T) {
 	resources := []terraformutils.Resource{}
-	err := runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	err := new(CloudflareService).runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "fails",
 			scope:     "account-123",
@@ -171,7 +171,7 @@ func TestRunCloudflareNetworkEdgeDiscoveriesRollsBackFailedDiscovery(t *testing.
 
 func TestRunCloudflareNetworkEdgeDiscoveriesContinuesAfterOptionalError(t *testing.T) {
 	resources := []terraformutils.Resource{}
-	err := runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	err := new(CloudflareService).runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "plan gated",
 			scope:     "account-123",

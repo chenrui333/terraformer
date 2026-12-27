@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/logzio/logzio_terraform_client/endpoints"
 )
@@ -41,7 +42,7 @@ func (g *AlertNotificationEndpointsGenerator) InitResources() error {
 // Logz.io returns these credentials in plain text, and the provider requires
 // each of them.
 func (g *AlertNotificationEndpointsGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("logzio_endpoint", "its credential would be written to configuration and state", terraformutils.HoldsAny(
+	return g.SkipRefreshed(importreport.ReasonCredential, "logzio_endpoint", "its credential would be written to configuration and state", terraformutils.HoldsAny(
 		"bigpanda.api_token",
 		"datadog.api_key",
 		"opsgenie.api_key",

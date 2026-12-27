@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -285,6 +286,34 @@ func TestBuiltinObjects(t *testing.T) {
 	} {
 		if got := builtinObject(&tc.meta, tc.typ); got != tc.want {
 			t.Errorf("%s %s/%s: built-in = %t", tc.typ, tc.meta.Namespace, tc.meta.Name, got)
+		}
+	}
+}
+
+// A filter for one namespace must not report the built-in ones as observed.
+func TestSkippedObjectsFollowIDFilters(t *testing.T) {
+	const typ = "kubernetes_namespace_v1"
+	for filter, want := range map[string][]importreport.Skip{
+		"":                            {{Reason: importreport.ReasonOwnership, Type: typ, Objects: 1}, {Reason: importreport.ReasonProviderManaged, Type: typ, Objects: 1}},
+		"namespace_v1=missing":        nil,
+		"namespace_v1=kube-system":    nil, // selected, so it is imported
+		"namespace_v1=release-owned":  {{Reason: importreport.ReasonOwnership, Type: typ, Objects: 1, Requested: true}},
+		"config_map_v1=app/something": {{Reason: importreport.ReasonOwnership, Type: typ, Objects: 1}, {Reason: importreport.ReasonProviderManaged, Type: typ, Objects: 1}},
+	} {
+		s := &KubernetesService{}
+		s.SetProviderName("kubernetes")
+		if filter != "" {
+			if err := s.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		skips := &importreport.Skips{}
+		s.CollectSkips(skips)
+		owned := &metav1.ObjectMeta{Name: "release-owned", OwnerReferences: []metav1.OwnerReference{{APIVersion: "example.com/v1", Kind: "Stack", Name: "a", Controller: new(true)}}}
+		s.skipObject(owned, "", "Namespace", typ, owned.Name, false)
+		s.skipObject(&metav1.ObjectMeta{Name: "kube-system"}, "", "Namespace", typ, "kube-system", true)
+		if got := skips.All(); !slices.Equal(got, want) {
+			t.Errorf("%q: counted %v, want %v", filter, got, want)
 		}
 	}
 }

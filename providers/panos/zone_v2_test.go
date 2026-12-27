@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestPanosV2ZoneDiscovery(t *testing.T) {
@@ -67,8 +69,13 @@ func TestPanosV2ZoneDiscovery(t *testing.T) {
 		if err := g.ParseFilters(tc.filters); err != nil {
 			t.Fatal(err)
 		}
+		skips := &importreport.Skips{}
+		g.CollectSkips(skips)
 		if err := g.InitResources(); err != nil {
 			t.Fatal(err)
+		}
+		if got := skips.All(); tc.filters == nil && !slices.Equal(got, []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "panos_zone", Objects: 2}}) {
+			t.Errorf("counted %v", got)
 		}
 		g.InitialCleanup()
 		rows := g.GetResources()

@@ -18,7 +18,7 @@ func (g *TargetGroupGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_target_group"
 
-	targetGroups, err := helpers.AllItems(cloudAPIClient.TargetGroupsApi.TargetgroupsGet(context.TODO()).Depth(1), (*ionoscloud.TargetGroups).GetItems, (*ionoscloud.TargetGroups).GetLinks)
+	targetGroups, err := helpers.AllItems(g.unreadList, cloudAPIClient.TargetGroupsApi.TargetgroupsGet(context.TODO()).Depth(1), (*ionoscloud.TargetGroups).GetItems, (*ionoscloud.TargetGroups).GetLinks)
 	if err != nil {
 		return err
 	}

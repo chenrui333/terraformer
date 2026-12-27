@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/linode/linodego/v3"
 )
 
@@ -33,7 +34,7 @@ func (g *ImageGenerator) ownedImages(images []linodego.Image) ([]linodego.Image,
 	owned := images[:0]
 	for _, image := range images {
 		if image.IsPublic || strings.HasPrefix(image.ID, "shared/") {
-			if err := g.SkipResource("linode_image", image.ID, "this account does not own it"); err != nil {
+			if err := g.SkipResource(importreport.ReasonOwnership, "linode_image", image.ID, "this account does not own it"); err != nil {
 				return nil, err
 			}
 			continue

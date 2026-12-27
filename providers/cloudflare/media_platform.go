@@ -51,7 +51,7 @@ func cloudflareMediaPlatformString(resource cloudflareMediaPlatformRawResource, 
 	return ""
 }
 
-func runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatformDiscovery) error {
+func (s *CloudflareService) runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatformDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -65,7 +65,7 @@ func runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatform
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
 			if cloudflareFeatureUnavailable(err) {
-				logCloudflareFeatureUnavailable("media platform "+discovery.name, discovery.scope)
+				s.skipFeature("media platform "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare media platform %s for %s: %w", discovery.name, discovery.scope, err)
@@ -371,7 +371,7 @@ func (g *MediaPlatformGenerator) appendPipelineStreamResources(ctx context.Conte
 }
 
 func (g *MediaPlatformGenerator) appendMediaPlatformResources(ctx context.Context, api *cf.API, accountID string) error {
-	return runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
+	return g.runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
 		{
 			name:      "Images variants",
 			scope:     accountID,

@@ -74,6 +74,11 @@ func (g *DataPipelineGenerator) PostRefreshCleanup() {
 	if len(g.Filter) == 0 {
 		return
 	}
+	before := len(g.Resources)
+	defer func() {
+		// A pipeline filter also excludes the definitions of other pipelines.
+		g.CountFiltered("", before-len(g.Resources))
+	}()
 	definitionsByPipelineID := map[string][]terraformutils.Resource{}
 	matchedPipelineIDs := map[string]bool{}
 	for _, resource := range g.Resources {

@@ -5,10 +5,12 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
@@ -201,7 +203,15 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 				continue
 			}
 			if primary == "" {
-				if err := g.skipResource("elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
+				reason := importreport.ReasonNotReady
+				// The region that has the primary imports the group.
+				if slices.ContainsFunc(globalReplicationGroup.Members, func(member elasticachetypes.GlobalReplicationGroupMember) bool {
+					other := StringValue(member.ReplicationGroupRegion)
+					return StringValue(member.Role) == "PRIMARY" && other != "" && other != region
+				}) {
+					reason = importreport.ReasonOwnership
+				}
+				if err := g.skipResource(reason, "elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
 					return err
 				}
 				continue

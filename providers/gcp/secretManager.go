@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/secretmanager/v1"
 )
 
@@ -32,7 +33,7 @@ func (g *SecretManagerGenerator) loadSecrets(ctx context.Context, client *secret
 		}
 		name := parts[3]
 		if managedByGoogle(secret.Labels) {
-			return name, ineligible(secretKind, name, "managed by another Google service", g.typed(secretKind, "id", "secret_id"))
+			return name, g.ineligible(importreport.ReasonProviderManaged, secretKind, name, "managed by another Google service", g.typed(secretKind, "id", "secret_id"))
 		}
 		// Like labels, annotations are only read for keys already in state.
 		attributes := map[string]string{"project": project, "secret_id": name}

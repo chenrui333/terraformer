@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type transitGatewayTableReader struct{}
@@ -29,7 +30,8 @@ func (transitGatewayTableReader) DescribeTransitGatewayRouteTables(context.Conte
 
 func TestTransitGatewayDefaultRouteTables(t *testing.T) {
 	output := captureDiscoveryLog(t)
-	g := TransitGatewayGenerator{}
+	g, skips := TransitGatewayGenerator{}, &importreport.Skips{}
+	g.CollectSkips(skips)
 	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}, map[string]struct{}{"tgw-local": {}}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +43,10 @@ func TestTransitGatewayDefaultRouteTables(t *testing.T) {
 	// the table must be too.
 	if want := []string{"tgw-rtb-propagation", "tgw-rtb-custom"}; !slices.Equal(got, want) {
 		t.Fatalf("route tables = %v, want %v", got, want)
+	}
+	// A user can have created the default table, so the skip is not expected.
+	if got := skips.All(); len(got) != 1 || got[0].Reason.Expected() {
+		t.Errorf("counted %v", got)
 	}
 	for _, diagnostic := range []string{"Skipping transit gateway route table tgw-rtb-default:", "Importing transit gateway route table tgw-rtb-propagation,"} {
 		if !strings.Contains(output.String(), diagnostic) {

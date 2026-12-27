@@ -418,16 +418,20 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 		}
 		status := importreport.StatusFailed
 		category := importreport.CategoryAPI
+		reason := importreport.ReasonProviderError
 		errMsg := ""
 		if _, wasPanic := panickedIDs.Load(r.InstanceInfo.Id); wasPanic {
 			status = importreport.StatusPanic
 			category = importreport.CategoryPanic
+			reason = importreport.ReasonInternal
 		} else if errors.Is(r.RefreshError, errAuthAborted) {
 			status = importreport.StatusSkipped
 			category = importreport.CategoryAuth
+			reason = importreport.ReasonAuthentication
 			errMsg = r.RefreshError.Error()
 		} else if r.RefreshError != nil {
 			category = importreport.ClassifyError(r.RefreshError)
+			reason = importreport.ReasonFor(r.RefreshError, importreport.ReasonProviderError)
 			errMsg = r.RefreshError.Error()
 			if category == importreport.CategoryAuth && sessionKey != "" {
 				report.SetAuthFailed(sessionKey)
@@ -440,6 +444,7 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 			Status:       status,
 			Category:     category,
 			Error:        errMsg,
+			Reason:       reason,
 		})
 	}
 

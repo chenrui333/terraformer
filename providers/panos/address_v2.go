@@ -279,6 +279,18 @@ func notFound(err error) bool {
 	return ok && e.ObjectNotFound()
 }
 
+func v2SkipCode(reason string) importreport.Reason {
+	switch reason {
+	case "inherited from another location", "values from a Panorama template":
+		return importreport.ReasonOwnership
+	case "credentials that cannot be exported", "a source URL that can contain credentials":
+		return importreport.ReasonCredential
+	case "a factory default":
+		return importreport.ReasonProviderManaged
+	}
+	return importreport.ReasonUnsupported
+}
+
 func (g *objectGenerator) skipObject(name, id, reason string) {
 	g.skipped[reason]++
 	if g.names(name, id) {
@@ -333,6 +345,12 @@ func (g *objectGenerator) InitResources() error {
 	}
 	for _, reason := range slices.Sorted(maps.Keys(g.skipped)) {
 		log.Printf("panos v2: skipped %d of %s: %s", g.skipped[reason], g.Name, reason)
+		code := v2SkipCode(reason)
+		if g.Name == "zones" && code == importreport.ReasonProviderManaged {
+			// includeZone knows only the name. The user has to decide.
+			code = importreport.ReasonOperatorInput
+		}
+		g.CountObjects(code, v2Objects[g.Name].kind, g.skipped[reason])
 	}
 	return nil
 }

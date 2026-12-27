@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type KubernetesClusterGenerator struct {
@@ -23,6 +24,7 @@ func (g *KubernetesClusterGenerator) InitResources() error {
 	}
 	if kubernetesClusterResponse.Items == nil {
 		log.Printf("[WARNING] expected a response containing k8s clusters but received 'nil' instead.")
+		g.CountUnread(importreport.ReasonIncompleteDiscovery, "")
 		return nil
 	}
 	kubernetesClusters := *kubernetesClusterResponse.Items

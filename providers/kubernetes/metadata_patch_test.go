@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
@@ -155,8 +156,58 @@ func TestKubernetesPreferredResourcesKeepsPartialDiscoveryResults(t *testing.T) 
 	if err != nil {
 		t.Fatalf("kubernetesPreferredResources() error = %v", err)
 	}
-	if len(got) != len(lists) {
-		t.Fatalf("lists len = %d, want %d", len(got), len(lists))
+	if len(got.lists) != len(lists) || len(got.unread) != 1 {
+		t.Fatalf("got %d lists and %v, want %d lists and one unread group", len(got.lists), got.unread, len(lists))
+	}
+}
+
+// An aggregated API that does not answer can hold labels, annotations and
+// environment variables.
+func TestUnreadGroupsReachTheReport(t *testing.T) {
+	clients := &clusterClients{preferred: func() (clusterAPIs, error) {
+		return clusterAPIs{unread: []schema.GroupVersion{{Group: "a.example.com", Version: "v1"}, {Group: "b.example.com", Version: "v1"}}}, nil
+	}}
+	for filter, want := range map[string]int{
+		"": 2,
+		"Type=labels;Name=id;Value='apiVersion=b.example.com/v1,kind=Thing,name=x'": 1,
+		"Type=labels;Name=id;Value='apiVersion=v1,kind=ConfigMap,name=x'":           0,
+	} {
+		service := &MetadataPatch{TerraformType: labelsTerraformType, AttributeName: "labels"}
+		service.clients = clients
+		if filter != "" {
+			if err := service.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		skips := &importreport.Skips{}
+		service.CollectSkips(skips)
+		if err := service.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		lists := 0
+		for _, skip := range skips.All() {
+			lists += skip.Lists
+			if skip.Reason != importreport.ReasonIncompleteDiscovery || skip.Type != labelsTerraformType {
+				t.Errorf("%q: %+v", filter, skip)
+			}
+		}
+		if lists != want {
+			t.Errorf("%q: %d unread lists, want %d", filter, lists, want)
+		}
+	}
+	env := &Env{}
+	env.clients = clients
+	skips := &importreport.Skips{}
+	env.CollectSkips(skips)
+	if err := env.InitResources(); err != nil || len(skips.All()) != 1 {
+		t.Errorf("env: %v, %v", skips.All(), err)
+	}
+
+	p := &KubernetesProvider{}
+	p.sessionCatalog().loadClients = func() (*clusterClients, error) { return clients, nil }
+	p.sessionCatalog().openWrapper = func(bool) (schemaWrapper, error) { return &catalogWrapper{}, nil }
+	if got := p.UnreadCatalog(); got != 2 {
+		t.Errorf("the catalog lacks %d groups, want 2", got)
 	}
 }
 
@@ -185,6 +236,8 @@ func TestMetadataPatchInitResourcesSkipsInitiallyForbiddenKind(t *testing.T) {
 		AttributeName:     "labels",
 		AllowEmptyPattern: labelsAllowEmptyPattern,
 	}
+	skips := &importreport.Skips{}
+	service.CollectSkips(skips)
 
 	if err := service.initResources(client, []*metav1.APIResourceList{{
 		GroupVersion: "v1",
@@ -196,6 +249,9 @@ func TestMetadataPatchInitResourcesSkipsInitiallyForbiddenKind(t *testing.T) {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
+	if got := skips.All(); len(got) != 1 || got[0] != (importreport.Skip{Reason: importreport.ReasonPermission, Type: labelsTerraformType, Lists: 1}) {
+		t.Errorf("counted %v, want one denied list", got)
+	}
 	assertResourceIDs(t, service.Resources, []string{"apiVersion=v1,kind=ConfigMap,namespace=default,name=app-config"})
 }
 

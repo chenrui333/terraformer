@@ -10,6 +10,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/pipes"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var pipesAllowEmptyValues = []string{"tags."}
@@ -66,6 +67,8 @@ func newPipesPipeResource(pipeName string) (terraformutils.Resource, bool) {
 // ListPipes omits enrichment and target parameters, so a credential passed as
 // an HTTP parameter is visible only after refresh.
 func (g *PipesGenerator) PostRefreshCleanup() {
+	// Filters go first, so that a skip counts only what the user selected.
+	g.AWSService.PostRefreshCleanup()
 	g.Resources = slices.DeleteFunc(g.Resources, func(r terraformutils.Resource) bool {
 		for key := range r.InstanceState.Attributes {
 			_, name, ok := strings.Cut(key, ".http_parameters.0.")
@@ -74,12 +77,12 @@ func (g *PipesGenerator) PostRefreshCleanup() {
 			}
 			if _, name, ok = strings.Cut(name, "."); ok && httpParameterMayBeSecret(name) {
 				log.Printf("skipping aws_pipes_pipe %s: HTTP parameters may contain a credential", r.InstanceState.ID)
+				g.CountSkipped(importreport.ReasonCredential, "aws_pipes_pipe", r.InstanceState.ID)
 				return true
 			}
 		}
 		return false
 	})
-	g.AWSService.PostRefreshCleanup()
 }
 
 // Input templates are opaque bodies that can contain template markers.

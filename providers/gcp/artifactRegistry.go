@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/artifactregistry/v1"
 )
 
@@ -23,7 +24,7 @@ func (g *ArtifactRegistryGenerator) loadRepositories(ctx context.Context, client
 	var resources []terraformutils.Resource
 	visit := func(repository *artifactregistry.Repository, location, name string) error {
 		if managedByGoogle(repository.Labels) {
-			return ineligible(artifactRepository, repository.Name, "managed by another Google service", g.typed(artifactRepository, "id"))
+			return g.ineligible(importreport.ReasonProviderManaged, artifactRepository, repository.Name, "managed by another Google service", g.typed(artifactRepository, "id"))
 		}
 		resources = append(resources, terraformutils.NewResource(repository.Name, location+"_"+name,
 			"google_"+artifactRepository, g.ProviderName,

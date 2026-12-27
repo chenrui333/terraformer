@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -88,6 +89,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 	// Neither flow logs nor egress-only gateways carry an OwnerId. Join them
 	// to the caller's available VPCs, never to a participant's shared VPC.
 	vpcs := map[string]string{}
+	unavailable := map[string]bool{}
 	if want(flowKind) || want(egressKind) || want(bindingKind) {
 		input := &ec2.DescribeVpcsInput{Filters: []types.Filter{{Name: aws.String("owner-id"), Values: []string{account}}}}
 		if !want(flowKind) && !want(egressKind) {
@@ -115,8 +117,12 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, vpc := range page.Vpcs {
-				if id := aws.ToString(vpc.VpcId); id != "" && aws.ToString(vpc.OwnerId) == account && vpc.State == types.VpcStateAvailable {
-					vpcs[id] = aws.ToString(vpc.DhcpOptionsId)
+				if id := aws.ToString(vpc.VpcId); id != "" && aws.ToString(vpc.OwnerId) == account {
+					if vpc.State == types.VpcStateAvailable {
+						vpcs[id] = aws.ToString(vpc.DhcpOptionsId)
+					} else {
+						unavailable[id] = true
+					}
 				}
 			}
 		}
@@ -151,15 +157,27 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, log := range page.FlowLogs {
-				_, owned := vpcs[aws.ToString(log.ResourceId)]
-				if !owned {
-					if err := g.skipResource(flowKind, aws.ToString(log.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
+				target := aws.ToString(log.ResourceId)
+				if _, owned := vpcs[target]; !owned {
+					// The account's own subnets, interfaces and gateways have
+					// flow logs too. Only a VPC that is missing from the
+					// account's list belongs to someone else.
+					reason := importreport.ReasonUnsupported
+					switch {
+					case unavailable[target]:
+						reason = importreport.ReasonNotReady
+					case strings.HasPrefix(target, "vpc-"):
+						reason = importreport.ReasonOwnership
+					}
+					if err := g.skipResource(reason, flowKind, aws.ToString(log.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
 						return err
 					}
 					continue
 				}
 				if aws.ToString(log.FlowLogStatus) == "ACTIVE" && log.TrafficType != "" && (aws.ToString(log.LogDestination) != "" || log.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(log.LogGroupName) != "") {
 					g.add(flowKind, aws.ToString(log.FlowLogId))
+				} else {
+					g.CountSkipped(importreport.ReasonNotReady, flowKind, aws.ToString(log.FlowLogId))
 				}
 			}
 		}
