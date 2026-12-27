@@ -250,9 +250,10 @@ never says that applying or deleting anything is harmless.
 
 A dependency is **verified** if AWS reported it with enough detail to identify the other
 resource, and **inferred** if it was guessed from an incomplete reference. Only verified
-dependencies decide waves, groups and sets. Inferred ones have their own lists, which
-say what would change if the guess were right: nothing, a later wave, or that both
-resources move together. Confirm them before you rely on the order.
+dependencies decide waves, groups and sets. Inferred ones that would change the order are
+listed on their own, with the change: something moves to a later wave, or both resources
+move together. Confirm them before you rely on the order. The others are only counted by
+type.
 
 A **boundary** dependency leads to something that does not move along: a resource on the
 other side, one that a decision keeps, one of another owner or from a `context`

@@ -285,8 +285,7 @@ func (r *Report) groups(d *document) {
 }
 
 var effects = map[string]string{
-	string(migration.NoEffect):      "the order stays the same",
-	string(migration.LaterWave):     "it moves to a later wave",
+	string(migration.LaterWave):     "something moves to a later wave",
 	string(migration.JoinsTogether): "both move together",
 }
 
@@ -312,6 +311,9 @@ func (r *Report) details(d *document) {
 	p := &r.Plan
 	section(d, "Dependencies to confirm (inferred)", p.Inferred, func(g Guess) string {
 		return fmt.Sprintf("%s may need %s. If so, %s", subject("source", g.From, g.FromType), subject("source", g.To, g.ToType), effects[g.Effect])
+	})
+	section(d, "Other inferred dependencies", p.Idle, func(t TypePairs) string {
+		return fmt.Sprintf("%d from %s to %s. They would not change the order", t.Count, cmp.Or(token(t.From), "an unlisted type"), cmp.Or(token(t.To), "an unlisted type"))
 	})
 	section(d, "Dependencies across the boundary (verified)", p.VerifiedBoundary, boundary)
 	section(d, "Dependencies across the boundary (inferred)", p.InferredBoundary, boundary)

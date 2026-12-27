@@ -201,6 +201,7 @@ def check_plan(capture, plan, label):
         'groups': [listed({n for n, r in rows.items() if r.get('group') == g['group']}) for g in plan['groups']],
         'together': [listed({source[n] for n in t['nodes']}) for t in plan['move_together']],
         'inferred': [f'{source[d["from"]]} > {source[d["to"]]}: {d["if_confirmed"]}' for d in plan['inferred_dependencies']],
+        'other_inferred': [f'{d.get("from_type")} > {d.get("to_type")} ({d["count"]})' for d in plan['other_inferred_dependencies']],
         **{field: {n: ' '.join(rows[n][field]) for n in capture.sides['source']['observed'] if rows.get(n, {}).get(field)}
            for field in ('manual_coordination', 'retirement_blockers')},
         **{field: [f'{d["side"]}: {d.get("from_type")} > {d.get("to_type")}: {d["kind"]}'

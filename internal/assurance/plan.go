@@ -25,7 +25,9 @@ type Plan struct {
 	Waves    []Wave     `json:"waves"`
 	Groups   []Group    `json:"groups"`
 	Together []Together `json:"move_together"`
-	Inferred []Guess    `json:"inferred_dependencies"`
+	// Inferred dependencies that would change the order, and a count of others.
+	Inferred []Guess     `json:"inferred_dependencies"`
+	Idle     []TypePairs `json:"other_inferred_dependencies"`
 
 	VerifiedBoundary []Boundary `json:"verified_boundary_dependencies"`
 	InferredBoundary []Boundary `json:"inferred_boundary_dependencies"`
@@ -91,6 +93,13 @@ type Guess struct {
 	To       int    `json:"to"`
 	ToType   string `json:"to_type,omitempty"`
 	Effect   string `json:"if_confirmed"`
+}
+
+// TypePairs counts dependencies between two resource types.
+type TypePairs struct {
+	From  string `json:"from_type,omitempty"`
+	To    string `json:"to_type,omitempty"`
+	Count int    `json:"count"`
 }
 
 // Boundary counts dependencies on something that does not move along.
@@ -200,7 +209,7 @@ var planCodes = [...]Explanation{
 		Action:  "Plan the whole set as one step."},
 	{Code: "inferred_prerequisite",
 		Meaning: "It may need another resource. That was guessed from a reference and did not decide its wave.",
-		Action:  "Confirm or rule out the dependency. The list of inferred dependencies says what it would change."},
+		Action:  "Confirm or rule out the dependency. If it would change the order, the list of inferred dependencies says how."},
 	{Code: "unresolved_prerequisite",
 		Meaning: "It needs something that no supplied inventory contains.",
 		Action:  "Add an inventory that covers it under context, or find out by hand who provides it in the destination."},
@@ -310,6 +319,9 @@ func (r *Report) sequence(in *Input) {
 	}
 	for i := range p.Groups {
 		p.Groups[i].Group = i + 1
+		if i < len(s.Links) {
+			p.Groups[i].InferredLinks = int(s.Links[i])
+		}
 	}
 	types := make([]map[string]int, s.Waves)
 	var coordination, retirement [len(planCodes)]int
@@ -383,17 +395,21 @@ func (r *Report) sequence(in *Input) {
 		row.FromType, _ = describe(&nodes[from])
 		row.ToType, _ = describe(&nodes[to])
 		p.Inferred = append(p.Inferred, row)
-		if a, b := s.Steps[from].Group, s.Steps[to].Group; a != b {
-			for _, group := range []int32{a, b} {
-				if group != 0 {
-					p.Groups[group-1].InferredLinks++
-				}
-			}
-		}
 	}
+	// A link may name any type at all.
+	pairs := make(map[migration.Pair]int)
+	for pair, n := range s.Idle {
+		pairs[migration.Pair{From: known(pair.From), To: known(pair.To)}] += n
+	}
+	p.Idle = make([]TypePairs, 0, len(pairs))
+	for pair, n := range pairs {
+		p.Idle = append(p.Idle, TypePairs{pair.From, pair.To, n})
+	}
+	sorting.Func(p.Idle, func(a, b TypePairs) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
+	})
 	merged := make(map[migration.Crossing]int, len(s.Crossings))
 	for c, n := range s.Crossings {
-		// A link may name any type at all.
 		c.From, c.To = known(c.From), known(c.To)
 		merged[c] += n
 	}

@@ -79,9 +79,29 @@ func TestInferredDependencyNeverDecidesAnOrder(t *testing.T) {
 	if !slices.Equal(s.Inferences, []Inference{{2, 1, JoinsTogether}}) || s.Steps[0].Together != 0 {
 		t.Errorf("%+v", s)
 	}
-	// One that points to an earlier wave changes nothing.
-	s = sequence(t, sketch(3, [2]int{2, 1}, [2]int{3, 2}, [2]int{3, -1}))
-	if !slices.Equal(s.Inferences, []Inference{{3, 1, NoEffect}}) {
+	// Neither one that points to an earlier wave nor one within a set changes
+	// anything. They are only counted.
+	for _, edges := range [][][2]int{{{2, 1}, {3, 2}, {3, -1}}, {{1, 2}, {2, 3}, {3, 1}, {1, -3}}} {
+		if s = sequence(t, sketch(3, edges...)); len(s.Inferences) != 0 || s.Idle[Pair{"aws_vpc", "aws_vpc"}] != 1 {
+			t.Errorf("%v: %+v %+v", edges, s.Inferences, s.Idle)
+		}
+	}
+	// The consumer has already moved, but 1 waits for whatever it needs.
+	r := sketch(3, [2]int{1, 2}, [2]int{2, -3})
+	r.replace(2, 1)
+	if s = sequence(t, r); !slices.Equal(s.Inferences, []Inference{{2, 3, LaterWave}}) || s.Steps[0].Confirmed != 2 {
+		t.Errorf("%+v %+v", s.Inferences, s.Steps)
+	}
+	// The same holds between two resources that somebody else manages.
+	r = sketch(4, [2]int{1, 2}, [2]int{2, -3}, [2]int{3, 4})
+	r.Nodes[1].Ownership, r.Nodes[2].Ownership = "external", "external"
+	if s = sequence(t, r); !slices.Equal(s.Inferences, []Inference{{2, 3, LaterWave}}) {
+		t.Errorf("%+v", s.Inferences)
+	}
+	// Neither guess matters alone. Together they delay 1.
+	r = sketch(3, [2]int{1, -2}, [2]int{2, -3})
+	r.replace(2, 1)
+	if s = sequence(t, r); !slices.Equal(s.Inferences, []Inference{{1, 2, LaterWave}, {2, 3, LaterWave}}) {
 		t.Errorf("%+v", s.Inferences)
 	}
 }
@@ -272,6 +292,17 @@ func TestSequenceMatchesItsDefinition(t *testing.T) {
 		}
 		s := sequence(t, r)
 		verified, all := reach(r, false), reach(r, true)
+		// Without the listed guesses, the others change nothing.
+		rest := *r
+		rest.Edges = slices.DeleteFunc(slices.Clone(r.Edges), func(e Edge) bool {
+			return e.Inferred && slices.ContainsFunc(s.Inferences, func(i Inference) bool { return int(i.From) == e.From && int(i.To) == e.To })
+		})
+		idle := sequence(t, &rest)
+		for i, step := range idle.Steps {
+			if step.Confirmed != step.Wave || step.Wave != s.Steps[i].Wave {
+				t.Fatalf("round %d: an unlisted guess moves node %d: %+v %+v", round, i+1, r.Edges, s.Inferences)
+			}
+		}
 		held := make([]bool, n)
 		for v := range n {
 			step := s.Steps[v]

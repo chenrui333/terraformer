@@ -159,6 +159,7 @@
       "description": "A candidate order for reviewing what still has to move, and what holds back the retirement of the source. Reports before 0.22.0 do not have it.",
       "required": [
         "before", "now", "evidence_complete", "waves", "groups", "move_together", "inferred_dependencies",
+        "other_inferred_dependencies",
         "verified_boundary_dependencies", "inferred_boundary_dependencies", "manual_coordination",
         "retirement_blockers", "ownership_changes", "explanations", "resources"
       ],
@@ -231,7 +232,7 @@
         },
         "inferred_dependencies": {
           "type": "array",
-          "description": "Guesses between source nodes. None of them decided a wave.",
+          "description": "Guesses between source nodes that would change the order. None of them decided a wave.",
           "items": {
             "type": "object",
             "required": ["from", "to", "if_confirmed"],
@@ -240,7 +241,20 @@
               "from_type": {"$ref": "#/$defs/type"},
               "to": {"$ref": "#/$defs/node"},
               "to_type": {"$ref": "#/$defs/type"},
-              "if_confirmed": {"enum": ["no_change", "later_wave", "moves_together"]}
+              "if_confirmed": {"enum": ["later_wave", "moves_together"]}
+            }
+          }
+        },
+        "other_inferred_dependencies": {
+          "type": "array",
+          "description": "The number of guesses that would not change the order.",
+          "items": {
+            "type": "object",
+            "required": ["count"],
+            "properties": {
+              "from_type": {"$ref": "#/$defs/type"},
+              "to_type": {"$ref": "#/$defs/type"},
+              "count": {"$ref": "#/$defs/count"}
             }
           }
         },

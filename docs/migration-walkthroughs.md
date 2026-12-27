@@ -67,7 +67,7 @@ Every report printed to the terminal below is redacted. The inventories, states 
 terraformer assess --manifest account-move/1-survey/assess.json --format markdown
 ```
 
-Read "Candidate waves" first. The database waits for its key, so it is in wave 2. It may also need the security group. RDS reports only the ID of that group, so the dependency is inferred and appears under "Dependencies to confirm". It did not decide the wave. The two queues use each other as dead-letter queue and move together.
+Read "Candidate waves" first. The database waits for its key, so it is in wave 2. It may also need the security group. RDS reports only the ID of that group, so the dependency is inferred. It did not decide the wave. Here it would not change it either, so it is only counted under "Other inferred dependencies". The two queues use each other as dead-letter queue and move together.
 
 After the last wave nothing remains to move, but "What holds back retirement" is not empty. A person decided to run both databases, and the database still needs its key and network in the old account. Expect exit **0**:
 

@@ -73,7 +73,6 @@ type Step struct {
 type Effect string
 
 const (
-	NoEffect      Effect = "no_change"
 	LaterWave     Effect = "later_wave"
 	JoinsTogether Effect = "moves_together"
 )
@@ -82,6 +81,9 @@ type Inference struct {
 	From, To int32
 	Effect   Effect
 }
+
+// Pair names the types at both ends of a dependency.
+type Pair struct{ From, To string }
 
 // Crossing counts dependencies on something that does not move with the
 // resource that needs it.
@@ -108,7 +110,9 @@ type Sequence struct {
 	Steps      []Step // by position in the source nodes
 	Waves      int
 	Groups     int
-	Inferences []Inference
+	Inferences []Inference  // those that would change something
+	Idle       map[Pair]int // all others
+	Links      []int32      // by group, inferred dependencies that lead into or out of it
 	Crossings  map[Crossing]int
 }
 
@@ -341,33 +345,82 @@ func (r *Report) Sequence() (Sequence, error) {
 	depth, after := verified.layers(c, moves)
 	s.order(r, c, depth, after)
 	s.group(verified, c)
+	s.guess(r, at, verified, inferred, c, depth)
+	return s, nil
+}
+
+// guess finds out what the inferred dependencies would change.
+func (s *Sequence) guess(r *Report, at func(int) (int32, bool), verified, inferred digraph, c components, depth []int32) {
+	s.Idle, s.Links = make(map[Pair]int), make([]int32, s.Groups)
 	if len(inferred.to) == 0 {
-		return s, nil
+		return
 	}
+	moves := func(v int32) bool { return s.Steps[v].Status == Remaining }
 	all := link(len(r.Nodes), r.Edges, at, func(Edge) bool { return true })
 	joined := all.group()
 	later, _ := all.layers(joined, moves)
-	for i := range s.Steps {
-		step := &s.Steps[i]
-		if step.Wave != 0 {
-			step.Confirmed = later[joined.of[i]]
+	own := func(c components) []int32 {
+		adds := make([]int32, c.count())
+		for v := range s.Steps {
+			if s.Steps[v].Status == Remaining {
+				adds[c.of[v]] = 1
+			}
 		}
-		from := int32(i)
-		for _, to := range inferred.at(from) {
-			if verified.has(from, to) || step.Status.outside() && s.Steps[to].Status.outside() {
-				continue
+		return adds
+	}
+	before, after := own(c), own(joined)
+	// Components that something left to move belongs to or waits for.
+	matters := make([]bool, joined.count())
+	for i := joined.count() - 1; i >= 0; i-- {
+		members := joined.at(i)
+		matters[i] = matters[i] || after[i] != 0
+		for _, v := range members {
+			for _, w := range all.at(v) {
+				matters[joined.of[w]] = matters[joined.of[w]] || matters[i]
 			}
-			effect := NoEffect
-			switch {
-			case joined.of[from] == joined.of[to] && c.of[from] != c.of[to]:
-				effect = JoinsTogether
-			case step.Wave != 0 && depth[c.of[to]] >= step.Wave:
-				effect = LaterWave
-			}
-			s.Inferences = append(s.Inferences, Inference{int32(r.Nodes[from].Number), int32(r.Nodes[to].Number), effect}) //nolint:gosec // as above
 		}
 	}
-	return s, nil
+	for i := range s.Steps {
+		from, step := int32(i), &s.Steps[i]
+		at, whole := c.of[from], joined.of[from]
+		if step.Wave != 0 {
+			step.Confirmed = later[whole]
+		}
+		guesses := inferred.at(from)
+		if len(guesses) == 0 {
+			continue
+		}
+		for _, to := range guesses {
+			if verified.has(from, to) {
+				continue
+			}
+			target := &s.Steps[to]
+			if step.Group != target.Group {
+				for _, group := range []int32{step.Group, target.Group} {
+					if group != 0 {
+						s.Links[group-1]++
+					}
+				}
+			}
+			var effect Effect
+			switch outside := step.Status.outside() && target.Status.outside(); {
+			case at == c.of[to]:
+			case whole == joined.of[to]:
+				if matters[whole] || !outside {
+					effect = JoinsTogether
+				}
+			case !matters[whole]:
+			// It delays the consumer by itself, or as the last link of several.
+			case depth[c.of[to]]+before[at] > depth[at], later[whole] > depth[at] && later[joined.of[to]]+after[whole] == later[whole]:
+				effect = LaterWave
+			}
+			if effect == "" {
+				s.Idle[Pair{typeOf(&r.Nodes[from]), typeOf(&r.Nodes[to])}]++
+				continue
+			}
+			s.Inferences = append(s.Inferences, Inference{int32(r.Nodes[from].Number), int32(r.Nodes[to].Number), effect}) //nolint:gosec // The size limit of a review bounds its nodes.
+		}
+	}
 }
 
 // classify records everything that a resource shows without its neighbors.
