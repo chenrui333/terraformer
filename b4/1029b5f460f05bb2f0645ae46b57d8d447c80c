@@ -1,0 +1,28 @@
+cmd/held.go
+  h_9df9c32c3f321d 1-110
+cmd/held_unix.go
+  h_9df9c32c3f321d 1-22
+cmd/held_windows.go
+  h_9df9c32c3f321d 1-17
+cmd/import.go
+  h_9df9c32c3f321d 120-121,123,517
+cmd/outcome.go
+  h_9df9c32c3f321d 156-187
+cmd/outcome_test.go
+  h_9df9c32c3f321d 6,8,13,17,19,22,24,86,584-713
+cmd/root.go
+  h_9df9c32c3f321d 112
+docs/import-outcome.md
+  h_9df9c32c3f321d 34-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b41029b5f460f05bb2f0645ae46b57d8d447c80c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

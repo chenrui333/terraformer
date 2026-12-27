@@ -1,0 +1,46 @@
+cmd/discovery_diagnostics_test.go
+  h_9df9c32c3f321d 35
+cmd/import.go
+  h_9df9c32c3f321d 119,136-138,146,154,159-166,432-433,447,462,485,614,619,622-623,626,628,635,639,643,645,647,649,653
+cmd/outcome.go
+  h_9df9c32c3f321d 13,28,81-82,110-155
+cmd/outcome_test.go
+  h_9df9c32c3f321d 149,152-153,489-576,620-621,662-663,676,702
+docs/import-outcome.md
+  h_9df9c32c3f321d 8-9,57-59,101,119-149,158,166-167
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 7-8,20-24,30-31,122,127-129,132,138
+providers/azure/arm_inventory.go
+  h_9df9c32c3f321d 274-283
+providers/gcp/selection.go
+  h_9df9c32c3f321d 102-107
+terraformutils/filter_check.go
+  h_9df9c32c3f321d 1-224
+terraformutils/filter_check_test.go
+  h_9df9c32c3f321d 1-96
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 9,21-34,46,89,99,102-104,115,133-144,155,282-371,421,423,427-429,431,467-470,475-476,513,518-531,534,558,566-567,579-585,587,591-592,598,602-609,625-632,635
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 89,134-152,155-156,169,185,201,216,220,238,256,265-329
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 41,43,62,64,88-97,156-180
+terraformutils/importreport/reason_test.go
+  h_9df9c32c3f321d 48
+terraformutils/importreport/report.go
+  h_9df9c32c3f321d 77-79
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 20-31,179
+terraformutils/skip.go
+  h_9df9c32c3f321d 22-28,33-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "774e9b26472eb4785e4db4e69ca9ab87fbd77c37",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

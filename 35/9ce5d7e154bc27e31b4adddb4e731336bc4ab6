@@ -1,0 +1,18 @@
+docs/aws.md
+  h_9df9c32c3f321d 884
+providers/aws/s3control.go
+  h_9df9c32c3f321d 140,143-144
+providers/aws/s3control_test.go
+  h_9df9c32c3f321d 7,16,226-227,232-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "359ce5d7e154bc27e31b4adddb4e731336bc4ab6",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
