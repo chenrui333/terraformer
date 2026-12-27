@@ -477,10 +477,34 @@ authorized read-only live environment. A pin alone is not evidence of a
 successful run. Recheck affected families before carrying forward stronger
 claims to another version.
 
+The same run checks generated state and configuration without an API. For each
+type it builds states from the schema and passes them through the import code and
+the hooks of the services that own the type. It then asks the pinned plugin
+whether it can read the state and accepts the configuration. Run it for one
+provider with Docker:
+
+```sh
+go test -c -o cmd.test ./cmd
+python3 tests/providers/qualify.py inventory.json --provider auth0 --state cmd.test
+```
+
+It also compares a plan with the state, but only for types of the plugin
+framework that can plan without a configured provider. Types of the old plugin
+SDK are never planned. `not_planned` in the report gives the reason for each
+type, so use a functional case to prove a plan without changes.
+
+`state-report` lists the findings per type, the untested parts, arguments that
+exclude each other, and arguments whose empty value the provider rejects. A
+finding, a crash and an untested part all fail the run. Fix the cause, or record
+why nothing can be done in `tests/providers/state.json` as
+`"<check> <path>": "<reason>"`. The type `*` holds a limit that many types of a
+provider share. A decision without a finding also fails. The check does not know
+what an API returns, so it proves neither discovery nor a refresh.
+
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select
 comma-separated registry types or individual `type_family` cases. Each plugin
-is installed once. Kubernetes and Helm run together as a
+is installed once, and an `opt_in` version is offered only to its own cases. Kubernetes and Helm run together as a
 separate fixture. Terraformer must discover the expected IDs, read them back
 and produce a zero-change plan with both Terraform and OpenTofu.
 

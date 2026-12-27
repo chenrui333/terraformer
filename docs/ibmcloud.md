@@ -16,6 +16,10 @@ terraformer import ibm --resources=ibm_satellite_data_plane --vpc=vpc01
 it is not a global account filter. Satellite data-plane discovery requires a
 VPC name. Avoid importing its resources again through individual VPC selectors.
 Set `IBM_CD_TOOLCHAIN_TARGET` to a toolchain GUID to narrow toolchain discovery.
+Toolchains and Tekton pipelines are read from the selected region. As in the IBM
+provider, `IBMCLOUD_TOOLCHAIN_ENDPOINT` and `IBMCLOUD_TEKTON_PIPELINE_ENDPOINT`
+replace the service URL. Set them for a region that Terraformer does not know. The
+SDK variables `CD_TOOLCHAIN_URL` and `CD_TEKTON_PIPELINE_URL` also work.
 
 Cloudant and the `ibm_database_*` selectors include only instances in the
 selected region whose Resource Controller state is `active`. Disabled

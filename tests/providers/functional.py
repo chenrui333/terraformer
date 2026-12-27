@@ -16,6 +16,8 @@ import tempfile
 import threading
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from qualify import PINS, version_for_case
+
 
 BIN = Path('/tools')
 PORT = 443
@@ -180,6 +182,12 @@ def individual_denials(case):
     return [operation for operation in single if operation is not True and operation not in exempt]
 
 
+def mirror_for(key):
+    """An opt-in case needs another version of its plugin, from a mirror of its own."""
+    pin = json.loads(PINS.read_text()).get(key.split('_')[0])
+    return BIN / ('mirror-opt-in' if pin and version_for_case(pin, key) != pin['version'] else 'mirror')
+
+
 def qualify(key, case, root, server):
     probes = documented(case, 'optional_probes')
     single_denials = individual_denials(case)
@@ -188,7 +196,7 @@ def qualify(key, case, root, server):
     for name, text in case.get('files', {}).items():
         (root / name).write_text(text)
     env.update({k: v.replace('{work}', str(root)) for k, v in case['env'].items()})
-    mirror = BIN / 'mirror'
+    mirror = mirror_for(key)
     config = root / 'terraform.rc'
     config.write_text(f'provider_installation {{\n  filesystem_mirror {{ path = "{mirror}" }}\n}}\n')
     env['TF_CLI_CONFIG_FILE'] = str(config)

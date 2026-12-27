@@ -57,6 +57,15 @@ func TestSecurityGroupInlineRuleObjectShape(t *testing.T) {
 	}
 }
 
+func TestSecurityGroupRuleWithNullFields(t *testing.T) {
+	rule := map[string]any{"description": nil, "cidr_blocks": nil, "security_groups": []any{"sg-2", "sg-1"}}
+	normalizeSecurityGroupRules([]any{rule})
+	want := map[string]any{"description": "", "cidr_blocks": []any{}, "ipv6_cidr_blocks": []any{}, "prefix_list_ids": []any{}, "security_groups": []any{"sg-1", "sg-2"}}
+	if !reflect.DeepEqual(rule, want) {
+		t.Errorf("got %v, want %v", rule, want)
+	}
+}
+
 func TestEmptySgs(t *testing.T) {
 	var securityGroups []types.SecurityGroup
 

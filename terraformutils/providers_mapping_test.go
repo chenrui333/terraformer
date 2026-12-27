@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -85,6 +86,38 @@ func TestCleanupPropagatesConversionFailure(t *testing.T) {
 	p.CleanupProviders(t.Context(), report, 0)
 	if len(report.Events) != 1 || report.Events[0].Service != "vpc" || report.Events[0].Category != importreport.CategoryConvert || !report.HasFailures() {
 		t.Fatalf("missing hook failure: %+v", report.Events)
+	}
+}
+
+type crashingService struct {
+	Service
+	where string
+}
+
+func (s *crashingService) PostRefreshCleanup() {
+	if s.where == "cleanup" {
+		panic("a value of the user")
+	}
+}
+
+func (s *crashingService) PostConvertHook() error {
+	_ = s.Resources[0].Item["environment"].(map[string]any)
+	return nil
+}
+
+func TestCrashingHookFailsOnlyItsService(t *testing.T) {
+	for _, where := range []string{"cleanup", "hook"} {
+		p := NewProvidersMapping(nil)
+		r := NewSimpleResource("id", "name", "demo_item", "demo", nil)
+		p.AddService("lambda", &crashingService{Service: Service{Resources: []Resource{r}}, where: where})
+		report := importreport.New()
+		p.CleanupProviders(t.Context(), report, 0)
+		if len(report.Events) != 1 || report.Events[0].Service != "lambda" || report.Events[0].Reason != importreport.ReasonInternal {
+			t.Fatalf("%s: missing crash: %+v", where, report.Events)
+		}
+		if text := report.Events[0].Error; !strings.Contains(text, "crashed") || strings.Contains(text, "a value of the user") {
+			t.Errorf("%s: unclear or unsafe error: %s", where, text)
+		}
 	}
 }
 

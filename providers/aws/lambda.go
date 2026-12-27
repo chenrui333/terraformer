@@ -120,14 +120,15 @@ func (g *LambdaGenerator) PostConvertHook() error {
 			delete(r.Item, "tags_all")
 			continue
 		}
-		if _, exist := r.Item["environment"]; !exist {
+		blocks, _ := r.Item["environment"].([]any)
+		if len(blocks) == 0 {
 			continue
 		}
-		variables := g.Resources[i].Item["environment"].([]interface{})[0].(map[string]interface{})["variables"]
-		g.Resources[i].Item["environment"] = []interface{}{
-			map[string]interface{}{
-				"variables": []map[string]interface{}{variables.(map[string]interface{})},
-			},
+		environment, _ := blocks[0].(map[string]any)
+		variables, _ := environment["variables"].(map[string]any)
+		if len(variables) == 0 {
+			// Lambda also returns an environment that has no variables.
+			delete(g.Resources[i].Item, "environment")
 		}
 	}
 	for i := range g.Resources {

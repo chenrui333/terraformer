@@ -185,6 +185,17 @@ func (p provider6Client) ImportResourceState(ctx context.Context, r ImportResour
 	return resp
 }
 
+func (p provider6Client) ValidateResourceConfig(ctx context.Context, typeName string, config []byte) Diagnostics {
+	resp, err := p.client.ValidateResourceConfig(ctx, &tfplugin6.ValidateResourceConfig_Request{
+		TypeName: typeName,
+		Config:   &tfplugin6.DynamicValue{Msgpack: config},
+	})
+	if err != nil {
+		return diagnosticsFromError(err)
+	}
+	return diagnosticsFromProto6(resp.Diagnostics)
+}
+
 func decodeDynamicValue6(v *tfplugin6.DynamicValue, ty cty.Type) (cty.Value, error) {
 	return decodeWireValue(v.GetMsgpack(), v.GetJson(), ty)
 }
@@ -219,6 +230,7 @@ func (r *GetProviderSchemaResponse) proto6ToConfigSchema(b *tfplugin6.Schema_Blo
 			Computed:        a.Computed,
 			Sensitive:       a.Sensitive,
 			Deprecated:      a.Deprecated,
+			WriteOnly:       a.WriteOnly,
 		}
 		if len(a.Type) > 0 {
 			attr.Type = r.attributeType(a.Name, a.Type)
@@ -272,6 +284,7 @@ func (r *GetProviderSchemaResponse) proto6ObjectToConfigSchema(b *tfplugin6.Sche
 			Computed:        a.Computed,
 			Sensitive:       a.Sensitive,
 			Deprecated:      a.Deprecated,
+			WriteOnly:       a.WriteOnly,
 		}
 		if len(a.Type) > 0 {
 			attr.Type = r.attributeType(a.Name, a.Type)
