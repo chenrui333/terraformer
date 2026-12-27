@@ -38,7 +38,7 @@ func TestPreflight(t *testing.T) {
 			}
 		}
 	}
-	published := func(t *testing.T, dir string, g *Generation) {
+	published := func(t *testing.T, _ string, g *Generation) {
 		if err := Publish(t.Context(), []Generation{*g}, nil); err != nil {
 			t.Fatal(err)
 		}

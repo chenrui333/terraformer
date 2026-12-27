@@ -16,6 +16,8 @@ import (
 
 const outcomeSchema = "../../docs/schemas/import-outcome-v1.schema.json"
 
+var sampleOutput = Output{Kind: "configuration", State: "local"}
+
 func encodeOutcome(t *testing.T, o Outcome) string {
 	t.Helper()
 	var out bytes.Buffer
@@ -123,7 +125,7 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 	for _, reason := range Reasons() {
 		skipped, failed := New(), New()
 		for _, r := range []*Report{skipped, failed} {
-			r.BeginScope("sample", 0, Output{})
+			r.BeginScope("sample", 0, sampleOutput)
 			r.RecognizeService("disks")
 			r.ServiceDiscovered("disks", 0, 0)
 		}
@@ -142,7 +144,7 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 	for _, reason := range Reasons() {
 		r := New()
-		r.BeginScope("sample", 1, Output{})
+		r.BeginScope("sample", 1, sampleOutput)
 		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 2})
 		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 1, Requested: true})
 		r.ServiceDiscovered("disks", 1, 0)
@@ -158,7 +160,7 @@ func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 func TestScopeSkips(t *testing.T) {
 	r := New()
 	r.CountScope(Skip{Reason: ReasonIncompleteDiscovery, Lists: 1}) // no scope yet
-	r.BeginScope("sample", 0, Output{})
+	r.BeginScope("sample", 0, sampleOutput)
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 0)
 	r.CountScope(Skip{Reason: ReasonIncompleteDiscovery, Lists: 2})
@@ -176,7 +178,7 @@ func TestRegionNames(t *testing.T) {
 	} {
 		r := New()
 		r.AcceptTarget("sample", region) // no scope yet
-		r.BeginScope("sample", 0, Output{})
+		r.BeginScope("sample", 0, sampleOutput)
 		r.AcceptTarget("sample", region)
 		o := r.Outcome(CommandImport, false)
 		encodeOutcome(t, o)
@@ -189,7 +191,7 @@ func TestRegionNames(t *testing.T) {
 // A command can stop between two scopes.
 func TestStoppedCommandIsNotPublished(t *testing.T) {
 	r := New()
-	r.BeginScope("sample", 0, Output{})
+	r.BeginScope("sample", 0, sampleOutput)
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 0)
 	r.ScopePublished(0, nil)
