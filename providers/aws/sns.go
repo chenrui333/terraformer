@@ -302,7 +302,6 @@ func snsDefaultTopicPolicy(topicARN, policy string) bool {
 	}
 	decoder := json.NewDecoder(strings.NewReader(policy))
 	decoder.DisallowUnknownFields()
-	//listcheck:allow error a policy in another shape is not the default one, so it is imported
 	if err := decoder.Decode(&document); err != nil || document.Version != "2008-10-17" ||
 		document.ID != "__default_policy_ID" || len(document.Statement) != 1 {
 		return false

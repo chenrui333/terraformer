@@ -28,7 +28,10 @@ var local = names("bytes", "crypto/tls", "crypto/x509", "encoding/base64", "erro
 
 // So do functions with one of these names. Trying another format after a
 // failed one is not a lost read.
-var conversion = regexp.MustCompile(`^(Parse|Marshal|Unmarshal|Close$)`)
+var conversion = regexp.MustCompile(`^(Parse|Marshal|Unmarshal|(Close|Decode)$)`)
+
+// Packages whose functions print a message for the user.
+var loggers = names("log", "log/slog", "github.com/hashicorp/go-hclog", "github.com/sirupsen/logrus", "go.uber.org/zap", "k8s.io/klog/v2")
 
 // Methods of terraformutils.Service that put a skip in the import report.
 var reporting = names("CountObjects", "CountSkipped", "CountUnread", "SkipResource")
@@ -44,6 +47,16 @@ func (c *checker) errors(declaration ast.Decl) {
 			if call, ok := ast.Unparen(node.X).(*ast.CallExpr); ok && c.failure(call) >= 0 {
 				c.dropped(call)
 			}
+		case *ast.GoStmt:
+			if c.failure(node.Call) >= 0 {
+				c.dropped(node.Call)
+			}
+		case *ast.DeferStmt:
+			if c.failure(node.Call) >= 0 {
+				c.dropped(node.Call)
+			}
+		case *ast.RangeStmt:
+			c.iteration(node)
 		case *ast.AssignStmt:
 			c.assignment(node, node.Lhs, node.Rhs)
 		case *ast.ValueSpec:
@@ -98,12 +111,42 @@ func (c *checker) assignment(node ast.Node, targets, values []ast.Expr) {
 	}
 }
 
-func (c *checker) dropped(call *ast.CallExpr) {
-	name := "this call"
-	if callee := c.callee(call); callee != nil {
-		name = callee.Name()
+// iteration checks an iterator that yields an error with every item.
+func (c *checker) iteration(loop *ast.RangeStmt) {
+	signature, ok := c.Info.TypeOf(loop.X).Underlying().(*types.Signature)
+	if !ok || signature.Params().Len() != 1 {
+		return
 	}
-	c.finding(call, swallowed, c.lostMessage(name))
+	yield, ok := signature.Params().At(0).Type().Underlying().(*types.Signature)
+	if !ok || yield.Params().Len() != 2 || !isError(yield.Params().At(1).Type()) {
+		return
+	}
+	name, ok := loop.Value.(*ast.Ident)
+	if loop.Value != nil && !ok {
+		return // A field or an element outlives this function.
+	}
+	if name == nil || name.Name == "_" {
+		c.dropped(loop.X)
+		return
+	}
+	err := c.Info.ObjectOf(name)
+	if function, kind := c.enclosing(loop, err); function != nil {
+		f := &flow{checker: c, err: err, result: named(c, kind, err)}
+		again := func() bool { return true }
+		if f.list(loop.Body.List, nil, exits{after: again, continues: again, breaks: f.following(loop, function)})() {
+			c.dropped(loop.X)
+		}
+	}
+}
+
+func (c *checker) dropped(read ast.Expr) {
+	name := "this call"
+	if call, ok := ast.Unparen(read).(*ast.CallExpr); ok {
+		if callee := c.callee(call); callee != nil {
+			name = callee.Name()
+		}
+	}
+	c.finding(read, swallowed, c.lostMessage(name))
 }
 
 func (c *checker) lostMessage(name string) string {
@@ -119,15 +162,52 @@ func (c *checker) failure(call *ast.CallExpr) int {
 	if !ok {
 		return -1
 	}
-	if callee := c.callee(call); callee != nil && !c.remote(callee) {
+	callee := c.callee(call)
+	if callee != nil && !c.remote(callee) && !c.decodesResponse(call, callee) || c.discards(call) {
 		return -1
 	}
-	for i := range signature.Results().Len() {
-		if isError(signature.Results().At(i).Type()) {
+	results := signature.Results()
+	for i := range results.Len() {
+		// Many SDKs return a pointer to their own error type in the last place.
+		if t := results.At(i).Type(); isError(t) || i == results.Len()-1 && i > 0 && concrete(t) {
 			return i
 		}
 	}
 	return -1
+}
+
+func concrete(t types.Type) bool {
+	_, pointer := types.Unalias(t).(*types.Pointer)
+	return (pointer || types.IsInterface(t)) && fails(t)
+}
+
+// decodesResponse finds a decoder that reads the body of a response while it
+// decodes, so that its error can be a failed read.
+func (c *checker) decodesResponse(call *ast.CallExpr, callee *types.Func) bool {
+	if callee.Name() != "Decode" {
+		return false
+	}
+	found := false
+	ast.Inspect(call.Fun, func(node ast.Node) bool {
+		selector, ok := node.(*ast.SelectorExpr)
+		found = found || ok && selector.Sel.Name == "Body"
+		return !found
+	})
+	return found
+}
+
+// discards reports whether a call only drains a body, as clients do before
+// they reuse a connection.
+func (c *checker) discards(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	selector, ok := ast.Unparen(call.Args[0]).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	target := c.Info.Uses[selector.Sel]
+	return target != nil && target.Pkg() != nil && target.Pkg().Path() == "io" && target.Name() == "Discard"
 }
 
 // remote reports whether a function can fail because of a service. A function
@@ -178,26 +258,87 @@ type next func() bool
 type exits struct{ after, breaks, continues next }
 
 func (c *checker) lost(assignment ast.Node, err types.Object) bool {
-	function := assignment
-	for {
-		function = c.parents[function]
-		switch node := function.(type) {
-		case nil:
-			return false // A package variable.
+	function, kind := c.enclosing(assignment, err)
+	if function == nil {
+		return false
+	}
+	f := &flow{checker: c, err: err, result: named(c, kind, err)}
+	return f.following(assignment, function)()
+}
+
+// enclosing returns the function whose code can still use the error, or nil
+// for a package variable and for an error that is read outside of a closure.
+func (c *checker) enclosing(node ast.Node, err types.Object) (ast.Node, *ast.FuncType) {
+	for function := c.parents[node]; function != nil; function = c.parents[function] {
+		switch function := function.(type) {
 		case *ast.FuncDecl:
-			if err.Pos() < node.Pos() || err.Pos() > node.End() {
-				return false
+			if err.Pos() < function.Pos() || err.Pos() > function.End() {
+				return nil, nil
 			}
-			f := &flow{checker: c, err: err, result: named(c, node.Type, err)}
-			return f.following(assignment, function)()
+			return function, function.Type
 		case *ast.FuncLit:
-			if err.Pos() < node.Pos() || err.Pos() > node.End() {
-				return false // The enclosing function reads it.
+			if (err.Pos() < function.Pos() || err.Pos() > function.End()) && c.readAfter(function, err) {
+				return nil, nil
 			}
-			f := &flow{checker: c, err: err, result: named(c, node.Type, err)}
-			return f.following(assignment, function)()
+			return function, function.Type
 		}
 	}
+	return nil, nil
+}
+
+// readAfter reports whether anything reads a variable after a closure, or
+// before it in a loop around both.
+func (c *checker) readAfter(closure *ast.FuncLit, variable types.Object) bool {
+	from, scope := closure.End(), ast.Node(nil)
+	for node := c.parents[closure]; node != nil; node = c.parents[node] {
+		switch node := node.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			from = node.Pos()
+		case *ast.FuncDecl:
+			if named(c, node.Type, variable) {
+				return true
+			}
+			scope = node.Body
+		case *ast.FuncLit:
+			if named(c, node.Type, variable) {
+				return true
+			}
+		}
+	}
+	if scope == nil || variable.Pos() < scope.Pos() {
+		return true // A package variable or a parameter.
+	}
+	return c.consults(scope, variable, func(name *ast.Ident) bool {
+		return name.Pos() >= from && (name.Pos() < closure.Pos() || name.Pos() > closure.End())
+	})
+}
+
+// consults reports whether the code reads a variable at an accepted place. An
+// assignment to the variable, such as an append, does not read it.
+func (c *checker) consults(scope ast.Node, variable types.Object, accept func(*ast.Ident) bool) bool {
+	found := false
+	ast.Inspect(scope, func(node ast.Node) bool {
+		if assignment, ok := node.(*ast.AssignStmt); ok && slices.ContainsFunc(assignment.Lhs, func(target ast.Expr) bool {
+			name, ok := target.(*ast.Ident)
+			return ok && c.Info.ObjectOf(name) == variable
+		}) {
+			for _, value := range assignment.Rhs {
+				// A closure among the values has its own statements.
+				ast.Inspect(value, func(node ast.Node) bool {
+					if literal, ok := node.(*ast.FuncLit); ok {
+						found = found || c.consults(literal.Body, variable, accept)
+						return false
+					}
+					return !found
+				})
+			}
+			return false
+		}
+		name, ok := node.(*ast.Ident)
+		found = found || ok && c.Info.Uses[name] == variable && accept(name)
+		return !found
+	})
+	return found
 }
 
 func named(c *checker, function *ast.FuncType, err types.Object) bool {
@@ -232,6 +373,9 @@ func (f *flow) following(node, function ast.Node) next {
 			return f.again(parent, f.following(parent, function))
 		}
 	case *ast.RangeStmt:
+		if f.retries(parent.Body) {
+			return f.following(parent, function)
+		}
 		// The next round replaces the error, or the last one falls through.
 		return func() bool { return true }
 	}
@@ -250,6 +394,9 @@ func (f *flow) around(node, function ast.Node) exits {
 		case *ast.RangeStmt:
 			breaks = f.following(parent, function)
 			continues = func() bool { return true }
+			if f.retries(parent.Body) {
+				continues = breaks
+			}
 		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 			breaks = f.following(parent, function)
 		}
@@ -268,7 +415,10 @@ func (f *flow) around(node, function ast.Node) exits {
 func (f *flow) again(loop *ast.ForStmt, after next) next {
 	return func() bool {
 		if loop.Cond == nil {
-			return true
+			return !f.retries(loop.Body) // It ends only without an error.
+		}
+		if f.retries(loop.Body) {
+			return after()
 		}
 		if outcome := f.condition(loop.Cond); !outcome.yes {
 			return after()
@@ -277,24 +427,56 @@ func (f *flow) again(loop *ast.ForStmt, after next) next {
 	}
 }
 
+// retries reports whether a loop ends as soon as there is no error. Its next
+// round then repeats the same read instead of moving on to another one.
+func (f *flow) retries(body *ast.BlockStmt) bool {
+	return slices.ContainsFunc(body.List, func(statement ast.Stmt) bool {
+		test, ok := statement.(*ast.IfStmt)
+		if !ok || len(test.Body.List) == 0 {
+			return false
+		}
+		if equal, ok := ast.Unparen(test.Cond).(*ast.BinaryExpr); !ok || equal.Op != token.EQL || !f.condition(equal).onlyNo() {
+			return false
+		}
+		switch last := test.Body.List[len(test.Body.List)-1].(type) {
+		case *ast.ReturnStmt:
+			return true
+		case *ast.BranchStmt:
+			return last.Tok == token.BREAK && last.Label == nil
+		}
+		return false
+	})
+}
+
 // list runs the statements after one of them, or all of them for nil.
 func (f *flow) list(statements []ast.Stmt, after ast.Node, out exits) next {
 	if after != nil {
 		index := slices.IndexFunc(statements, func(s ast.Stmt) bool { return ast.Node(s) == after })
 		statements = statements[index+1:]
 	}
+	// Both ways through a condition end up here, so remember the result.
+	known := map[bool]bool{}
 	return func() bool {
 		if len(statements) == 0 {
 			return out.after()
 		}
+		recognised := f.recognised
+		if lost, ok := known[recognised]; ok {
+			return lost
+		}
 		inner := out
 		inner.after = f.list(statements[1:], nil, out)
-		return f.statement(statements[0], inner)
+		lost := f.statement(statements[0], inner)
+		known[recognised] = lost
+		return lost
 	}
 }
 
 func (f *flow) statement(statement ast.Stmt, out exits) bool {
 	if _, ok := statement.(*ast.ExprStmt); ok && f.recognised && f.reports(statement, nil) || f.records(statement, nil) {
+		return false
+	}
+	if f.exits(statement) {
 		return false
 	}
 	switch statement := statement.(type) {
@@ -323,7 +505,7 @@ func (f *flow) statement(statement ast.Stmt, out exits) bool {
 		}
 		// Another error in place of this one still fails the import.
 		return !f.keeps(statement) && !slices.ContainsFunc(statement.Results, func(result ast.Expr) bool {
-			return !f.Info.Types[result].IsNil() && fails(f.Info.TypeOf(result))
+			return !f.Info.Types[result].IsNil() && fails(f.Info.TypeOf(result)) && !f.shadows(result)
 		})
 	case *ast.BranchStmt:
 		switch {
@@ -335,7 +517,12 @@ func (f *flow) statement(statement ast.Stmt, out exits) bool {
 			return out.continues()
 		}
 		return false
-	case *ast.ForStmt, *ast.RangeStmt, *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.DeferStmt, *ast.GoStmt:
+	case *ast.TypeSwitchStmt:
+		if f.inspects(statement) {
+			return f.chooseType(statement, out)
+		}
+		return !f.uses(statement) && out.after()
+	case *ast.ForStmt, *ast.RangeStmt, *ast.SelectStmt, *ast.DeferStmt, *ast.GoStmt:
 		return !f.uses(statement) && out.after()
 	}
 	if f.keeps(statement) {
@@ -345,6 +532,77 @@ func (f *flow) statement(statement ast.Stmt, out exits) bool {
 		return true
 	}
 	return out.after()
+}
+
+// exits reports whether a statement ends the program.
+func (f *flow) exits(statement ast.Stmt) bool {
+	expression, ok := statement.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := expression.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	callee := f.callee(call)
+	return callee != nil && callee.Pkg() != nil && callee.Pkg().Path() == "os" && callee.Name() == "Exit"
+}
+
+// shadows reports whether the error hides the returned variable, which then
+// stays nil.
+func (f *flow) shadows(result ast.Expr) bool {
+	name, ok := ast.Unparen(result).(*ast.Ident)
+	return ok && name.Name == f.err.Name() && f.Info.Uses[name] != f.err && f.Info.Uses[name].Pos() < f.err.Pos()
+}
+
+// inspects reports whether a type switch is about the error.
+func (f *flow) inspects(statement *ast.TypeSwitchStmt) bool {
+	var assertion ast.Expr
+	switch assign := statement.Assign.(type) {
+	case *ast.ExprStmt:
+		assertion = assign.X
+	case *ast.AssignStmt:
+		assertion = assign.Rhs[0]
+	}
+	of, ok := ast.Unparen(assertion).(*ast.TypeAssertExpr)
+	if !ok {
+		return false
+	}
+	name, ok := ast.Unparen(of.X).(*ast.Ident)
+	return ok && f.Info.Uses[name] == f.err
+}
+
+func (f *flow) chooseType(statement *ast.TypeSwitchStmt, out exits) bool {
+	out.breaks = out.after
+	fallback := false
+	for _, clause := range statement.Body.List {
+		clause := clause.(*ast.CaseClause)
+		outcome := verdict{yes: true}
+		for i, expression := range clause.List {
+			missing, refused := f.words(expression, nil)
+			this := verdict{yes: !f.Info.Types[expression].IsNil(), yesAbsent: missing && !refused, recognised: true}
+			if i == 0 {
+				outcome = this
+			} else {
+				outcome = either(outcome, this)
+			}
+		}
+		fallback = fallback || clause.List == nil
+		if !outcome.yes || outcome.yesAbsent {
+			continue
+		}
+		// The clause can name the error again.
+		if renamed := f.Info.Implicits[clause]; renamed != nil && slices.ContainsFunc(clause.Body, func(s ast.Stmt) bool { return f.hands(s, renamed, nil) }) {
+			continue
+		}
+		restore := f.recognise(outcome)
+		lost := f.list(clause.Body, nil, out)()
+		restore()
+		if lost {
+			return true
+		}
+	}
+	return !fallback && out.after()
 }
 
 // mentioned reports whether the code after a jump to a label uses the error.
@@ -435,6 +693,9 @@ func (v verdict) not() verdict {
 	return verdict{v.no, v.yes, v.noAbsent, v.yesAbsent, v.recognised}
 }
 
+// onlyNo reports whether the condition is false whenever the error is set.
+func (v verdict) onlyNo() bool { return v.no && !v.yes }
+
 func either(a, b verdict) verdict {
 	return verdict{
 		yes:       a.yes || b.yes,
@@ -462,8 +723,14 @@ func (f *flow) condition(expression ast.Expr) verdict {
 			equal := f.leaf(expression)
 			for _, side := range [][2]ast.Expr{{expression.X, expression.Y}, {expression.Y, expression.X}} {
 				name, ok := ast.Unparen(side[0]).(*ast.Ident)
-				if ok && f.Info.Uses[name] == f.err && f.Info.Types[side[1]].IsNil() {
+				if !ok || !f.Info.Types[side[1]].IsNil() {
+					continue
+				}
+				if f.Info.Uses[name] == f.err {
 					equal = verdict{no: true}
+				} else if isError(f.Info.TypeOf(name)) {
+					// Otherwise an earlier error is set already.
+					equal = verdict{yes: true, no: true, noAbsent: true}
 				}
 			}
 			if expression.Op == token.NEQ {
@@ -480,7 +747,13 @@ func (f *flow) condition(expression ast.Expr) verdict {
 // reports the refusal.
 func (f *flow) leaf(expression ast.Expr) verdict {
 	missing, refused := f.words(expression, nil)
-	return verdict{yes: true, no: true, yesAbsent: missing && !refused || f.reports(expression, nil), recognised: missing || refused || f.uses(expression)}
+	return verdict{yes: true, no: true, yesAbsent: missing && !refused || refused && f.reports(expression, nil), recognised: missing || refused || f.uses(expression)}
+}
+
+// prints reports whether a function writes a message for the user.
+func prints(callee *types.Func) bool {
+	path := callee.Pkg().Path()
+	return loggers[path] || path == "fmt" && (strings.HasPrefix(callee.Name(), "Print") || strings.HasPrefix(callee.Name(), "Fprint"))
 }
 
 // reports reports whether the code tells the user about a skipped read.
@@ -496,7 +769,7 @@ func (c *checker) reports(scope ast.Node, visited []*types.Func) bool {
 			return true
 		}
 		own, ok := c.functions[callee]
-		found = callee.Pkg().Path() == "log" || reporting[callee.Name()] ||
+		found = prints(callee) || reporting[callee.Name()] ||
 			ok && own.Body != nil && !slices.Contains(visited, callee) && own.owner.reports(own.Body, append(visited, callee))
 		return !found
 	})
@@ -607,7 +880,7 @@ func (c *checker) handed(use, scope ast.Node, visited []types.Object) bool {
 			}
 			return slices.ContainsFunc(parent.Lhs, func(e ast.Expr) bool {
 				name, ok := e.(*ast.Ident)
-				return !ok || name.Name != "_"
+				return !ok || name.Name != "_" && c.read(name)
 			})
 		case *ast.CallExpr:
 			if ast.Node(parent.Fun) == child {
@@ -616,7 +889,7 @@ func (c *checker) handed(use, scope ast.Node, visited []types.Object) bool {
 			callee := c.callee(parent)
 			if callee != nil && callee.Pkg() != nil {
 				path := callee.Pkg().Path()
-				if path == "log" && !strings.HasPrefix(callee.Name(), "Fatal") && !strings.HasPrefix(callee.Name(), "Panic") ||
+				if prints(callee) && !strings.HasPrefix(callee.Name(), "Fatal") && !strings.HasPrefix(callee.Name(), "Panic") ||
 					path == "errors" && strings.HasPrefix(callee.Name(), "As") || path == "google.golang.org/grpc/status" {
 					return false
 				}
@@ -635,6 +908,30 @@ func (c *checker) handed(use, scope ast.Node, visited []types.Object) bool {
 		child = parent
 	}
 	return true
+}
+
+// read reports whether anything reads the variable that now holds the error.
+func (c *checker) read(target *ast.Ident) bool {
+	variable := c.Info.ObjectOf(target)
+	for node := c.parents[target]; node != nil; node = c.parents[node] {
+		var kind *ast.FuncType
+		var body *ast.BlockStmt
+		switch node := node.(type) {
+		case *ast.FuncDecl:
+			kind, body = node.Type, node.Body
+		case *ast.FuncLit:
+			kind, body = node.Type, node.Body
+		default:
+			continue
+		}
+		if variable.Pos() >= body.Pos() && variable.Pos() <= body.End() {
+			return c.consults(body, variable, func(*ast.Ident) bool { return true })
+		}
+		if named(c, kind, variable) {
+			return true
+		}
+	}
+	return true // A parameter or a package variable.
 }
 
 // parameterKept follows the error into a function of this repository.

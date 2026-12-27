@@ -3,10 +3,15 @@
 package errors
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"log/slog"
+	"os"
 	"strconv"
+	"strings"
 
 	"fixture/sdk"
 )
@@ -163,6 +168,202 @@ func (s *service) handedOn() (err error) {
 		return sdk.Denied{}
 	}
 	return nil
+}
+
+func (s *service) shadowed(ids []string) error {
+	var err error
+	for _, id := range ids {
+		item, err := s.client.Get(id) // want error
+		if err != nil {
+			break
+		}
+		s.items = append(s.items, item)
+	}
+	return err
+}
+
+// The inner error is a failure of its own.
+func (s *service) replacedByInner(stop func() error) error {
+	_, err := s.client.Get("a")
+	if err := stop(); err != nil {
+		return err
+	}
+	return err
+}
+
+func (s *service) unwatched() {
+	go s.client.Ping()    // want error
+	defer s.client.Ping() // want error
+	defer s.client.Close()
+}
+
+func (s *service) closureKeepsIt() error {
+	_, err := s.client.Get("b")
+	if err != nil {
+		return err
+	}
+	func() {
+		_, err = s.client.Get("a") // want error
+	}()
+	return nil
+}
+
+func (s *service) closureHandsItOn() error {
+	var err error
+	func() {
+		_, err = s.client.Get("a")
+	}()
+	return err
+}
+
+func (s *service) typeSwitch() error {
+	_, err := s.client.Get("a") // want error
+	switch err.(type) {
+	case nil, sdk.Missing:
+		return nil
+	case sdk.Denied:
+		return nil
+	default:
+		return err
+	}
+}
+
+func (s *service) completeTypeSwitch() error {
+	_, err := s.client.Get("a")
+	switch err := err.(type) {
+	case nil, sdk.Missing:
+		return nil
+	case sdk.Denied:
+		s.CountUnread("fixture_item")
+		return nil
+	default:
+		return err
+	}
+}
+
+func (s *service) otherLoggers(ids []string) {
+	for _, id := range ids {
+		if _, err := s.client.Get(id); err != nil { // want error
+			fmt.Println(err)
+			continue
+		}
+		if _, err := s.client.Get(id); err != nil { // want error
+			fmt.Fprintln(os.Stderr, err)
+			continue
+		}
+		if _, err := s.client.Get(id); err != nil { // want error
+			slog.Warn("skipping", "error", err)
+			continue
+		}
+		if _, err := s.client.Get(id); refused(err) {
+			slog.Warn("skipping", "id", id)
+		} else if err != nil {
+			s.errs = append(s.errs, err)
+		}
+	}
+}
+
+func (s *service) stops() {
+	if err := s.client.Ping(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func (s *service) iterated() error {
+	for item, err := range s.client.All() { // want error
+		if err == nil {
+			s.items = append(s.items, item)
+		}
+	}
+	for item, _ := range s.client.All() { // want error
+		s.items = append(s.items, item)
+	}
+	for item, err := range s.client.All() {
+		if err != nil {
+			return err
+		}
+		s.items = append(s.items, item)
+	}
+	return nil
+}
+
+func (s *service) concrete() error {
+	item, failure := s.client.Fetch("a") // want error
+	if failure == nil {
+		s.items = append(s.items, item)
+	}
+	if _, failure := s.client.Fetch("b"); failure != nil {
+		return failure
+	}
+	return nil
+}
+
+func (s *service) collected(ids []string) error {
+	var errs, forgotten []error
+	for _, id := range ids {
+		if _, err := s.client.Get(id); err != nil {
+			errs = append(errs, err)
+		}
+		if _, err := s.client.Get(id); err != nil { // want error
+			forgotten = append(forgotten, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *service) firstOnly(ids []string) error {
+	var first error
+	for _, id := range ids {
+		if _, err := s.client.Get(id); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func (s *service) retried() error {
+	var err error
+	for range 3 {
+		if err = s.client.Ping(); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+func (s *service) retriedInVain() {
+	for i := 0; i < 3; i++ {
+		if err := s.client.Ping(); err == nil { // want error
+			return
+		}
+	}
+}
+
+func (s *service) loggedByCondition() error {
+	if err := s.client.Ping(); err != nil { // want error
+		if logged(err) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+func logged(err error) bool {
+	log.Print(err)
+	return err != nil
+}
+
+// The text is already here, but the body of a response is not.
+func decoded(text string, body io.Reader, response sdk.Response) bool {
+	var item sdk.Item
+	if json.NewDecoder(strings.NewReader(text)).Decode(&item) != nil {
+		return false
+	}
+	_, _ = io.Copy(io.Discard, body)
+	_ = json.NewDecoder(response.Body).Decode(&item) // want error
+	return true
 }
 
 // Parsing is not a read.

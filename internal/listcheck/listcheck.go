@@ -3,6 +3,22 @@
 // Package listcheck reports SDK list calls whose response says that the list
 // is incomplete while the caller never looks, and read errors that get lost.
 // Such an import succeeds with resources missing.
+//
+// The check of errors follows each one through its function. It misses:
+//   - a recognised refusal whose message comes from an unrelated helper, or
+//     whose condition also accepts other failures
+//   - an error kept in a field, an element or a channel that nothing reads
+//   - another variable returned in place of the error while it is still nil,
+//     unless both have the same name
+//   - an error type that is not a pointer or an interface, or that is the only
+//     result, and errors from iter.Pull
+//   - a decoder in a variable that reads the body of a response
+//   - messages of loggers other than those in the list
+//   - what follows a jump to a label
+//
+// It reports two harmless shapes, which need an exemption: another call that
+// answers instead of the failed one, and an error turned into a boolean before
+// the code tests it.
 package listcheck
 
 import (

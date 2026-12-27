@@ -1,7 +1,10 @@
 // Package sdk has the response shapes of the real SDKs.
 package sdk
 
-import "net/http"
+import (
+	"iter"
+	"net/http"
+)
 
 type Item struct{ Name string }
 
@@ -71,3 +74,12 @@ type Missing struct{ error }
 
 func (Client) Get(id string) (Item, error) { return Item{}, nil }
 func (Client) Ping() error                 { return nil }
+func (Client) Close() error                { return nil }
+
+func (Client) All() iter.Seq2[Item, error]      { return nil }
+func (Client) Fetch(id string) (Item, *Failure) { return Item{}, nil }
+
+// Failure is a concrete error type.
+type Failure struct{ Code int }
+
+func (*Failure) Error() string { return "" }
