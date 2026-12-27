@@ -20,6 +20,7 @@ import (
 const (
 	cisCustomRules  = "http_request_firewall_custom"
 	cisManagedRules = "http_request_firewall_managed"
+	cisRateLimits   = "http_ratelimit"
 )
 
 // The provider has three types for the same rules. Each ruleset uses one of
@@ -115,6 +116,7 @@ type cisScope struct {
 	name      string // distinguishes the scope in addresses
 	dependsOn []string
 	seen      map[string]bool // rulesets of the instance, which a domain can list too
+	oldLimits bool            // ibm_cis_rate_limit owns the rate limits
 }
 
 func (s *cisScope) get(path, cursor string, result any) (*core.DetailedResponse, error) {
@@ -323,19 +325,19 @@ func (r *cisRule) write(block flatBlock, nested bool) bool {
 		if nested || limit.RequestsToOrigin {
 			return false
 		}
-		block.count("rate_limit", 1)
-		rate := block.at("rate_limit", 0)
-		rate.list("characteristics", limit.Characteristics)
-		rate.text("counting_expression", limit.CountingExpression)
-		rate.number("mitigation_timeout", limit.MitigationTimeout)
-		rate.number("period", limit.Period)
-		rate.number("requests_per_period", limit.RequestsPerPeriod)
+		block.one("rate_limit", func(rate flatBlock) bool {
+			rate.list("characteristics", limit.Characteristics)
+			rate.text("counting_expression", limit.CountingExpression)
+			rate.number("mitigation_timeout", limit.MitigationTimeout)
+			rate.number("period", limit.Period)
+			rate.number("requests_per_period", limit.RequestsPerPeriod)
+			return true
+		})
 	}
 	if r.ActionParameters == nil {
 		return true
 	}
-	block.count("action_parameters", 1)
-	return r.ActionParameters.write(block.at("action_parameters", 0), nested)
+	return block.one("action_parameters", func(parameters flatBlock) bool { return r.ActionParameters.write(parameters, nested) })
 }
 
 func (p *cisActionParameters) write(block flatBlock, nested bool) bool {
@@ -356,17 +358,17 @@ func (p *cisActionParameters) write(block flatBlock, nested bool) bool {
 		return false
 	}
 	if p.Response != nil {
-		block.count("response", 1)
-		response := block.at("response", 0)
-		response.text("content", p.Response.Content)
-		response.text("content_type", p.Response.ContentType)
-		response.number("status_code", p.Response.StatusCode)
+		block.one("response", func(response flatBlock) bool {
+			response.text("content", p.Response.Content)
+			response.text("content_type", p.Response.ContentType)
+			response.number("status_code", p.Response.StatusCode)
+			return true
+		})
 	}
 	if p.Overrides == nil {
 		return true
 	}
-	block.count("overrides", 1)
-	return p.Overrides.write(block.at("overrides", 0))
+	return block.one("overrides", p.Overrides.write)
 }
 
 // The provider does not send sensitivity levels or a false default, and sends
@@ -409,6 +411,17 @@ func (b flatBlock) at(name string, index int) flatBlock {
 	return flatBlock{b.attributes, b.prefix + name + "." + strconv.Itoa(index) + "."}
 }
 
+// one writes a single nested block. The configuration cannot show an empty one,
+// so the state must not have it either.
+func (b flatBlock) one(name string, write func(flatBlock) bool) bool {
+	before := len(b.attributes)
+	ok := write(b.at(name, 0))
+	if len(b.attributes) != before {
+		b.count(name, 1)
+	}
+	return ok
+}
+
 func (b flatBlock) set(name, value string) { b.attributes[b.prefix+name] = value }
 
 func (b flatBlock) text(name, value string) {
@@ -447,6 +460,13 @@ func migratedCISWAF(rulesets []cisRuleset) bool {
 // selects reports whether a filter names one of the types.
 func (g CISGenerator) selects(types ...string) bool {
 	return slices.ContainsFunc(g.Filter, func(f terraformutils.ResourceFilter) bool { return slices.Contains(types, f.ServiceName) })
+}
+
+// selectsID reports whether an ID filter for the type names the object.
+func (g CISGenerator) selectsID(kind string, resource terraformutils.Resource) bool {
+	return slices.ContainsFunc(g.Filter, func(f terraformutils.ResourceFilter) bool {
+		return f.FieldPath == "id" && f.AcceptableValues != nil && f.IsApplicable(kind) && slices.Contains(f.AcceptableValues, resource.InstanceState.ID)
+	})
 }
 
 // skipRefused leaves out types that CIS refuses to list, and reports them. IBM

@@ -370,25 +370,26 @@ func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecsSDKReader, cluster
 			return err
 		}
 		for _, capacityProvider := range output.CapacityProviders {
+			// The list of a cluster repeats providers of the account.
+			capacityProviderARN := StringValue(capacityProvider.CapacityProviderArn)
+			if _, ok := seen[capacityProviderARN]; ok {
+				continue
+			}
+			seen[capacityProviderARN] = struct{}{}
 			if capacityProvider.AutoScalingGroupProvider != nil || capacityProvider.ManagedInstancesProvider != nil {
 				state := string(capacityProvider.Status)
 				if capacityProvider.Status == ecstypes.CapacityProviderStatusActive {
 					state = string(capacityProvider.UpdateStatus)
 				}
-				g.countUnready(ecsCapacityProviderImportable(capacityProvider), "aws_ecs_capacity_provider", StringValue(capacityProvider.CapacityProviderArn), awsStateReason(state))
+				g.countUnready(ecsCapacityProviderImportable(capacityProvider), "aws_ecs_capacity_provider", capacityProviderARN, awsStateReason(state))
 			}
 			if !ecsCapacityProviderImportable(capacityProvider) {
 				continue
 			}
-			capacityProviderARN := StringValue(capacityProvider.CapacityProviderArn)
 			capacityProviderName := StringValue(capacityProvider.Name)
 			if capacityProviderARN == "" || capacityProviderName == "" {
 				continue
 			}
-			if _, ok := seen[capacityProviderARN]; ok {
-				continue
-			}
-			seen[capacityProviderARN] = struct{}{}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				capacityProviderARN,
 				capacityProviderName,

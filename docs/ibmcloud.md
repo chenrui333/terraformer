@@ -102,6 +102,9 @@ resource types, not additional selectors.
         * Each rule has one owner. Entry points, for example the custom rules or the managed rules of a domain, use `ibm_cis_ruleset_entrypoint_version`. Other rulesets of yours use `ibm_cis_ruleset`. If a ruleset has rules that neither type can hold, such as rate limits, Terraformer writes one `ibm_cis_ruleset_rule` for each rule instead.
         * The IBM provider does not read rules from CIS, so a plan does not show changes that someone makes in the console. Import again to get them. If you destroy `ibm_cis_ruleset` or `ibm_cis_ruleset_rule`, the rules are deleted. If you destroy an entry point, they stay.
         * The provider would lose some settings in an update, for example a skip rule without logs, a sensitivity level, or an override without `enabled`. Terraformer skips such rules and counts them as `unsupported`. Rulesets that IBM manages are skipped.
+        * An update of an entry point sends its whole list of rules. If someone adds a rule in the console, your next change to that entry point deletes the rule, and the plan does not show it. Import again before you change an entry point.
+        * The provider cannot create an `ibm_cis_ruleset`. After a destroy, or if you lose the state, the configuration cannot rebuild the ruleset. Create it in CIS, then import it again.
+        * CIS upgraded the old rate limits to rules. If a domain has rate limit rules that Terraformer can import, it imports these and skips every `ibm_cis_rate_limit` of the domain as `duplicate`. To keep the old form, select an `ibm_cis_rate_limit` by ID. Terraformer then leaves the rate limit rules of the domain out of the ruleset types.
     * `ibm_cis_tls_settings`
     * `ibm_cis_waf_group`
     * `ibm_cis_waf_package`

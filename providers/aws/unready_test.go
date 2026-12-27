@@ -26,7 +26,9 @@ func TestAWSStateReason(t *testing.T) {
 	for state, want := range map[string]importreport.Reason{
 		"creating": importreport.ReasonNotReady, "UPDATE_IN_PROGRESS": importreport.ReasonNotReady,
 		"create-failed": importreport.ReasonNotReady, "DELETE_FAILED": importreport.ReasonNotReady,
-		"ACTIVE": importreport.ReasonNotReady, "": importreport.ReasonNotReady,
+		"released": importreport.ReasonDeleted, "released-permanent-failure": importreport.ReasonDeleted,
+		"permanent-failure": importreport.ReasonNotReady,
+		"ACTIVE":            importreport.ReasonNotReady, "": importreport.ReasonNotReady,
 		"deleting": importreport.ReasonDeleted, "PENDING_DELETION": importreport.ReasonDeleted, "delete-complete": importreport.ReasonDeleted, "DELETE_IN_PROGRESS": importreport.ReasonDeleted,
 		"INACTIVE": importreport.ReasonDeleted, "DRAINING": importreport.ReasonDeleted,
 		"disassociated": importreport.ReasonDeleted, "expired": importreport.ReasonDeleted,
@@ -137,6 +139,24 @@ func TestECSCountsUnreadyDaemons(t *testing.T) {
 	checkSkips(t, skips,
 		skipped(importreport.ReasonDeleted, "aws_ecs_daemon"),
 		skipped(importreport.ReasonNotReady, "aws_ecs_daemon"))
+}
+
+func TestECSCountsCapacityProviderOnce(t *testing.T) {
+	g := ecsDiscovery(t, func(op string, _ map[string]any) string {
+		switch op {
+		case "ListClusters":
+			return `{"clusterArns":["` + ecsTestARN + `cluster/team"]}`
+		case "DescribeCapacityProviders": // with and without the cluster
+			return `{"capacityProviders":[{"capacityProviderArn":"` + ecsTestARN + `capacity-provider/workers","name":"workers","status":"ACTIVE","updateStatus":"UPDATE_IN_PROGRESS","autoScalingGroupProvider":{"autoScalingGroupArn":"group"}}]}`
+		}
+		return ""
+	}, "Type=ecs_capacity_provider;Name=tags.team;Value=a")
+	skips := &importreport.Skips{}
+	g.CollectSkips(skips)
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	checkSkips(t, skips, skipped(importreport.ReasonNotReady, "aws_ecs_capacity_provider"))
 }
 
 func TestRouteTableCountsUnreadyAssociations(t *testing.T) {

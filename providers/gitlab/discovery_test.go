@@ -131,12 +131,14 @@ func TestGitLabSubgroups(t *testing.T) {
 		skips                         []importreport.Skip
 	}{
 		{name: "groups", service: "groups", want: all[:2], skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_group", Objects: 3}}},
-		{name: "one requested", service: "groups", filter: "44", want: all[:2], skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_group", Objects: 1, Requested: true}}},
+		{name: "one requested", service: "groups", filter: "group=44", want: all[:2], skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_group", Objects: 1, Requested: true}}},
 		{name: "all groups", service: "groups", choice: "true", want: all},
 		{name: "one group", service: "groups", choice: "false", want: all[:2]},
 		{name: "refused", service: "groups", refused: true, want: all[:2], skips: []importreport.Skip{{Reason: importreport.ReasonPermission, Type: "gitlab_group", Lists: 1}}},
 		{name: "refused but needed", service: "groups", choice: "true", refused: true, fails: true},
 		{name: "projects", service: "projects", want: []string{"91"}, skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_project", Lists: 3}}},
+		{name: "one project", service: "projects", filter: "project=91", want: []string{"91"}},
+		{name: "a project below", service: "projects", filter: "project=91:92", want: []string{"91"}, skips: []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "gitlab_project", Lists: 3}}},
 		{name: "all projects", service: "projects", choice: "true", want: []string{"91", "92", "93"}},
 		{name: "projects of one group", service: "projects", choice: "false", want: []string{"91"}},
 	} {
@@ -149,7 +151,7 @@ func TestGitLabSubgroups(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.filter != "" {
-				if err := provider.Service.ParseFilters([]string{"group=" + tc.filter}); err != nil {
+				if err := provider.Service.ParseFilters([]string{tc.filter}); err != nil {
 					t.Fatal(err)
 				}
 			}
