@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -92,9 +93,37 @@ func (b *fakeBucket) states() string {
 	return strings.Join(states, "\n")
 }
 
+// decide runs the printed gcloud command. The lost upload can arrive before it.
+func (b *fakeBucket) decide(t *testing.T, text string, arrives bool) {
+	t.Helper()
+	_, command, _ := strings.Cut(text, "gcloud storage cp --if-generation-match=")
+	var generation int
+	var marker, file, url string
+	if n, err := fmt.Sscanf(command, "%d --custom-metadata="+publicationKey+"=%s %s %s", &generation, &marker, &file, &url); n != 4 {
+		t.Fatalf("no command in %q: %v", text, err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	name := strings.TrimPrefix(url, "gs://example/")
+	store := func(marker, file string) {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.objects[name].generation == generation { // else 412
+			b.last++
+			b.objects[name] = storedObject{b.last, marker, string(data)}
+		}
+	}
+	if arrives {
+		store(strings.TrimPrefix(marker, "undo-"), filepath.Join(filepath.Dir(file), "..", "new", stateName))
+	}
+	store(marker, file)
+}
+
 // With bucket state, a killed import leaves the old output, the new one, or a
 // refusal that keeps all evidence. Only an upload whose answer was not recorded
-// may end in the last way: nothing can tell if it will still arrive.
+// may end in the last way: it could still arrive. The printed command decides.
 func TestBucketPublicationKilled(t *testing.T) {
 	bucket := &BucketState{Name: "example"}
 	if paths := victim(t); paths != nil {
@@ -123,7 +152,10 @@ func TestBucketPublicationKilled(t *testing.T) {
 						t.Fatalf("change %d: %v", step, err)
 					}
 					results["unknown"]++
-					continue
+					remote.decide(t, err.Error(), results["unknown"] == 1)
+					if err := Recover(t.Context(), paths, bucket); err != nil {
+						t.Fatalf("change %d: recovery after the decision: %v", step, err)
+					}
 				}
 				files := generated(t, paths)
 				states := strings.Count(remote.states(), `"after"`)
@@ -137,8 +169,18 @@ func TestBucketPublicationKilled(t *testing.T) {
 				default:
 					t.Fatalf("change %d: mixed output: %v %s", step, files, remote.states())
 				}
-				if err := Publish(t.Context(), batch(paths, "after"), bucket); err != nil {
-					t.Fatalf("change %d: the same import again: %v", step, err)
+				for range 2 {
+					if step%8 != 0 && !finished {
+						break
+					}
+					uploads := remote.uploads
+					if err := Publish(t.Context(), batch(paths, "after"), bucket); err != nil {
+						t.Fatalf("change %d: the same import again: %v", step, err)
+					}
+					if states == 2 && remote.uploads != uploads {
+						t.Fatalf("change %d: uploaded identical state again", step)
+					}
+					states = 2
 				}
 			}
 			// One for each upload, between its two records in the journal.

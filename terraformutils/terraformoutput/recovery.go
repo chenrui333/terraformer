@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,7 +95,15 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 		}
 	}
 	if leader.phase != intentFile {
-		return cleanup(transactions)
+		if err := cleanup(transactions); err != nil {
+			return err
+		}
+		if leader.phase == committedFile {
+			log.Println("the interrupted import was complete: its new output is live")
+		} else {
+			log.Println("the interrupted import was already undone: the previous output is live")
+		}
+		return nil
 	}
 	// Preflight the entire batch before touching any output. On a conflict the
 	// operator can inspect all backups and resolve it without guessing progress.
@@ -136,7 +145,11 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 	if err := leader.decide(rolledBackFile); err != nil {
 		return err
 	}
-	return cleanup(transactions)
+	if err := cleanup(transactions); err != nil {
+		return err
+	}
+	log.Println("undid the interrupted import: the previous output is live")
+	return nil
 }
 
 func (tx *transaction) load() error {
@@ -175,10 +188,8 @@ func (tx *transaction) load() error {
 			if err != nil {
 				return err
 			}
-			if !tx.recovering {
-				return errors.New("interrupted before a publication record; run terraformer recover with the original output paths")
-			}
-			tx.unrecorded = len(entries) != 0
+			// Another import must not start, not even over an empty journal.
+			tx.unrecorded = len(entries) != 0 || !tx.recovering
 		}
 		return nil
 	}
@@ -191,8 +202,11 @@ func (tx *transaction) load() error {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	if json.Unmarshal(data, &tx.intent) != nil || tx.ID == "" || tx.Leader == "" || tx.Path != tx.root.Name() {
+	if json.Unmarshal(data, &tx.intent) != nil || tx.ID == "" || tx.Leader == "" || tx.Path == "" {
 		return errors.New("invalid publication record")
+	}
+	if tx.Path != tx.root.Name() {
+		return fmt.Errorf("the interrupted import used the path %q for this folder; use the same path and working directory", tx.Path)
 	}
 	return nil
 }

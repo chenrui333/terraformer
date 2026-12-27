@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -250,7 +251,7 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 		return nil
 	}
 	if missing || attrs.Generation == remote.Prior {
-		return remote.noCandidate(tx)
+		return remote.noCandidate(tx, remote.decide(tx))
 	}
 	marker := attrs.Metadata[publicationKey]
 	if remote.Prior != 0 && marker == "undo-"+remote.Attempt && attrs.Generation != remote.Written {
@@ -262,7 +263,8 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 	}
 	if marker != remote.Attempt || (remote.Written != 0 && remote.Written != attrs.Generation) {
 		if remote.Written == 0 {
-			return remote.noCandidate(tx)
+			return remote.noCandidate(tx, fmt.Sprintf("another writer replaced the state. Compare its generations manually: "+
+				"gcloud storage ls --all-versions --full %s", shellWord(remote.url())))
 		}
 		return errors.New("remote state changed; refusing to undo another writer's generation")
 	}
@@ -277,13 +279,30 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 
 // Absence or an unchanged prior generation cannot rule out an in-flight
 // request. Only a direct rejection observed by the original writer can.
-func (remote *remoteState) noCandidate(tx *transaction) error {
+func (remote *remoteState) noCandidate(tx *transaction, advice string) error {
 	if !remote.rejected {
-		return errors.New("GCS upload outcome unknown; stop writers, preserve journals and backups, and manually reconcile GCS generation history before retrying recovery")
+		return errors.New("GCS upload outcome unknown; keep the journals and backups: " + advice)
 	}
 	// Another destination may fail rollback, requiring recovery of this batch.
 	remote.Attempt = ""
 	return tx.save()
+}
+
+func (remote *remoteState) url() string { return "gs://" + remote.Bucket + "/" + remote.Key }
+
+// decide returns the command that ends the uncertainty about an upload. It
+// competes for the generation that the upload expects, so only one of them can
+// succeed. If the command does, recovery finds what it knows: a completed undo,
+// or for a new object the upload itself. If not, the upload has arrived.
+func (remote *remoteState) decide(tx *transaction) string {
+	file, marker := backup+stateName, "undo-"+remote.Attempt
+	if remote.Prior == 0 {
+		file, marker = staged+stateName, remote.Attempt
+	}
+	return fmt.Sprintf("the upload can still arrive. Decide it manually with this command, then recover again. "+
+		"It is decided if the command succeeds, and also if it reports a failed precondition: "+
+		"gcloud storage cp --if-generation-match=%d --custom-metadata=%s=%s %s %s",
+		remote.Prior, publicationKey, marker, shellWord(filepath.Join(tx.root.Name(), file)), shellWord(remote.url()))
 }
 
 // A failed conditional undo must not let a later recovery adopt a newer

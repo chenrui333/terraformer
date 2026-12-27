@@ -35,7 +35,7 @@ func Preflight(generations []Generation, remote bool) error {
 	scratch := make([]byte, 32<<10)
 	for _, g := range generations {
 		if err := preflight(g, remote, scratch); err != nil {
-			return fmt.Errorf("checking %s: %w", g.Path, err)
+			return fmt.Errorf("checking %s: %w", g.Path, locate(err, paths, nil))
 		}
 	}
 	return nil
@@ -66,8 +66,8 @@ func preflight(g Generation, remote bool, scratch []byte) (err error) {
 	if err := tx.load(); err != nil {
 		return err
 	}
-	if err := tx.checkIdle(g.Path); err != nil {
-		return err
+	if e := tx.unfinished(); e != nil {
+		return e
 	}
 	if err := tx.readOld(g, remote); err != nil {
 		return err

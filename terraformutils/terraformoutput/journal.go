@@ -112,8 +112,8 @@ func begin(path string) (*transaction, error) {
 	if err := tx.load(); err != nil {
 		return nil, errors.Join(fmt.Errorf("checking publication journal at %s: %w", path, err), tx.close())
 	}
-	if err := tx.checkIdle(path); err != nil {
-		return nil, errors.Join(err, tx.close())
+	if e := tx.unfinished(); e != nil {
+		return nil, errors.Join(e, tx.close())
 	}
 	if err := tx.root.Mkdir(journal, 0o700); err != nil {
 		return nil, errors.Join(err, tx.close())
@@ -122,17 +122,6 @@ func begin(path string) (*transaction, error) {
 		return nil, errors.Join(err, tx.close())
 	}
 	return tx, nil
-}
-
-// checkIdle refuses a destination with an unfinished publication.
-func (tx *transaction) checkIdle(path string) error {
-	switch tx.phase {
-	case "":
-		return nil
-	case committedFile:
-		return fmt.Errorf("output at %s is committed and live; run terraformer recover with %q for cleanup only", path, tx.Paths)
-	}
-	return fmt.Errorf("journal at %s belongs to a batch led by %s; run terraformer recover with the original output paths", path, tx.Leader)
 }
 
 // MkdirAll creates private directories. Syncing the contents of a new directory

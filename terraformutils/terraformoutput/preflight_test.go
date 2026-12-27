@@ -95,7 +95,7 @@ func TestPreflight(t *testing.T) {
 			if err := os.Mkdir(filepath.Join(dir, journal), 0o700); err != nil {
 				t.Fatal(err)
 			}
-		}, "run terraformer recover"},
+		}, "then run: terraformer recover "},
 		{"active writer", func(t *testing.T, dir string, _ *Generation) {
 			tx, err := reserve(dir, true)
 			if err != nil {

@@ -111,26 +111,40 @@ type transaction struct {
 	payload    []journalEntry
 }
 
-// Publish validates every destination before changing any of them. Each file
+// Publish is PublishBatch for callers that need no details. It only logs that
+// live output still has a journal.
+func Publish(ctx context.Context, generations []Generation, bucket *BucketState) error {
+	live, err := PublishBatch(ctx, generations, bucket)
+	if live && err != nil {
+		log.Println(err)
+		return nil
+	}
+	return err
+}
+
+// PublishBatch validates every destination before changing any of them. Each file
 // replacement is atomic, not the group: on error unwind in reverse order. A
 // process interruption leaves the exclusive journal and old files in place;
 // never guess whether it is safe to take over another writer's journal.
-func Publish(ctx context.Context, generations []Generation, bucket *BucketState) (err error) {
+//
+// If the new output is live, an error is only about its journal. If the output
+// or a journal needs recovery, the error is an UnfinishedError.
+func PublishBatch(ctx context.Context, generations []Generation, bucket *BucketState) (live bool, err error) {
 	if bucket != nil && !bucketEnabled {
-		return errLocalOnly
+		return false, errLocalOnly
 	}
 	if len(generations) == 0 {
-		return nil
+		return true, nil
 	}
 	paths := make([]string, len(generations))
 	for i, g := range generations {
 		paths[i] = g.Path
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if err := checkDestinations(paths); err != nil {
-		return err
+		return false, err
 	}
 	var transactions []*transaction
 	var client io.Closer
@@ -152,17 +166,21 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 		if finishErr == nil && (!committed || err == nil) {
 			finishErr = cleanup(transactions)
 		}
+		// Look while the destinations are still reserved.
+		journals := slices.ContainsFunc(transactions, (*transaction).hasJournal)
 		if client != nil {
 			finishErr = errors.Join(finishErr, client.Close())
 		}
-		finishErr = errors.Join(finishErr, closeTransactions(transactions))
-		if committed {
-			if cleanupErr := errors.Join(err, finishErr); cleanupErr != nil {
-				log.Printf("output committed and live; cleanup only, do not restore old files. For remaining journals run terraformer recover with %q: %v", paths, cleanupErr)
+		err = errors.Join(err, finishErr, closeTransactions(transactions))
+		live = committed || err == nil
+		if journals {
+			unfinished := &UnfinishedError{Live: committed, started: transactions[0].phase == intentFile, path: paths[0], batch: paths, err: err}
+			if bucket != nil {
+				unfinished.bucket = bucket.BucketName()
 			}
-			err = nil
-		} else if finishErr != nil {
-			err = errors.Join(err, fmt.Errorf("publication incomplete; check journals and run terraformer recover with %q: %w", paths, finishErr))
+			err = unfinished
+		} else if committed && err != nil {
+			err = fmt.Errorf("the output at %q is live: %w", paths, err)
 		}
 	}()
 	id := rand.Text()
@@ -170,78 +188,76 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	scratch := make([]byte, 32<<10)
 	for _, g := range generations {
 		if err := ctx.Err(); err != nil {
-			return err
+			return false, err
 		}
 		tx, err := begin(g.Path)
 		if err != nil {
-			return err
+			return false, locate(err, paths, bucket)
 		}
 		transactions = append(transactions, tx)
 		tx.ID, tx.Leader, tx.Path = id, paths[0], g.Path
 		tx.replay = g.Replay
 		tx.scratch = scratch
 		if err := tx.prepare(ctx, g, bucket != nil); err != nil {
-			return fmt.Errorf("preparing %s: %w", g.Path, err)
+			return false, fmt.Errorf("preparing %s: %w", g.Path, err)
 		}
 	}
 	// A later renderer may have run while an earlier reservation was lost.
 	for _, tx := range transactions {
 		if err := tx.guard(); err != nil {
-			return err
+			return false, err
 		}
 	}
-	if bucket == nil {
-		unchanged, err := unchangedLocal(ctx, transactions)
-		if err != nil || unchanged {
-			return err
-		}
-	} else {
+	if bucket != nil {
 		client, err = bucket.prepare(ctx, transactions)
 		if err != nil {
-			return err
+			return false, err
 		}
+	}
+	if same, err := unchanged(ctx, transactions); err != nil || same {
+		return false, err
 	}
 	// The first destination owns the only commit decision for the whole batch.
 	// Its intent is installed last, before even the first live file changes.
 	transactions[0].Paths = paths
 	for _, tx := range slices.Backward(transactions) {
 		if err := tx.prepareJournal(); err != nil {
-			return err
+			return false, err
 		}
 	}
 	for _, tx := range transactions {
 		if err := tx.checkAddresses(ctx); err != nil {
-			return fmt.Errorf("comparing addresses in %s: %w", tx.Path, err)
+			return false, fmt.Errorf("comparing addresses in %s: %w", tx.Path, err)
 		}
 		if tx.replay {
 			if err := tx.checkReplayState(ctx); err != nil {
-				return fmt.Errorf("checking prior state for %s: %w", tx.Path, err)
+				return false, fmt.Errorf("checking prior state for %s: %w", tx.Path, err)
 			}
 		}
 	}
 	for _, tx := range transactions {
 		if err := tx.commit(ctx); err != nil {
-			return fmt.Errorf("publishing %s: %w", tx.root.Name(), err)
+			return false, fmt.Errorf("publishing %s: %w", tx.root.Name(), err)
 		}
 	}
 	for _, tx := range transactions {
 		if tx.Remote != nil {
 			if err := tx.Remote.upload(ctx, tx); err != nil {
-				return fmt.Errorf("publishing remote state for %s: %w", tx.root.Name(), err)
+				return false, fmt.Errorf("publishing remote state for %s: %w", tx.root.Name(), err)
 			}
 		}
 	}
 	for _, tx := range transactions {
 		if err := tx.guard(); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	err = transactions[0].decide(committedFile)
 	committed = transactions[0].phase == committedFile
-	return err
+	return committed, err
 }
 
 // checkAddresses refuses to move an object of the previous generation only
@@ -406,9 +422,10 @@ func (tx *transaction) checkReplayState(ctx context.Context) error {
 	return nil
 }
 
-// Skip journaling only for an entire local batch. The manifest digest covers ownership and
-// counts too, but it does not prove the live files still match their hashes.
-func unchangedLocal(ctx context.Context, transactions []*transaction) (bool, error) {
+// Skip journaling only for an entire batch. The manifest digest covers ownership,
+// counts and remote state too, but it does not prove the live files still match
+// their hashes. The bucket has already compared the remote state.
+func unchanged(ctx context.Context, transactions []*transaction) (bool, error) {
 	for _, tx := range transactions {
 		if !maps.Equal(tx.Old.Files, tx.Next.Files) {
 			return false, nil

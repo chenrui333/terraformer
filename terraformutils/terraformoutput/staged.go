@@ -103,6 +103,7 @@ func recoverStaged(ctx context.Context, transactions []*transaction, unstarted [
 			return fmt.Errorf("discarding staged output; journals may remain at %q: %w", remaining, err)
 		}
 	}
+	log.Println("the interrupted import had not changed anything: the previous output is live")
 	// Only the leader's record lists the batch, and it may not have been
 	// written. Name any destination it shows was left out of this request.
 	for _, tx := range transactions {
