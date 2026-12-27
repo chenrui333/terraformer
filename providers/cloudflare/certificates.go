@@ -529,6 +529,10 @@ func (g *CertificatesGenerator) appendCertificateAuthorityHostnameAssociationsRe
 			cf.ZoneIdentifier(zone.ID),
 			cf.ListCertificateAuthoritiesHostnameAssociationsParams{MTLSCertificateID: certificate.ID},
 		)
+		if cloudflareFeatureUnavailable(err) {
+			g.skipFeature("hostname associations of certificate authority "+certificate.ID, zone.ID)
+			continue
+		}
 		if err != nil {
 			return err
 		}

@@ -139,3 +139,44 @@ func TestVirtualNetworksOfShortPages(t *testing.T) {
 		t.Errorf("got %d networks and %v, want 2", len(g.Resources), err)
 	}
 }
+
+// Each certificate authority is asked on its own, so a refusal of one says
+// nothing about the others.
+func TestRefusedCertificateAuthorityKeepsOthers(t *testing.T) {
+	for _, tc := range []struct {
+		message string
+		skips   []importreport.Skip
+		fails   bool
+	}{
+		{"zone is not entitled to this certificate", []importreport.Skip{{Reason: importreport.ReasonUnavailable, Lists: 1}}, false},
+		{"Authentication error", nil, true},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Query().Get("mtls_certificate_id") == "refused" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = fmt.Fprintf(w, `{"success":false,"errors":[{"code":1,"message":%q}]}`, tc.message)
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"success":true,"result":{"hostnames":["api.example.com"]}}`)
+		}))
+		api, err := cf.NewWithAPIToken("test-token", cf.BaseURL(server.URL), cf.UsingRetryPolicy(0, 0, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, skips := &CertificatesGenerator{}, &importreport.Skips{}
+		g.CollectSkips(skips)
+		err = g.runCloudflareCertificateDiscoveries([]cloudflareCertificateDiscovery{{resources: &g.Resources, discover: func() error {
+			return g.appendCertificateAuthorityHostnameAssociationsResources(t.Context(), api, cf.Zone{ID: "zone", Name: "example.com"},
+				[]cf.MTLSCertificate{{ID: "refused", CA: true}, {ID: "allowed", CA: true}})
+		}}})
+		server.Close()
+		want := 2 // the managed and the allowed authority
+		if tc.fails {
+			want = 0
+		}
+		if (err != nil) != tc.fails || len(g.Resources) != want || !slices.Equal(skips.All(), tc.skips) {
+			t.Errorf("%s: got %d resources, skips %v and %v, want %d, %v and failure %t", tc.message, len(g.Resources), skips.All(), err, want, tc.skips, tc.fails)
+		}
+	}
+}
