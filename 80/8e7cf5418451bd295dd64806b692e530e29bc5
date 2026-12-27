@@ -1,0 +1,16 @@
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 14,83-89,103,121-136,144,161,194,201-203,207-211,213-214,220,224,227,231
+terraformutils/rejected_values_test.go
+  h_9df9c32c3f321d 81-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "808e7cf5418451bd295dd64806b692e530e29bc5",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
