@@ -213,15 +213,18 @@ was byte-identical.
 | `terraformer version`, `all`, median of 21 | 43.6 ms, 135.1 MiB | 37.7 ms, 108.3 MiB |
 | 100,000-row fresh replay, median of 5 | 2.52 s, 441 MiB | 2.53 s, 388 MiB |
 
-Kubernetes now uses client-go's versioned scheme and metadata lists for
-native resource identity. Dedicated data, taint, default account and
-cluster identity readers still use typed core clients. Dynamic manifest
-and patch readers are unchanged.
+Kubernetes and Helm read clusters through `providers/kubernetes/cluster` and
+a fixed table of the kinds that client-go knows. Azure Data Factory and Blob
+storage are read through `azcore`. The typed Kubernetes clients, the Helm SDK
+and those two Azure SDKs link thousands of unused types and methods.
+`TestLargePackagesStayUnlinked` rejects a non-test import of them. Tests still
+compare the cluster readers with client-go.
 
 `bash .github/scripts/check-cluster-readers.sh --compare` measures native
 cluster binaries against v0.16.0 from a full checkout. The probe rejects
-reflective lookup and linked Kubernetes typed-client mutators in the current
-cluster profile. Its symbol table is not part of the installed byte count.
+reflective lookup and any linked Kubernetes API type or typed client in the
+current cluster profile. Its symbol table is not part of the installed byte
+count.
 
 `newrelic` imports only the SDK services it uses. Do not import the SDK's
 aggregate `newrelic` package, which links the `robertkrimen/otto` interpreter.
