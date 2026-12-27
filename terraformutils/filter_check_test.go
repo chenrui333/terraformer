@@ -39,6 +39,12 @@ func TestFilterCheck(t *testing.T) {
 		{name: "renamed type", filters: []string{"key_store=a:b"}, found: []Resource{object("mount", "a", nil)}, rewrite: func(s *Service) {
 			s.Filter[0].ServiceName = "mount"
 		}, want: []string{"a"}},
+		{name: "similar IDs", filters: []string{"disk=example.com:www.example.com"}, found: []Resource{object("disk", "www.example.com", nil)}, want: []string{"www.example.com"}},
+		{name: "ID with a path", filters: []string{"disk=app:team/app"}, found: []Resource{object("disk", "team/app", nil)}, want: []string{"team/app"}},
+		{name: "IDs that differ in case", filters: []string{"disk=abC:abc"}, found: []Resource{object("disk", "abc", nil)}, want: []string{"abc"}},
+		{name: "one object for two IDs", filters: []string{"disk=a/web:b/web"}, found: []Resource{object("disk", "web", nil)}, rewrite: func(s *Service) {
+			s.Filter[0].AcceptableValues = append(s.Filter[0].AcceptableValues, "web")
+		}, want: []string{"a/web"}},
 		{name: "similar name", filters: []string{"disk=app"}, found: []Resource{object("disk", "my-app", nil)}, rewrite: func(s *Service) {
 			s.Filter[0].AcceptableValues = append(s.Filter[0].AcceptableValues, "my-app")
 		}},
@@ -136,5 +142,18 @@ func TestFilterCheckNamesRequestsAlike(t *testing.T) {
 	everything, disks := NewFilterCheck(filters, all).Requests(), NewFilterCheck(filters, own).Requests()
 	if len(everything) != 2 || len(disks) != 1 || disks[0].Key != everything[1].Key {
 		t.Errorf("got %+v and %+v", everything, disks)
+	}
+}
+
+// A parser of a service can keep an ID that the common one splits.
+func TestFilterCheckKeepsParsedIDs(t *testing.T) {
+	filters := []string{"acl=User:alice|read", "acl=User:bob|read"}
+	s := &Service{ProviderName: "sample", Filter: []ResourceFilter{
+		{ServiceName: "acl", FieldPath: "id", AcceptableValues: []string{"User:alice|read"}},
+		{ServiceName: "acl", FieldPath: "id", AcceptableValues: []string{"User:bob|read"}},
+	}}
+	requests := NewFilterCheck(filters, s).Requests()
+	if len(requests) != 2 || requests[0].Key == requests[1].Key {
+		t.Errorf("got %+v", requests)
 	}
 }

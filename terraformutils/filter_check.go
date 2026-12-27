@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 // A FilterCheck finds out which filters of the user matched something in one
@@ -19,6 +20,15 @@ type FilterCheck struct {
 	// One entry for each request: the filter and its value.
 	filter, value []int
 	types         map[string]bool
+	skips         *importreport.Skips
+	answered      map[answer]bool
+}
+
+// An answer is an object that satisfies an ID of a filter. It cannot also
+// stand for a similar ID in the same filter, which names another object.
+type answer struct {
+	object *tfcompat.InstanceState
+	filter int
 }
 
 // NewFilterCheck starts before discovery, which can rewrite filter values. It
@@ -91,10 +101,14 @@ func (c *FilterCheck) key(i, j int) (string, bool) {
 	if j < 0 {
 		return key + strings.Join(f.AcceptableValues, "\x00"), true
 	}
-	if j >= len(f.AcceptableValues) {
+	values := f.AcceptableValues
+	if len(values) > len(c.before[i].AcceptableValues) {
+		values = c.before[i].AcceptableValues // the service does not split its IDs
+	}
+	if j >= len(values) {
 		return "", false
 	}
-	return key + f.AcceptableValues[j], true
+	return key + values[j], true
 }
 
 // importIDs returns the IDs that an ID filter can name.
@@ -114,6 +128,7 @@ func (c *FilterCheck) Discovered(service ServiceGenerator, skips *importreport.S
 	}
 	after := service.GetFilters()
 	c.after = slices.Clone(after)
+	c.skips, c.answered = skips, make(map[answer]bool)
 	c.types = make(map[string]bool)
 	index := make(map[string][]int, len(c.requests))
 	for n := range c.requests {
@@ -147,6 +162,7 @@ func (c *FilterCheck) Discovered(service ServiceGenerator, skips *importreport.S
 			for _, n := range index[id] {
 				if c.applies(c.filter[n], r) {
 					c.requests[n].Found = true
+					c.answered[answer{r.InstanceState, c.filter[n]}] = true
 				}
 			}
 		}
@@ -154,38 +170,61 @@ func (c *FilterCheck) Discovered(service ServiceGenerator, skips *importreport.S
 }
 
 // Kept compares the remaining ID filters with the resources that survived
-// them. Some generators accept other forms of an ID.
+// them. Some generators accept other forms of an ID. They can name the ones
+// that they found. The rest is recognised by its end.
 func (c *FilterCheck) Kept(service ServiceGenerator) {
 	if c == nil {
 		return
 	}
 	rows := service.GetResources()
 	for n := range c.requests {
-		request := &c.requests[n]
-		if request.Found {
-			continue
-		}
-		for i := range rows {
-			r := &rows[i]
-			if r.InstanceState == nil || r.InstanceInfo == nil {
-				continue
-			}
-			ids := importIDs(r)
-			if c.applies(c.filter[n], r) {
-				if slices.ContainsFunc(ids, func(id string) bool { return sameObject(id, request.ID) }) {
-					request.Found = true
-					break
-				}
-			} else if !request.Parent {
-				// A generator can use the ID to find children of an object that
-				// it does not return itself.
-				request.Parent = slices.ContainsFunc(ids, func(id string) bool { return childOf(id, request.ID) })
-				for _, value := range r.InstanceState.Attributes {
-					request.Parent = request.Parent || value == request.ID
-				}
-			}
+		if request := &c.requests[n]; !request.Found && c.skips.Named(request.ID) {
+			request.Found = true
+			c.answer(n, rows)
 		}
 	}
+	for n := range c.requests {
+		if request := &c.requests[n]; !request.Found {
+			request.Found = c.answer(n, rows)
+			request.Parent = !request.Found && c.selectsChildren(n, rows)
+		}
+	}
+}
+
+// answer finds an object with a similar ID that does not answer yet.
+func (c *FilterCheck) answer(n int, rows []Resource) bool {
+	for i := range rows {
+		r := &rows[i]
+		if r.InstanceState == nil || r.InstanceInfo == nil || !c.applies(c.filter[n], r) {
+			continue
+		}
+		object := answer{r.InstanceState, c.filter[n]}
+		if !c.answered[object] && slices.ContainsFunc(importIDs(r), func(id string) bool { return sameObject(id, c.requests[n].ID) }) {
+			c.answered[object] = true
+			return true
+		}
+	}
+	return false
+}
+
+// selectsChildren reports whether a generator used the ID to find children of
+// an object that it does not return itself.
+func (c *FilterCheck) selectsChildren(n int, rows []Resource) bool {
+	want := c.requests[n].ID
+	return slices.ContainsFunc(rows, func(r Resource) bool {
+		if r.InstanceState == nil || r.InstanceInfo == nil || c.applies(c.filter[n], &r) {
+			return false
+		}
+		if slices.ContainsFunc(importIDs(&r), func(id string) bool { return childOf(id, want) }) {
+			return true
+		}
+		for _, value := range r.InstanceState.Attributes {
+			if value == want {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // applies reports whether a filter selects resources of this type, by the name
