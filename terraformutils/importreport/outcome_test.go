@@ -86,7 +86,7 @@ func TestOutcomeCounts(t *testing.T) {
 	r.ScopePublished(0, map[string]int{"disks": 3, "nets": 1})
 	r.ScopePublished(7, nil)
 
-	o := r.Outcome(CommandImport, false)
+	o := r.Outcome(Options{Command: CommandImport})
 	if text := encodeOutcome(t, o); strings.Contains(strings.ToLower(text), "canary") {
 		t.Errorf("the outcome shows private text: %s", text)
 	}
@@ -131,11 +131,29 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 		}
 		skipped.RecognizeService("disks").Add(Skip{Reason: reason, Lists: 1})
 		failed.Add(ResourceEvent{Service: "disks", Status: StatusFailed, Reason: reason})
-		if skipped.ScopeComplete(0) != reason.Expected() || failed.ScopeComplete(0) {
-			t.Errorf("%s: skipped %v, failed %v", reason, skipped.ScopeComplete(0), failed.ScopeComplete(0))
+		// The user can accept some skips, but no failure and nothing unknown.
+		all := Options{Command: CommandImport, Strict: true, Accept: Reasons()}
+		for _, accept := range [][]Reason{nil, all.Accept} {
+			allowed := reason.Expected() || accept != nil && reason.Acceptable()
+			if skipped.ScopeBlocked(0, accept) == allowed || !failed.ScopeBlocked(0, accept) {
+				t.Errorf("%s: accept %v: skipped is blocked %v, failed %v", reason, accept, skipped.ScopeBlocked(0, accept), failed.ScopeBlocked(0, accept))
+			}
+		}
+		o, bad := skipped.Outcome(all), failed.Outcome(all)
+		if o.Complete != reason.Expected() || o.Blocked() != (!reason.Expected() && !reason.Acceptable()) || bad.Complete || !bad.Blocked() {
+			t.Errorf("%s: complete %v, blocked %v", reason, o.Complete, o.Blocked())
+		}
+		if row := o.Scopes[0].Services[0].Reasons[0]; row.Accepted != reason.Acceptable() {
+			t.Errorf("%s: accepted %v", reason, row.Accepted)
 		}
 	}
-	if New().ScopeComplete(-1) || New().Outcome(CommandImport, true).Complete {
+	for _, reason := range []Reason{ReasonAuthentication, ReasonCancelled, ReasonIncompleteDiscovery, ReasonInternal, ReasonNotFound, ReasonPermission, ReasonProviderError} {
+		if reason.Acceptable() {
+			t.Errorf("%s must not be acceptable", reason)
+		}
+	}
+	empty := New().Outcome(Options{Command: CommandImport})
+	if !New().ScopeBlocked(-1, nil) || empty.Complete || !empty.Blocked() {
 		t.Error("an import without a scope counts as complete")
 	}
 }
@@ -148,7 +166,7 @@ func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 2})
 		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 1, Requested: true})
 		r.ServiceDiscovered("disks", 1, 0)
-		o := r.Outcome(CommandImport, true)
+		o := r.Outcome(Options{Command: CommandImport, Strict: true})
 		encodeOutcome(t, o)
 		rows := o.Scopes[0].Services[0].Reasons
 		if o.Complete || len(rows) != 2 || rows[0].Expected != reason.Expected() || rows[1].Expected || !rows[1].Requested || rows[1].Action == "None." {
@@ -164,7 +182,7 @@ func TestScopeSkips(t *testing.T) {
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 0)
 	r.CountScope(Skip{Reason: ReasonIncompleteDiscovery, Lists: 2})
-	o := r.Outcome(CommandImport, true)
+	o := r.Outcome(Options{Command: CommandImport, Strict: true})
 	encodeOutcome(t, o)
 	if rows := o.Scopes[0].Reasons; o.Complete || len(rows) != 1 || rows[0].UnreadLists != 2 || rows[0].Effect != effectSkipped || !o.Scopes[0].Services[0].Complete {
 		t.Errorf("got %+v", o)
@@ -180,7 +198,7 @@ func TestRegionNames(t *testing.T) {
 		r.AcceptTarget("sample", region) // no scope yet
 		r.BeginScope("sample", 0, sampleOutput)
 		r.AcceptTarget("sample", region)
-		o := r.Outcome(CommandImport, false)
+		o := r.Outcome(Options{Command: CommandImport})
 		encodeOutcome(t, o)
 		if (o.Scopes[0].Region == region) != (public || region == "") {
 			t.Errorf("%q: got %q", region, o.Scopes[0].Region)
@@ -195,11 +213,11 @@ func TestStoppedCommandIsNotPublished(t *testing.T) {
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 0)
 	r.ScopePublished(0, nil)
-	if o := r.Outcome(CommandImport, false); !o.Published || !o.Complete {
+	if o := r.Outcome(Options{Command: CommandImport}); !o.Published || !o.Complete {
 		t.Errorf("got %+v", o)
 	}
 	r.SetStopped()
-	if o := r.Outcome(CommandImport, false); o.Published || o.Complete || !o.Scopes[0].Output.Published {
+	if o := r.Outcome(Options{Command: CommandImport}); o.Published || o.Complete || !o.Scopes[0].Output.Published {
 		t.Errorf("got %+v", o)
 	}
 }
@@ -217,7 +235,7 @@ func TestOutcomeAfterCancellation(t *testing.T) {
 	r.RecognizeService("nets")
 	r.ScopeCancelled()
 	r.SetStopped()
-	o := r.Outcome(CommandPlan, false)
+	o := r.Outcome(Options{Command: CommandPlan})
 	encodeOutcome(t, o)
 	if !o.Scopes[0].Complete || o.Complete || !slices.Contains(o.Limits, limitStopped) {
 		t.Errorf("cancellation changed the published scope or is missing: %+v", o)
@@ -235,12 +253,78 @@ func TestOutcomeAfterCancellation(t *testing.T) {
 
 func TestOutcomeFileIsPrivateAndNew(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "outcome.json")
-	o := New().Outcome(CommandReplay, false)
+	o := New().Outcome(Options{Command: CommandReplay})
 	encodeOutcome(t, o)
 	if err := o.WriteFile(path); err != nil {
 		t.Fatal(err)
 	}
 	if err := o.WriteFile(path); !os.IsExist(err) {
 		t.Errorf("replaced a file: %v", err)
+	}
+}
+
+// An ID is missing only if every scope answered and none has it.
+func TestMissingRequests(t *testing.T) {
+	disk := func(id string, found bool) Request {
+		return Request{Key: "disk" + id, Type: "disk", FullType: "sample_disk", ID: id, Found: found}
+	}
+	scope := func(r *Report, name string, requests ...Request) {
+		r.BeginScope("sample", 0, sampleOutput)
+		for _, service := range []string{name, "other"} {
+			r.RecognizeService(service)
+			r.ServiceDiscovered(service, 0, 1)
+		}
+		r.Requested(name, requests, map[string]bool{"disk": true})
+	}
+	two := func() *Report {
+		r := New()
+		scope(r, "storage", disk("canary-a", true), disk("canary-b", false), disk("canary-c", false))
+		scope(r, "storage", disk("canary-a", false), disk("canary-b", true), disk("canary-c", false))
+		return r
+	}
+	r := two()
+	if r.ScopeBlocked(1, nil) {
+		t.Error("decided before a later scope could find the IDs")
+	}
+	accept := slices.DeleteFunc(Reasons(), func(reason Reason) bool { return !reason.Acceptable() })
+	o := r.Outcome(Options{Command: CommandImport, Accept: accept})
+	if text := encodeOutcome(t, o); strings.Contains(text, "canary") {
+		t.Errorf("the outcome shows an ID: %s", text)
+	}
+	if o.NotFound != 1 || o.Complete || !o.Blocked() || len(r.NotFound()) != 1 || r.NotFound()[0].ID != "canary-c" {
+		t.Errorf("got %d missing IDs, %+v", o.NotFound, r.NotFound())
+	}
+	for i, scope := range o.Scopes {
+		other, storage := scope.Services[0], scope.Services[1]
+		if !other.Complete || storage.Complete || len(storage.Reasons) != 1 || storage.Status != ServiceWithheld ||
+			storage.Reasons[0].Code != ReasonNotFound || storage.Reasons[0].Objects != 1 || storage.Reasons[0].Type != "sample_disk" || storage.Counts.Failed != 0 {
+			t.Errorf("scope %d: %+v", i, scope)
+		}
+	}
+
+	for name, change := range map[string]func(*Report){
+		"denied service": func(r *Report) { r.RequestService("denied") },
+		"cancelled":      func(r *Report) { r.ScopeCancelled() },
+		"stopped":        func(r *Report) { r.SetStopped() },
+		"failed scope":   func(r *Report) { r.FailScope(1, ResourceEvent{Status: StatusFailed}) },
+	} {
+		r := two()
+		change(r)
+		if o := r.Outcome(Options{Command: CommandImport}); o.NotFound != 0 || o.Complete {
+			t.Errorf("%s: claims that %d IDs are missing", name, o.NotFound)
+		}
+	}
+
+	// A parent counts only if no service returns objects of its type.
+	r = New()
+	scope(r, "storage", Request{Key: "pool", Type: "pool", ID: "p", Parent: true}, Request{Key: "disk", Type: "disk", ID: "d", Parent: true}, Request{Key: "any", ID: "x"})
+	o = r.Outcome(Options{Command: CommandImport})
+	if o.NotFound != 2 || len(o.Scopes[0].Reasons) != 1 || o.Scopes[0].Reasons[0].Type != "" {
+		t.Errorf("got %+v", o)
+	}
+	r.AttributeFilters(map[string]bool{"name": false, "size": false})
+	r.AttributeFilters(map[string]bool{"name": true, "size": false})
+	if o = r.Outcome(Options{Command: CommandImport}); o.UnmatchedFilters != 1 {
+		t.Errorf("%d unmatched filters", o.UnmatchedFilters)
 	}
 }

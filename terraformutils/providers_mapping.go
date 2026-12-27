@@ -17,6 +17,18 @@ import (
 type ProvidersMapping struct {
 	baseProvider ProviderGenerator
 	services     map[string]ServiceGenerator
+	checks       map[string]*FilterCheck
+}
+
+// CheckFilters remembers which filters to compare with refreshed resources.
+func (p *ProvidersMapping) CheckFilters(name string, check *FilterCheck) {
+	if check == nil {
+		return
+	}
+	if p.checks == nil {
+		p.checks = make(map[string]*FilterCheck)
+	}
+	p.checks[name] = check
 }
 
 func NewProvidersMapping(base ProviderGenerator) *ProvidersMapping {
@@ -164,6 +176,7 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 			return
 		}
 		service := p.services[name]
+		report.AttributeFilters(p.checks[name].Attributes(service))
 		losses := NewLossCheck(service, report.ServiceSkips(name))
 		service.PostRefreshCleanup()
 		if err := PostConvert(ctx, service); err != nil {

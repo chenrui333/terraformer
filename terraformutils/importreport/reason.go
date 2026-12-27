@@ -38,8 +38,9 @@ const (
 	ReasonCredential          Reason = "credential"           // the output would hold or lose a secret
 	ReasonIncompleteDiscovery Reason = "incomplete-discovery" // a list failed or did not return everything
 	ReasonInternal            Reason = "internal"             // Terraformer or a provider plugin crashed
+	ReasonNotFound            Reason = "not-found"            // an ID filter matched nothing
 	ReasonNotReady            Reason = "not-ready"            // the object is changing or failed
-	ReasonOperatorInput       Reason = "operator-input"       // a filter or option is missing or wrong
+	ReasonOperatorInput       Reason = "operator-input"       // only the user can supply or decide something
 	ReasonPermission          Reason = "permission"           // access was denied, or cannot be told from a denial
 	ReasonProviderError       Reason = "provider-error"       // the provider plugin could not read the object
 	ReasonPublication         Reason = "publication"          // the output could not be checked or written
@@ -58,8 +59,9 @@ var reasonActions = map[Reason]string{
 	ReasonDuplicate:           "None.",
 	ReasonIncompleteDiscovery: "Rerun the import. If it fails again, read stderr, or exclude the service.",
 	ReasonInternal:            "Report a bug with the redacted log.",
+	ReasonNotFound:            "Check the ID, its type, your other filters, and the selected services, regions and account. Use the Terraform import ID.",
 	ReasonNotReady:            "Wait until the object is stable, then rerun the import.",
-	ReasonOperatorInput:       "Read stderr, then correct the filter or option, select the object by ID, or exclude the service.",
+	ReasonOperatorInput:       "Read stderr, then correct the filter or option, check the setting, select the object by ID, or exclude the service.",
 	ReasonOwnership:           "None. Import the object from the account or tool that owns it.",
 	ReasonPermission:          "Grant read access, or exclude the service if you do not use it.",
 	ReasonProviderError:       "Read the error on stderr, then rerun the import or exclude the service.",
@@ -78,6 +80,16 @@ func Reasons() []Reason { return slices.Sorted(maps.Keys(reasonActions)) }
 func (r Reason) Expected() bool {
 	switch r {
 	case ReasonDeleted, ReasonDuplicate, ReasonOwnership, ReasonProviderManaged, ReasonUnavailable:
+		return true
+	}
+	return false
+}
+
+// Acceptable reports that a user can accept skips for this reason. The other
+// reasons say that Terraformer does not know what it left out.
+func (r Reason) Acceptable() bool {
+	switch r {
+	case ReasonCredential, ReasonNotReady, ReasonOperatorInput, ReasonUnsupported:
 		return true
 	}
 	return false
@@ -141,6 +153,31 @@ type Skips struct {
 	mu       sync.Mutex
 	rows     []Skip
 	filtered map[string]int
+	// IDs that filters name. They never leave the process.
+	named map[string]bool
+}
+
+// Name records that discovery saw an object that an ID filter names.
+func (s *Skips) Name(id string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.named == nil {
+		s.named = make(map[string]bool)
+	}
+	s.named[id] = true
+}
+
+// Named reports whether Name recorded the ID.
+func (s *Skips) Named(id string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.named[id]
 }
 
 var resourceType = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)

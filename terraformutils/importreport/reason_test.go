@@ -45,7 +45,7 @@ func TestReasonsAreDescribed(t *testing.T) {
 			expected++
 		}
 	}
-	if len(Reasons()) != 19 || expected != 5 {
+	if len(Reasons()) != 20 || expected != 5 {
 		t.Errorf("%d reasons, %d of them expected", len(Reasons()), expected)
 	}
 }

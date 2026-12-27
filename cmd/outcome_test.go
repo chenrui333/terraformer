@@ -146,10 +146,11 @@ func disks(names ...string) *outcomeService {
 }
 
 // importSample runs the part of Import that follows the plugin start.
-func importSample(t *testing.T, run *importRun, dir, region string, services map[string]*outcomeService) error {
+func importSample(t *testing.T, run *importRun, dir, region string, services map[string]*outcomeService, filters ...string) error {
 	t.Helper()
 	provider := &outcomeProvider{outputTestProvider{testProvider{name: "sample"}}, map[string]terraformutils.ServiceGenerator{}}
-	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl", Plan: run.command == importreport.CommandPlan}
+	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl",
+		Filter: filters, Plan: run.command == importreport.CommandPlan}
 	for name, service := range services {
 		provider.catalog[name] = service
 		options.Resources = append(options.Resources, name)
@@ -485,6 +486,94 @@ func TestCancelledImportOutcome(t *testing.T) {
 	}
 }
 
+// A region that lacks an ID says nothing until every region has answered.
+func TestImportFindsRequestedIDs(t *testing.T) {
+	quietLog(t)
+	const wanted = "disk=canary-id-a:canary-id-b"
+	for _, tc := range []struct {
+		name          string
+		filters       []string
+		second        []string // what the second region has
+		missing, code int
+		unmatched     int
+	}{
+		{"each region has one", []string{wanted}, []string{"b", "c"}, 0, 0, 0},
+		{"neither region has one", []string{wanted}, []string{"c"}, 1, exitStrict, 0},
+		{"global filter", []string{"Name=id;Value=canary-id-a:canary-id-x"}, nil, 1, exitStrict, 0},
+		{"unknown type", []string{wanted, "canary=canary-id-a"}, []string{"b"}, 1, exitStrict, 0},
+		{"other fields", []string{"Type=disk;Name=name;Value=canary-value-b", "Type=disk;Name=name;Value=canary-value-z"}, []string{"b"}, 0, 0, 1},
+	} {
+		for _, strict := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s strict=%v", tc.name, strict), func(t *testing.T) {
+				run, dir := &importRun{ctx: t.Context(), strict: strict}, t.TempDir()
+				for i, names := range [][]string{{"a", "c"}, tc.second} {
+					service := map[string]*outcomeService{"disks": disks(names...), "other": disks()}
+					if err := importSample(t, run, dir, fmt.Sprint("region", i), service, tc.filters...); err != nil {
+						t.Fatal(err)
+					}
+				}
+				o, err := readOutcome(t, run, nil)
+				want := 0
+				if strict {
+					want = tc.code
+				}
+				code, _ := ExitStatus(err)
+				if code != want || (files(t, dir) != 0) != (want == 0) {
+					t.Errorf("exit %d, want %d: %v", code, want, err)
+				}
+				if o.NotFound != tc.missing || o.UnmatchedFilters != tc.unmatched || o.Complete != (tc.missing == 0) {
+					t.Errorf("%d missing IDs, %d unmatched filters, complete %v", o.NotFound, o.UnmatchedFilters, o.Complete)
+				}
+			})
+		}
+	}
+
+	// Only the private report of a strict command names the ID.
+	for _, strict := range []bool{false, true} {
+		run := &importRun{ctx: t.Context(), strict: strict, path: filepath.Join(t.TempDir(), "events.json"), format: reportEvents}
+		if err := importSample(t, run, t.TempDir(), "one", map[string]*outcomeService{"disks": disks("a")}, wanted); err != nil {
+			t.Fatal(err)
+		}
+		err := run.end(run.publishPending())
+		if strict == (err == nil) || err != nil && strings.Contains(err.Error(), "canary") {
+			t.Errorf("strict %v: %v", strict, err)
+		}
+		if strings.Contains(string(savedFile(t, run.path)), "canary-id-b") != strict {
+			t.Errorf("strict %v: wrong private report", strict)
+		}
+	}
+}
+
+func TestStrictAcceptsKnownSkips(t *testing.T) {
+	quietLog(t)
+	skip := func(reasons ...importreport.Reason) *outcomeService {
+		return &outcomeService{discover: func(s *terraformutils.Service) error {
+			addDisks(s, "a")
+			for _, reason := range reasons {
+				s.CountUnread(reason, "sample_disk")
+			}
+			return nil
+		}}
+	}
+	for _, tc := range []struct {
+		service *outcomeService
+		accept  []string
+		code    int
+	}{
+		{skip(importreport.ReasonCredential, importreport.ReasonOwnership), []string{"credential"}, 0},
+		{skip(importreport.ReasonCredential, importreport.ReasonUnsupported), []string{"credential"}, exitStrict},
+		{skip(importreport.ReasonCredential, importreport.ReasonUnsupported), []string{"unsupported", "credential"}, 0},
+		{skip(importreport.ReasonPermission), acceptable(), exitStrict},
+		{disks("broken"), acceptable(), exitStrict},
+	} {
+		run, dir := &importRun{ctx: t.Context(), strict: true, accept: tc.accept}, t.TempDir()
+		o, err := readOutcome(t, run, importSample(t, run, dir, "one", map[string]*outcomeService{"disks": tc.service}))
+		if code, _ := ExitStatus(err); code != tc.code || (files(t, dir) != 0) != (code == 0) || o.Complete || len(o.Accepted) != len(tc.accept) {
+			t.Errorf("accept %v: exit %d, want %d; %+v", tc.accept, code, tc.code, o)
+		}
+	}
+}
+
 // The default report keeps its format, and a refusal is not worth its exit
 // code if automation cannot read the reason.
 func TestReportFormats(t *testing.T) {
@@ -528,6 +617,8 @@ func TestOutcomeFlags(t *testing.T) {
 	}{
 		{[]string{"import", "plan", "missing.json", "--strict"}, "--strict checks discovery"},
 		{[]string{"import", "plan", "missing.json", "--report-format=outcome"}, "needs --report"},
+		{[]string{"import", "plan", "missing.json", "--strict-accept=credential"}, "needs --strict"},
+		{[]string{"import", "plan", "missing.json", "--strict", "--strict-accept=credential,permission"}, "takes only credential, not-ready, operator-input, unsupported"},
 		{[]string{"import", "plan", "missing.json", "--report-format=short", "--report=" + report}, "events or outcome"},
 		{[]string{"import", "plan", filepath.Join(dir, "canary.json"), "--report-format=outcome", "--report=" + report}, "canary.json"},
 	} {
@@ -568,8 +659,8 @@ func TestUnreadCatalogMakesTheScopeIncomplete(t *testing.T) {
 		report := importreport.New()
 		report.BeginScope("sample", 0, importreport.Output{})
 		countUnreadCatalog(report, provider)
-		if _, partial := provider.(*partialCatalogProvider); report.ScopeComplete(0) == partial {
-			t.Errorf("%T: complete %v", provider, report.ScopeComplete(0))
+		if _, partial := provider.(*partialCatalogProvider); report.ScopeBlocked(0, nil) != partial {
+			t.Errorf("%T: blocked %v", provider, report.ScopeBlocked(0, nil))
 		}
 	}
 }
@@ -582,7 +673,7 @@ func TestDroppedServicesStayInTheOutcome(t *testing.T) {
 	recognizeServices(report, provider, []string{"disks"})
 	report.ServiceDiscovered("disks", 0, 0)
 	countDropped(report, provider, []string{"nets", "canary"})
-	o := report.Outcome(importreport.CommandImport, true)
+	o := report.Outcome(importreport.Options{Command: importreport.CommandImport, Strict: true})
 	rows := map[string]importreport.ServiceOutcome{}
 	for _, service := range o.Scopes[0].Services {
 		rows[service.Service] = service
@@ -608,7 +699,7 @@ func TestOutcomeNamesThePreparedProvider(t *testing.T) {
 	ImportOptions{}.beginScope(report, provider)
 	provider.name = "google-beta" // Init
 	acceptTarget(report, provider)
-	if scope := report.Outcome(importreport.CommandImport, false).Scopes[0]; scope.Provider != "google-beta" || scope.Region != "us-east-1" {
+	if scope := report.Outcome(importreport.Options{Command: importreport.CommandImport}).Scopes[0]; scope.Provider != "google-beta" || scope.Region != "us-east-1" {
 		t.Errorf("got %+v", scope)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/spf13/cobra"
 )
 
@@ -24,7 +25,7 @@ func (e *strictError) Error() string {
 	var text strings.Builder
 	text.WriteString("strict import refused: nothing was published")
 	row := func(scope importreport.ScopeOutcome, service string, r importreport.ReasonCount) {
-		if r.Expected {
+		if r.Expected || r.Accepted {
 			return
 		}
 		fmt.Fprintf(&text, "\n  %s", scope.Provider)
@@ -77,8 +78,8 @@ func (run *importRun) publishPending() error {
 		run.report.ScopeCancelled()
 		return ctx.Err()
 	}
-	outcome := run.report.Outcome(run.command, true)
-	if !outcome.Complete {
+	outcome := run.report.Outcome(run.outcome())
+	if outcome.Blocked() {
 		return &strictError{outcome}
 	}
 	pending := run.pending
@@ -104,6 +105,52 @@ func (run *importRun) publishPending() error {
 		}
 	}
 	return nil
+}
+
+func acceptable() []string {
+	var codes []string
+	for _, reason := range importreport.Reasons() {
+		if reason.Acceptable() {
+			codes = append(codes, string(reason))
+		}
+	}
+	return codes
+}
+
+func (run *importRun) outcome() importreport.Options {
+	o := importreport.Options{Command: run.command, Strict: run.strict}
+	for _, code := range run.accept {
+		o.Accept = append(o.Accept, importreport.Reason(code))
+	}
+	return o
+}
+
+// addNotFound names the missing IDs of a strict command in its private report.
+// Without --strict, the report keeps its format and the command its result.
+func (run *importRun) addNotFound() {
+	for _, q := range run.report.NotFound() {
+		run.report.Add(importreport.ResourceEvent{
+			Service: q.Type, ResourceType: q.FullType, ResourceID: q.ID, Status: importreport.StatusFailed,
+			Category: "not_found", Error: "no object matches this ID filter", Reason: importreport.ReasonNotFound,
+		})
+	}
+}
+
+// withFullTypes completes the short types of filters that the provider has.
+func withFullTypes(requests []importreport.Request, provider string, wrapper *providerwrapper.ProviderWrapper) []importreport.Request {
+	if len(requests) == 0 || wrapper == nil {
+		return requests
+	}
+	known := wrapper.GetSchema().ResourceTypes
+	for i := range requests {
+		short := requests[i].Type
+		for _, name := range []string{short, strings.TrimSuffix(provider, "-beta") + "_" + short} {
+			if _, ok := known[name]; ok && short != "" {
+				requests[i].FullType = name
+			}
+		}
+	}
+	return requests
 }
 
 func (options ImportOptions) beginScope(report *importreport.Report, provider terraformutils.ProviderGenerator) {
