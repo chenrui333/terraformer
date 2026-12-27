@@ -8,17 +8,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -301,15 +303,16 @@ type parsedPart struct {
 }
 
 func parsePart(name string, part configPart) parsedPart {
-	var file *hcl.File
-	var diags hcl.Diagnostics
 	if strings.HasSuffix(name, ".tf.json") {
-		file, diags = hclparse.NewParser().ParseJSON(part.data, name)
-	} else {
-		pos := hcl.InitialPos
-		pos.Line = part.line
-		file, diags = hclsyntax.ParseConfig(part.data, name, pos)
+		blocks, err := jsonBlocks(part.data)
+		if err != nil {
+			err = fmt.Errorf("invalid generated configuration %s: %w", name, err)
+		}
+		return parsedPart{blocks: blocks, err: err}
 	}
+	pos := hcl.InitialPos
+	pos.Line = part.line
+	file, diags := hclsyntax.ParseConfig(part.data, name, pos)
 	if diags.HasErrors() {
 		return parsedPart{err: fmt.Errorf("invalid generated configuration %s: %s", name, diags.Error())}
 	}
@@ -321,6 +324,45 @@ func parsePart(name string, part configPart) parsedPart {
 		return parsedPart{file: file, err: fmt.Errorf("invalid generated blocks in %s: %s", name, diags.Error())}
 	}
 	return parsedPart{file: file, blocks: content.Blocks}
+}
+
+// A jsonBody is checked, but not kept.
+type jsonBody struct{}
+
+func (*jsonBody) UnmarshalJSONFrom(d *jsontext.Decoder) error {
+	if kind := d.PeekKind(); kind != jsontext.KindBeginObject && kind != jsontext.KindBeginArray && kind != jsontext.KindInvalid {
+		return errors.New("a block must be an object")
+	}
+	return d.SkipValue()
+}
+
+// jsonBlocks lists the resources and outputs of a file, ordered by name. The
+// decoder rejects repeated names at any depth.
+func jsonBlocks(data []byte) (hcl.Blocks, error) {
+	var file struct {
+		Resources map[string]map[string]jsonBody `json:"resource"`
+		Outputs   map[string]jsonBody            `json:"output"`
+	}
+	if err := jsonv2.Unmarshal(data, &file); err != nil {
+		return nil, err
+	}
+	missing := errors.New("missing block label")
+	if file.Resources != nil && len(file.Resources) == 0 || file.Outputs != nil && len(file.Outputs) == 0 {
+		return nil, missing
+	}
+	blocks := make(hcl.Blocks, 0, len(file.Outputs))
+	for _, typ := range slices.Sorted(maps.Keys(file.Resources)) {
+		if len(file.Resources[typ]) == 0 {
+			return nil, missing
+		}
+		for _, name := range slices.Sorted(maps.Keys(file.Resources[typ])) {
+			blocks = append(blocks, &hcl.Block{Type: "resource", Labels: []string{typ, name}})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(file.Outputs)) {
+		blocks = append(blocks, &hcl.Block{Type: "output", Labels: []string{name}})
+	}
+	return blocks, nil
 }
 
 // Parts parse concurrently in bounded batches, but are checked and visited in

@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/hcl/v2"
+	hcljson "github.com/hashicorp/hcl/v2/json"
 )
 
 func opener(data []byte) func() (io.ReadCloser, error) {
@@ -264,5 +265,55 @@ func TestWalkOutputs(t *testing.T) {
 				t.Errorf("%s: got %v, want %v", outputs, index.outputs, want)
 			}
 		}
+	}
+}
+
+// The blocks of a JSON file must be the ones that HCL finds.
+func TestJSONBlocksMatchParser(t *testing.T) {
+	schema := &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "resource", LabelNames: []string{"type", "name"}}, {Type: "output", LabelNames: []string{"name"}}}}
+	for data, valid := range map[string]bool{
+		`{}`: true,
+		`{"provider":{"item":{}},"terraform":{"required_providers":[{}]},"value":1}`:                                                                          true,
+		`{"resource":{"item":{"b":{"id":"1","nested":[{"a":null}]},"a":{}},"other":{"a":{}}},"output":{"z":{"value":"${item.a.id}"},"b":{"value":"\u00e9"}}}`: true,
+		`{"resource":{},"output":{}}`:                    false,
+		`{"resource":{"item":{}}}`:                       false,
+		`{"output":{}}`:                                  false,
+		`{"resource":{"item":{"a":[{"id":"1"}]}}}`:       true,
+		`{"resource":{"item":{"a":"text"}}}`:             false,
+		`{"resource":{"item":["a"]}}`:                    false,
+		`{"resource":{"item":{"a":{}}},"output":{"b":{}`: false,
+		`{"resource":{"item":{"a":{}}}} {}`:              false,
+		`{"resource":{"item":{"a":{"id":01}}}}`:          false,
+		`{"resource":{"item":{"a":{"id":1,}}}}`:          false,
+		`{"output":{"a":1}}`:                             false,
+		`[]`:                                             false,
+		``:                                               false,
+	} {
+		list := func(blocks hcl.Blocks) []string {
+			var labels []string
+			for _, b := range blocks {
+				labels = append(labels, b.Type+" "+strings.Join(b.Labels, "."))
+			}
+			slices.Sort(labels)
+			return labels
+		}
+		var want []string
+		file, diags := hcljson.Parse([]byte(data), "a.tf.json")
+		if !diags.HasErrors() {
+			var content *hcl.BodyContent
+			content, _, diags = file.Body.PartialContent(schema)
+			want = list(content.Blocks)
+		}
+		blocks, err := jsonBlocks([]byte(data))
+		if (err == nil) != valid || valid && (diags.HasErrors() || !slices.Equal(list(blocks), want)) {
+			t.Errorf("%s: got %v and %v, HCL has %v and %v", data, list(blocks), err, want, diags)
+		}
+		if !valid && !diags.HasErrors() && data != "[]" && !strings.Contains(data, `"text"`) && !strings.Contains(data, `"a":1`) {
+			t.Errorf("%s: HCL accepts it", data)
+		}
+	}
+	// HCL would merge these into two blocks with one address.
+	if _, err := jsonBlocks([]byte(`{"resource":{"item":{"a":{}, "a":{}}}}`)); err == nil {
+		t.Error("accepted a repeated name")
 	}
 }
