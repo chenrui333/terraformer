@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package migration
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"testing"
+
+	"github.com/chenrui333/terraformer/internal/comparison"
+)
+
+const (
+	sourceScope      = "aws/111111111111/us-east-1/"
+	destinationScope = "aws/222222222222/us-east-1/"
+)
+
+// sketch builds a review whose resource i depends on the numbers listed after
+// it. A negative number is an inferred dependency.
+func sketch(count int, edges ...[2]int) *Report {
+	r := &Report{Version: 2, Observation: &Observation{Account: "111111111111", Region: "us-east-1"},
+		Destination: &Report{Version: 1, Observation: &Observation{Account: "222222222222", Region: "us-east-1"}}}
+	for i := range count {
+		r.Nodes = append(r.Nodes, Node{Number: i + 1, Item: i + 1, Type: "aws_vpc", Key: fmt.Sprintf("%saws_vpc/s%d", sourceScope, i+1),
+			Ownership: "account", Stage: 1, States: []int{1}, Reasons: []string{"managed"}})
+	}
+	for _, e := range edges {
+		r.Edges = append(r.Edges, Edge{From: e[0], To: max(e[1], -e[1]), Inferred: e[1] < 0})
+	}
+	return r
+}
+
+// replace adds a destination counterpart for a source resource.
+func (r *Report) replace(number int, states ...int) {
+	d := r.Destination
+	item := len(d.Nodes) + 1
+	d.Nodes = append(d.Nodes, Node{Number: item, Item: item, Type: "aws_vpc", Key: fmt.Sprintf("%saws_vpc/d%d", destinationScope, item),
+		Ownership: "account", Stage: 1, States: states, Reasons: []string{"managed"}})
+	r.Matches = append(r.Matches, comparison.Match{Type: "aws_vpc", Left: number, Right: item})
+}
+
+func sequence(t *testing.T, r *Report) Sequence {
+	t.Helper()
+	s, err := r.Sequence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func waves(s Sequence) []int32 {
+	var list []int32
+	for _, step := range s.Steps {
+		list = append(list, step.Wave)
+	}
+	return list
+}
+
+func TestInferredDependencyNeverDecidesAnOrder(t *testing.T) {
+	// 3 needs 2, and 2 may need 1. If so, both 2 and 3 are a wave too early.
+	s := sequence(t, sketch(3, [2]int{2, -1}, [2]int{3, 2}))
+	if got := waves(s); !slices.Equal(got, []int32{1, 1, 2}) {
+		t.Fatalf("waves %v", got)
+	}
+	if s.Steps[1].Confirmed != 2 || s.Steps[2].Confirmed != 3 || s.Steps[0].Confirmed != 1 {
+		t.Errorf("does not say what the guess would change: %+v", s.Steps)
+	}
+	if !slices.Equal(s.Inferences, []Inference{{2, 1, LaterWave}}) || s.Steps[1].Coordinate != InferredPrerequisite || s.Steps[0].Retirement&PossiblyNeeded == 0 {
+		t.Errorf("%+v %+v", s.Inferences, s.Steps)
+	}
+	// The same pair was also observed directly, so nothing is left to confirm.
+	s = sequence(t, sketch(3, [2]int{2, -1}, [2]int{2, 1}, [2]int{3, 2}))
+	if got := waves(s); !slices.Equal(got, []int32{1, 2, 3}) || len(s.Inferences) != 0 || s.Steps[0].Retirement&PossiblyNeeded != 0 {
+		t.Errorf("%v %+v", got, s)
+	}
+	// A guess that closes a loop would merge its ends.
+	s = sequence(t, sketch(2, [2]int{1, 2}, [2]int{2, -1}))
+	if !slices.Equal(s.Inferences, []Inference{{2, 1, JoinsTogether}}) || s.Steps[0].Together != 0 {
+		t.Errorf("%+v", s)
+	}
+	// One that points to an earlier wave changes nothing.
+	s = sequence(t, sketch(3, [2]int{2, 1}, [2]int{3, 2}, [2]int{3, -1}))
+	if !slices.Equal(s.Inferences, []Inference{{3, 1, NoEffect}}) {
+		t.Errorf("%+v", s.Inferences)
+	}
+}
+
+func TestSequenceSkipsWhatDoesNotMove(t *testing.T) {
+	r := sketch(6, [2]int{2, 1}, [2]int{3, 2}, [2]int{4, 3}, [2]int{5, 4}, [2]int{6, 5})
+	r.replace(1, 1)
+	r.Decisions = []Decision{{Side: "source", Node: 2, Classification: "shared_network", Status: "active"},
+		{Side: "source", Node: 3, Classification: "retained", Status: "expired"}, {Side: "source", Node: 4, Classification: "dual_running", Status: "active"}}
+	r.Nodes[4].Ownership, r.Nodes[4].Reasons = "external", []string{"external"}
+	s := sequence(t, r)
+	var got []Status
+	for _, step := range s.Steps {
+		got = append(got, step.Status)
+	}
+	// An expired decision keeps nothing back, and dual running still moves.
+	if !slices.Equal(got, []Status{DestinationOwned, Stays, Remaining, Remaining, External, Remaining}) {
+		t.Fatalf("%v", got)
+	}
+	if got := waves(s); !slices.Equal(got, []int32{0, 0, 1, 2, 0, 3}) {
+		t.Fatalf("waves %v", got)
+	}
+	// 6 reaches 4 only through a resource that somebody else moves.
+	if s.Steps[5].After != 4 || s.Steps[3].After != 3 || s.Steps[2].After != 0 {
+		t.Errorf("%+v", s.Steps)
+	}
+	if s.Steps[2].Coordinate != OutsidePrerequisite || s.Steps[3].Coordinate != RecordedDecision|OutsideConsumer || s.Steps[5].Coordinate != OutsidePrerequisite {
+		t.Errorf("%+v", s.Steps)
+	}
+	if s.Steps[1].Retirement&RecordedDecision == 0 || s.Steps[3].Retirement&NeededOutside == 0 || s.Steps[4].Retirement != 0 {
+		t.Errorf("%+v", s.Steps)
+	}
+	if len(s.Crossings) != 2 || s.Crossings[Crossing{Kind: CrossStays, From: "aws_vpc", To: "aws_vpc"}] != 1 || s.Crossings[Crossing{Kind: CrossOutside, From: "aws_vpc", To: "aws_vpc"}] != 1 {
+		t.Errorf("%+v", s.Crossings)
+	}
+}
+
+func TestRetirementBlockers(t *testing.T) {
+	check := func(name string, r *Report, want Codes) {
+		t.Helper()
+		if got := sequence(t, r).Steps[0].Retirement; got != want {
+			t.Errorf("%s: %015b, want %015b", name, got, want)
+		}
+	}
+	single := func(edit func(*Report)) *Report {
+		r := sketch(1)
+		r.replace(1, 1)
+		if edit != nil {
+			edit(r)
+		}
+		return r
+	}
+	check("replaced and owned", single(nil), 0)
+	check("no pair", sketch(1), NoReplacement)
+	check("replacement without an owner", single(func(r *Report) { r.Destination.Nodes[0].States = nil }), ReplacementNotOwned)
+	check("replacement with two owners", single(func(r *Report) { r.Destination.Nodes[0].Reasons = []string{"duplicate_ownership"} }), ReplacementNotOwned|ReplacementFindings)
+	check("drift", single(func(r *Report) { r.Nodes[0].Reasons = []string{"managed", "configuration_drift"} }), ReplacementFindings)
+	check("active decision on the replacement", single(func(r *Report) { r.Destination.Nodes[0].Reasons = []string{"managed", "policy_active"} }), 0)
+	check("unowned source", single(func(r *Report) { r.Nodes[0].States = nil }), UnclearOwner)
+	claimed := single(func(r *Report) {
+		r.Matches, r.Nodes[0].States, r.Nodes[0].OtherStates, r.Nodes[0].Reasons = nil, nil, []int{1}, []string{"other_side_owner"}
+	})
+	check("claimed across accounts", claimed, OwnedByDestination|NoReplacement|UnclearOwner)
+	if step := sequence(t, claimed).Steps[0]; step.Status != Remaining {
+		t.Errorf("a claim from another account does not move anything: %+v", step)
+	}
+	claimed.Destination.Observation = claimed.Observation
+	check("handed over within one account", claimed, OwnedByDestination)
+	if step := sequence(t, claimed).Steps[0]; step.Status != DestinationOwned {
+		t.Errorf("%+v", step)
+	}
+	// A destination that could not be read may already hold the replacement.
+	unread := sketch(1)
+	unread.Nodes[0].Reasons = []string{"insufficient_discovery", "managed"}
+	check("unread destination", unread, ReplacementUnseen)
+	if step := sequence(t, unread).Steps[0]; step.Coordinate != ReplacementUnseen {
+		t.Errorf("%+v", step)
+	}
+	check("destination consumer", single(func(r *Report) {
+		d := r.Destination
+		d.Nodes = append(d.Nodes, Node{Number: 2, Key: sourceScope + "aws_vpc/s1", Stage: 0, Reasons: []string{"context_only", "missing_dependency"}})
+		d.Edges = []Edge{{From: 1, To: 2}}
+	}), NeededByDestination)
+	check("inferred destination consumer", single(func(r *Report) {
+		d := r.Destination
+		d.Nodes = append(d.Nodes, Node{Number: 2, Key: sourceScope + "aws_vpc/s1", Stage: 0})
+		d.Edges = []Edge{{From: 1, To: 2, Inferred: true}}
+	}), PossiblyNeeded)
+	check("context consumer", single(func(r *Report) {
+		r.Nodes = append(r.Nodes, Node{Number: 2, Key: sourceScope + "aws_lambda_function/x", Stage: 1})
+		r.Edges = []Edge{{From: 2, To: 1}}
+	}), NeededOutside)
+	// The consumer has no replacement, so its replaced prerequisite must wait.
+	r := sketch(3, [2]int{2, 1}, [2]int{3, 2})
+	r.replace(1, 1)
+	r.replace(2, 1)
+	check("held consumer behind another", r, NeededBySource)
+	// Otherwise the order of retirement alone is no blocker.
+	r.replace(3, 1)
+	check("replaced consumers", r, 0)
+}
+
+// Compare random graphs with definitions that ignore cost.
+func TestSequenceMatchesItsDefinition(t *testing.T) {
+	random := rand.New(rand.NewPCG(7, 22)) //nolint:gosec // Reproducible input.
+	for round := range 400 {
+		n := 2 + random.IntN(9)
+		var edges [][2]int
+		for range random.IntN(2 * n) {
+			to := 1 + random.IntN(n)
+			if random.IntN(4) == 0 {
+				to = -to
+			}
+			edges = append(edges, [2]int{1 + random.IntN(n), to})
+		}
+		r := sketch(n, edges...)
+		for i := range n {
+			switch random.IntN(5) {
+			case 0:
+				r.replace(i+1, 1)
+			case 1:
+				r.Nodes[i].Item, r.Nodes[i].Type = 0, ""
+			}
+		}
+		s := sequence(t, r)
+		verified, all := reach(r, false), reach(r, true)
+		held := make([]bool, n)
+		for v := range n {
+			step := s.Steps[v]
+			if want := wave(s, verified, v); int(step.Wave) != want || int(step.Confirmed) != wave(s, all, v) {
+				t.Fatalf("round %d: node %d: wave %d or %d, want %d or %d: %+v", round, v+1, step.Wave, step.Confirmed, want, wave(s, all, v), r.Edges)
+			}
+			if step.After != 0 && (s.Steps[step.After-1].Wave != step.Wave-1 || !verified[v][step.After-1]) || step.Wave > 1 && step.After == 0 {
+				t.Fatalf("round %d: node %d waits for %d: %+v", round, v+1, step.After, s.Steps)
+			}
+			held[v] = step.Status != Outside && step.Retirement&^NeededBySource != 0
+			var tops []int
+			for u := range n {
+				top := !slices.ContainsFunc(seq(n), func(w int) bool { return verified[w][u] && !verified[u][w] })
+				if top && (u == v || verified[u][v]) && !slices.ContainsFunc(tops, func(w int) bool { return verified[u][w] }) {
+					tops = append(tops, u)
+				}
+			}
+			if step.Status != Outside && step.Shared != (len(tops) > 1) {
+				t.Fatalf("round %d: node %d shared %v, consumers %v: %+v", round, v+1, step.Shared, tops, r.Edges)
+			}
+			for w := range n {
+				if a, b := step.Group, s.Steps[w].Group; a != 0 && b != 0 && a != b && verified[v][w] {
+					t.Fatalf("round %d: group %d needs group %d", round, a, b)
+				}
+				if together := v != w && verified[v][w] && verified[w][v]; together && (step.Together == 0 || step.Together != s.Steps[w].Together) {
+					t.Fatalf("round %d: nodes %d and %d belong together: %+v", round, v+1, w+1, s.Steps)
+				}
+			}
+		}
+		for changed := true; changed; {
+			changed = false
+			for _, e := range r.Edges {
+				if a, b := e.From-1, e.To-1; a != b && !e.Inferred && held[a] && !held[b] && s.Steps[b].Status != Outside {
+					held[b], changed = true, true
+				}
+			}
+		}
+		for v := range n {
+			if got := s.Steps[v].Retirement != 0; got != held[v] {
+				t.Fatalf("round %d: node %d held back %v, want %v: %+v", round, v+1, got, held[v], r.Edges)
+			}
+		}
+	}
+}
+
+func seq(n int) []int {
+	list := make([]int, n)
+	for i := range list {
+		list[i] = i
+	}
+	return list
+}
+
+func reach(r *Report, inferred bool) [][]bool {
+	n := len(r.Nodes)
+	m := make([][]bool, n)
+	for i := range m {
+		m[i] = make([]bool, n)
+	}
+	for _, e := range r.Edges {
+		if e.From != e.To && (inferred || !e.Inferred) {
+			m[e.From-1][e.To-1] = true
+		}
+	}
+	for k := range n {
+		for i := range n {
+			for j := range n {
+				m[i][j] = m[i][j] || m[i][k] && m[k][j]
+			}
+		}
+	}
+	return m
+}
+
+// wave is one more than the latest wave of anything a resource needs that does
+// not need it in turn.
+func wave(s Sequence, needs [][]bool, v int) int {
+	if s.Steps[v].Status != Remaining {
+		return 0
+	}
+	last := 0
+	for u := range needs {
+		if needs[v][u] && !needs[u][v] {
+			last = max(last, wave(s, needs, u))
+		}
+	}
+	return last + 1
+}
