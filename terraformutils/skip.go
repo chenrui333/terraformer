@@ -16,10 +16,11 @@ func (s *Service) CollectSkips(skips *importreport.Skips) { s.skips = skips }
 
 // CountSkipped reports an object that discovery saw and left out, without a log
 // message. An ID filter that does not name the object excludes it already, so
-// it is not counted. Use the full Terraform type.
+// it is not counted. One that names it makes the import incomplete, whatever
+// the reason is. Use the full Terraform type.
 func (s *Service) CountSkipped(reason importreport.Reason, resourceType, id string) {
-	if excluded, _ := s.matchesID(resourceType, id); !excluded {
-		s.CountObjects(reason, resourceType, 1)
+	if excluded, exact := s.matchesID(resourceType, id); !excluded {
+		s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: exact})
 	}
 }
 

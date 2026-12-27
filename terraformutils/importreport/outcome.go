@@ -79,6 +79,7 @@ type ReasonCount struct {
 	Code        Reason `json:"code"`
 	Effect      string `json:"effect"`
 	Expected    bool   `json:"expected"`
+	Requested   bool   `json:"requested,omitempty"`
 	Type        string `json:"type,omitempty"`
 	Objects     int    `json:"objects"`
 	UnreadLists int    `json:"unread_lists"`
@@ -271,9 +272,22 @@ func newReasonCount(reason Reason, effect, typ string, objects, lists int) Reaso
 		Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
 }
 
+// newSkipCount judges a skip. A filter that names an object by ID asks for it,
+// so no reason to leave it out is expected.
+func newSkipCount(skip Skip) ReasonCount {
+	row := newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists)
+	if skip.Requested {
+		row.Requested, row.Expected = true, false
+		if skip.Reason.Expected() {
+			row.Action = "Remove the ID of the object from the filter."
+		}
+	}
+	return row
+}
+
 func addReason(rows []ReasonCount, row ReasonCount) []ReasonCount {
 	for i := range rows {
-		if r := &rows[i]; r.Code == row.Code && r.Effect == row.Effect && r.Type == row.Type {
+		if r := &rows[i]; r.Code == row.Code && r.Effect == row.Effect && r.Type == row.Type && r.Requested == row.Requested {
 			r.Objects += row.Objects
 			r.UnreadLists += row.UnreadLists
 			return rows
@@ -284,9 +298,19 @@ func addReason(rows []ReasonCount, row ReasonCount) []ReasonCount {
 
 func sortReasons(rows []ReasonCount) []ReasonCount {
 	slices.SortFunc(rows, func(a, b ReasonCount) int {
-		return cmp.Or(cmp.Compare(a.Code, b.Code), cmp.Compare(a.Effect, b.Effect), cmp.Compare(a.Type, b.Type))
+		return cmp.Or(cmp.Compare(a.Code, b.Code), cmp.Compare(a.Effect, b.Effect), cmp.Compare(a.Type, b.Type), compareBool(a.Requested, b.Requested))
 	})
 	return rows
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 func unexpected(rows []ReasonCount) bool {
@@ -356,7 +380,7 @@ func (r *Report) scopeOutcome(index int) ScopeOutcome {
 		}
 		for _, skip := range s.skips.All() {
 			row.Counts.Skipped += skip.Objects
-			row.Reasons = addReason(row.Reasons, newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists))
+			row.Reasons = addReason(row.Reasons, newSkipCount(skip))
 		}
 		if !s.discovered {
 			row.Counts.Observed = row.Counts.Skipped

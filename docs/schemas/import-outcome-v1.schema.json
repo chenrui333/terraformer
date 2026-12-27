@@ -119,6 +119,10 @@
           },
           "effect": {"enum": ["skipped", "failed"]},
           "expected": {"type": "boolean", "description": "True if leaving this out is by design."},
+          "requested": {
+            "type": "boolean",
+            "description": "True if an ID filter names the objects. Leaving them out is never expected then."
+          },
           "type": {"type": "string", "description": "The Terraform resource type.", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"},
           "objects": {"$ref": "#/$defs/count"},
           "unread_lists": {

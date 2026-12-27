@@ -136,6 +136,23 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 	}
 }
 
+// A filter that names an object by ID asks for it.
+func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
+	for _, reason := range Reasons() {
+		r := New()
+		r.BeginScope("sample", "", 1, Output{})
+		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 2})
+		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 1, Requested: true})
+		r.ServiceDiscovered("disks", 1, 0)
+		o := r.Outcome(CommandImport, true)
+		encodeOutcome(t, o)
+		rows := o.Scopes[0].Services[0].Reasons
+		if o.Complete || len(rows) != 2 || rows[0].Expected != reason.Expected() || rows[1].Expected || !rows[1].Requested || rows[1].Action == "None." {
+			t.Errorf("%s: complete %v, %+v", reason, o.Complete, rows)
+		}
+	}
+}
+
 func TestOutcomeAfterCancellation(t *testing.T) {
 	r := New()
 	output := Output{Kind: "plan", State: "bucket", Location: "{output}/{provider}/terraformer/plan.json"}

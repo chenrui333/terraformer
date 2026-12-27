@@ -125,6 +125,9 @@ type Skip struct {
 	Objects int
 	// Lists that discovery could not read. Nothing is known about their content.
 	Lists int
+	// Requested says that an ID filter names the objects. Leaving them out is
+	// never expected then.
+	Requested bool
 }
 
 // Skips collects the skips of one service. A nil collector ignores them.
@@ -135,7 +138,7 @@ type Skips struct {
 
 var resourceType = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
-// Add merges a skip with earlier ones for the same reason and type.
+// Add merges a skip with earlier ones of the same kind.
 func (s *Skips) Add(skip Skip) {
 	if s == nil || skip.Objects <= 0 && skip.Lists <= 0 {
 		return
@@ -147,7 +150,7 @@ func (s *Skips) Add(skip Skip) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.rows {
-		if row := &s.rows[i]; row.Reason == skip.Reason && row.Type == skip.Type {
+		if row := &s.rows[i]; row.Reason == skip.Reason && row.Type == skip.Type && row.Requested == skip.Requested {
 			row.Objects += skip.Objects
 			row.Lists += skip.Lists
 			return
@@ -167,6 +170,9 @@ func (s *Skips) All() []Skip {
 		if n := strings.Compare(string(a.Reason), string(b.Reason)); n != 0 {
 			return n
 		}
-		return strings.Compare(a.Type, b.Type)
+		if n := strings.Compare(a.Type, b.Type); n != 0 {
+			return n
+		}
+		return compareBool(a.Requested, b.Requested)
 	})
 }

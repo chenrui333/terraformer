@@ -96,7 +96,9 @@ To pass `--strict` with an object that Terraformer cannot import, exclude its
 service with `--excludes`, or select the other objects by ID with `--filter`.
 Manage the object by hand.
 
-A failed service always makes an import incomplete, whatever its reason.
+A failed service always makes an import incomplete, whatever its reason. So does
+an object that you select by ID and that Terraformer leaves out. Its reason has
+`requested`.
 
 ## Limits
 
