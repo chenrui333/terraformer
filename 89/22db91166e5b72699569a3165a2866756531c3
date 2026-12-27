@@ -1,0 +1,14 @@
+.github/workflows/probe.yml
+  h_9df9c32c3f321d 1-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8922db91166e5b72699569a3165a2866756531c3",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
