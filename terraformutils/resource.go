@@ -278,7 +278,7 @@ func (c *conversion) convert(r *Resource) error {
 		return err
 	}
 	filter.Apply(attributes)
-	attributes = resourceTypeConfigAttributes(r.InstanceInfo.Type, attributes)
+	attributes = resourceTypeConfigAttributes(r.InstanceInfo.Type, c.schema.ResourceTypes[r.InstanceInfo.Type].Block, attributes)
 	if err == nil && needsTypedManifestAttributes(r.InstanceInfo.Type, attributes) {
 		return nil
 	}
@@ -304,7 +304,7 @@ func manifestAttributeHasValue(value interface{}) bool {
 	}
 }
 
-func resourceTypeConfigAttributes(resourceType string, attributes map[string]interface{}) map[string]interface{} {
+func resourceTypeConfigAttributes(resourceType string, block *configschema.Block, attributes map[string]interface{}) map[string]interface{} {
 	if resourceType != "kubernetes_manifest" {
 		return attributes
 	}
@@ -315,7 +315,8 @@ func resourceTypeConfigAttributes(resourceType string, attributes map[string]int
 	}
 	delete(attributes, "object")
 	for key, value := range attributes {
-		if blocks, ok := value.([]any); value == nil || ok && len(blocks) == 0 {
+		blocks, ok := value.([]any)
+		if value == nil || ok && len(blocks) == 0 && block.BlockTypes[key] != nil {
 			delete(attributes, key)
 		}
 	}

@@ -538,12 +538,30 @@ func TestConversionRespectsPerResourceRules(t *testing.T) {
 	}
 }
 
+// An empty list of computed fields replaces the defaults of the provider, but an
+// empty list of blocks means that there is none.
+func TestManifestKeepsEmptyComputedFields(t *testing.T) {
+	r := NewSimpleResource("one", "one", "kubernetes_manifest", "kubernetes", nil)
+	r.InstanceState.TypedAttributes = json.RawMessage(`{"manifest":{"value":{"kind":"Widget"},"type":["object",{"kind":"string"}]},"object":null,"computed_fields":[],"wait":[]}`)
+	if err := newConversion(manifestSchema()).convert(&r); err != nil {
+		t.Fatal(err)
+	}
+	hcl, err := HclPrintResource([]Resource{r}, nil, "hcl", true)
+	if err != nil || !strings.Contains(string(hcl), "computed_fields = []") || strings.Contains(string(hcl), "wait") {
+		t.Errorf("unexpected configuration: %v\n%s", err, hcl)
+	}
+}
+
 // The provider declares both objects without a type.
 func manifestSchema() *providerproto.GetProviderSchemaResponse {
 	return &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{
 		"kubernetes_manifest": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
 			"manifest": {Type: cty.DynamicPseudoType, Required: true},
 			"object":   {Type: cty.DynamicPseudoType, Optional: true, Computed: true},
+
+			"computed_fields": {Type: cty.List(cty.String), Optional: true},
+		}, BlockTypes: map[string]*configschema.NestedBlock{
+			"wait": {Nesting: configschema.NestingList}, "timeouts": {Nesting: configschema.NestingList},
 		}}},
 	}}
 }
