@@ -3,6 +3,7 @@
 package cloudflare
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -181,5 +182,24 @@ func TestDNSDiscoveryPropagatesFailures(t *testing.T) {
 				t.Fatalf("expected request error, got %v", err)
 			}
 		})
+	}
+}
+
+// The provider accepts either the content or the data of a record.
+func TestDNSRecordHasContentOrData(t *testing.T) {
+	g := &DNSGenerator{}
+	for _, data := range []any{nil, map[string]any{}, map[string]any{"flags": json.Number("0"), "tag": "issue", "port": nil}} {
+		r := terraformutils.NewSimpleResource("one", "one", "cloudflare_dns_record", "cloudflare", nil)
+		r.Item = map[string]any{"content": "value", "data": data}
+		g.Resources = append(g.Resources, r)
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range g.Resources {
+		data, _ := r.Item["data"].(map[string]any)
+		if _, content := r.Item["content"]; content == (len(data) != 0) || (i == 2) == content {
+			t.Errorf("record %d has the configuration %v", i, r.Item)
+		}
 	}
 }
