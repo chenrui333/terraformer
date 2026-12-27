@@ -250,12 +250,13 @@ func loadBalancerSessionAffinityAdditionalFields(sessionAffinity *cf.LoadBalance
 }
 
 // listLoadBalancing reads pages until one adds nothing new. The API reference
-// has no page parameter for these lists, so any page may be the whole list.
-func listLoadBalancing[T any](id func(T) string, list func(cf.PaginationOptions) ([]T, error)) ([]T, error) {
+// has no page parameter for these lists, so any page may be the whole list, and
+// a short one may be followed by more.
+func listLoadBalancing[T any](id func(T) string, list func(cf.PaginationOptions) ([]T, *cf.ResultInfo, error)) ([]T, error) {
 	var items []T
 	seen := map[string]bool{}
 	for page := 1; ; page++ {
-		batch, err := list(cf.PaginationOptions{Page: page, PerPage: cloudflarePageSize})
+		batch, info, err := list(cf.PaginationOptions{Page: page, PerPage: cloudflarePageSize})
 		if err != nil {
 			return nil, err
 		}
@@ -266,14 +267,14 @@ func listLoadBalancing[T any](id func(T) string, list func(cf.PaginationOptions)
 				items = append(items, item)
 			}
 		}
-		if len(batch) < cloudflarePageSize || len(items) == known {
+		if len(items) == known || len(batch) < cloudflarePageSize && !info.HasMorePages() {
 			return items, nil
 		}
 	}
 }
 
 func (g *LoadBalancingGenerator) appendLoadBalancerResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
-	loadBalancers, err := listLoadBalancing(func(l cf.LoadBalancer) string { return l.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancer, error) {
+	loadBalancers, err := listLoadBalancing(func(l cf.LoadBalancer) string { return l.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancer, *cf.ResultInfo, error) {
 		return api.ListLoadBalancers(ctx, cf.ZoneIdentifier(zone.ID), cf.ListLoadBalancerParams{PaginationOptions: page})
 	})
 	if err != nil {
@@ -351,7 +352,7 @@ func (g *LoadBalancingGenerator) appendHealthcheckResources(ctx context.Context,
 }
 
 func (g *LoadBalancingGenerator) appendLoadBalancerPoolResources(ctx context.Context, api *cf.API, accountID string) error {
-	pools, err := listLoadBalancing(func(p cf.LoadBalancerPool) string { return p.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancerPool, error) {
+	pools, err := listLoadBalancing(func(p cf.LoadBalancerPool) string { return p.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancerPool, *cf.ResultInfo, error) {
 		return api.ListLoadBalancerPools(ctx, cf.AccountIdentifier(accountID), cf.ListLoadBalancerPoolParams{PaginationOptions: page})
 	})
 	if err != nil {
@@ -372,7 +373,7 @@ func (g *LoadBalancingGenerator) appendLoadBalancerPoolResources(ctx context.Con
 }
 
 func (g *LoadBalancingGenerator) appendLoadBalancerMonitorResources(ctx context.Context, api *cf.API, accountID string) error {
-	monitors, err := listLoadBalancing(func(m cf.LoadBalancerMonitor) string { return m.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancerMonitor, error) {
+	monitors, err := listLoadBalancing(func(m cf.LoadBalancerMonitor) string { return m.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancerMonitor, *cf.ResultInfo, error) {
 		return api.ListLoadBalancerMonitors(ctx, cf.AccountIdentifier(accountID), cf.ListLoadBalancerMonitorParams{PaginationOptions: page})
 	})
 	if err != nil {

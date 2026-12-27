@@ -56,7 +56,7 @@ func listConnectivityDirectoryServices(ctx context.Context, api *cf.API, account
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		if len(response.Result) == 0 || string(response.Result) == "null" {
 			return services, nil

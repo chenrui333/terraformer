@@ -36,7 +36,7 @@ type emailRoutingDNSResult struct {
 
 func cloudflareNotFoundError(err error) bool {
 	var notFoundErr *cf.NotFoundError
-	return errors.As(err, &notFoundErr)
+	return errors.As(err, &notFoundErr) && !errors.Is(err, errCloudflareIncomplete)
 }
 
 func emailRoutingAddressID(address emailRoutingAddress) string {
@@ -129,7 +129,7 @@ func listEmailRoutingAddresses(ctx context.Context, api *cf.API, accountID strin
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageAddresses []emailRoutingAddress
 		if err := json.Unmarshal(response.Result, &pageAddresses); err != nil {
@@ -155,7 +155,7 @@ func listEmailRoutingRules(ctx context.Context, api *cf.API, zoneID string) ([]e
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageRules []emailRoutingRule
 		if err := json.Unmarshal(response.Result, &pageRules); err != nil {
