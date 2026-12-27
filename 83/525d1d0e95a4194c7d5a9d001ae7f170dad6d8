@@ -1,0 +1,14 @@
+.github/workflows/probe-migration-plan.yml
+  h_9df9c32c3f321d 1-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "83525d1d0e95a4194c7d5a9d001ae7f170dad6d8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
