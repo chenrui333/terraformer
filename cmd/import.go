@@ -30,6 +30,7 @@ import (
 
 type ImportOptions struct {
 	run           *importRun
+	dropped       []string // requested services that the connected target does not have
 	Resources     []string
 	Excludes      []string
 	PathPattern   string
@@ -225,6 +226,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 		return err
 	}
 
+	countDropped(processReport, provider, options.dropped)
 	wildcard := slices.Contains(options.Resources, "*")
 	providerWrapper, options, err := initOptionsAndWrapper(provider, options, args)
 	recognizeServices(processReport, provider, options.Resources)

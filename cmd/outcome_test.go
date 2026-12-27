@@ -524,6 +524,29 @@ func TestUnreadCatalogMakesTheScopeIncomplete(t *testing.T) {
 	}
 }
 
+// PAN-OS drops services for the other kind of device.
+func TestDroppedServicesStayInTheOutcome(t *testing.T) {
+	provider := &outcomeProvider{catalog: map[string]terraformutils.ServiceGenerator{"disks": disks(), "nets": disks()}}
+	report := importreport.New()
+	report.BeginScope("sample", "", 0, importreport.Output{})
+	recognizeServices(report, provider, []string{"disks"})
+	report.ServiceDiscovered("disks", 0, 0)
+	countDropped(report, provider, []string{"nets", "canary"})
+	o := report.Outcome(importreport.CommandImport, true)
+	rows := map[string]importreport.ServiceOutcome{}
+	for _, service := range o.Scopes[0].Services {
+		rows[service.Service] = service
+	}
+	if o.Complete || len(rows) != 3 || !rows["disks"].Complete {
+		t.Fatalf("got %+v", o)
+	}
+	for _, name := range []string{"nets", "unrecognized"} {
+		if row := rows[name]; row.Status != importreport.ServiceNotStarted || len(row.Reasons) != 1 || row.Reasons[0].Code != importreport.ReasonOperatorInput {
+			t.Errorf("%s: %+v", name, row)
+		}
+	}
+}
+
 func TestPublicLabels(t *testing.T) {
 	for _, tc := range []struct{ pattern, want string }{
 		{"{output}/{provider}/canary/{service}/us-east-1", "{output}/{provider}/{folder}/{service}/{folder}"},

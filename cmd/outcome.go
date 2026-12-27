@@ -175,6 +175,15 @@ func countUnreadCatalog(report *importreport.Report, provider terraformutils.Pro
 	}
 }
 
+// countDropped keeps requested services in the outcome that the provider does
+// not start, because the connected target is of another kind.
+func countDropped(report *importreport.Report, provider terraformutils.ProviderGenerator, names []string) {
+	recognizeServices(report, provider, names)
+	for _, name := range names {
+		report.ServiceSkips(name).Add(importreport.Skip{Reason: importreport.ReasonOperatorInput, Lists: 1})
+	}
+}
+
 // recognizeServices lets the outcome print the names of a static catalog.
 func recognizeServices(report *importreport.Report, provider terraformutils.ProviderGenerator, selected []string) {
 	var catalog map[string]terraformutils.ServiceGenerator
