@@ -36,6 +36,35 @@ func TestClientMapperDiscoverySkipsLegacyScripts(t *testing.T) {
 	}
 }
 
+func TestClientMappersReferenceTheirClient(t *testing.T) {
+	var g RealmGenerator
+	g.Resources = g.createOpenIDClientResources([]*keycloak.OpenidClient{{Id: "client-uuid", RealmId: "tenant", ClientId: "app"}})
+	g.Resources = append(g.Resources, g.createOpenIDProtocolMapperResources("app", &keycloak.OpenidClientWithGenericProtocolMappers{
+		OpenidClient: keycloak.OpenidClient{RealmId: "tenant", ClientId: "client-uuid"},
+		ProtocolMappers: []*keycloak.GenericProtocolMapper{
+			{Id: "aud", Name: "audience", ProtocolMapper: "oidc-audience-mapper"},
+			{Id: "sub", Name: "subject", ProtocolMapper: "oidc-sub-mapper"},
+		},
+	})...)
+	if len(g.Resources) != 3 || g.Resources[2].InstanceInfo.Type != "keycloak_openid_sub_protocol_mapper" ||
+		g.Resources[2].InstanceState.Meta["import_id"] != "tenant/client/client-uuid/sub" {
+		t.Fatalf("unexpected mapper resources: %v", g.Resources)
+	}
+	g.Resources[0].Item = map[string]interface{}{"realm_id": "tenant", "client_id": "app"}
+	for i := range g.Resources[1:] {
+		g.Resources[i+1].Item = map[string]interface{}{"realm_id": "tenant", "client_id": "client-uuid"}
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	want := "${keycloak_openid_client." + g.Resources[0].ResourceName + ".id}"
+	for _, r := range g.Resources[1:] {
+		if got := r.Item["client_id"]; got != want {
+			t.Errorf("%s: client_id = %v, want %s", r.InstanceInfo.Type, got, want)
+		}
+	}
+}
+
 func TestLDAPMapperImportIdentity(t *testing.T) {
 	mappers := []interface{}{
 		&keycloak.LdapRoleMapper{Id: "roles", Name: "app roles", LdapUserFederationId: "fed-uuid"},
