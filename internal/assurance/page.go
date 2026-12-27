@@ -189,7 +189,7 @@ func (r *Report) data(w *bufio.Writer) error {
 		fmt.Fprint(w, "]}")
 	}
 	codes := make([][3]string, len(planCodes))
-	for i, e := range planCodes {
+	for i, e := range explainPlan(r.lost) {
 		codes[i] = [3]string{e.Code, e.Meaning, e.Action}
 	}
 	fmt.Fprint(w, `],"words":`)

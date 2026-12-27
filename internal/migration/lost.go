@@ -21,6 +21,9 @@ type Lost struct {
 	Scans  [2]int // types of one account and region
 	// Added means that a context shows a type that the earlier one did not.
 	Added bool
+	// Unlisted means that a state is missing, even if it held nothing before. It
+	// can own something by now.
+	Unlisted bool
 }
 
 func (l *Lost) Any() bool {
@@ -122,6 +125,7 @@ func (l *Lost) lostStates(before, after [2]*Report) {
 	if len(gone) == 0 {
 		return
 	}
+	l.Unlisted = true
 	// A new state without a lineage counts, but Compare reports it as unverified.
 	fresh := func(lineage string) bool { return known[lineage] == 0 }
 	supplied := func(side int) bool { return !slices.Contains(after[side].Reasons, "state_not_supplied") }

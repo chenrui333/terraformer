@@ -271,6 +271,19 @@ func codeNames(codes migration.Codes) []string {
 	return list
 }
 
+// explainPlan never advises to create what missing evidence may still show.
+func explainPlan(lost migration.Lost) [len(planCodes)]Explanation {
+	codes := planCodes
+	if lost.Any() || lost.Unlisted {
+		for i := range codes {
+			if codes[i].Code == "no_replacement" {
+				codes[i].Action = "List the missing inventories and states of the previous review first. One of them may already have the replacement."
+			}
+		}
+	}
+	return codes
+}
+
 // ownerOf takes the step of a source node, and none for the destination.
 func ownerOf(n *migration.Node, step *migration.Step, lost map[int]bool) string {
 	switch {
@@ -397,7 +410,7 @@ func (r *Report) sequence(in *Input) {
 			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Type, b.Type))
 		})
 	}
-	for bit, e := range planCodes {
+	for bit, e := range explainPlan(in.Lost) {
 		if coordination[bit]+retirement[bit] == 0 {
 			continue
 		}

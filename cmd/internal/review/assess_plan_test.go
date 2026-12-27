@@ -560,3 +560,35 @@ func TestInferredDependenciesAreBounded(t *testing.T) {
 		t.Error("does not say how many are left out")
 	}
 }
+
+// A missing state may own the replacement that the scan does not show yet.
+func TestNoReplacementAdviceWithLostEvidence(t *testing.T) {
+	build := func(day string, late ...string) *world {
+		w := newWorld(t, day)
+		w.pairs = w.pairs[:2]
+		w.rightStates = append(w.rightStates, state("late", late...))
+		return w
+	}
+	const advice = "Create the replacement"
+	for name, change := range map[string]func(old, now *world){
+		"":             func(*world, *world) {},
+		"owning state": func(_, now *world) { now.leftStates = nil },
+		"empty state":  func(_, now *world) { now.rightStates = now.rightStates[:1] },
+		"context":      func(old, _ *world) { old.leftContext = []object{old.region("eu-west-1", "vpc-44444444")} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			old, now := build("2027-03-09"), build("2027-03-10")
+			change(old, now)
+			path := now.manifest(old.private())
+			for _, format := range []string{"json", "markdown", "html"} {
+				out := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", format)
+				if !strings.Contains(out, "No mapped destination resource replaces it.") {
+					t.Fatalf("%s: the case has no open replacement", format)
+				}
+				if strings.Contains(out, advice) != (name == "") {
+					t.Errorf("%s: wrong advice", format)
+				}
+			}
+		})
+	}
+}
