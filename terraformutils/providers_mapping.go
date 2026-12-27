@@ -140,7 +140,7 @@ func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, rep
 			}
 			if err != nil {
 				report.Add(importreport.ResourceEvent{
-					Service: name, ResourceType: r.InstanceInfo.Type, ResourceID: r.InstanceInfo.Id,
+					Service: name, ResourceType: r.InstanceInfo.Type, ResourceID: r.InstanceInfo.Id, Object: r.InstanceInfo,
 					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
 					Reason: importreport.ReasonConversion,
 				})

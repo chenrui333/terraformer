@@ -81,7 +81,7 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 			}
 			if err := references.resolve(&rows[i]); err != nil {
 				report.Add(importreport.ResourceEvent{
-					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id,
+					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id, Object: rows[i].InstanceInfo,
 					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
 					Reason: importreport.ReasonConversion,
 				})

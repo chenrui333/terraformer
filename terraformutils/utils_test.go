@@ -382,7 +382,7 @@ func TestRegularRefreshStartsBeforeSlowGroupsFinish(t *testing.T) {
 			done <- err
 		}()
 		synctest.Wait()
-		if _, started := panics.Load(regular.InstanceInfo.Id); !started {
+		if _, started := panics.Load(&regular); !started {
 			t.Error("regular refresh blocked behind slow groups")
 		}
 		if err := <-done; err != nil {
@@ -395,8 +395,8 @@ func TestRefreshResourcesPanicRecovery(t *testing.T) {
 	r := NewResource("panic-id", "panic-resource", "aws_backup_framework", "aws",
 		map[string]string{}, nil, nil)
 
-	var panickedIDs sync.Map
-	got, err := RefreshResources([]*Resource{&r}, nil, nil, &panickedIDs, &atomic.Bool{})
+	var panicked sync.Map
+	got, err := RefreshResources([]*Resource{&r}, nil, nil, &panicked, &atomic.Bool{})
 	if err != nil || len(got) != 0 {
 		t.Fatalf("panicking refresh returned %d resources, err=%v", len(got), err)
 	}
@@ -405,7 +405,27 @@ func TestRefreshResourcesPanicRecovery(t *testing.T) {
 		t.Error("expected InstanceState to be nil after panic recovery")
 	}
 
-	if _, ok := panickedIDs.Load(r.InstanceInfo.Id); !ok {
-		t.Errorf("expected %s to be recorded in panickedIDs", r.InstanceInfo.Id)
+	if _, ok := panicked.Load(&r); !ok {
+		t.Errorf("expected %s to be recorded in panicked", r.InstanceInfo.Id)
+	}
+}
+
+func TestPanicDoesNotExplainFailureOfNamesake(t *testing.T) {
+	broken := NewSimpleResource("1", "rule", "demo_item", "demo", nil)
+	failed := NewSimpleResource("2", "rule", "demo_item", "demo", nil)
+	var panicked sync.Map
+	var expired atomic.Bool
+	if _, err := RefreshResources([]*Resource{&broken}, nil, nil, &panicked, &atomic.Bool{}); err != nil { // Panics without a provider.
+		t.Fatal(err)
+	}
+	expired.Store(true)
+	if _, err := RefreshResources([]*Resource{&failed}, nil, nil, &panicked, &expired); err != nil {
+		t.Fatal(err)
+	}
+	if _, found := panicked.Load(&broken); !found {
+		t.Error("lost the panic")
+	}
+	if _, found := panicked.Load(&failed); found {
+		t.Error("the other object with this name counts as a panic")
 	}
 }

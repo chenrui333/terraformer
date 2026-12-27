@@ -49,6 +49,9 @@ type ResourceEvent struct {
 	// Only the outcome uses the reason. If it is empty, the outcome derives
 	// one from the category.
 	Reason Reason `json:"-"`
+	// Object identifies the resource in this process. Until names are final,
+	// several objects can have the same ResourceID.
+	Object any `json:"-"`
 	// FailScope recorded the event. It does not belong to a service.
 	wholeScope bool
 }
@@ -174,13 +177,20 @@ func (r *Report) WriteJSON(w io.Writer) error {
 	})
 }
 
+func (e *ResourceEvent) object() any {
+	if e.Object != nil {
+		return e.Object
+	}
+	return e.ResourceID
+}
+
 func (r *Report) summaryLocked() Summary {
 	s := Summary{
 		DurationMs:      time.Since(r.StartTime).Milliseconds(),
 		ResourcesImport: r.imported,
 	}
-	seenFailed := make(map[string]bool)
-	seenPanic := make(map[string]bool)
+	seenFailed := make(map[any]bool)
+	seenPanic := make(map[any]bool)
 	for _, e := range r.Events {
 		switch e.Status {
 		case StatusSuccess:
@@ -191,9 +201,9 @@ func (r *Report) summaryLocked() Summary {
 			}
 		case StatusFailed:
 			if e.ResourceID != "" {
-				if !seenFailed[e.ResourceID] {
+				if !seenFailed[e.object()] {
 					s.ResourcesFailed++
-					seenFailed[e.ResourceID] = true
+					seenFailed[e.object()] = true
 				}
 				s.Failures = append(s.Failures, e)
 			} else {
@@ -201,9 +211,9 @@ func (r *Report) summaryLocked() Summary {
 				s.Failures = append(s.Failures, e)
 			}
 		case StatusPanic:
-			if !seenPanic[e.ResourceID] {
+			if !seenPanic[e.object()] {
 				s.ResourcesPanic++
-				seenPanic[e.ResourceID] = true
+				seenPanic[e.object()] = true
 			}
 			s.Failures = append(s.Failures, e)
 		case StatusSkipped:

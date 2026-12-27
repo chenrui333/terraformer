@@ -499,7 +499,7 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 	out := ScopeOutcome{Provider: in.provider, Region: in.region, Output: in.output, Reasons: append([]ReasonCount{}, in.failures...), Services: []ServiceOutcome{}}
 
 	failed := make(map[string][]ReasonCount)
-	seen := make(map[[2]string]bool) // one object can fail in several steps
+	seen := make(map[[2]any]bool) // one object can fail in several steps
 	for i := range r.Events[in.start:end] {
 		e := &r.Events[in.start+i]
 		if e.wholeScope || e.Status != StatusFailed && e.Status != StatusPanic && e.Status != StatusSkipped {
@@ -507,7 +507,7 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 		}
 		objects := 0
 		if e.ResourceID != "" {
-			key := [2]string{e.Service, e.ResourceID}
+			key := [2]any{e.Service, e.object()}
 			if seen[key] {
 				continue
 			}
