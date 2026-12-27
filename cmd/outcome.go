@@ -137,6 +137,12 @@ func publicLocation(pattern string) string {
 	return strings.Join(parts, "/")
 }
 
+// acceptTarget completes the scope of a prepared provider. Its options can
+// change its name, for example to google-beta.
+func acceptTarget(report *importreport.Report, provider terraformutils.ProviderGenerator) {
+	report.AcceptTarget(provider.GetName(), publicRegion(provider))
+}
+
 // publicRegion returns the region that a prepared provider reads. AWS and
 // Google Cloud answered a request for it. Other providers do not check theirs,
 // so it could be any text.

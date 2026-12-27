@@ -60,7 +60,7 @@ func TestOutcomeCounts(t *testing.T) {
 	r := New()
 	output := Output{Kind: "configuration", State: "local", Location: "{output}/{provider}/{service}/"}
 	r.BeginScope("sample", 2, output)
-	r.AcceptRegion("us-east-1")
+	r.AcceptTarget("sample", "us-east-1")
 	r.RecognizeService("disks").Add(Skip{Reason: ReasonCredential, Type: "sample_disk", Objects: 2})
 	r.ServiceDiscovered("disks", 1, 5)
 	r.RecognizeService("disks").Add(Skip{Reason: ReasonCredential, Type: "sample_disk", Objects: 1}) // after refresh
@@ -75,7 +75,7 @@ func TestOutcomeCounts(t *testing.T) {
 	r.Add(ResourceEvent{Service: "nets", Status: StatusSuccess})
 
 	r.BeginScope("sample", 0, output)
-	r.AcceptRegion("canary-payroll-prod")
+	r.AcceptTarget("sample", "canary-payroll-prod")
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 3)
 	r.RequestService("canary-service")
@@ -175,9 +175,9 @@ func TestRegionNames(t *testing.T) {
 		"": false, "canary-payroll-prod": false, "canary": false, "us-east-1/canary": false,
 	} {
 		r := New()
-		r.AcceptRegion(region) // no scope yet
+		r.AcceptTarget("sample", region) // no scope yet
 		r.BeginScope("sample", 0, Output{})
-		r.AcceptRegion(region)
+		r.AcceptTarget("sample", region)
 		o := r.Outcome(CommandImport, false)
 		encodeOutcome(t, o)
 		if (o.Scopes[0].Region == region) != (public || region == "") {

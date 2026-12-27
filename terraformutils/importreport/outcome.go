@@ -164,12 +164,18 @@ func (r *Report) BeginScope(provider string, requested int, output Output) {
 	r.scopes = append(r.scopes, &scope{provider: cmp.Or(provider, unrecognized), requested: requested, output: output, start: len(r.Events)})
 }
 
-// AcceptRegion names the region of the current scope. Call it only after the
-// provider used the region: until then, it is text that the user typed.
-func (r *Report) AcceptRegion(region string) {
+// AcceptTarget records what the current scope reads. Call it only after the
+// provider accepted its arguments: they can select another provider name, and
+// until then the region is text that the user typed.
+func (r *Report) AcceptTarget(provider, region string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if s := r.current(); s != nil && regionName.MatchString(region) {
+	s := r.current()
+	if s == nil {
+		return
+	}
+	s.provider = cmp.Or(provider, s.provider)
+	if regionName.MatchString(region) {
 		s.region = region
 	}
 }

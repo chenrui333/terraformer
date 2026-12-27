@@ -601,6 +601,18 @@ type regionalProvider struct{ outputTestProvider }
 
 func (*regionalProvider) DiscoveryArgs() []string { return []string{"us-east-1", "canary"} }
 
+// Google Cloud gets its final name from --provider-type.
+func TestOutcomeNamesThePreparedProvider(t *testing.T) {
+	provider := &regionalProvider{outputTestProvider{testProvider{name: "google"}}}
+	report := importreport.New()
+	ImportOptions{}.beginScope(report, provider)
+	provider.name = "google-beta" // Init
+	acceptTarget(report, provider)
+	if scope := report.Outcome(importreport.CommandImport, false).Scopes[0]; scope.Provider != "google-beta" || scope.Region != "us-east-1" {
+		t.Errorf("got %+v", scope)
+	}
+}
+
 func TestPublicLabels(t *testing.T) {
 	for _, tc := range []struct{ pattern, want string }{
 		{"{output}/{provider}/canary/{service}/us-east-1", "{output}/{provider}/{folder}/{service}/{folder}"},

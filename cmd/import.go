@@ -234,7 +234,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	providerWrapper, options, err := initOptionsAndWrapper(provider, options, args)
 	recognizeServices(processReport, provider, options.Resources)
 	if err == nil {
-		processReport.AcceptRegion(publicRegion(provider))
+		acceptTarget(processReport, provider)
 		if wildcard {
 			countUnreadCatalog(processReport, provider)
 		}
