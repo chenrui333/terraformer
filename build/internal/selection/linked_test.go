@@ -15,6 +15,7 @@ var unlinked = map[string]string{
 	"k8s.io/api/":   "all types of all Kubernetes API versions, 15 MiB; use providers/kubernetes/cluster",
 	"helm.sh/helm/": "Helm's SDK imports every Kubernetes client; use decodeReleaseMetadata in providers/helm",
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/": "5 MiB of activity and connector types; use listItems in providers/azure/data_factory.go",
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob":               "Apache Arrow and a second JSON library, 2 MiB; use blobClient in providers/azure",
 }
 
 func TestLargePackagesStayUnlinked(t *testing.T) {

@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package azure
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+)
+
+type blobReply func(*http.Request) (int, string)
+
+func (f blobReply) Do(req *http.Request) (*http.Response, error) {
+	status, body := f(req)
+	return &http.Response{Request: req, StatusCode: status, Header: http.Header{"X-Ms-Error-Code": {"AuthorizationPermissionMismatch"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestBlobList(t *testing.T) {
+	const blob = `<Blob><Name%s>%s</Name><Properties><Content-Length>512</Content-Length><Content-MD5 /><BlobType>%s</BlobType></Properties><OrMetadata /></Blob>`
+	page := func(marker string, blobs ...string) string {
+		return "\ufeff<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults ServiceEndpoint=\"https://demo\" ContainerName=\"docs\"><Prefix>a b+c</Prefix><Blobs>" +
+			strings.Join(blobs, "") + "</Blobs><NextMarker>" + marker + "</NextMarker></EnumerationResults>"
+	}
+	first := page("m/1 +", fmt.Sprintf(blob, "", "a b+c&amp;é", "BlockBlob"), fmt.Sprintf(blob, ` Encoded="true"`, "x%EF%BF%BE+y", "PageBlob"))
+	var urls []string
+	reply := func(req *http.Request) (int, string) {
+		urls = append(urls, req.URL.String())
+		if req.Header.Get("Authorization") != "Bearer test" || len(req.Header["x-ms-version"]) != 1 {
+			t.Errorf("unexpected headers %v", req.Header)
+		}
+		if req.URL.Query().Get("marker") == "" {
+			return http.StatusOK, first
+		}
+		return http.StatusOK, page("", fmt.Sprintf(blob, "", "last", "AppendBlob"))
+	}
+	list := func(reply blobReply, stop int) ([]string, error) {
+		options := policy.ClientOptions{Transport: reply, Retry: policy.RetryOptions{MaxRetries: -1}}
+		client, err := newBlobClient("https://demo.blob.core.windows.net", &stubTokenCredential{token: azcore.AccessToken{Token: "test", ExpiresOn: time.Now().Add(time.Hour)}}, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		err = client.list(t.Context(), "$root", "a b+c", func(item blobItem) (bool, error) {
+			got = append(got, fmt.Sprintf("%s %q %d", item.Type, item.Name, *item.ContentLength))
+			return len(got) != stop, nil
+		})
+		return got, err
+	}
+	got, err := list(reply, 0)
+	if want := []string{`BlockBlob "a b+c&é" 512`, `PageBlob "x\ufffe y" 512`, `AppendBlob "last" 512`}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q and %v, want %q", got, err, want)
+	}
+	const base = "https://demo.blob.core.windows.net/$root?comp=list"
+	if want := []string{base + "&prefix=a%20b%2Bc&restype=container", base + "&marker=m%2F1%20%2B&prefix=a%20b%2Bc&restype=container"}; !slices.Equal(urls, want) {
+		t.Errorf("got requests %q, want %q", urls, want)
+	}
+	if got, err := list(reply, 1); err != nil || len(got) != 1 {
+		t.Errorf("got %q and %v after the first blob", got, err)
+	}
+	if _, err := list(func(*http.Request) (int, string) { return http.StatusOK, first }, 0); err == nil || !strings.Contains(err.Error(), "repeated") {
+		t.Errorf("followed a repeated marker: %v", err)
+	}
+	if _, err := list(func(*http.Request) (int, string) { return http.StatusOK, "<html>" }, 0); err == nil {
+		t.Error("accepted a page that is not a blob list")
+	}
+	_, err = list(func(*http.Request) (int, string) { return http.StatusForbidden, "<Error/>" }, 0)
+	if failure, ok := errors.AsType[*azcore.ResponseError](err); !ok || failure.StatusCode != http.StatusForbidden || failure.ErrorCode != "AuthorizationPermissionMismatch" {
+		t.Errorf("got %v for a refused list", err)
+	}
+}
