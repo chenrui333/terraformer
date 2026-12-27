@@ -5,6 +5,7 @@ package aws
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -357,6 +358,37 @@ func TestBackupVaultDiscoverySkips(t *testing.T) {
 					t.Fatalf("selecting another vault failed: %v", err)
 				}
 			})
+		}
+	}
+}
+
+// EFS and organization policies control the plans whose ID has a prefix.
+func TestBackupSkipsManagedPlans(t *testing.T) {
+	const own, automatic, policy = "11111111-2222-4333-8444-555555555555", "aws/efs/22222222-2222-4333-8444-555555555555", "orgs/33333333-2222-4333-8444-555555555555"
+	output := captureDiscoveryLog(t)
+	g := BackupGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+		switch strings.TrimSuffix(r.URL.Path, "/") {
+		case "/backup/plans":
+			return discoveryXML(200, `{"BackupPlansList":[{"BackupPlanId":"`+automatic+`"},{"BackupPlanId":"`+policy+`"},{"BackupPlanId":"`+own+`","BackupPlanName":"nightly"}]}`)
+		case "/backup/plans/" + own + "/selections":
+			return discoveryXML(200, `{"BackupSelectionsList":[]}`)
+		}
+		t.Fatalf("unexpected read %s", r.URL.Path)
+		return nil, nil
+	})}
+	cfg, err := g.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadBackupPlans((*backupSDKReader)(backup.NewFromConfig(cfg))); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != own {
+		t.Fatalf("resources = %+v", g.Resources)
+	}
+	for _, id := range []string{automatic, policy} {
+		if !strings.Contains(output.String(), id) {
+			t.Errorf("no diagnostic for %s: %s", id, output)
 		}
 	}
 }
