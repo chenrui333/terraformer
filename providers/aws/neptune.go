@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/service/neptune"
-	neptunetypes "github.com/aws/aws-sdk-go-v2/service/neptune/types"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -39,7 +39,7 @@ func (g *NeptuneGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := (*neptuneSDKReader)(neptune.NewFromConfig(config))
+	svc := (*rdsSDKReader)(rds.NewFromConfig(config))
 
 	loaders := []neptuneResourceLoader{
 		{serviceName: "neptune_cluster", load: func() error { return g.loadClusters(svc) }},
@@ -61,8 +61,8 @@ func (g *NeptuneGenerator) InitResources() error {
 	return nil
 }
 
-func (g *NeptuneGenerator) loadClusters(svc neptune.DescribeDBClustersAPIClient) error {
-	p := neptune.NewDescribeDBClustersPaginator(svc, &neptune.DescribeDBClustersInput{})
+func (g *NeptuneGenerator) loadClusters(svc rds.DescribeDBClustersAPIClient) error {
+	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -78,8 +78,8 @@ func (g *NeptuneGenerator) loadClusters(svc neptune.DescribeDBClustersAPIClient)
 	return nil
 }
 
-func (g *NeptuneGenerator) loadClusterInstances(svc neptune.DescribeDBInstancesAPIClient) error {
-	p := neptune.NewDescribeDBInstancesPaginator(svc, &neptune.DescribeDBInstancesInput{})
+func (g *NeptuneGenerator) loadClusterInstances(svc rds.DescribeDBInstancesAPIClient) error {
+	p := rds.NewDescribeDBInstancesPaginator(svc, &rds.DescribeDBInstancesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -95,8 +95,8 @@ func (g *NeptuneGenerator) loadClusterInstances(svc neptune.DescribeDBInstancesA
 	return nil
 }
 
-func (g *NeptuneGenerator) loadClusterEndpoints(svc neptune.DescribeDBClusterEndpointsAPIClient) error {
-	p := neptune.NewDescribeDBClusterEndpointsPaginator(svc, &neptune.DescribeDBClusterEndpointsInput{})
+func (g *NeptuneGenerator) loadClusterEndpoints(svc rds.DescribeDBClusterEndpointsAPIClient) error {
+	p := rds.NewDescribeDBClusterEndpointsPaginator(svc, &rds.DescribeDBClusterEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -112,8 +112,8 @@ func (g *NeptuneGenerator) loadClusterEndpoints(svc neptune.DescribeDBClusterEnd
 	return nil
 }
 
-func (g *NeptuneGenerator) loadClusterParameterGroups(svc neptune.DescribeDBClusterParameterGroupsAPIClient) error {
-	p := neptune.NewDescribeDBClusterParameterGroupsPaginator(svc, &neptune.DescribeDBClusterParameterGroupsInput{})
+func (g *NeptuneGenerator) loadClusterParameterGroups(svc rds.DescribeDBClusterParameterGroupsAPIClient) error {
+	p := rds.NewDescribeDBClusterParameterGroupsPaginator(svc, &rds.DescribeDBClusterParameterGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -128,8 +128,8 @@ func (g *NeptuneGenerator) loadClusterParameterGroups(svc neptune.DescribeDBClus
 	return nil
 }
 
-func (g *NeptuneGenerator) loadParameterGroups(svc neptune.DescribeDBParameterGroupsAPIClient) error {
-	p := neptune.NewDescribeDBParameterGroupsPaginator(svc, &neptune.DescribeDBParameterGroupsInput{})
+func (g *NeptuneGenerator) loadParameterGroups(svc rds.DescribeDBParameterGroupsAPIClient) error {
+	p := rds.NewDescribeDBParameterGroupsPaginator(svc, &rds.DescribeDBParameterGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -144,8 +144,8 @@ func (g *NeptuneGenerator) loadParameterGroups(svc neptune.DescribeDBParameterGr
 	return nil
 }
 
-func (g *NeptuneGenerator) loadSubnetGroups(svc neptune.DescribeDBSubnetGroupsAPIClient) error {
-	p := neptune.NewDescribeDBSubnetGroupsPaginator(svc, &neptune.DescribeDBSubnetGroupsInput{})
+func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPIClient) error {
+	p := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -160,8 +160,8 @@ func (g *NeptuneGenerator) loadSubnetGroups(svc neptune.DescribeDBSubnetGroupsAP
 	return nil
 }
 
-func (g *NeptuneGenerator) loadEventSubscriptions(svc neptune.DescribeEventSubscriptionsAPIClient) error {
-	p := neptune.NewDescribeEventSubscriptionsPaginator(svc, &neptune.DescribeEventSubscriptionsInput{})
+func (g *NeptuneGenerator) loadEventSubscriptions(svc rds.DescribeEventSubscriptionsAPIClient) error {
+	p := rds.NewDescribeEventSubscriptionsPaginator(svc, &rds.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -177,7 +177,7 @@ func (g *NeptuneGenerator) loadEventSubscriptions(svc neptune.DescribeEventSubsc
 	return nil
 }
 
-func newNeptuneClusterResource(cluster neptunetypes.DBCluster) (terraformutils.Resource, bool) {
+func newNeptuneClusterResource(cluster rdstypes.DBCluster) (terraformutils.Resource, bool) {
 	clusterID := StringValue(cluster.DBClusterIdentifier)
 	if clusterID == "" || !neptuneRuntimeStatusImportable(StringValue(cluster.Status)) {
 		return terraformutils.Resource{}, false
@@ -195,7 +195,7 @@ func newNeptuneClusterResource(cluster neptunetypes.DBCluster) (terraformutils.R
 	return resource, true
 }
 
-func newNeptuneClusterInstanceResource(instance neptunetypes.DBInstance) (terraformutils.Resource, bool) {
+func newNeptuneClusterInstanceResource(instance rdstypes.DBInstance) (terraformutils.Resource, bool) {
 	instanceID := StringValue(instance.DBInstanceIdentifier)
 	clusterID := StringValue(instance.DBClusterIdentifier)
 	if instanceID == "" || clusterID == "" || !neptuneRuntimeStatusImportable(StringValue(instance.DBInstanceStatus)) {
@@ -217,7 +217,7 @@ func newNeptuneClusterInstanceResource(instance neptunetypes.DBInstance) (terraf
 	return resource, true
 }
 
-func newNeptuneClusterEndpointResource(endpoint neptunetypes.DBClusterEndpoint) (terraformutils.Resource, bool) {
+func newNeptuneClusterEndpointResource(endpoint rdstypes.DBClusterEndpoint) (terraformutils.Resource, bool) {
 	clusterID := StringValue(endpoint.DBClusterIdentifier)
 	endpointID := StringValue(endpoint.DBClusterEndpointIdentifier)
 	if clusterID == "" || endpointID == "" || !neptuneCustomClusterEndpoint(endpoint) || !neptuneEndpointStatusImportable(StringValue(endpoint.Status)) {
@@ -238,7 +238,7 @@ func newNeptuneClusterEndpointResource(endpoint neptunetypes.DBClusterEndpoint) 
 	return resource, true
 }
 
-func newNeptuneClusterParameterGroupResource(parameterGroup neptunetypes.DBClusterParameterGroup) (terraformutils.Resource, bool) {
+func newNeptuneClusterParameterGroupResource(parameterGroup rdstypes.DBClusterParameterGroup) (terraformutils.Resource, bool) {
 	name := StringValue(parameterGroup.DBClusterParameterGroupName)
 	family := StringValue(parameterGroup.DBParameterGroupFamily)
 	if name == "" || family == "" || neptuneDefaultParameterGroup(name) {
@@ -260,7 +260,7 @@ func newNeptuneClusterParameterGroupResource(parameterGroup neptunetypes.DBClust
 	return resource, true
 }
 
-func newNeptuneParameterGroupResource(parameterGroup neptunetypes.DBParameterGroup) (terraformutils.Resource, bool) {
+func newNeptuneParameterGroupResource(parameterGroup rdstypes.DBParameterGroup) (terraformutils.Resource, bool) {
 	name := StringValue(parameterGroup.DBParameterGroupName)
 	family := StringValue(parameterGroup.DBParameterGroupFamily)
 	if name == "" || family == "" || neptuneDefaultParameterGroup(name) {
@@ -282,7 +282,7 @@ func newNeptuneParameterGroupResource(parameterGroup neptunetypes.DBParameterGro
 	return resource, true
 }
 
-func newNeptuneSubnetGroupResource(subnetGroup neptunetypes.DBSubnetGroup) (terraformutils.Resource, bool) {
+func newNeptuneSubnetGroupResource(subnetGroup rdstypes.DBSubnetGroup) (terraformutils.Resource, bool) {
 	name := StringValue(subnetGroup.DBSubnetGroupName)
 	if name == "" || neptuneDefaultSubnetGroup(name) {
 		return terraformutils.Resource{}, false
@@ -300,7 +300,7 @@ func newNeptuneSubnetGroupResource(subnetGroup neptunetypes.DBSubnetGroup) (terr
 	return resource, true
 }
 
-func newNeptuneEventSubscriptionResource(subscription neptunetypes.EventSubscription) (terraformutils.Resource, bool) {
+func newNeptuneEventSubscriptionResource(subscription rdstypes.EventSubscription) (terraformutils.Resource, bool) {
 	name := StringValue(subscription.CustSubscriptionId)
 	if name == "" || !neptuneEventSubscriptionStatusImportable(StringValue(subscription.Status)) {
 		return terraformutils.Resource{}, false
@@ -336,7 +336,7 @@ func neptuneEventSubscriptionStatusImportable(status string) bool {
 	return strings.EqualFold(status, "active")
 }
 
-func neptuneCustomClusterEndpoint(endpoint neptunetypes.DBClusterEndpoint) bool {
+func neptuneCustomClusterEndpoint(endpoint rdstypes.DBClusterEndpoint) bool {
 	return strings.EqualFold(StringValue(endpoint.EndpointType), "CUSTOM")
 }
 

@@ -8,13 +8,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/docdb"
-	docdbtypes "github.com/aws/aws-sdk-go-v2/service/docdb/types"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/aws/smithy-go"
 )
 
 func TestNewDocDBEventSubscriptionResource(t *testing.T) {
-	resource, ok := newDocDBEventSubscriptionResource(docdbtypes.EventSubscription{
+	resource, ok := newDocDBEventSubscriptionResource(rdstypes.EventSubscription{
 		CustSubscriptionId: aws.String("events-prod"),
 		Status:             aws.String("active"),
 	})
@@ -34,13 +34,13 @@ func TestNewDocDBEventSubscriptionResource(t *testing.T) {
 		t.Fatalf("event subscription IgnoreKeys = %v, want ^name_prefix$", resource.IgnoreKeys)
 	}
 
-	if _, ok := newDocDBEventSubscriptionResource(docdbtypes.EventSubscription{
+	if _, ok := newDocDBEventSubscriptionResource(rdstypes.EventSubscription{
 		CustSubscriptionId: aws.String("events-prod"),
 		Status:             aws.String("creating"),
 	}); ok {
 		t.Fatal("creating event subscription should be skipped")
 	}
-	if _, ok := newDocDBEventSubscriptionResource(docdbtypes.EventSubscription{
+	if _, ok := newDocDBEventSubscriptionResource(rdstypes.EventSubscription{
 		Status: aws.String("active"),
 	}); ok {
 		t.Fatal("event subscription with empty name should be skipped")
@@ -105,15 +105,15 @@ func TestDocDBLoadEventSubscriptionsPaginates(t *testing.T) {
 	g := &DocDBGenerator{}
 	client := &fakeDocDBDescribeEventSubscriptionsClient{
 		t: t,
-		pages: []*docdb.DescribeEventSubscriptionsOutput{
+		pages: []*rds.DescribeEventSubscriptionsOutput{
 			{
-				EventSubscriptionsList: []docdbtypes.EventSubscription{
+				EventSubscriptionsList: []rdstypes.EventSubscription{
 					{CustSubscriptionId: aws.String("events-a"), Status: aws.String("active")},
 				},
 				Marker: aws.String("page-2"),
 			},
 			{
-				EventSubscriptionsList: []docdbtypes.EventSubscription{
+				EventSubscriptionsList: []rdstypes.EventSubscription{
 					{CustSubscriptionId: aws.String("events-b"), Status: aws.String("active")},
 					{CustSubscriptionId: aws.String("events-c"), Status: aws.String("creating")},
 				},
@@ -153,13 +153,13 @@ func TestDocDBLoadEventSubscriptionsPropagatesError(t *testing.T) {
 
 type fakeDocDBDescribeEventSubscriptionsClient struct {
 	t       *testing.T
-	pages   []*docdb.DescribeEventSubscriptionsOutput
+	pages   []*rds.DescribeEventSubscriptionsOutput
 	err     error
 	calls   int
 	markers []string
 }
 
-func (c *fakeDocDBDescribeEventSubscriptionsClient) DescribeEventSubscriptions(_ context.Context, input *docdb.DescribeEventSubscriptionsInput, _ ...func(*docdb.Options)) (*docdb.DescribeEventSubscriptionsOutput, error) {
+func (c *fakeDocDBDescribeEventSubscriptionsClient) DescribeEventSubscriptions(_ context.Context, input *rds.DescribeEventSubscriptionsInput, _ ...func(*rds.Options)) (*rds.DescribeEventSubscriptionsOutput, error) {
 	c.t.Helper()
 	if input.Marker == nil {
 		c.markers = append(c.markers, "")

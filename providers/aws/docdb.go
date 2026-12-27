@@ -6,8 +6,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/service/docdb"
-	docdbtypes "github.com/aws/aws-sdk-go-v2/service/docdb/types"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -37,7 +37,7 @@ func (g *DocDBGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := (*docdbSDKReader)(docdb.NewFromConfig(config))
+	svc := (*rdsSDKReader)(rds.NewFromConfig(config))
 
 	if err := g.getClusters(svc); err != nil {
 		return err
@@ -60,8 +60,8 @@ func (g *DocDBGenerator) InitResources() error {
 	return nil
 }
 
-func (g *DocDBGenerator) getClusters(svc *docdbSDKReader) error {
-	clusterPaginator := docdb.NewDescribeDBClustersPaginator(svc, &docdb.DescribeDBClustersInput{})
+func (g *DocDBGenerator) getClusters(svc *rdsSDKReader) error {
+	clusterPaginator := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
 	for clusterPaginator.HasMorePages() {
 		page, err := clusterPaginator.NextPage(context.TODO())
 		if err != nil {
@@ -93,8 +93,8 @@ func (g *DocDBGenerator) getClusters(svc *docdbSDKReader) error {
 	return nil
 }
 
-func (g *DocDBGenerator) getSubnetGroups(svc *docdbSDKReader) error {
-	subnetGroupPaginator := docdb.NewDescribeDBSubnetGroupsPaginator(svc, &docdb.DescribeDBSubnetGroupsInput{})
+func (g *DocDBGenerator) getSubnetGroups(svc *rdsSDKReader) error {
+	subnetGroupPaginator := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
 
 	for subnetGroupPaginator.HasMorePages() {
 		page, err := subnetGroupPaginator.NextPage(context.TODO())
@@ -117,8 +117,8 @@ func (g *DocDBGenerator) getSubnetGroups(svc *docdbSDKReader) error {
 	return nil
 }
 
-func (g *DocDBGenerator) getParameterGroups(svc *docdbSDKReader) error {
-	parameterGroupPaginator := docdb.NewDescribeDBClusterParameterGroupsPaginator(svc, &docdb.DescribeDBClusterParameterGroupsInput{})
+func (g *DocDBGenerator) getParameterGroups(svc *rdsSDKReader) error {
+	parameterGroupPaginator := rds.NewDescribeDBClusterParameterGroupsPaginator(svc, &rds.DescribeDBClusterParameterGroupsInput{})
 
 	for parameterGroupPaginator.HasMorePages() {
 		page, err := parameterGroupPaginator.NextPage(context.TODO())
@@ -141,8 +141,8 @@ func (g *DocDBGenerator) getParameterGroups(svc *docdbSDKReader) error {
 	return nil
 }
 
-func (g *DocDBGenerator) getEventSubscriptions(svc docdb.DescribeEventSubscriptionsAPIClient) error {
-	p := docdb.NewDescribeEventSubscriptionsPaginator(svc, &docdb.DescribeEventSubscriptionsInput{})
+func (g *DocDBGenerator) getEventSubscriptions(svc rds.DescribeEventSubscriptionsAPIClient) error {
+	p := rds.NewDescribeEventSubscriptionsPaginator(svc, &rds.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -158,7 +158,7 @@ func (g *DocDBGenerator) getEventSubscriptions(svc docdb.DescribeEventSubscripti
 	return nil
 }
 
-func newDocDBEventSubscriptionResource(subscription docdbtypes.EventSubscription) (terraformutils.Resource, bool) {
+func newDocDBEventSubscriptionResource(subscription rdstypes.EventSubscription) (terraformutils.Resource, bool) {
 	name := StringValue(subscription.CustSubscriptionId)
 	if name == "" || !docDBEventSubscriptionStatusImportable(StringValue(subscription.Status)) {
 		return terraformutils.Resource{}, false
