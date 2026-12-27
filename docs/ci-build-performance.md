@@ -32,7 +32,7 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Provider schemas and `sensitive.json` | No: it downloads every provider | Yes | Monthly, dispatch |
 | Race tests, Windows publication and recovery | No: about three minutes for two jobs | Yes | Monthly, dispatch |
 | macOS full suite and publication | No: runners are scarce | No | `main`, monthly, dispatch |
-| Functional provider fixtures | No: up to an hour | No: dispatch it before a release | `main` runs the affected ones |
+| Functional provider fixtures | No: over an hour of cases, on four runners | No: dispatch it before a release | `main` runs the affected ones |
 | Binary size budgets, native binaries | No: needs six release builds | No: dispatch a [native snapshot](../RELEASE.md) | Release |
 | Build comparison | No: builds two revisions from scratch | No | Dispatch on any branch |
 
