@@ -188,12 +188,16 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, erro
 		return in, manifestError(m.locate(err))
 	}
 	in.Current = built.report
-	for _, side := range []struct {
+	for i, side := range []struct {
 		name      string
 		snapshots []inventory.Snapshot
 	}{{"source", built.source}, {"destination", built.targets}} {
-		for i, s := range side.snapshots {
-			evidence := assurance.Inventory{Side: side.name, Context: i > 0}
+		in.Supplied[i] = make(map[string]bool)
+		for j, s := range side.snapshots {
+			for _, c := range s.Collections {
+				in.Supplied[i][migration.Scope(s.Account, s.Region, c.Type)] = true
+			}
+			evidence := assurance.Inventory{Side: side.name, Context: j > 0}
 			if s.Provenance != nil {
 				evidence.Completed = s.Provenance.CompletedAt
 			}

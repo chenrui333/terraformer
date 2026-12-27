@@ -36,6 +36,7 @@ type Input struct {
 	Sequence    migration.Sequence // of the current review
 	Before      migration.Sequence // of the previous review, if any
 	Lost        migration.Lost     // since the previous review
+	Supplied    [2]map[string]bool // every scope of an inventory on each side
 	Inventories []Inventory
 	NotSupplied []string // manifest keys
 	AsOf        time.Time
@@ -52,7 +53,7 @@ func (in *Input) Order() (err error) {
 	if in.Before, err = in.Previous.Sequence(); err != nil {
 		return err
 	}
-	in.Lost = in.Current.LostSince(in.Previous)
+	in.Lost = in.Current.LostSince(in.Previous, in.Supplied)
 	in.Sequence.Forget(&in.Lost)
 	return nil
 }
@@ -273,8 +274,8 @@ func conflict(reason string) bool {
 }
 
 const (
-	stateLost   = "state_no_longer_supplied"
-	contextLost = "context_no_longer_supplied"
+	stateLost = "state_no_longer_supplied"
+	scanLost  = "scan_no_longer_supplied"
 )
 
 func newBucket() Bucket { return Bucket{Items: []Item{}} }
@@ -324,9 +325,9 @@ func Assess(in Input) Report {
 			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, stateLost, len(in.Lost.Owners[i])})
 			limits[Change{Side: current[i].name, Kind: stateLost}] = max(1, len(in.Lost.Owners[i]))
 		}
-		if n := in.Lost.Contexts[i]; n > 0 {
-			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, contextLost, 0})
-			limits[Change{Side: current[i].name, Kind: contextLost}] = n
+		if n := in.Lost.Scans[i]; n > 0 {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, scanLost, 0})
+			limits[Change{Side: current[i].name, Kind: scanLost}] = n
 		}
 	}
 	r.addDecisions(&in.Current, current, in.AsOf)

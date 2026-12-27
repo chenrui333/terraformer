@@ -135,7 +135,7 @@ of one run. Never match numbers between runs.
 | `manual_migration` | Its state is tainted, deposed or otherwise needs a manual step. |
 | `unverified_partition` | A version 1 global inventory does not record its AWS partition. |
 | `blocked_dependency`, `cycle` | It depends on a blocked resource, or on itself through others. |
-| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `context_no_longer_supplied` | Evidence is missing. The report explains each one that occurs. |
+| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `scan_no_longer_supplied` | Evidence is missing. The report explains each one that occurs. |
 | `policy_active`, `policy_expired`, `policy_ambiguous` | A recorded decision applies. See below. |
 
 ### Missing or old evidence
@@ -219,18 +219,59 @@ this can add more than 20 MB. The HTML page always has these rows.
 
 ### Before and now
 
-"Before and now" compares the counts with the previous review. If `plan.comparable` is
-`false`, the page says "not comparable" for every row, and no difference shows progress.
-That is the case if either review lacks a scan or a state, if the evidence is old, or if
-something that the previous review had is no longer listed:
+"Before and now" compares the counts with the previous review, but only if both rest on
+the same evidence. Otherwise it says "not comparable" for every row (`plan.comparable` is
+`false`), and no difference shows progress. The tables below use four words:
 
-* `state_no_longer_supplied`: a state is missing and nothing else shows who owns its
-  resources. List it again. If you retired the workspace, list its empty state for one
-  more run.
-* `context_no_longer_supplied`: a `context` inventory, or one of its types, is missing. The
-  resources in it may still need something here.
+| Word | Meaning |
+|---|---|
+| compared | Differences are real. |
+| new | This review knows more than the previous one. Its own result is valid, but the numbers are not compared. |
+| incomplete | Evidence is missing now, and the report says which. The numbers are not compared. |
+| lost | Something from the previous review is not listed any more, but may still be there. This is `scan_no_longer_supplied` or `state_no_longer_supplied`. The readiness is `incomplete`, no gate passes and no blocker counts as resolved. |
 
-Both also make the readiness `incomplete`, and no blocker counts as resolved.
+For the scan of one type in one account and region:
+
+| Previous review | This review | Main inventories | Context |
+|---|---|---|---|
+| read | read | compared | compared |
+| read | empty | compared | compared |
+| read | denied | incomplete | incomplete |
+| read | not listed | lost | lost |
+| empty | read | compared | new |
+| empty | empty | compared | compared |
+| empty | denied | incomplete | incomplete |
+| empty | not listed | lost | compared |
+| denied | read | new | new |
+| denied | empty | new | new |
+| denied | denied | incomplete | incomplete |
+| denied | not listed | lost | lost |
+| not listed | read | new | new |
+| not listed | empty | new | compared |
+| not listed | denied | incomplete | incomplete |
+| not listed | not listed | compared | compared |
+
+"Denied" includes scans that were read only in part. A private report does not record an
+empty `context` scan, so it looks like one that was not listed. A type can move from
+`context` to the main inventory, but not the other way.
+
+For a state, by what it held in the previous review:
+
+| This review | sole owner | one of two owners | unseen resource | outside the scan | nothing |
+|---|---|---|---|---|---|
+| listed, unchanged | compared | compared | compared | compared, but incomplete | compared |
+| listed, claim removed | compared | compared | compared | compared | compared |
+| not listed | lost | lost | lost | lost | compared |
+| not listed, a known state has the claim | lost | lost | lost | lost | compared |
+| not listed, a new state has the claim | compared | compared | compared | incomplete | compared |
+| not listed, resource gone from a complete scan | compared | compared | lost | lost | compared |
+
+State for resources outside the scan always makes the evidence incomplete. As long as it
+stays the same, it does not affect the numbers.
+
+"Unseen" means that the state claims a resource that a complete scan does not show. A
+"new state" has a lineage that the previous review did not have. To retire a workspace,
+list its empty state in one review and use that review as the next `previous`.
 
 ### Limits
 
@@ -244,7 +285,7 @@ Both also make the readiness `incomplete`, and no blocker counts as resolved.
 | `unresolved_state_claims` | State resources of a scanned type that cannot be matched to one object, or whose object a [complete scan can miss](adoption.md#when-state-and-inventory-ids-differ). Another owner may be hidden, even if no row is marked `unsupported`. A resource with several such instances counts once. |
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
-| `state_no_longer_supplied`, `context_no_longer_supplied` | The previous review had a state or a context inventory that is not listed now. |
+| `state_no_longer_supplied`, `scan_no_longer_supplied` | The previous review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
 | Others, such as `freshness_unverified` or `incomplete_coverage` | The same evidence gaps that `migration-diff` reports. |
 

@@ -192,74 +192,226 @@ func TestReportsNeverPermitAnything(t *testing.T) {
 	}
 }
 
-// Evidence that is gone proves nothing, so no number may look like progress.
-func TestLostEvidenceIsNotProgress(t *testing.T) {
-	split := func(w *world, second ...string) {
-		w.leftStates = []object{state("a", leftIDs[0]), state("b", second...)}
+// evidenceRules reads a table of docs/assurance.md, so that the documented rules
+// and the tested ones cannot differ.
+func evidenceRules(t *testing.T, header string) [][]string {
+	t.Helper()
+	_, rest, found := strings.Cut(readDoc(t, "assurance.md"), "\n"+header+"\n")
+	if !found {
+		t.Fatalf("no table %s", header)
 	}
-	consumer := func(w *world) object {
-		s := w.region("eu-west-1", "vpc-44444444")
-		resources(s)[0]["links"] = []object{{"relation": "peer-vpc", "type": "aws_vpc", "id": leftIDs[0], "account": leftAccount, "region": "us-east-1"}}
-		return s
-	}
-	for _, tc := range []struct {
-		name     string
-		old, now func(w *world)
-		code     string
-	}{
-		{"forgotten state", func(w *world) { split(w, leftIDs[1:]...) }, func(w *world) { split(w); w.leftStates = w.leftStates[:1] }, "state_no_longer_supplied"},
-		{"forgotten second owner", func(w *world) { w.leftStates = append(w.leftStates, state("b", leftIDs[0])) }, func(*world) {}, "state_no_longer_supplied"},
-		{"forgotten claim on an unseen object", func(w *world) { w.leftStates = append(w.leftStates, state("b", "vpc-99999999")) }, func(*world) {}, "state_no_longer_supplied"},
-		{"all states forgotten", func(*world) {}, func(w *world) { w.leftStates = nil }, "state_not_supplied"},
-		{"states supplied only now", func(w *world) { w.leftStates = nil }, func(*world) {}, ""},
-		{"forgotten context", func(w *world) { w.leftContext = []object{consumer(w)} }, func(*world) {}, "context_no_longer_supplied"},
-		{"denied source", func(*world) {}, func(w *world) { deny(w.left) }, "insufficient_discovery"},
-		{"denied destination", func(*world) {}, func(w *world) { deny(w.right) }, "insufficient_discovery"},
-		{"denied destination before", func(w *world) { deny(w.right) }, func(*world) {}, ""},
-		{"denied context", func(w *world) { w.leftContext = []object{consumer(w)} }, func(w *world) { s := consumer(w); deny(s); w.leftContext = []object{s} }, "insufficient_discovery"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
-			tc.old(old)
-			tc.now(now)
-			path := now.manifest(old.private())
-			r := plan(t, path)
-			if r.Plan.Comparable || tc.code != "" && r.Resolved.Count != 0 {
-				t.Errorf("comparable %v, resolved %+v", r.Plan.Comparable, r.Resolved)
-			}
-			if tc.code != "" && (r.Plan.EvidenceComplete || r.Readiness != "incomplete" ||
-				!slices.ContainsFunc(r.Explanations, func(e assurance.Explanation) bool { return e.Code == tc.code })) {
-				t.Errorf("complete %v, readiness %s, explanations %+v", r.Plan.EvidenceComplete, r.Readiness, r.Explanations)
-			}
-			for _, change := range *r.Plan.Ownership {
-				if tc.code == "state_no_longer_supplied" && change.After != "unknown" {
-					t.Errorf("knows the owner without its state: %+v", change)
-				}
-			}
-			_, table, _ := strings.Cut(run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"), "## Before and now\n")
-			table, _, _ = strings.Cut(table, "\n## ")
-			if strings.Count(table, "| not comparable |") != 8 || !strings.Contains(table, "do not show progress") {
-				t.Errorf("reads as progress: %s", table)
-			}
-			gates := "ownership-conflicts,new-blockers,unreviewed-changes"
-			v := assess(t, 7, path, "--fail-on", gates)
-			if tc.code != "" && (v.gate("new-blockers") == "pass" || tc.code == "state_no_longer_supplied" && v.gate("ownership-conflicts") == "pass") {
-				t.Errorf("%+v", v.Gates)
-			}
-		})
-	}
-	// Taking a finished workspace off the list is fine, and so is a replaced state.
-	for name, edit := range map[string]func(old, now *world){
-		"unchanged":        func(*world, *world) {},
-		"empty workspace":  func(old, _ *world) { old.leftStates = append(old.leftStates, state("b")) },
-		"replaced lineage": func(_, now *world) { now.leftStates = []object{state("other", leftIDs...)} },
-	} {
-		old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
-		edit(old, now)
-		if p := plan(t, now.manifest(old.private())).Plan; !p.Comparable || !p.EvidenceComplete {
-			t.Errorf("%s: %+v", name, p.Now)
+	var rows [][]string
+	for line := range strings.Lines(rest) {
+		if !strings.HasPrefix(line, "| ") && !strings.HasPrefix(line, "|-") {
+			break
+		}
+		if !strings.HasPrefix(line, "|-") {
+			rows = append(rows, strings.Split(strings.Trim(line, "| \n"), " | "))
 		}
 	}
+	return rows
+}
+
+// checkEvidence holds an assessment to one of the documented meanings.
+func checkEvidence(t *testing.T, old, now *world, meaning, code string) {
+	t.Helper()
+	path := now.manifest(old.private())
+	r := plan(t, path)
+	meaning, incomplete := strings.CutSuffix(meaning, ", but incomplete")
+	complete := (meaning == "compared" || meaning == "new") && !incomplete
+	if r.Plan.Comparable != (meaning == "compared") || r.Plan.EvidenceComplete != complete || !complete && r.Readiness != "incomplete" {
+		t.Errorf("want %s: comparable %v, evidence complete %v, readiness %s, limits %+v, explanations %+v", meaning, r.Plan.Comparable, r.Plan.EvidenceComplete, r.Readiness, r.Limits, r.Explanations)
+	}
+	var lost []string
+	for _, e := range r.Explanations {
+		if strings.HasSuffix(e.Code, "_no_longer_supplied") {
+			lost = append(lost, e.Code)
+		}
+	}
+	if (meaning == "lost") != (len(lost) > 0) || len(lost) > 0 && !slices.Equal(lost, []string{code}) {
+		t.Errorf("want %s: %v", meaning, lost)
+	}
+	_, table, _ := strings.Cut(run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"), "## Before and now\n")
+	table, _, _ = strings.Cut(table, "\n## ")
+	if count := strings.Count(table, "| not comparable |"); meaning == "compared" && count != 0 || meaning != "compared" && (count != 8 || !strings.Contains(table, "do not show progress")) {
+		t.Errorf("want %s: %s", meaning, table)
+	}
+	if meaning != "lost" {
+		return
+	}
+	if r.Resolved.Count != 0 {
+		t.Errorf("resolved without evidence: %+v", r.Resolved)
+	}
+	for _, change := range *r.Plan.Ownership {
+		if code == "state_no_longer_supplied" && change.After != "unknown" {
+			t.Errorf("knows the owner without its state: %+v", change)
+		}
+	}
+	for _, gate := range assess(t, 7, path, "--max-age", "24h", "--fail-on", strings.ReplaceAll(assurance.GateList(), " ", "")).Gates {
+		if gate.Result == "pass" {
+			t.Errorf("%s passes", gate.Name)
+		}
+	}
+}
+
+func TestLostScans(t *testing.T) {
+	// scan adds one more type or context in the given condition.
+	scan := func(w *world, where, condition string) {
+		if condition == "not listed" {
+			return
+		}
+		set := func(s object) object {
+			c := s["collections"].([]object)[len(s["collections"].([]object))-1]
+			if condition != "read" {
+				c["resources"] = []object{}
+			}
+			if condition == "denied" {
+				c["status"] = "denied"
+			}
+			return s
+		}
+		switch where {
+		case "main":
+			w.scanQueues()
+			w.queues = false // unmapped
+			states := w.rightStates[0]
+			states["resources"] = states["resources"].([]object)[:len(rightIDs)]
+			set(w.left)
+			set(w.right)
+		case "source context":
+			w.leftContext = []object{set(w.region("eu-west-1", "vpc-44444444"))}
+		case "destination context":
+			w.rightContext = []object{set(w.region("eu-west-1", "vpc-44444444"))}
+		}
+	}
+	rows := evidenceRules(t, "| Previous review | This review | Main inventories | Context |")
+	covered := make(map[string]bool)
+	for _, row := range rows {
+		covered[row[0]+" to "+row[1]] = true
+		for i, where := range []string{"main", "source context", "destination context"} {
+			t.Run(where+"/"+row[0]+" to "+row[1], func(t *testing.T) {
+				old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+				scan(old, where, row[0])
+				scan(now, where, row[1])
+				checkEvidence(t, old, now, row[2+min(i, 1)], "scan_no_longer_supplied")
+			})
+		}
+	}
+	for _, before := range []string{"read", "empty", "denied", "not listed"} {
+		for _, now := range []string{"read", "empty", "denied", "not listed"} {
+			if !covered[before+" to "+now] {
+				t.Errorf("no rule for %s to %s", before, now)
+			}
+		}
+	}
+	// A type can move into the main inventory, but not out of the review.
+	context := func(w *world, resources bool) {
+		s := w.region("us-east-1", leftIDs...)
+		donor := newWorld(t, w.day)
+		donor.scanQueues()
+		queues := donor.left["collections"].([]object)[1]
+		if !resources {
+			queues["resources"] = []object{}
+		}
+		s["collections"] = []object{queues}
+		s["provenance"].(object)["selected_types"] = []string{"aws_sqs_queue"}
+		s["provenance"].(object)["read_permissions"] = object{"aws_sqs_queue": "sqs:ListQueues"}
+		w.leftContext = []object{s}
+	}
+	old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+	context(old, true)
+	scan(now, "main", "read")
+	checkEvidence(t, old, now, "new", "")
+	old, now = newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+	scan(old, "main", "read")
+	context(now, true)
+	checkEvidence(t, old, now, "lost", "scan_no_longer_supplied")
+}
+
+func TestLostStates(t *testing.T) {
+	role := func(w *world, s object) { add(s, w.resource("aws_iam_role", "canary_role", "canary")) }
+	rows := evidenceRules(t, "| This review | sole owner | one of two owners | unseen resource | outside the scan | nothing |")
+	if len(rows) != 6 {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		for i, held := range []string{"sole owner", "one of two owners", "unseen resource", "outside the scan", "nothing"} {
+			t.Run(row[0]+"/"+held, func(t *testing.T) {
+				world := func(day string) (*world, func(s object)) {
+					w := newWorld(t, day)
+					if held == "sole owner" {
+						w.leftStates = []object{state("left", leftIDs[0])}
+					}
+					return w, func(s object) {
+						switch held {
+						case "sole owner", "one of two owners":
+							add(s, w.resource("aws_vpc", "canary_b", leftIDs[1]))
+						case "unseen resource":
+							add(s, w.resource("aws_vpc", "canary_b", ghosts[0]))
+						case "outside the scan":
+							role(w, s)
+						}
+					}
+				}
+				old, claim := world("2027-03-09")
+				b := state("b")
+				claim(b)
+				old.leftStates = append(old.leftStates, b)
+				now, claim := world("2027-03-10")
+				next := state("b")
+				switch row[0] {
+				case "listed, unchanged":
+					claim(next)
+				case "listed, claim removed":
+				case "not listed":
+					next = nil
+				case "not listed, a known state has the claim":
+					next = nil
+					if held != "one of two owners" { // it already has
+						claim(now.leftStates[0])
+					}
+				case "not listed, a new state has the claim":
+					next = state("new")
+					claim(next)
+				case "not listed, resource gone from a complete scan":
+					next = nil
+					if i < 2 {
+						now.left = snapshot(leftAccount, now.day, leftIDs[0])
+					}
+				default:
+					t.Fatalf("no test for %q", row[0])
+				}
+				if next != nil {
+					now.leftStates = append(now.leftStates, next)
+				}
+				checkEvidence(t, old, now, row[1+i], "state_no_longer_supplied")
+			})
+		}
+	}
+	t.Run("no states before", func(t *testing.T) {
+		old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+		old.leftStates = nil
+		checkEvidence(t, old, now, "new", "")
+	})
+	t.Run("no states now", func(t *testing.T) {
+		old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+		now.leftStates = nil
+		checkEvidence(t, old, now, "incomplete", "")
+	})
+	t.Run("two claims on one unseen resource", func(t *testing.T) {
+		old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+		for _, w := range []*world{old, now} {
+			add(w.leftStates[0], w.resource("aws_vpc", "canary_a", ghosts[0]))
+		}
+		old.leftStates = append(old.leftStates, state("b", ghosts[0]))
+		checkEvidence(t, old, now, "lost", "state_no_longer_supplied")
+	})
+	// The replaced state of a single workspace.
+	t.Run("replaced lineage", func(t *testing.T) {
+		old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+		now.leftStates = []object{state("other", leftIDs...)}
+		checkEvidence(t, old, now, "compared", "")
+	})
 }
 
 // Nobody can retire a resource that another party manages, so it is neither
@@ -275,9 +427,4 @@ func TestExternalResourcesAreNotFree(t *testing.T) {
 	if text := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"); !strings.Contains(text, "| 0 of 1 resource held back. Another party manages 1 more") {
 		t.Error(text)
 	}
-}
-
-func deny(s object) {
-	c := s["collections"].([]object)[0]
-	c["status"], c["resources"] = "denied", []object{}
 }

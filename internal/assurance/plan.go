@@ -467,7 +467,7 @@ func (r *Report) sequence(in *Input) {
 		return
 	}
 	before := tally(in.Previous.Nodes, &in.Before, nil)
-	p.Comparable = r.comparable && !incomparable(in.Previous) && !incomparable(&in.Current)
+	p.Comparable = r.comparable && !in.Lost.Added && !incomparable(in.Previous) && !incomparable(&in.Current)
 	p.Before = &before
 	changes := []Transfer{}
 	for _, t := range in.Progress.Transfers(in.Previous, &in.Current) {
