@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
 )
 
@@ -250,6 +251,7 @@ func (g *APIGatewayGenerator) loadAccount(svc *apigateway.Client) error {
 	accountID, ok := apiGatewayAccountIDFromRoleARN(cloudwatchRoleARN)
 	if !ok {
 		log.Printf("Skipping API Gateway account: unable to parse account ID from CloudWatch role ARN %q", cloudwatchRoleARN)
+		g.CountObjects(importreport.ReasonUnsupported, "aws_api_gateway_account", 1)
 		return nil
 	}
 	if resource, ok := newAPIGatewayAccountResource(accountID, output); ok {

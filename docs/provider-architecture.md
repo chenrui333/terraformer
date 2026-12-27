@@ -203,6 +203,24 @@ new kinds of output to it.
 - Reject discovered source variants that the Terraform provider cannot validate
   or refresh.
 
+## Report what discovery leaves out
+
+[`--strict` and the import outcome](import-outcome.md) see only what a generator
+reports. Never `continue` past a user-owned object or an unreadable list in
+silence. Each helper takes a reason code from `terraformutils/importreport`.
+
+| Case | Helper |
+|---|---|
+| One object | `SkipResource` logs and counts it. It fails if an ID filter names the object. |
+| Objects that turn out to hold a secret after refresh | `SkipRefreshed` in `PostConvertHook` |
+| An object that already has a log message | `CountSkipped`, or `CountObjects` for several |
+| A list that you skip on purpose, such as an optional service | `CountUnread` |
+| An error | Return it. Add `importreport.WithReason` if the code would be wrong. |
+
+Use `ReasonUnavailable` only if the service itself says that it does not offer
+the feature. If the answer could also be a missing permission, use
+`ReasonPermission`. Pass the full Terraform type, never a name or an ID.
+
 ## Unsupported resources metadata
 
 Use provider-local `unsupported_resources.json` files when investigation finds

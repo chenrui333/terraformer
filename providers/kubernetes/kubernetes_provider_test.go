@@ -3,9 +3,11 @@
 package kubernetes
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -298,6 +300,10 @@ func TestPostProcessImportResourcesRemovesOnlyImportedDefaultServiceAccounts(t *
 
 	assertResourceIDs(t, got["serviceaccounts"], []string{"ns-b/default", "ns-a/builder"})
 	assertResourceIDs(t, got[defaultServiceAccountServiceName], []string{"ns-a/default"})
+	want := []importreport.Skip{{Reason: importreport.ReasonDuplicate, Type: "kubernetes_service_account_v1", Objects: 1}}
+	if dropped := provider.DroppedDuplicates(); len(dropped) != 1 || !slices.Equal(dropped["serviceaccounts"], want) {
+		t.Errorf("reported %v, want %v", dropped, want)
+	}
 }
 
 func TestPostProcessImportResourcesKeepsServiceAccountsWithoutDefaultServiceAccountImport(t *testing.T) {

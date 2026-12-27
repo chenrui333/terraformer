@@ -90,6 +90,21 @@ func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
 	return result
 }
 
+// CheckLosses remembers the resources of every service. The returned function
+// counts those that the provider dropped without a reason.
+func (p *ProvidersMapping) CheckLosses(report *importreport.Report) func(map[string][]Resource) {
+	checks := make(map[string]*LossCheck, len(p.services))
+	for name, service := range p.services {
+		checks[name] = NewLossCheck(service, report.ServiceSkips(name))
+	}
+	return func(remaining map[string][]Resource) {
+		groups := slices.Collect(maps.Values(remaining))
+		for name, check := range checks {
+			check.Finish(remaining[name], groups...)
+		}
+	}
+}
+
 func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report, typed bool) {
 	var pass *conversion
 	for _, name := range p.GetServices() {
@@ -112,6 +127,7 @@ func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, rep
 				report.Add(importreport.ResourceEvent{
 					Service: name, ResourceType: r.InstanceInfo.Type, ResourceID: r.InstanceInfo.Id,
 					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
+					Reason: importreport.ReasonConversion,
 				})
 			}
 		}
@@ -148,6 +164,7 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 			return
 		}
 		service := p.services[name]
+		losses := NewLossCheck(service, report.ServiceSkips(name))
 		service.PostRefreshCleanup()
 		err := service.ApplyCredentialRules()
 		if err == nil {
@@ -156,9 +173,10 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 		if err != nil {
 			report.Add(importreport.ResourceEvent{
 				Service: name, Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
-				Error: "post-convert hook: " + err.Error(),
+				Error: "post-convert hook: " + err.Error(), Reason: importreport.ReasonFor(err, importreport.ReasonConversion),
 			})
 			return
 		}
+		losses.Finish(service.GetResources())
 	}
 }

@@ -433,7 +433,7 @@ func TestAppendSecurityEmailResources(t *testing.T) {
 
 func TestRunCloudflareSecurityDiscoveriesSkipsOptionalErrors(t *testing.T) {
 	calls := []string{}
-	err := runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
+	err := new(CloudflareService).runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
 		{
 			name:  "Page Shield policies",
 			scope: "zone-123",
@@ -461,7 +461,7 @@ func TestRunCloudflareSecurityDiscoveriesSkipsOptionalErrors(t *testing.T) {
 
 func TestRunCloudflareSecurityDiscoveriesPropagatesUnexpectedErrors(t *testing.T) {
 	expectedErr := errors.New("json decode failed")
-	err := runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
+	err := new(CloudflareService).runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
 		{
 			name:  "schema validation schemas",
 			scope: "zone-123",

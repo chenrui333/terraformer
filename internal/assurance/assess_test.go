@@ -110,7 +110,7 @@ func TestContextTypesAreNotTrusted(t *testing.T) {
 	if got.Missing.Count != 2 || got.Missing.Items[0].Type != "aws_kms_key" || got.Missing.Items[0].Service == "" || got.Missing.Items[1].Type != "" || got.Shared.Count != 1 {
 		t.Fatalf("%+v", got)
 	}
-	for _, format := range []string{"json", "markdown"} {
+	for _, format := range []string{"json", "markdown", "html"} {
 		var out bytes.Buffer
 		if err := got.Render(&out, format); err != nil || strings.Contains(out.String(), "canary") {
 			t.Errorf("%s: %v %s", format, err, out.String())

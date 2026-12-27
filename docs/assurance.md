@@ -79,13 +79,16 @@ shell. If `--manifest` names a link to a file, that is the link's directory.
 that does not exist. An error names the key and the fix, but never the path.
 
 JSON is the default format and contains every item. Markdown shows at most 20
-items per list.
+items per list, HTML 100.
 
 An editor or CI job can check a manifest against
 [`assess-manifest-v1.schema.json`](schemas/assess-manifest-v1.schema.json).
 [`assess-report-v1.schema.json`](schemas/assess-report-v1.schema.json) describes the
 JSON report. Later releases can add properties and codes to the report. Ignore
 those that you do not know.
+
+`--format html` writes one page that needs no network. See
+[Read it in a browser](#read-it-in-a-browser).
 
 ## Read the verdict
 
@@ -132,7 +135,7 @@ of one run. Never match numbers between runs.
 | `manual_migration` | Its state is tainted, deposed or otherwise needs a manual step. |
 | `unverified_partition` | A version 1 global inventory does not record its AWS partition. |
 | `blocked_dependency`, `cycle` | It depends on a blocked resource, or on itself through others. |
-| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified` | Evidence is missing. The report explains each one that occurs. |
+| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `scan_no_longer_supplied` | Evidence is missing. The report explains each one that occurs. |
 | `policy_active`, `policy_expired`, `policy_ambiguous` | A recorded decision applies. See below. |
 
 ### Missing or old evidence
@@ -194,6 +197,87 @@ drift in another field, another owner or another missing dependency. That
 resource then appears under both new and recurring blockers. An owner is one
 state address, so renaming the address of a duplicate owner also counts as new.
 
+### At a glance
+
+Markdown and HTML start with short answers. In JSON they are here:
+
+| Question | JSON |
+|---|---|
+| What does the source still manage? | `plan.now.source_managed` |
+| What already has a destination owner? | `plan.now.destination_owned` |
+| What is shared? | `plan.now.shared` |
+| What blocks retirement of the source? | `plan.retirement_blockers` |
+| Which evidence is missing or old? | `explanations` |
+| What changed since the previous assessment? | `new_blockers`, `recurring_blockers`, `resolved_blockers`, `unconfirmed_resolutions`, `plan.before` and `plan.ownership_changes` |
+| Which decisions expire soon? | `decisions` with `expires_soon` |
+| Which dependencies cross the boundary? | `plan.verified_boundary_dependencies` and `plan.inferred_boundary_dependencies` |
+
+JSON gives counts. Add `--resources` for one row per source resource under
+`plan.resources`, with its status, owner, wave, group and reasons. It also lists the groups
+that have nothing left to move, which are otherwise only counted. For 100,000 resources
+this can add more than 20 MB. The HTML page always has these rows.
+
+### Before and now
+
+"Before and now" compares the counts with the previous review, but only if both rest on
+the same evidence. Otherwise it says "not comparable" for every row (`plan.comparable` is
+`false`), and no difference shows progress. The tables below use four words:
+
+| Word | Meaning |
+|---|---|
+| compared | Differences are real. |
+| new | This review knows more than the previous one. Its own result is valid, but the numbers are not compared. |
+| incomplete | Evidence is missing now, and the report says which. The numbers are not compared. |
+| lost | Something from the previous review is not listed any more, but may still be there. This is `scan_no_longer_supplied` or `state_no_longer_supplied`. The readiness is `incomplete`, no gate passes and no blocker counts as resolved. |
+
+For the scan of one type in one account and region:
+
+| Previous review | This review | Main inventories | Context | Context, only shared resources |
+|---|---|---|---|---|
+| read | read | compared | compared | compared |
+| read | empty | compared | compared | lost |
+| read | denied | incomplete | incomplete | lost |
+| read | not listed | lost | lost | lost |
+| empty | read | compared | new | new |
+| empty | empty | compared | compared | compared |
+| empty | denied | incomplete | incomplete | incomplete |
+| empty | not listed | lost | compared | compared |
+| denied | read | new | new | new |
+| denied | empty | new | new | new |
+| denied | denied | incomplete | incomplete | incomplete |
+| denied | not listed | lost | lost | lost |
+| not listed | read | new | new | new |
+| not listed | empty | new | compared | compared |
+| not listed | denied | incomplete | incomplete | incomplete |
+| not listed | not listed | compared | compared | compared |
+
+The last column is for a `context` scan that shows only resources that other accounts share
+with the scanned one. A private report names the owner of such a resource, not the account
+that saw it. If the last one disappears, the review cannot tell that from a missing file.
+Check that the resource is no longer shared, then use the new private report as `previous`.
+
+"Denied" includes scans that were read only in part. A private report does not record an
+empty `context` scan, so it looks like one that was not listed. A type can move from
+`context` to the main inventory, but not the other way.
+
+For a state, by what it held in the previous review:
+
+| This review | sole owner | one of two owners | unseen resource | outside the scan | nothing |
+|---|---|---|---|---|---|
+| listed, unchanged | compared | compared | compared | compared, but incomplete | compared |
+| listed, claim removed | compared | compared | compared | compared | compared |
+| not listed | lost | lost | lost | lost | compared |
+| not listed, a known state has the claim | lost | lost | lost | lost | compared |
+| not listed, a new state has the claim | compared | compared | compared | incomplete | compared |
+| not listed, resource gone from a complete scan | compared | compared | lost | lost | compared |
+
+State for resources outside the scan always makes the evidence incomplete. As long as it
+stays the same, it does not affect the numbers.
+
+"Unseen" means that the state claims a resource that a complete scan does not show. A
+"new state" has a lineage that the previous review did not have. To retire a workspace,
+list its empty state in one review and use that review as the next `previous`.
+
 ### Limits
 
 "Limits" (`limits` in JSON) lists why finding nothing would prove nothing:
@@ -206,6 +290,7 @@ state address, so renaming the address of a duplicate owner also counts as new.
 | `unresolved_state_claims` | State resources of a scanned type that cannot be matched to one object, or whose object a [complete scan can miss](adoption.md#when-state-and-inventory-ids-differ). Another owner may be hidden, even if no row is marked `unsupported`. A resource with several such instances counts once. |
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
+| `state_no_longer_supplied`, `scan_no_longer_supplied` | The previous review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
 | Others, such as `freshness_unverified` or `incomplete_coverage` | The same evidence gaps that `migration-diff` reports. |
 
@@ -215,6 +300,82 @@ confirmed as resolved either. The limits
 `state_only_without_coverage` and `unresolved_state_claims` affect only
 `ownership-conflicts`. Any other limit stops `new-blockers` and `unreviewed-changes` from passing. Evidence
 gaps that were already in the previous review do not limit `new-blockers`.
+
+## Plan the order
+
+The report proposes an order for reviewing what still has to move (`plan` in JSON). It
+reads the same evidence as the rest of the verdict. It is not an execution plan, and it
+never says that applying or deleting anything is harmless.
+
+* **Waves.** Prerequisites come first. A resource waits for the wave of everything that
+  it needs. Resources whose replacement has an owner need no wave, and neither do those that
+  a destination state took over within the same account and region. The same goes for resources
+  that an active decision keeps (any classification except `dual_running` and `manual`)
+  or that another party manages.
+* **Groups.** No verified dependency leads from one group to another, so different people
+  can review them. A prerequisite that several groups need is `shared` and belongs to none.
+* **Sets.** Resources that need each other have no order. They move together.
+
+A dependency is **verified** if AWS reported it with enough detail to identify the other
+resource, and **inferred** if it was guessed from an incomplete reference. Only verified
+dependencies decide waves, groups and sets. Inferred ones that would change the order are
+listed on their own, with the change: something moves to a later wave, or both resources
+move together. Confirm them before you rely on the order. The others are only counted by
+type. A report lists at most 10,000 and says how many it left out.
+
+A **boundary** dependency leads to something that does not move along: a resource on the
+other side, one that a decision keeps, one of another owner or from a `context`
+inventory, or one that no inventory contains. It also includes the reverse: a resource
+of another owner, or from a `context` inventory of either side, that needs a source
+resource.
+
+The `stage` numbers in a private report are different. They also count inferred
+dependencies and resources that have already moved.
+
+These reasons explain why a resource needs manual coordination or cannot be retired:
+
+| Reason | Meaning |
+|---|---|
+| `moves_together` | It needs a resource that also needs it. |
+| `inferred_prerequisite`, `possibly_needed` | It may need another resource, or be needed by one. |
+| `unresolved_prerequisite` | It needs something that no inventory contains. |
+| `outside_prerequisite`, `outside_consumer`, `needed_outside` | It depends on something that does not move along, or the reverse. |
+| `unclear_owner` | The evidence does not show exactly one source owner. |
+| `recorded_decision` | An active decision covers it. |
+| `replacement_not_observed` | A scan is incomplete, so the replacement may already exist. Do not create it twice. |
+| `no_replacement`, `replacement_not_owned`, `replacement_has_findings` | It has no mapped replacement, or that one lacks a single owner or has blockers. |
+| `owned_by_destination` | A destination state claims this very resource. Do not delete it or create it again. |
+| `needed_by_source`, `needed_by_destination` | A source or destination resource needs it, even if that one is already replaced. Retire consumers first. |
+
+A resource without such a reason still needs a person to check traffic, data and users.
+If `evidence_complete` is `false`, missing evidence can hide more dependencies.
+
+The [walkthroughs](migration-walkthroughs.md) contain tested examples: a move between
+accounts, an EKS replacement, a database, a DNS cutover, a shared network, an interrupted
+move and a rollback.
+
+## Read it in a browser
+
+```sh
+terraformer assess --manifest review.json --max-age 24h --format html > review.html
+```
+
+Open the file. It loads nothing from the network and its own policy forbids it. The page
+has the same sections as Markdown and a table of all resources, which you can search and
+filter. Select a resource to see why it is in its wave, what it needs and what needs it.
+Everything works with the keyboard. Printing includes the first 2,000 resources that
+match the filters.
+
+No format contains identities, but each one shows part of your topology between numbered
+resources:
+
+* **Markdown** names inferred dependencies that would change the order, sets that move
+  together, and counts and types of what crosses the boundary.
+* **JSON** has the same without a limit on list length. `--resources` adds what each
+  resource waits for and which destination resource replaces it.
+* **HTML** also has every dependency.
+
+Treat all three as internal if your topology is sensitive. That includes job summaries.
 
 ## Fail a build
 
@@ -343,8 +504,8 @@ These rules apply to all workflows:
   manifest, and no workflow notices. In the on-demand and scheduled workflows they can
   also replace the mapping, the decisions and the previous review. Limit who can.
 * Only the redacted Markdown leaves the runner, in the job summary. It still shows
-  resource types, counts and findings. Use a private repository if those are
-  sensitive.
+  resource types, counts, findings and some dependencies between numbered resources. Use
+  a private repository if those are sensitive.
 * Never pass the evidence directory to `actions/upload-artifact` or `actions/cache`,
   post the private report as a comment, or enable shell tracing (`set -x`). Anyone
   who can read a public repository can download its artifacts.

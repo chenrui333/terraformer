@@ -20,6 +20,8 @@ func (s *GCPFacade) SetVerbose(verbose bool) {
 	s.service.SetVerbose(verbose)
 }
 
+func (s *GCPFacade) GetFilters() []terraformutils.ResourceFilter { return s.service.GetFilters() }
+
 func (s *GCPFacade) ParseFilters(rawFilters []string) error {
 	return s.service.ParseFilters(rawFilters)
 }

@@ -19,6 +19,7 @@ List of supported Vultr resources:
 *   `firewall_group`
     * `vultr_firewall_group`
     * `vultr_firewall_rule`
+    * Each group numbers its own rules. Rules that share a number have the group ID in their name, and a filter on that number selects all of them.
 *   `instance`
     * `vultr_instance`
 *   `reserved_ip`

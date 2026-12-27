@@ -24,6 +24,8 @@ func (s *AwsFacade) SetVerbose(verbose bool) {
 	s.service.SetVerbose(verbose)
 }
 
+func (s *AwsFacade) GetFilters() []terraformutils.ResourceFilter { return s.service.GetFilters() }
+
 func (s *AwsFacade) ParseFilters(rawFilters []string) error {
 	return s.service.ParseFilters(rawFilters)
 }
@@ -40,6 +42,7 @@ func (s *AwsFacade) GetName() string {
 }
 
 func (s *AwsFacade) CollectSkips(skips *importreport.Skips) {
+	s.Service.CollectSkips(skips)
 	s.service.CollectSkips(skips)
 }
 
@@ -77,6 +80,7 @@ func (s *AwsFacade) InitResources() error {
 	// timeout and TLS errors can equally indicate a failed discovery request.
 	var apiErr smithy.APIError
 	if errors.As(err, &apiErr) && apiErr.ErrorMessage() == "Unavailable Operation" {
+		s.CountUnread(importreport.ReasonUnavailable, "")
 		return nil
 	}
 	return err

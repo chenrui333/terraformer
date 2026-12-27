@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
@@ -25,8 +26,12 @@ func (g EventHookGenerator) createResources(eventHookList []okta.EventHook) []te
 		// The provider relies on prior state for auth.value and does not
 		// represent event subscription filters. Headers may carry secrets.
 		channel := eventHook.Channel
-		if eventHook.GetId() == "" || channel.Type != "HTTP" || channel.Config.AuthScheme != nil ||
-			len(channel.Config.Headers) != 0 || !safeEventHookURL(channel.Config.Uri) || eventHook.Events.Filter.Get() != nil {
+		if eventHook.GetId() == "" || channel.Type != "HTTP" || eventHook.Events.Filter.Get() != nil {
+			g.CountSkipped(importreport.ReasonUnsupported, "okta_event_hook", eventHook.GetId())
+			continue
+		}
+		if channel.Config.AuthScheme != nil || len(channel.Config.Headers) != 0 || !safeEventHookURL(channel.Config.Uri) {
+			g.CountSkipped(importreport.ReasonCredential, "okta_event_hook", eventHook.GetId())
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(
@@ -44,7 +49,7 @@ func (g EventHookGenerator) createResources(eventHookList []okta.EventHook) []te
 func (g *EventHookGenerator) PostConvertHook() error {
 	for _, resource := range g.Resources {
 		if !safeEventHookURL(resource.InstanceState.Attributes["channel.uri"]) {
-			return errors.New("okta: cannot safely export refreshed event hook URL")
+			return importreport.WithReason(importreport.ReasonCredential, errors.New("okta: cannot safely export refreshed event hook URL"))
 		}
 	}
 	return nil

@@ -115,7 +115,7 @@ func (p *NewRelicProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return errors.New("newrelic: " + serviceName + " not supported service")
 	}
-	p.Service.SetArgs(map[string]interface{}{"apiKey": p.APIKey, "region": p.Region})
+	p.Service.SetArgs(map[string]interface{}{"apiKey": p.APIKey, "accountID": p.accountID, "region": p.Region})
 
 	return nil
 }

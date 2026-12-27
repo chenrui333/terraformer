@@ -15,6 +15,7 @@ import (
 	"github.com/PaloAltoNetworks/pango"
 	"github.com/PaloAltoNetworks/pango/util"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 )
 
@@ -205,6 +206,7 @@ func (g *objectGenerator) addNodes(client *pango.Client, nodes []configNode, par
 		}
 		if count := subinterfaces(node); count != 0 {
 			log.Printf("panos v2: %s %q has subinterfaces that are not imported: %d", object.kind, name, count)
+			g.CountObjects(importreport.ReasonUnsupported, "", count)
 		}
 		g.add(name, id)
 	}
@@ -303,6 +305,7 @@ func (g *objectGenerator) convertConfig() error {
 				return fmt.Errorf("panos v2: cannot import %s %q: %s", r.InstanceInfo.Type, name, reason)
 			}
 			log.Printf("panos v2: skipped %s %q: %s", r.InstanceInfo.Type, name, reason)
+			g.CountObjects(importreport.ReasonUnsupported, r.InstanceInfo.Type, 1)
 			continue
 		}
 		rows = append(rows, *r)

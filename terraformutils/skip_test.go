@@ -123,7 +123,7 @@ func TestCountSkips(t *testing.T) {
 	s.CountSkipped(importreport.ReasonCredential, "example_image", "mine")
 	s.CountUnread(importreport.ReasonPermission, "Canary Name/with.path")
 	want := []importreport.Skip{
-		{Reason: importreport.ReasonCredential, Type: "example_image", Objects: 1},
+		{Reason: importreport.ReasonCredential, Type: "example_image", Objects: 1, Requested: true},
 		{Reason: importreport.ReasonCredential, Type: "example_volume", Objects: 8},
 		{Reason: importreport.ReasonPermission, Lists: 1},
 	}

@@ -36,7 +36,7 @@ func cloudflareNetworkEdgeString(resource cloudflareNetworkEdgeRawResource, keys
 	return ""
 }
 
-func runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDiscovery) error {
+func (s *CloudflareService) runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -46,11 +46,12 @@ func runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDisc
 			resourceCount = len(*discovery.resources)
 		}
 		if err := discovery.discover(); err != nil {
-			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
+			partial := discovery.resources != nil && resourceCount < len(*discovery.resources)
+			if partial {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if cloudflareFeatureUnavailable(err) {
-				logCloudflareFeatureUnavailable("network edge "+discovery.name, discovery.scope)
+			if !partial && cloudflareFeatureUnavailable(err) {
+				s.skipFeature("network edge "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare network edge %s for %s: %w", discovery.name, discovery.scope, err)
@@ -77,7 +78,7 @@ func listCloudflareNetworkEdgeResources(
 	for {
 		response, err := api.Raw(ctx, http.MethodGet, cloudflareNetworkEdgePagedPath(path, page, cursor), nil, nil)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		if len(response.Result) == 0 || string(response.Result) == "null" {
 			return resources, nil
@@ -406,7 +407,7 @@ func (g *NetworkEdgeGenerator) appendMagicTransitSiteResources(ctx context.Conte
 		if siteID == "" {
 			continue
 		}
-		if err := runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+		if err := g.runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 			{
 				name:      "Magic Transit site ACLs",
 				scope:     siteID,
@@ -439,7 +440,7 @@ func (g *NetworkEdgeGenerator) appendMagicTransitSiteResources(ctx context.Conte
 }
 
 func (g *NetworkEdgeGenerator) appendZoneNetworkEdgeResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
-	return runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	return g.runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "Spectrum applications",
 			scope:     zone.ID,
@@ -468,7 +469,7 @@ func (g *NetworkEdgeGenerator) appendZoneNetworkEdgeResources(ctx context.Contex
 }
 
 func (g *NetworkEdgeGenerator) appendAccountNetworkEdgeResources(ctx context.Context, api *cf.API, accountID string) error {
-	return runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	return g.runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "address maps",
 			scope:     accountID,

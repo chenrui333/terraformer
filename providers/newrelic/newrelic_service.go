@@ -6,7 +6,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/newrelic/newrelic-client-go/v2/pkg/alerts"
 	"github.com/newrelic/newrelic-client-go/v2/pkg/config"
-	"github.com/newrelic/newrelic-client-go/v2/pkg/entities"
+	"github.com/newrelic/newrelic-client-go/v2/pkg/nerdgraph"
 	"github.com/newrelic/newrelic-client-go/v2/pkg/synthetics"
 )
 
@@ -18,7 +18,7 @@ type NewRelicService struct { //nolint
 // aggregate client also links every other service and a JavaScript interpreter.
 type apiClient struct {
 	Alerts     alerts.Alerts
-	Entities   entities.Entities
+	NerdGraph  nerdgraph.NerdGraph
 	Synthetics synthetics.Synthetics
 }
 
@@ -32,7 +32,7 @@ func (s *NewRelicService) newClient() (*apiClient, error) {
 	}
 	return &apiClient{
 		Alerts:     alerts.New(cfg),
-		Entities:   entities.New(cfg),
+		NerdGraph:  nerdgraph.New(cfg),
 		Synthetics: synthetics.New(cfg),
 	}, nil
 }

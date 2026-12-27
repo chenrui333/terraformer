@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	githubAPI "github.com/google/go-github/v93/github"
 )
 
@@ -56,5 +58,40 @@ func TestWebhooksWithCredentialsAreSkipped(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "marker") || strings.Contains(logs.String(), "ci.example.test") {
 		t.Error("log contains a delivery URL")
+	}
+}
+
+// A filter for the other webhooks is how a strict import passes.
+func TestWebhookSkipsFollowIDFilters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `[{"id":1,"config":{"url":"https://ci.example.test/x"}},{"id":2,"config":{"url":"https://ci.example.test/x","secret":"********"}}]`)
+	}))
+	defer server.Close()
+	for id, want := range map[string]int{"": 1, "1": 0, "2": 1} {
+		org, repo := &OrganizationWebhooksGenerator{}, &RepositoriesGenerator{}
+		for kind, g := range map[string]terraformutils.ServiceGenerator{"organization_webhook": org, "repository_webhook": repo} {
+			g.SetProviderName("github")
+			g.SetArgs(map[string]any{"owner": "demo", "base_url": server.URL, "app_id": int64(0), "token": "fixture"})
+			if id != "" {
+				if err := g.ParseFilters([]string{kind + "=" + id}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			skips := &importreport.Skips{}
+			g.CollectSkips(skips)
+			var err error
+			if kind == "organization_webhook" {
+				err = org.InitResources()
+			} else {
+				_, err = repo.createRepositoryWebhookResources(t.Context(), newTestGitHubClient(t, server), &githubAPI.Repository{Name: new("api")})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := skips.All()
+			if len(rows) != want || want != 0 && (rows[0].Type != "github_"+kind || rows[0].Requested != (id == "2")) {
+				t.Errorf("%s=%s: counted %v, want %d", kind, id, rows, want)
+			}
+		}
 	}
 }

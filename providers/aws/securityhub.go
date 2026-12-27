@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/securityhub"
 	securityhubtypes "github.com/aws/aws-sdk-go-v2/service/securityhub/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var securityhubAllowEmptyValues = []string{"tags."}
@@ -54,6 +55,7 @@ func (g *SecurityhubGenerator) InitResources() error {
 	accountNumber := *account
 	accountDisabled, err := g.addAccount(client, accountNumber)
 	if accountDisabled {
+		g.CountUnread(importreport.ReasonUnavailable, securityHubAccountResourceType)
 		return nil
 	}
 	if err != nil {
@@ -76,8 +78,9 @@ func (g *SecurityhubGenerator) InitResources() error {
 		(*SecurityhubGenerator).addConfigurationPolicyAssociations,
 		(*SecurityhubGenerator).addAutomationRules,
 	} {
+		start := len(g.Resources)
 		if err := loader(g, client, accountNumber); err != nil {
-			if err := g.skipOrganizationSettings(err); err != nil {
+			if err := g.skipOrganizationSettings(err, start); err != nil {
 				return err
 			}
 		}
@@ -86,9 +89,10 @@ func (g *SecurityhubGenerator) InitResources() error {
 }
 
 // Member accounts get the same message as a missing IAM permission, so only a
-// type that was not selected can be omitted.
-func (g *SecurityhubGenerator) skipOrganizationSettings(err error) error {
-	if !securityHubOptionalResourceUnavailable(err) {
+// type that was not selected can be omitted. Once a loader added a resource
+// after start, a refusal means that its list is incomplete.
+func (g *SecurityhubGenerator) skipOrganizationSettings(err error, start int) error {
+	if len(g.Resources) != start || !securityHubOptionalResourceUnavailable(err) {
 		return err
 	}
 	denied := securityHubOrganizationConfigurationResourceType
@@ -99,6 +103,11 @@ func (g *SecurityhubGenerator) skipOrganizationSettings(err error) error {
 		return awsDiscoveryError("Security Hub organization settings", err)
 	}
 	log.Print("Skipping Security Hub settings that this account does not administer or has not enabled")
+	reason := importreport.ReasonUnavailable
+	if awsIAMDenied(err) {
+		reason = importreport.ReasonPermission
+	}
+	g.countUnread(reason, denied)
 	return nil
 }
 
@@ -126,10 +135,10 @@ func (g *SecurityhubGenerator) addAccount(client *securityhubSDKReader, accountN
 func (g *SecurityhubGenerator) addMembers(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewListMembersPaginator(svc, &securityhub.ListMembersInput{})
 
-	for p.HasMorePages() {
+	for first := true; p.HasMorePages(); first = false {
 		page, err := p.NextPage(context.TODO())
-		if securityHubOptionalResourceUnavailable(err) {
-			return nil
+		if first && securityHubOptionalResourceUnavailable(err) {
+			return g.skipUnavailable("Security Hub members", err, securityHubMemberResourceType)
 		}
 		if err != nil {
 			return err

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type ResourceGroupGenerator struct {
@@ -44,6 +45,7 @@ func (g *ResourceGroupGenerator) InitResources() error {
 	for _, group := range groups {
 		if managedByAzure(group.ManagedBy) && !g.selectsManagedGroup(*group.ID) {
 			log.Printf("Skipping resource group %s: another Azure resource manages it; select it with -R or an exact ID", *group.Name)
+			g.CountSkipped(importreport.ReasonProviderManaged, "azurerm_resource_group", *group.ID)
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

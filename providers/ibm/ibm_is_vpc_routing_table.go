@@ -70,6 +70,10 @@ func (g *VPCRoutingTableGenerator) loadTables(client *vpcv1.VpcV1, vpcID string)
 	for i := range tables {
 		table := &tables[i]
 		if *table.LifecycleState != vpcv1.RoutingTableLifecycleStateStableConst {
+			if !*table.IsDefault {
+				g.CountSkipped(stateReason(*table.LifecycleState), "ibm_is_vpc_routing_table", vpcID+"/"+*table.ID)
+			}
+			g.CountUnread(stateReason(*table.LifecycleState), "ibm_is_vpc_routing_table_route")
 			continue
 		}
 		// The default table belongs to the VPC, but can contain user routes.
@@ -98,7 +102,11 @@ func (g *VPCRoutingTableGenerator) loadRoutes(client *vpcv1.VpcV1, vpcID, tableI
 	}
 	for i := range routes {
 		route := &routes[i]
-		if *route.LifecycleState != vpcv1.RouteLifecycleStateStableConst || *route.Origin != vpcv1.RouteOriginUserConst || route.Creator != nil {
+		if *route.Origin != vpcv1.RouteOriginUserConst || route.Creator != nil {
+			continue
+		}
+		if *route.LifecycleState != vpcv1.RouteLifecycleStateStableConst {
+			g.CountSkipped(stateReason(*route.LifecycleState), "ibm_is_vpc_routing_table_route", vpcID+"/"+tableID+"/"+*route.ID)
 			continue
 		}
 		// The provider reads by VPC/table/route but does not restore the parent

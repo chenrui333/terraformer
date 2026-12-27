@@ -137,6 +137,7 @@ func (g *EfsGenerator) loadBackupPolicies(svc *efs.Client) error {
 			if fileSystemID == "" {
 				continue
 			}
+			//listcheck:allow error file systems without automatic backups have no policy
 			backupResponse, err := svc.DescribeBackupPolicy(context.TODO(), &efs.DescribeBackupPolicyInput{
 				FileSystemId: fileSystem.FileSystemId,
 			})

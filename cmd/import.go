@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -29,6 +30,7 @@ import (
 
 type ImportOptions struct {
 	run           *importRun
+	dropped       []string // requested services that the connected target does not have
 	Resources     []string
 	Excludes      []string
 	PathPattern   string
@@ -110,7 +112,21 @@ type importRun struct {
 	ctx    context.Context
 	report *importreport.Report
 	path   string
+	// format is the encoding of the report file.
+	format  string
+	command string
+	strict  bool
+	// A strict command publishes nothing until every scope is complete.
+	pending []pendingScope
 }
+
+// pendingScope is a complete scope of a strict command.
+type pendingScope struct{ check, publish func() error }
+
+const (
+	reportEvents  = "events"
+	reportOutcome = "outcome"
+)
 
 func (run *importRun) finish() error {
 	if run.report == nil {
@@ -119,8 +135,29 @@ func (run *importRun) finish() error {
 	if run.report.EventCount() > 0 {
 		run.report.Print()
 	}
-	if run.path != "" {
-		return run.report.WriteJSONFile(run.path)
+	if run.path == "" {
+		return nil
+	}
+	if run.format == reportOutcome {
+		return run.report.Outcome(run.command, run.strict).WriteFile(run.path)
+	}
+	return run.report.WriteJSONFile(run.path)
+}
+
+// outcomeFlags are persistent, so every provider command accepts them.
+func (run *importRun) outcomeFlags(cmd *cobra.Command) {
+	cmd.PersistentFlags().BoolVar(&run.strict, "strict", false, "publish nothing and exit 8 if the import is incomplete")
+	cmd.PersistentFlags().StringVar(&run.format, "report-format", reportEvents, "content of the --report file: events (names resources) or outcome (counts and reason codes only)")
+}
+
+func (run *importRun) checkOutcomeFlags(cmd *cobra.Command) error {
+	if flag := cmd.Flags().Lookup("report-format"); flag != nil && flag.Changed {
+		if run.format != reportEvents && run.format != reportOutcome {
+			return errors.New("--report-format must be events or outcome")
+		}
+		if run.path == "" {
+			return errors.New("--report-format needs --report")
+		}
 	}
 	return nil
 }
@@ -135,6 +172,7 @@ func newImportCmd(run *importRun) *cobra.Command {
 		SilenceErrors: false,
 	}
 
+	run.outcomeFlags(cmd)
 	cmd.AddCommand(newCmdPlanImporter(options))
 	for _, subcommand := range providerImporterSubcommands() {
 		providerCommand := subcommand(options)
@@ -170,35 +208,58 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	options.beginScope(processReport, provider)
+	defer func() {
+		if ctx.Err() != nil {
+			processReport.ScopeCancelled()
+		}
+	}()
 	// Separate argument tuples unambiguously without retaining raw credentials
 	// as map keys for the lifetime of a multi-scope command.
 	encoded, _ := json.Marshal(args)
 	sessionKey := provider.GetName() + ":" + fmt.Sprintf("%x", sha256.Sum256(encoded))
 	if err := validateImportFilters(provider, options.Filter, options.Resources, options.Excludes); err != nil {
-		processReport.Add(importreport.ResourceEvent{
+		processReport.FailScope(processReport.CurrentScope(), importreport.ResourceEvent{
 			Service:  provider.GetName(),
 			Status:   importreport.StatusFailed,
 			Category: importreport.ClassifyError(err),
 			Error:    err.Error(),
+			Reason:   importreport.ReasonFor(err, importreport.ReasonOperatorInput),
 		})
 		return err
 	}
 
+	countDropped(processReport, provider, options.dropped)
+	wildcard := slices.Contains(options.Resources, "*")
 	providerWrapper, options, err := initOptionsAndWrapper(provider, options, args)
+	recognizeServices(processReport, provider, options.Resources)
+	if err == nil {
+		acceptTarget(processReport, provider)
+		if wildcard {
+			countUnreadCatalog(processReport, provider)
+		}
+	}
 	if err != nil {
 		cat := importreport.ClassifyError(err)
 		if cat == importreport.CategoryAuth {
 			processReport.SetAuthFailed(sessionKey)
 		}
-		processReport.Add(importreport.ResourceEvent{
+		processReport.FailScope(processReport.CurrentScope(), importreport.ResourceEvent{
 			Service:  provider.GetName(),
 			Status:   importreport.StatusFailed,
 			Category: cat,
 			Error:    err.Error(),
+			Reason:   importreport.ReasonFor(err, importreport.ReasonOperatorInput),
 		})
 		return err
 	}
 	defer providerWrapper.Kill()
+	return importScope(provider, options, args, sessionKey, providerWrapper, processReport)
+}
+
+// importScope discovers, refreshes and publishes one initialized target.
+func importScope(provider terraformutils.ProviderGenerator, options ImportOptions, args []string, sessionKey string, providerWrapper *providerwrapper.ProviderWrapper, processReport *importreport.Report) error {
+	ctx := options.context()
 	providerMapping := terraformutils.NewProvidersMapping(provider)
 	eventStart := processReport.EventCount()
 
@@ -207,7 +268,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 		return err
 	}
 
-	err = refreshScope(ctx, providerMapping, providerWrapper, processReport, sessionKey)
+	err := refreshScope(ctx, providerMapping, providerWrapper, processReport, sessionKey)
 	if err != nil {
 		return err
 	}
@@ -323,7 +384,7 @@ func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options Im
 	}
 	providerWrapper, err := providerwrapper.NewProviderWrapperWithEnv(provider.GetName(), provider.GetConfig(), options.Verbose, env, map[string]int{"retryCount": options.RetryCount, "retrySleepMs": options.RetrySleepMs})
 	if err != nil {
-		return nil, options, err
+		return nil, options, importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), err)
 	}
 
 	return providerWrapper, options, nil
@@ -353,13 +414,14 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 				Status:   importreport.StatusSkipped,
 				Category: importreport.CategoryAuth,
 				Error:    "skipped due to prior auth failure",
+				Reason:   importreport.ReasonAuthentication,
 			})
 			continue
 		}
 
 		// InitService is the provider's factory. Capture its newly selected
 		// generator before selecting the next service on this scope.
-		if err := initServiceResources(service, provider, options, providerWrapper); err != nil {
+		if err := initServiceResources(service, provider, options, providerWrapper, report); err != nil {
 			cat := importreport.ClassifyError(err)
 			if cat == importreport.CategoryAuth {
 				report.SetAuthFailed(sessionKey)
@@ -369,6 +431,7 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 				Status:   importreport.StatusFailed,
 				Category: cat,
 				Error:    err.Error(),
+				Reason:   importreport.ReasonFor(err, importreport.ReasonIncompleteDiscovery),
 			})
 		} else {
 			providersMapping.AddService(service, provider.GetService())
@@ -384,6 +447,11 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	if err := options.context().Err(); err != nil {
 		return err
 	}
+	scope := report.CurrentScope()
+	strict := options.run != nil && options.run.strict
+	if strict && !report.ScopeComplete(scope) {
+		return nil // publishPending refuses the command after the last scope.
+	}
 	// Services in one invocation may reference each other's state. A failed
 	// service must not leave the rest pointing at a stale or missing generation.
 	if report.HasIncompleteSince(eventStart) {
@@ -392,7 +460,21 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 
 	resourcesByService := providerMapping.GetResourcesByService()
 	if provider, ok := providerMapping.GetBaseProvider().(importResourcesPostProcessor); ok {
+		losses := providerMapping.CheckLosses(report)
 		resourcesByService = provider.PostProcessImportResources(resourcesByService)
+		if reporter, ok := provider.(interface {
+			DroppedDuplicates() map[string][]importreport.Skip
+		}); ok {
+			for service, skips := range reporter.DroppedDuplicates() {
+				for _, skip := range skips {
+					report.ServiceSkips(service).Add(skip)
+				}
+			}
+		}
+		losses(resourcesByService)
+		if strict && !report.ScopeComplete(scope) {
+			return nil
+		}
 		// A provider may remove an entire overlapping service (e.g. Kubernetes
 		// configmapdata). Only drop selections known to have completed discovery;
 		// genuinely missing results must still fail validation, including replay.
@@ -412,32 +494,80 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 		ImportedResource: resourcesByService,
 	}
 
-	var outputErr error
-	if options.Plan {
-		outputErr = validateImportPlan(providerMapping.GetBaseProvider(), plan)
-		if outputErr == nil {
-			outputErr = plan.bindScope(providerMapping.GetBaseProvider())
+	provider := providerMapping.GetBaseProvider()
+	if !strict {
+		return plan.publish(provider, report, scope)
+	}
+	// Find what validation can find before the next scope starts.
+	if err := plan.validateForPublication(provider); err != nil {
+		return plan.publicationFailed(report, scope, err)
+	}
+	options.run.pending = append(options.run.pending, pendingScope{
+		check: func() error {
+			if err := plan.preflight(provider); err != nil {
+				return plan.publicationFailed(report, scope, err)
+			}
+			return nil
+		},
+		publish: func() error { return plan.publish(provider, report, scope) },
+	})
+	return nil
+}
+
+// preflight checks the identity and the destination of a scope. It writes
+// nothing, and publish repeats the checks.
+func (plan *ImportPlan) preflight(provider terraformutils.ProviderGenerator) error {
+	scoped, err := plan.withPublicTarget(provider.GetName())
+	if err != nil {
+		return err
+	}
+	checked := *scoped
+	if err := checked.bindScope(provider); err != nil {
+		return err
+	}
+	if checked.Options.Plan {
+		return checked.checkPlanDestination(checked.planFolder(provider), "plan.json")
+	}
+	if _, err := checked.Options.bucketState(); err != nil {
+		return err
+	}
+	return terraformoutput.Preflight(checked.destinations(provider), checked.Options.State == "bucket")
+}
+
+func (plan *ImportPlan) planFolder(provider terraformutils.ProviderGenerator) string {
+	return Path(plan.Options.PathPattern, provider.GetName(), "terraformer", plan.Options.PathOutput)
+}
+
+func (plan *ImportPlan) publish(provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
+	var err error
+	if plan.Options.Plan {
+		err = validateImportPlan(provider, plan)
+		if err == nil {
+			err = plan.bindScope(provider)
 		}
-		if outputErr == nil {
-			path := Path(options.PathPattern, providerMapping.GetBaseProvider().GetName(), "terraformer", options.PathOutput)
-			outputErr = ExportPlanFile(plan, path, "plan.json")
+		if err == nil {
+			err = ExportPlanFile(plan, plan.planFolder(provider), "plan.json")
 		}
 	} else {
-		outputErr = ImportFromPlan(providerMapping.GetBaseProvider(), plan)
+		err = ImportFromPlan(provider, plan)
 	}
-
-	if outputErr != nil {
-		report.Add(importreport.ResourceEvent{
-			Service:  providerMapping.GetBaseProvider().GetName(),
-			Status:   importreport.StatusFailed,
-			Category: importreport.ClassifyError(outputErr),
-			Error:    outputErr.Error(),
-		})
-		return outputErr
+	if err != nil {
+		return plan.publicationFailed(report, scope, err)
 	}
-
+	report.ScopePublished(scope, plan.serviceCounts())
 	plan.recordPublished(report)
 	return nil
+}
+
+func (plan *ImportPlan) publicationFailed(report *importreport.Report, scope int, err error) error {
+	report.FailScope(scope, importreport.ResourceEvent{
+		Service:  plan.Provider,
+		Status:   importreport.StatusFailed,
+		Category: importreport.ClassifyError(err),
+		Error:    err.Error(),
+		Reason:   importreport.ReasonFor(err, importreport.ReasonPublication),
+	})
+	return err
 }
 
 // Count only resources in successfully published output.
@@ -447,7 +577,7 @@ func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 		total += len(resources)
 	}
 	// Only the JSON report lists them one by one.
-	if run := plan.Options.run; run != nil && run.path == "" {
+	if run := plan.Options.run; run != nil && (run.path == "" || run.format == reportOutcome) {
 		report.AddImported(total)
 		return
 	}
@@ -471,17 +601,18 @@ func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 }
 
 func initServiceResources(service string, provider terraformutils.ProviderGenerator,
-	options ImportOptions, providerWrapper *providerwrapper.ProviderWrapper) error {
+	options ImportOptions, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) error {
 	log.Println(provider.GetName() + " importing... " + service)
 	err := provider.InitService(service, options.Verbose)
 	if err != nil {
 		log.Printf("%s error importing %s, err: %s\n", provider.GetName(), service, err)
-		return err
+		return importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonUnsupported), err)
 	}
 	selected := provider.GetService()
+	selected.CollectSkips(report.RecognizeService(service))
 	if err := selected.ParseFilters(options.Filter); err != nil {
 		log.Printf("%s error parsing filters for %s, err: %s\n", provider.GetName(), service, err)
-		return err
+		return importreport.WithReason(importreport.ReasonOperatorInput, err)
 	}
 	if initializer, ok := selected.(contextResourceInitializer); ok {
 		err = initializer.InitResourcesContext(options.context())
@@ -496,14 +627,15 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	}
 	if configurer, ok := selected.(importProviderConfigurer); ok {
 		if err := configurer.ConfigureImportProvider(providerWrapper); err != nil {
-			return importreport.ProviderFailure("provider configuration", err)
+			return importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), importreport.ProviderFailure("provider configuration", err))
 		}
 	}
 
 	selected.InitialCleanup()
 	if err := terraformutils.PopulateIgnoreKeys(selected.GetResources(), providerWrapper); err != nil {
-		return fmt.Errorf("read %s schema: %w", service, err)
+		return importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), fmt.Errorf("read %s schema: %w", service, err))
 	}
+	report.ServiceDiscovered(service, requestedIDs(options.Filter, service, selected.GetResources()), len(selected.GetResources()))
 	log.Println(provider.GetName() + " done importing " + service)
 
 	return nil
@@ -707,22 +839,18 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 		importedResource = terraformutils.ConnectServices(importedResource, isServicePath, provider.GetResourceConnections())
 	}
 
-	owner := plan.outputOwner()
-	var generations []terraformoutput.Generation
-	add := func(service string, resources []terraformutils.Resource, counts map[string]int) {
-		path := Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
-		generations = append(generations, terraformoutput.Generation{
-			Path: path, Owner: owner, Counts: counts, Replay: plan.isReplay(),
-			RenderResources: func(stage string) ([]terraformutils.Resource, error) {
-				if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
-					return nil, err
-				}
-				if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
-					return nil, err
-				}
-				return resources, nil
-			},
-		})
+	generations := plan.destinations(provider)
+	render := func(g *terraformoutput.Generation, service string, resources []terraformutils.Resource) {
+		path := g.Path
+		g.RenderResources = func(stage string) ([]terraformutils.Resource, error) {
+			if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
+				return nil, err
+			}
+			if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
+				return nil, err
+			}
+			return resources, nil
+		}
 	}
 	services := slices.Sorted(maps.Keys(importedResource))
 	if !isServicePath {
@@ -730,11 +858,10 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 		for _, service := range services {
 			terraformoutput.SetResourceOutputs(importedResource[service], service, connections)
 		}
-		counts := plan.serviceCounts()
 		compacted := importedResource[services[0]]
 		if len(services) > 1 {
 			total := 0
-			for _, n := range counts {
+			for _, n := range generations[0].Counts {
 				total += n
 			}
 			compacted = make([]terraformutils.Resource, 0, total)
@@ -742,26 +869,50 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 				compacted = append(compacted, importedResource[service]...)
 			}
 		}
-		add("", compacted, counts)
+		render(&generations[0], "", compacted)
 	} else {
-		for _, service := range services {
-			resources := importedResource[service]
-			add(service, resources, map[string]int{service: len(resources)})
+		for i, service := range services {
+			render(&generations[i], service, importedResource[service])
 		}
 	}
 
-	var bucket *terraformoutput.BucketState
+	bucket, err := options.bucketState()
+	if err != nil {
+		return err
+	}
+	return terraformoutput.Publish(options.context(), generations, bucket)
+}
+
+// destinations returns the folders of a plan without their content: one for
+// each service in alphabetical order, or one for all of them.
+func (plan *ImportPlan) destinations(provider terraformutils.ProviderGenerator) []terraformoutput.Generation {
+	options, owner := plan.Options, plan.outputOwner()
+	generation := func(service string, counts map[string]int) terraformoutput.Generation {
+		return terraformoutput.Generation{
+			Path: Path(options.PathPattern, provider.GetName(), service, options.PathOutput), Owner: owner, Counts: counts, Replay: plan.isReplay(),
+		}
+	}
+	if !strings.Contains(options.PathPattern, "{service}") {
+		return []terraformoutput.Generation{generation("", plan.serviceCounts())}
+	}
+	generations := make([]terraformoutput.Generation, 0, len(plan.ImportedResource))
+	for _, service := range slices.Sorted(maps.Keys(plan.ImportedResource)) {
+		generations = append(generations, generation(service, map[string]int{service: len(plan.ImportedResource[service])}))
+	}
+	return generations
+}
+
+func (options ImportOptions) bucketState() (*terraformoutput.BucketState, error) {
 	switch options.State {
 	case "bucket":
 		if options.Bucket == "" {
-			return fmt.Errorf("bucket name is required for bucket state")
+			return nil, fmt.Errorf("bucket name is required for bucket state")
 		}
-		bucket = &terraformoutput.BucketState{Name: options.Bucket}
+		return &terraformoutput.BucketState{Name: options.Bucket}, nil
 	case "", "local":
-	default:
-		return fmt.Errorf("unknown state destination %q", options.State)
+		return nil, nil
 	}
-	return terraformoutput.Publish(options.context(), generations, bucket)
+	return nil, fmt.Errorf("unknown state destination %q", options.State)
 }
 
 func writeConnectionFiles(provider terraformutils.ProviderGenerator, serviceName string, options ImportOptions, importedResource map[string][]terraformutils.Resource, path, stage string) error {

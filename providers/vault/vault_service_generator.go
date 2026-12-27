@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	vault "github.com/hashicorp/vault/api"
 )
 
@@ -193,6 +194,7 @@ func (g *ServiceGenerator) createAuthResources(typ string) error {
 		// whole mount path. Never silently redirect a nested mount.
 		if (g.mountType == "alicloud" || g.mountType == "okta") && strings.Contains(parent, "/") {
 			log.Printf("Skipping nested %s mount: the provider cannot parse its import ID", g.mountType)
+			g.CountUnread(importreport.ReasonUnsupported, "")
 			continue
 		}
 		if err := g.listEntities(parent, "auth/"+parent+"/"+entity, typ); err != nil {

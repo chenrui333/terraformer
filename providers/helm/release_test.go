@@ -15,6 +15,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
 	helmrelease "helm.sh/helm/v4/pkg/release/v1"
@@ -368,12 +369,29 @@ func TestLatestReleaseSelectionRequiresLatestRevisionToBeDeployed(t *testing.T) 
 		testRelease("worker", "jobs", 1, helmreleasecommon.StatusPendingUpgrade),
 	}
 
-	selected := selectLatestImportableReleases(releases)
+	selected := new(ReleaseGenerator).selectLatestImportableReleases(releases)
 	if len(selected) != 1 {
 		t.Fatalf("selected releases = %d, want 1", len(selected))
 	}
 	if selected[0].Namespace != "default" || selected[0].Name != "web" || selected[0].Version != 2 {
 		t.Fatalf("selected release = %#v, want default/web revision 2", selected[0])
+	}
+}
+
+func TestReleaseSkipReasons(t *testing.T) {
+	g, skips := &ReleaseGenerator{}, &importreport.Skips{}
+	g.CollectSkips(skips)
+	g.selectLatestImportableReleases([]*helmrelease.Release{
+		testRelease("kept-history", "default", 1, helmreleasecommon.StatusUninstalled),
+		testRelease("leaving", "default", 1, helmreleasecommon.StatusUninstalling),
+		testRelease("broken", "default", 1, helmreleasecommon.StatusFailed),
+	})
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonDeleted, Type: "helm_release", Objects: 2},
+		{Reason: importreport.ReasonNotReady, Type: "helm_release", Objects: 1},
+	}
+	if got := skips.All(); !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
 	}
 }
 

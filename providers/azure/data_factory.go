@@ -10,6 +10,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/armdatafactory/v11"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type DataFactoryGenerator struct {
@@ -51,7 +52,7 @@ var (
 		"CustomDataSource":         "azurerm_data_factory_linked_custom_service",
 		"AzureBlobFS":              "azurerm_data_factory_linked_service_data_lake_storage_gen2",
 		"AzureKeyVault":            "azurerm_data_factory_linked_service_key_vault",
-		"AzureDataExplore":         "azurerm_data_factory_linked_service_kusto",
+		"AzureDataExplorer":        "azurerm_data_factory_linked_service_kusto",
 		"MySql":                    "azurerm_data_factory_linked_service_mysql",
 		"OData":                    "azurerm_data_factory_linked_service_odata",
 		"PostgreSql":               "azurerm_data_factory_linked_service_postgresql",
@@ -94,6 +95,7 @@ func (az *DataFactoryGenerator) appendResourceFrom(resources []terraformutils.Re
 		if resourceType == "" {
 			msg := fmt.Sprintf(`azurerm_data_factory: resource "%s" id: %s type: %s not handled yet by terraform or terraformer`, name, id, typeValue)
 			log.Println(msg)
+			az.CountSkipped(importreport.ReasonUnsupported, "", id)
 		} else {
 			resources = az.appendResourceAs(resources, id, name, resourceType, "adf")
 		}

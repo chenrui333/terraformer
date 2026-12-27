@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type BackupUnitGenerator struct {
@@ -23,6 +24,7 @@ func (g *BackupUnitGenerator) InitResources() error {
 	}
 	if backupUnitResponse.Items == nil {
 		log.Printf("[WARNING] expected a response containing backup units but received 'nil' instead.")
+		g.CountUnread(importreport.ReasonIncompleteDiscovery, "")
 		return nil
 	}
 	backupUnits := *backupUnitResponse.Items

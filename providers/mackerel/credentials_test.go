@@ -17,10 +17,13 @@ func TestChannelsWithURLsAreNotImported(t *testing.T) {
 		{ID: "mail", Type: "email", Events: &events},
 		{ID: "slack", Type: "slack", URL: "https://hooks.slack.com/" + credentialtest.Canary},
 		{ID: "hook", Type: "webhook", URL: "https://example.com/" + credentialtest.Canary},
+		{ID: "teams", Type: "microsoft-teams"},
+		{ID: "quiet", Type: "email"},
 		{ID: "chat", Type: "google-chat", URL: "https://chat.googleapis.com/" + credentialtest.Canary},
 	}
 	for _, tc := range []struct{ filter, refused string }{
 		{"", ""}, {"channel=mail", ""}, {"channel=slack", "slack"}, {"channel=hook", "hook"}, {"channel=chat", "chat"},
+		{"channel=teams", "teams"}, {"channel=quiet", "quiet"},
 	} {
 		var g ChannelGenerator
 		g.ProviderName = "mackerel"

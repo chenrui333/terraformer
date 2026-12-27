@@ -16,6 +16,7 @@ import (
 	eventtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchevents/types"
 	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var cloudwatchAllowEmptyValues = []string{"tags."}
@@ -195,7 +196,7 @@ func (g *CloudWatchGenerator) rulesForEventBus(eventsSvc *cloudwatchevents.Clien
 				continue
 			}
 			if g.selectsEvent("cloudwatch_event_target", func(id string) bool { return strings.HasPrefix(id, ruleID+"/") }) {
-				targets, err := targetsForRule(eventsSvc, eventBusName, StringValue(rule.Name))
+				targets, err := g.targetsForRule(eventsSvc, eventBusName, StringValue(rule.Name))
 				if err != nil {
 					if eventNotFound(err) {
 						continue // The rule was deleted since it was listed.
@@ -234,7 +235,7 @@ func newCloudwatchEventRuleResource(eventBusName string, rule eventtypes.Rule) (
 	return resource, true
 }
 
-func targetsForRule(eventsSvc *cloudwatchevents.Client, eventBusName, ruleName string) ([]terraformutils.Resource, error) {
+func (g *CloudWatchGenerator) targetsForRule(eventsSvc *cloudwatchevents.Client, eventBusName, ruleName string) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	var nextToken *string
 	seen := awsPageTokens{}
@@ -258,6 +259,7 @@ func targetsForRule(eventsSvc *cloudwatchevents.Client, eventBusName, ruleName s
 			importID := cloudwatchEventTargetImportID(eventBusName, ruleName, targetID)
 			if cloudwatchEventTargetMayContainSecret(target) {
 				log.Printf("skipping EventBridge target %s: HTTP parameters may contain a credential", importID)
+				g.CountSkipped(importreport.ReasonCredential, "aws_cloudwatch_event_target", importID)
 				continue
 			}
 			resources = append(resources, terraformutils.NewResource(
@@ -347,6 +349,7 @@ func (g *CloudWatchGenerator) createAPIDestinations(eventsSvc *cloudwatchevents.
 			}
 			if credentials.URL(StringValue(destination.InvocationEndpoint)) {
 				log.Printf("skipping EventBridge API destination %s: endpoint may contain a credential", destinationName)
+				g.CountSkipped(importreport.ReasonCredential, "aws_cloudwatch_event_api_destination", destinationName)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

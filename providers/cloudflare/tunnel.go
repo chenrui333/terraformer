@@ -79,7 +79,7 @@ func listTunnelRoutes(ctx context.Context, api *cf.API, accountID string) ([]clo
 	for {
 		response, err := api.Raw(ctx, http.MethodGet, cloudflareTunnelRoutePath(accountID, page, cursor), nil, nil)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		if len(response.Result) == 0 || string(response.Result) == "null" {
 			return routes, nil
@@ -163,7 +163,7 @@ func (g *TunnelGenerator) appendTunnelVirtualNetworkResources(ctx context.Contex
 		PaginationOptions: cf.PaginationOptions{Page: 1, PerPage: cloudflarePageSize},
 	}
 	for {
-		virtualNetworks, err := api.ListTunnelVirtualNetworks(ctx, cf.AccountIdentifier(accountID), params)
+		virtualNetworks, info, err := api.ListTunnelVirtualNetworks(ctx, cf.AccountIdentifier(accountID), params)
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (g *TunnelGenerator) appendTunnelVirtualNetworkResources(ctx context.Contex
 				map[string]interface{}{},
 			))
 		}
-		if len(virtualNetworks) < cloudflarePageSize {
+		if len(virtualNetworks) < cloudflarePageSize && !info.HasMorePages() {
 			break
 		}
 		params.Page++

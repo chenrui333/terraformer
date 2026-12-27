@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/compute/v1"
 )
 
@@ -145,6 +146,7 @@ func TestEveryZonalServiceKeepsEqualNames(t *testing.T) {
 }
 
 func TestInstanceSelection(t *testing.T) {
+	var skips *importreport.Skips
 	list := func(body string, filters ...string) ([]string, error) {
 		client, err := compute.NewService(t.Context(), jsonServer(t, map[string]string{"/projects/demo/zones/us-central1-a/instances": body})...)
 		if err != nil {
@@ -153,6 +155,8 @@ func TestInstanceSelection(t *testing.T) {
 		g := InstancesGenerator{}
 		g.SetProviderName("google")
 		globalArgs(&g, "us-central1")
+		skips = &importreport.Skips{}
+		g.CollectSkips(skips)
 		if err := g.ParseFilters(filters); err != nil {
 			t.Fatal(err)
 		}
@@ -162,6 +166,14 @@ func TestInstanceSelection(t *testing.T) {
 	const items = `{"items":[{"name":"gke-prod-pool-1"},{"name":"web"}]`
 	if got, err := list(items + `}`); err != nil || !slices.Equal(got, []string{"web"}) {
 		t.Errorf("GKE nodes must be left to their node pool: %v, %v", got, err)
+	}
+	// A user can choose the name. Only the label of GKE proves its owner.
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonProviderManaged, Type: "google_compute_instance", Objects: 1},
+		{Reason: importreport.ReasonUnsupported, Type: "google_compute_instance", Objects: 1},
+	}
+	if _, err := list(`{"items":[{"name":"gke-bastion"},{"name":"gke-prod-pool-2","labels":{"goog-gke-node":""}}]}`); err != nil || !slices.Equal(skips.All(), want) {
+		t.Errorf("counted %v, want %v: %v", skips.All(), want, err)
 	}
 	for _, id := range []string{"gke-prod-pool-1", "projects/demo/zones/us-central1-a/instances/gke-prod-pool-1"} {
 		if got, err := list(items+`}`, "compute_instance="+id); err == nil || !strings.Contains(err.Error(), "GKE") {
