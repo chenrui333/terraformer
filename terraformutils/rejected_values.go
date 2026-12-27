@@ -351,11 +351,12 @@ func findArguments(found []argument, path []string, item map[string]any, attribu
 		value := item[name]
 		here := append(slices.Clip(path), name)
 		attr, block := attributes[name], blocks[name]
-		if attr != nil && attr.NestedType == nil {
+		switch {
+		case attr != nil && attr.NestedType == nil:
 			found = findFields(found, here, value, attr.Type, match)
-		} else if attr != nil {
+		case attr != nil:
 			found = eachObject(found, here, value, attr.NestedType.Nesting == configschema.NestingMap, attr.NestedType.Attributes, nil, match)
-		} else if block != nil {
+		case block != nil:
 			found = eachObject(found, here, value, block.Nesting == configschema.NestingMap, block.Attributes, block.BlockTypes, match)
 		}
 		if (block == nil || block.MinItems == 0) && match(attr, value) {
