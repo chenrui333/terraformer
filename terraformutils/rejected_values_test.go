@@ -265,6 +265,7 @@ func TestReferenceOutsideTheOutput(t *testing.T) {
 		return r
 	}
 	r := child(map[string]any{
+		"uris": []string{"${authBaseUrl}/x", "plain"}, "blocks": []map[string]any{{"text": "%{y}"}},
 		"router": "${test_router.default.name}", "path": []any{map[string]any{"router": "${test_router.tfer--edge.name}"}},
 		"note": "see ${test_router.x.name}", "depends_on": []string{"test_router.tfer--edge", "test_route.tfer--other"},
 	})
@@ -272,6 +273,7 @@ func TestReferenceOutsideTheOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
+		"uris": []string{"$${authBaseUrl}/x", "plain"}, "blocks": []map[string]any{{"text": "%%{y}"}},
 		"router": "default", "path": []any{map[string]any{"router": "$${edge}"}},
 		"note": "see $${test_router.x.name}", "depends_on": []string{"test_route.tfer--other"},
 	}

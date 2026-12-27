@@ -109,6 +109,22 @@ func (c *referenceCheck) visit(r *Resource, path string, value any, exact bool) 
 				value[i] = text
 			}
 		}
+	case []map[string]any:
+		exact = exact && r.InstanceState.Attributes[path+".#"] == strconv.Itoa(len(value))
+		for i, item := range value {
+			if _, _, err := c.visit(r, joinPath(path, strconv.Itoa(i)), item, exact); err != nil {
+				return "", false, err
+			}
+		}
+	case []string:
+		exact = exact && r.InstanceState.Attributes[path+".#"] == strconv.Itoa(len(value))
+		for i, item := range value {
+			text, _, err := c.visit(r, joinPath(path, strconv.Itoa(i)), item, exact && path != "depends_on")
+			if err != nil {
+				return "", false, err
+			}
+			value[i] = text
+		}
 	case string:
 		text, dangling := c.escape(value, r.InstanceState.Attributes)
 		if dangling == "" {
