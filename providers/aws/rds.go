@@ -61,6 +61,7 @@ func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 			return err
 		}
 		for _, cluster := range page.DBClusters {
+			g.countUnready(rdsForeignEngine(cluster.Engine) || rdsStatusImportable(StringValue(cluster.Status)), "aws_rds_cluster", StringValue(cluster.DBClusterIdentifier), awsStateReason(StringValue(cluster.Status)))
 			if StringValue(cluster.DBClusterIdentifier) == "" || rdsForeignEngine(cluster.Engine) ||
 				!rdsStatusImportable(StringValue(cluster.Status)) {
 				continue
@@ -178,6 +179,7 @@ func (g *RDSGenerator) loadDBProxies(svc *rdsSDKReader) error {
 		}
 		for _, db := range page.DBProxies {
 			resourceName := StringValue(db.DBProxyName)
+			g.countUnready(rdsStatusImportable(string(db.Status)), "aws_db_proxy", resourceName, awsStateReason(string(db.Status)))
 			if resourceName == "" || !rdsStatusImportable(string(db.Status)) {
 				continue
 			}
@@ -313,6 +315,7 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 		}
 		for _, endpoint := range page.DBProxyEndpoints {
 			endpointName := StringValue(endpoint.DBProxyEndpointName)
+			g.countUnready(StringValue(endpoint.DBProxyName) != proxyName || rdsDefaultDBProxyEndpoint(endpoint) || rdsStatusImportable(string(endpoint.Status)), "aws_db_proxy_endpoint", rdsDBProxyEndpointImportID(proxyName, endpointName), awsStateReason(string(endpoint.Status)))
 			if endpointName == "" || StringValue(endpoint.DBProxyName) != proxyName ||
 				rdsDefaultDBProxyEndpoint(endpoint) || !rdsStatusImportable(string(endpoint.Status)) {
 				continue
@@ -347,6 +350,14 @@ func (g *RDSGenerator) loadDBInstances(svc *rdsSDKReader) error {
 		}
 		for _, db := range page.DBInstances {
 			resourceName := StringValue(db.DBInstanceIdentifier)
+			if !rdsForeignEngine(db.Engine) && !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
+				// Members of a Multi-AZ DB cluster are never imported.
+				if StringValue(db.DBClusterIdentifier) == "" {
+					g.countUnready(false, "aws_db_instance", resourceName, awsStateReason(StringValue(db.DBInstanceStatus)))
+				} else if strings.HasPrefix(StringValue(db.Engine), "aurora") {
+					g.countUnready(false, "aws_rds_cluster_instance", resourceName, awsStateReason(StringValue(db.DBInstanceStatus)))
+				}
+			}
 			if resourceName == "" || rdsForeignEngine(db.Engine) || !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
 				continue
 			}
@@ -426,6 +437,7 @@ func (g *RDSGenerator) addDBInstanceRoleAssociations(instanceID string, roles []
 	for _, role := range roles {
 		roleARN := StringValue(role.RoleArn)
 		featureName := StringValue(role.FeatureName)
+		g.countUnready(roleARN == "" || featureName == "" || rdsRoleAssociationStatusImportable(StringValue(role.Status)), "aws_db_instance_role_association", rdsRoleAssociationImportID(instanceID, roleARN), awsStateReason(StringValue(role.Status)))
 		if roleARN == "" || featureName == "" || !rdsRoleAssociationStatusImportable(StringValue(role.Status)) {
 			continue
 		}
@@ -658,6 +670,7 @@ func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 		for _, eventSubscription := range page.EventSubscriptionsList {
 			// CustomerAwsId is the account number shared by every subscription.
 			resourceName := StringValue(eventSubscription.CustSubscriptionId)
+			g.countUnready(rdsStatusImportable(StringValue(eventSubscription.Status)), "aws_db_event_subscription", resourceName, awsStateReason(StringValue(eventSubscription.Status)))
 			if resourceName == "" || !rdsStatusImportable(StringValue(eventSubscription.Status)) {
 				continue
 			}

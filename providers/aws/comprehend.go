@@ -127,6 +127,7 @@ func (g *ComprehendGenerator) loadDocumentClassifiers(svc *comprehendSDKReader) 
 			return err
 		}
 		for _, classifier := range page.DocumentClassifierPropertiesList {
+			g.countUnready(comprehendModelImportable(classifier.Status), comprehendDocumentClassifierResourceType, StringValue(classifier.DocumentClassifierArn), awsStateReason(string(classifier.Status)))
 			if resource, ok := newComprehendDocumentClassifierResource(classifier); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -146,6 +147,7 @@ func (g *ComprehendGenerator) loadEntityRecognizers(svc *comprehendSDKReader) er
 			return err
 		}
 		for _, recognizer := range page.EntityRecognizerPropertiesList {
+			g.countUnready(comprehendModelImportable(recognizer.Status), comprehendEntityRecognizerResourceType, StringValue(recognizer.EntityRecognizerArn), awsStateReason(string(recognizer.Status)))
 			if resource, ok := newComprehendEntityRecognizerResource(recognizer); ok {
 				g.Resources = append(g.Resources, resource)
 			}

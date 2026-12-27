@@ -87,6 +87,7 @@ func (g *AppRunnerGenerator) loadAutoScalingConfigurations(svc *apprunner.Client
 			return err
 		}
 		for _, configuration := range page.AutoScalingConfigurationSummaryList {
+			g.countUnready(appRunnerAutoScalingConfigurationImportable(configuration), appRunnerAutoScalingConfigurationVersionResourceType, appRunnerARNImportID(StringValue(configuration.AutoScalingConfigurationArn)), awsStateReason(string(configuration.Status)))
 			if resource, ok := newAppRunnerAutoScalingConfigurationVersionResource(configuration); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -103,6 +104,7 @@ func (g *AppRunnerGenerator) loadConnections(svc *apprunner.Client) error {
 			return err
 		}
 		for _, connection := range page.ConnectionSummaryList {
+			g.countUnready(appRunnerConnectionImportable(connection), appRunnerConnectionResourceType, appRunnerConnectionImportID(StringValue(connection.ConnectionName)), awsStateReason(string(connection.Status)))
 			if resource, ok := newAppRunnerConnectionResource(connection); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -137,6 +139,7 @@ func (g *AppRunnerGenerator) loadObservabilityConfigurations(svc *apprunner.Clie
 			if output == nil || output.ObservabilityConfiguration == nil {
 				continue
 			}
+			g.countUnready(appRunnerObservabilityConfigurationImportable(*output.ObservabilityConfiguration), appRunnerObservabilityConfigurationResourceType, appRunnerARNImportID(StringValue(output.ObservabilityConfiguration.ObservabilityConfigurationArn)), awsStateReason(string(output.ObservabilityConfiguration.Status)))
 			if resource, ok := newAppRunnerObservabilityConfigurationResource(*output.ObservabilityConfiguration); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -153,6 +156,7 @@ func (g *AppRunnerGenerator) loadVpcConnectors(svc *apprunner.Client) error {
 			return err
 		}
 		for _, connector := range page.VpcConnectors {
+			g.countUnready(appRunnerVpcConnectorImportable(connector), appRunnerVpcConnectorResourceType, appRunnerARNImportID(StringValue(connector.VpcConnectorArn)), awsStateReason(string(connector.Status)))
 			if resource, ok := newAppRunnerVpcConnectorResource(connector); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -170,6 +174,7 @@ func (g *AppRunnerGenerator) loadServices(svc *apprunner.Client) ([]appRunnerSer
 			return nil, err
 		}
 		for _, service := range page.ServiceSummaryList {
+			g.countUnready(appRunnerServiceImportable(service), appRunnerServiceResourceType, appRunnerARNImportID(StringValue(service.ServiceArn)), awsStateReason(string(service.Status)))
 			resource, ok := newAppRunnerServiceResource(service)
 			if !ok {
 				continue
@@ -208,6 +213,7 @@ func (g *AppRunnerGenerator) loadVpcIngressConnections(svc *apprunner.Client) er
 			if output == nil || output.VpcIngressConnection == nil {
 				continue
 			}
+			g.countUnready(appRunnerVpcIngressConnectionImportable(*output.VpcIngressConnection), appRunnerVpcIngressConnectionResourceType, appRunnerARNImportID(StringValue(output.VpcIngressConnection.VpcIngressConnectionArn)), awsStateReason(string(output.VpcIngressConnection.Status)))
 			if resource, ok := newAppRunnerVpcIngressConnectionResource(*output.VpcIngressConnection); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -231,6 +237,7 @@ func (g *AppRunnerGenerator) loadCustomDomainAssociations(svc *apprunner.Client,
 					return err
 				}
 				for _, domain := range page.CustomDomains {
+					g.countUnready(appRunnerCustomDomainImportable(domain), appRunnerCustomDomainAssociationResourceType, appRunnerCustomDomainAssociationImportID(StringValue(domain.DomainName), service.arn), awsStateReason(string(domain.Status)))
 					if resource, ok := newAppRunnerCustomDomainAssociationResource(service, domain); ok {
 						g.Resources = append(g.Resources, resource)
 					}

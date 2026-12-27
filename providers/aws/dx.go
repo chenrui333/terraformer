@@ -52,6 +52,7 @@ func (g *DirectConnectGenerator) getDirectConnectGateways(svc *directconnect.Cli
 		}
 
 		for _, dx := range output.DirectConnectGateways {
+			g.countUnready(directConnectGatewayImportable(dx), directConnectGatewayResourceType, StringValue(dx.DirectConnectGatewayId), awsStateReason(string(dx.DirectConnectGatewayState)))
 			if resource, ok := newDirectConnectGatewayResource(dx); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -79,6 +80,7 @@ func (g *DirectConnectGenerator) getDirectConnectConnections(svc *directconnect.
 		}
 
 		for _, dx := range output.Connections {
+			g.countUnready(StringValue(dx.LagId) != "" || directConnectConnectionImportable(dx), directConnectConnectionResourceType, StringValue(dx.ConnectionId), awsStateReason(string(dx.ConnectionState)))
 			if resource, ok := newDirectConnectConnectionResource(dx); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -112,6 +114,7 @@ func (g *DirectConnectGenerator) getDirectConnectVirtualInterfaces(svc directCon
 				continue
 			}
 
+			g.countUnready(directConnectHostedVirtualInterface(vif, currentAccountID) || directConnectVirtualInterfaceImportable(vif, currentAccountID), resourceType, StringValue(vif.VirtualInterfaceId), awsStateReason(string(vif.VirtualInterfaceState)))
 			if resource, ok := newDirectConnectVirtualInterfaceResource(vif, resourceType, currentAccountID); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -150,6 +153,7 @@ func (g *DirectConnectGenerator) getDirectConnectLags(svc *directconnect.Client)
 			return err
 		}
 		for _, lag := range output.Lags {
+			g.countUnready(directConnectLagImportable(lag), directConnectLagResourceType, StringValue(lag.LagId), awsStateReason(string(lag.LagState)))
 			if resource, ok := newDirectConnectLagResource(lag); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -204,6 +208,9 @@ func (g *DirectConnectGenerator) getDirectConnectGatewayAssociationsForGateway(s
 		for _, association := range output.DirectConnectGatewayAssociations {
 			if !directConnectGatewayAssociationRegionMatches(association, region) {
 				continue
+			}
+			if gateway := association.AssociatedGateway; gateway != nil {
+				g.countUnready(directConnectGatewayAssociationRequiresProposal(association) || directConnectGatewayAssociationImportable(association), directConnectGatewayAssociationResourceType, directConnectGatewayAssociationStateID(StringValue(association.DirectConnectGatewayId), StringValue(gateway.Id)), awsStateReason(string(association.AssociationState)))
 			}
 			if resource, ok := newDirectConnectGatewayAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)

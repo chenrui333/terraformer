@@ -104,6 +104,7 @@ func (g *RedshiftServerlessGenerator) loadNamespaces(svc *redshiftserverlessSDKR
 			return err
 		}
 		for _, namespace := range page.Namespaces {
+			g.countUnready(redshiftServerlessNamespaceStatusImportable(namespace.Status), redshiftServerlessNamespaceResourceType, redshiftServerlessNamespaceImportID(namespace), awsStateReason(string(namespace.Status)))
 			if resource, ok := newRedshiftServerlessNamespaceResource(namespace); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -120,6 +121,7 @@ func (g *RedshiftServerlessGenerator) loadWorkgroups(svc *redshiftserverlessSDKR
 			return err
 		}
 		for _, workgroup := range page.Workgroups {
+			g.countUnready(redshiftServerlessWorkgroupStatusImportable(workgroup.Status), redshiftServerlessWorkgroupResourceType, redshiftServerlessWorkgroupImportID(workgroup), awsStateReason(string(workgroup.Status)))
 			if resource, ok := newRedshiftServerlessWorkgroupResource(workgroup); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -152,6 +154,7 @@ func (g *RedshiftServerlessGenerator) loadEndpointAccess(svc *redshiftserverless
 			return err
 		}
 		for _, endpoint := range page.Endpoints {
+			g.countUnready(redshiftServerlessEndpointAccessStatusImportable(StringValue(endpoint.EndpointStatus)), redshiftServerlessEndpointAccessResourceType, redshiftServerlessEndpointAccessImportID(endpoint), awsStateReason(StringValue(endpoint.EndpointStatus)))
 			if resource, ok := newRedshiftServerlessEndpointAccessResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -184,6 +187,7 @@ func (g *RedshiftServerlessGenerator) loadSnapshots(svc *redshiftserverlessSDKRe
 			return err
 		}
 		for _, snapshot := range page.Snapshots {
+			g.countUnready(redshiftServerlessSnapshotStatusImportable(snapshot.Status), redshiftServerlessSnapshotResourceType, redshiftServerlessSnapshotImportID(snapshot), awsStateReason(string(snapshot.Status)))
 			if resource, ok := newRedshiftServerlessSnapshotResource(snapshot); ok {
 				g.Resources = append(g.Resources, resource)
 				if err := g.addRedshiftServerlessResourcePolicy(svc, snapshot); err != nil {

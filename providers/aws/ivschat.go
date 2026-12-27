@@ -53,6 +53,9 @@ func (g *IvsChatGenerator) loadLoggingConfigurations(svc *ivschat.Client) error 
 			if err != nil {
 				return err
 			}
+			if configuration != nil {
+				g.countUnready(ivsChatLoggingConfigurationStateImportable(configuration.State), ivsChatLoggingConfigurationResourceType, ivsChatARNImportID(StringValue(configuration.Arn)), awsStateReason(string(configuration.State)))
+			}
 			if resource, ok := newIvsChatLoggingConfigurationResource(configuration); ok {
 				g.Resources = append(g.Resources, resource)
 			}

@@ -77,6 +77,7 @@ func (g *EC2CoreGenerator) loadPlacementGroups(svc *ec2SDKReader) error {
 		return err
 	}
 	for _, placementGroup := range output.PlacementGroups {
+		g.countUnready(placementGroup.State != types.PlacementGroupStateDeleting && placementGroup.State != types.PlacementGroupStateDeleted, ec2PlacementGroupResourceType, StringValue(placementGroup.GroupName), awsStateReason(string(placementGroup.State)))
 		if resource, ok := newEC2PlacementGroupResource(placementGroup); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -94,6 +95,7 @@ func (g *EC2CoreGenerator) loadInstanceConnectEndpoints(svc *ec2SDKReader) error
 			return err
 		}
 		for _, endpoint := range page.InstanceConnectEndpoints {
+			g.countUnready(ec2InstanceConnectEndpointImportable(endpoint), ec2InstanceConnectEndpointResourceType, StringValue(endpoint.InstanceConnectEndpointId), awsStateReason(string(endpoint.State)))
 			if resource, ok := newEC2InstanceConnectEndpointResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -112,6 +114,7 @@ func (g *EC2CoreGenerator) loadCapacityReservations(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, reservation := range page.CapacityReservations {
+			g.countUnready(reservation.ReservationType == types.CapacityReservationTypeCapacityBlock || ec2CapacityReservationImportable(reservation), ec2CapacityReservationResourceType, StringValue(reservation.CapacityReservationId), awsStateReason(string(reservation.State)))
 			if resource, ok := newEC2CapacityReservationResource(reservation); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -130,6 +133,7 @@ func (g *EC2CoreGenerator) loadHosts(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, host := range page.Hosts {
+			g.countUnready(host.State == types.AllocationStateAvailable, ec2HostResourceType, StringValue(host.HostId), awsStateReason(string(host.State)))
 			if resource, ok := newEC2HostResource(host); ok {
 				g.Resources = append(g.Resources, resource)
 			}

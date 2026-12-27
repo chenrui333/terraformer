@@ -82,6 +82,8 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				switch list.State {
 				case types.PrefixListStateCreateComplete, types.PrefixListStateModifyComplete, types.PrefixListStateRestoreComplete:
 					g.add(prefixKind, aws.ToString(list.PrefixListId))
+				default:
+					g.countUnready(false, prefixKind, aws.ToString(list.PrefixListId), awsStateReason(string(list.State)))
 				}
 			}
 		}
@@ -194,6 +196,10 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, gateway := range page.EgressOnlyInternetGateways {
+				if len(gateway.Attachments) == 1 && gateway.Attachments[0].State != types.AttachmentStatusAttached {
+					_, owned := vpcs[aws.ToString(gateway.Attachments[0].VpcId)]
+					g.countUnready(!owned, egressKind, aws.ToString(gateway.EgressOnlyInternetGatewayId), awsStateReason(string(gateway.Attachments[0].State)))
+				}
 				if len(gateway.Attachments) != 1 || gateway.Attachments[0].State != types.AttachmentStatusAttached {
 					continue
 				}

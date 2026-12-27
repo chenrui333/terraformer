@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
 	dmstypes "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -146,6 +147,7 @@ func (g *DmsGenerator) loadReplicationInstances(svc *databasemigrationserviceSDK
 			return err
 		}
 		for _, instance := range page.ReplicationInstances {
+			g.countUnready(dmsReplicationInstanceImportable(instance), dmsReplicationInstanceResourceType, StringValue(instance.ReplicationInstanceIdentifier), awsStateReason(StringValue(instance.ReplicationInstanceStatus)))
 			if resource, ok := newDMSReplicationInstanceResource(instance); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -170,6 +172,7 @@ func (g *DmsGenerator) loadReplicationSubnetGroups(svc *databasemigrationservice
 			return err
 		}
 		for _, group := range page.ReplicationSubnetGroups {
+			g.countUnready(aws.ToBool(group.IsReadOnly) || dmsStableStatusImportable(StringValue(group.SubnetGroupStatus)), dmsReplicationSubnetGroupResourceType, StringValue(group.ReplicationSubnetGroupIdentifier), awsStateReason(StringValue(group.SubnetGroupStatus)))
 			if resource, ok := newDMSReplicationSubnetGroupResource(group); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -197,11 +200,13 @@ func (g *DmsGenerator) loadEndpoints(svc *databasemigrationserviceSDKReader) err
 		}
 		for _, endpoint := range page.Endpoints {
 			if regular {
+				g.countUnready(aws.ToBool(endpoint.IsReadOnly) || strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) || dmsStableStatusImportable(StringValue(endpoint.Status)), dmsEndpointResourceType, StringValue(endpoint.EndpointIdentifier), awsStateReason(StringValue(endpoint.Status)))
 				if resource, ok := newDMSEndpointResource(endpoint); ok {
 					g.Resources = append(g.Resources, resource)
 				}
 			}
 			if s3 {
+				g.countUnready(aws.ToBool(endpoint.IsReadOnly) || !strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) || dmsStableStatusImportable(StringValue(endpoint.Status)), dmsS3EndpointResourceType, dmsS3EndpointImportID(endpoint), awsStateReason(StringValue(endpoint.Status)))
 				if resource, ok := newDMSS3EndpointResource(endpoint); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -227,6 +232,7 @@ func (g *DmsGenerator) loadReplicationTasks(svc *databasemigrationserviceSDKRead
 			return err
 		}
 		for _, task := range page.ReplicationTasks {
+			g.countUnready(dmsReplicationTaskImportable(task), dmsReplicationTaskResourceType, StringValue(task.ReplicationTaskIdentifier), awsStateReason(StringValue(task.Status)))
 			if resource, ok := newDMSReplicationTaskResource(task); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -267,6 +273,7 @@ func (g *DmsGenerator) loadEventSubscriptions(svc *databasemigrationserviceSDKRe
 			return err
 		}
 		for _, subscription := range page.EventSubscriptionsList {
+			g.countUnready(strings.EqualFold(StringValue(subscription.Status), dmsEventSubscriptionStatusActive), dmsEventSubscriptionResourceType, StringValue(subscription.CustSubscriptionId), awsStateReason(StringValue(subscription.Status)))
 			if resource, ok := newDMSEventSubscriptionResource(subscription); ok {
 				g.Resources = append(g.Resources, resource)
 			}

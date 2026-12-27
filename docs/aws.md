@@ -53,6 +53,12 @@ permission the same way. Terraformer skips those settings unless you select
 `aws_securityhub_organization_admin_account` or
 `aws_securityhub_organization_configuration`.
 
+Terraformer leaves out most objects that AWS is still creating or deleting, or
+that failed. The import summary counts them as `not-ready` or `deleted`. Objects
+that are not ready make the import incomplete, so rerun it when they are stable.
+Children of such objects are not counted. See
+[import-outcome.md](import-outcome.md).
+
 For AWS provider gap audits and unsupported-resource skip-list maintenance, see [aws-gap-inventory.md](aws-gap-inventory.md).
 
 #### Permissions for inventory scans

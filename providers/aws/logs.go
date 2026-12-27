@@ -336,6 +336,7 @@ func (g *LogsGenerator) addDeliverySources(svc *cloudwatchlogsSDKReader) error {
 			return err
 		}
 		for _, source := range page.DeliverySources {
+			g.countUnready(source.StatusReason != types.DeliverySourceStatusReasonResourceDeleted, logsDeliverySourceResourceType, StringValue(source.Name), importreport.ReasonDeleted)
 			if resource, ok := newLogsDeliverySourceResource(source); ok {
 				g.Resources = append(g.Resources, resource)
 			}

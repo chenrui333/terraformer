@@ -214,7 +214,7 @@ func (Route53Generator) createDelegationSetResources(svc *route53SDKReader) ([]t
 	return resources, nil
 }
 
-func (Route53Generator) createDNSSECResources(svc *route53SDKReader, zoneID string) ([]terraformutils.Resource, error) {
+func (g Route53Generator) createDNSSECResources(svc *route53SDKReader, zoneID string) ([]terraformutils.Resource, error) {
 	if zoneID == "" {
 		return nil, nil
 	}
@@ -231,10 +231,14 @@ func (Route53Generator) createDNSSECResources(svc *route53SDKReader, zoneID stri
 		return nil, nil
 	}
 	var resources []terraformutils.Resource
+	if output != nil && output.Status != nil {
+		g.countUnready(StringValue(output.Status.ServeSignature) == "NOT_SIGNING" || route53HostedZoneDNSSECImportable(output), route53HostedZoneDNSSECResourceType, zoneID, awsStateReason(StringValue(output.Status.ServeSignature)))
+	}
 	if resource, ok := newRoute53HostedZoneDNSSECResource(zoneID, output); ok {
 		resources = append(resources, resource)
 	}
 	for _, keySigningKey := range output.KeySigningKeys {
+		g.countUnready(route53KeySigningKeyImportable(keySigningKey), route53KeySigningKeyResourceType, route53KeySigningKeyImportID(zoneID, StringValue(keySigningKey.Name)), awsStateReason(StringValue(keySigningKey.Status)))
 		if resource, ok := newRoute53KeySigningKeyResource(zoneID, keySigningKey); ok {
 			resources = append(resources, resource)
 		}

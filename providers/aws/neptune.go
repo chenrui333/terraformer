@@ -69,6 +69,7 @@ func (g *NeptuneGenerator) loadClusters(svc neptune.DescribeDBClustersAPIClient)
 			return err
 		}
 		for _, cluster := range page.DBClusters {
+			g.countUnready(StringValue(cluster.Engine) != "neptune" || neptuneRuntimeStatusImportable(StringValue(cluster.Status)), neptuneClusterResourceType, StringValue(cluster.DBClusterIdentifier), awsStateReason(StringValue(cluster.Status)))
 			if resource, ok := newNeptuneClusterResource(cluster); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -85,6 +86,7 @@ func (g *NeptuneGenerator) loadClusterInstances(svc neptune.DescribeDBInstancesA
 			return err
 		}
 		for _, instance := range page.DBInstances {
+			g.countUnready(StringValue(instance.Engine) != "neptune" || neptuneRuntimeStatusImportable(StringValue(instance.DBInstanceStatus)), neptuneClusterInstanceResourceType, StringValue(instance.DBInstanceIdentifier), awsStateReason(StringValue(instance.DBInstanceStatus)))
 			if resource, ok := newNeptuneClusterInstanceResource(instance); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -101,6 +103,7 @@ func (g *NeptuneGenerator) loadClusterEndpoints(svc neptune.DescribeDBClusterEnd
 			return err
 		}
 		for _, endpoint := range page.DBClusterEndpoints {
+			g.countUnready(!neptuneCustomClusterEndpoint(endpoint) || neptuneEndpointStatusImportable(StringValue(endpoint.Status)), neptuneClusterEndpointResourceType, neptuneClusterEndpointImportID(StringValue(endpoint.DBClusterIdentifier), StringValue(endpoint.DBClusterEndpointIdentifier)), awsStateReason(StringValue(endpoint.Status)))
 			if resource, ok := newNeptuneClusterEndpointResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -165,6 +168,7 @@ func (g *NeptuneGenerator) loadEventSubscriptions(svc neptune.DescribeEventSubsc
 			return err
 		}
 		for _, subscription := range page.EventSubscriptionsList {
+			g.countUnready(neptuneEventSubscriptionStatusImportable(StringValue(subscription.Status)), neptuneEventSubscriptionResourceType, StringValue(subscription.CustSubscriptionId), awsStateReason(StringValue(subscription.Status)))
 			if resource, ok := newNeptuneEventSubscriptionResource(subscription); ok {
 				g.Resources = append(g.Resources, resource)
 			}

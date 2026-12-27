@@ -255,6 +255,7 @@ func (g *GlueGenerator) loadGlueDevEndpoints(svc *glueSDKReader) error {
 		}
 		for _, endpoint := range page.DevEndpoints {
 			endpointName := StringValue(endpoint.EndpointName)
+			g.countUnready(glueDevEndpointImportable(endpoint), "aws_glue_dev_endpoint", endpointName, awsStateReason(StringValue(endpoint.Status)))
 			if endpointName == "" || !glueDevEndpointImportable(endpoint) {
 				continue
 			}
@@ -280,6 +281,7 @@ func (g *GlueGenerator) loadGlueMLTransforms(svc *glueSDKReader) error {
 		for _, transform := range page.Transforms {
 			transformID := StringValue(transform.TransformId)
 			transformName := StringValue(transform.Name)
+			g.countUnready(glueMLTransformImportable(transform), "aws_glue_ml_transform", transformID, awsStateReason(string(transform.Status)))
 			if transformID == "" || !glueMLTransformImportable(transform) {
 				continue
 			}
@@ -308,6 +310,7 @@ func (g *GlueGenerator) loadGlueRegistries(svc *glueSDKReader) error {
 		for _, registry := range page.Registries {
 			registryARN := StringValue(registry.RegistryArn)
 			registryName := StringValue(registry.RegistryName)
+			g.countUnready(glueRegistryImportable(registry), "aws_glue_registry", registryARN, awsStateReason(string(registry.Status)))
 			if registryARN == "" || registryName == "" || !glueRegistryImportable(registry) {
 				continue
 			}
@@ -355,6 +358,7 @@ func (g *GlueGenerator) loadGlueConnections(svc *glueSDKReader, account *string)
 			return err
 		}
 		for _, connection := range page.ConnectionList {
+			g.countUnready(connection.Status == "" || connection.Status == gluetypes.ConnectionStatusReady, glueConnectionResourceType, glueConnectionImportID(StringValue(account), StringValue(connection.Name)), awsStateReason(string(connection.Status)))
 			if resource, ok := newGlueConnectionResource(StringValue(account), connection); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -388,6 +392,7 @@ func (g *GlueGenerator) loadGlueSchemas(svc *glueSDKReader) error {
 			return err
 		}
 		for _, schema := range page.Schemas {
+			g.countUnready(schema.SchemaStatus == gluetypes.SchemaStatusAvailable, glueSchemaResourceType, StringValue(schema.SchemaArn), awsStateReason(string(schema.SchemaStatus)))
 			if resource, ok := newGlueSchemaResource(schema); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -414,6 +419,7 @@ func (g *GlueGenerator) loadGluePartitionIndexes(svc *glueSDKReader, account *st
 			return err
 		}
 		for _, index := range page.PartitionIndexDescriptorList {
+			g.countUnready(gluePartitionIndexImportable(index), gluePartitionIndexResourceType, gluePartitionIndexImportID(catalogID, database, table, StringValue(index.IndexName)), awsStateReason(string(index.IndexStatus)))
 			if resource, ok := newGluePartitionIndexResource(catalogID, database, table, index); ok {
 				g.Resources = append(g.Resources, resource)
 			}

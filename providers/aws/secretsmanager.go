@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	secretstypes "github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var secretsmanagerAllowEmptyValues = []string{"tags."}
@@ -46,6 +47,8 @@ func (g *SecretsManagerGenerator) InitResources() error {
 			return err
 		}
 		for _, secret := range page.SecretList {
+			g.countUnready(secret.DeletedDate == nil || StringValue(secret.OwningService) != "" ||
+				(StringValue(secret.PrimaryRegion) != "" && *secret.PrimaryRegion != config.Region), "aws_secretsmanager_secret", StringValue(secret.ARN), importreport.ReasonDeleted)
 			// Replicas belong to the primary's replica block, and service-managed
 			// secrets belong to the provisioning service, not aws_secretsmanager_secret.
 			if secret.DeletedDate != nil || StringValue(secret.OwningService) != "" ||

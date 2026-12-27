@@ -43,6 +43,7 @@ func (g *ACMGenerator) createCertificatesResources(svc *acmSDKReader) ([]terrafo
 				g.CountSkipped(importreport.ReasonCredential, "aws_acm_certificate", StringValue(cert.CertificateArn))
 				continue
 			}
+			g.countUnready(cert.ManagedBy != "" || acmCertificateStatusImportable(cert.Status), "aws_acm_certificate", StringValue(cert.CertificateArn), awsStateReason(string(cert.Status)))
 			resource, ok := newACMCertificateResource(cert)
 			if !ok {
 				continue

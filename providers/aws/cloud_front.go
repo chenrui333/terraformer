@@ -689,6 +689,7 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 		}
 		for _, origin := range out.VpcOriginList.Items {
 			id := StringValue(origin.Id)
+			g.countUnready(StringValue(origin.Status) == "Deployed", "aws_cloudfront_vpc_origin", id, awsStateReason(StringValue(origin.Status)))
 			if id == "" || StringValue(origin.Status) != "Deployed" {
 				continue
 			}
@@ -750,6 +751,7 @@ func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error
 
 func (g *CloudFrontGenerator) addKeyValueStore(store types.KeyValueStore) {
 	name := StringValue(store.Name)
+	g.countUnready(StringValue(store.Status) == "READY", "aws_cloudfront_key_value_store", name, awsStateReason(StringValue(store.Status)))
 	if name == "" || StringValue(store.Status) != "READY" {
 		return
 	}
@@ -805,6 +807,7 @@ func (g *CloudFrontGenerator) loadAnycastIPLists(svc *cloudfrontSDKReader) error
 
 func (g *CloudFrontGenerator) addAnycastIPList(list types.AnycastIpListSummary) {
 	id, count := StringValue(list.Id), aws.ToInt32(list.IpCount)
+	g.countUnready(StringValue(list.Status) == "Deployed", "aws_cloudfront_anycast_ip_list", id, awsStateReason(StringValue(list.Status)))
 	// The Terraform resource models only standard IPv4 allocations of 3 or 21 IPs.
 	if id == "" || StringValue(list.Status) != "Deployed" || !cloudFrontAnycastName.MatchString(StringValue(list.Name)) ||
 		(count != 3 && count != 21) || list.IpamConfig != nil ||
@@ -854,6 +857,7 @@ func (g *CloudFrontGenerator) loadConnectionGroups(svc *cloudfrontSDKReader) err
 
 func (g *CloudFrontGenerator) addConnectionGroup(group types.ConnectionGroupSummary) {
 	id := StringValue(group.Id)
+	g.countUnready(aws.ToBool(group.IsDefault) || StringValue(group.Status) == "Deployed", "aws_cloudfront_connection_group", id, awsStateReason(StringValue(group.Status)))
 	// CloudFront owns the default group. Terraform cannot model viewer fallback.
 	if id == "" || StringValue(group.Name) == "" || StringValue(group.Status) != "Deployed" ||
 		group.IsDefault == nil || *group.IsDefault || group.ViewerFallback != nil {

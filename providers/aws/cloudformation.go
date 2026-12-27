@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var cloudFormationAllowEmptyValues = []string{"tags."}
@@ -34,6 +35,7 @@ func (g *CloudFormationGenerator) InitResources() error {
 		}
 		for _, stackSummary := range page.StackSummaries {
 			if stackSummary.StackStatus == types.StackStatusDeleteComplete {
+				g.countUnready(false, "aws_cloudformation_stack", StringValue(stackSummary.StackId), importreport.ReasonDeleted)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -61,6 +63,7 @@ func (g *CloudFormationGenerator) addStackSets(svc *cloudformationSDKReader) err
 		}
 		for _, stackSetSummary := range page.Summaries {
 			if stackSetSummary.Status == types.StackSetStatusDeleted {
+				g.countUnready(false, "aws_cloudformation_stack_set", StringValue(stackSetSummary.StackSetId), importreport.ReasonDeleted)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

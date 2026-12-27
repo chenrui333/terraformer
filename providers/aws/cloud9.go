@@ -54,9 +54,12 @@ func (g *Cloud9Generator) addEnvironment(svc *cloud9.Client, environmentID strin
 	if environmentID == "" {
 		return nil
 	}
-	if importable, err := cloud9EnvironmentImportable(svc, environmentID); err != nil {
+	status, err := cloud9EnvironmentStatus(svc, environmentID)
+	if err != nil {
 		return err
-	} else if !importable {
+	}
+	if status == types.EnvironmentStatusError || status == types.EnvironmentStatusDeleting {
+		g.countUnready(!emitEnvironment, cloud9EnvironmentEC2ResourceType, environmentID, awsStateReason(string(status)))
 		return nil
 	}
 	if emitEnvironment {
@@ -71,21 +74,18 @@ func (g *Cloud9Generator) addEnvironment(svc *cloud9.Client, environmentID strin
 	return nil
 }
 
-func cloud9EnvironmentImportable(svc *cloud9.Client, environmentID string) (bool, error) {
+// An environment that is gone by now counts as being deleted.
+func cloud9EnvironmentStatus(svc *cloud9.Client, environmentID string) (types.EnvironmentStatus, error) {
 	details, err := svc.DescribeEnvironmentStatus(context.TODO(), &cloud9.DescribeEnvironmentStatusInput{
 		EnvironmentId: &environmentID,
 	})
 	if cloud9EnvironmentNotFound(err) {
-		return false, nil
+		return types.EnvironmentStatusDeleting, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("describe Cloud9 environment status for %s: %w", environmentID, err)
+		return "", fmt.Errorf("describe Cloud9 environment status for %s: %w", environmentID, err)
 	}
-	if details.Status == types.EnvironmentStatusError ||
-		details.Status == types.EnvironmentStatusDeleting {
-		return false, nil
-	}
-	return true, nil
+	return details.Status, nil
 }
 
 func cloud9EnvironmentNotFound(err error) bool {
