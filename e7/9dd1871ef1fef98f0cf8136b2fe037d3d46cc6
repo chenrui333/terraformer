@@ -1,0 +1,14 @@
+.github/workflows/zz-probe-tgw.yml
+  h_9df9c32c3f321d 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e79dd1871ef1fef98f0cf8136b2fe037d3d46cc6",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
