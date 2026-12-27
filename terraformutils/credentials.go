@@ -79,22 +79,47 @@ func CheckCredentials(services map[string][]Resource, filters []ResourceFilter) 
 }
 
 // CheckFilters refuses a filter whose value is a credential, because plans
-// store the filters of an import. The error never has the value.
-func CheckFilters(provider string, filters []ResourceFilter) error {
-	prefix := provider + "_"
+// store the filters of an import. Types that a filter does not name count if
+// they were discovered, or if the name of the field is clear. The error never
+// has the value.
+func CheckFilters(provider string, filters []ResourceFilter, discovered map[string]bool) error {
+	prefix := strings.TrimSuffix(provider, "-beta") + "_"
 	for _, filter := range filters {
+		if slices.ContainsFunc(filter.AcceptableValues, credentials.Known) {
+			return importreport.Guidance("a filter value has a credential, and plans store filters; filter by another field")
+		}
 		if filter.FieldPath == "id" || len(filter.AcceptableValues) == 0 {
 			continue
 		}
-		for _, kind := range credentials.Kinds() {
-			name, ok := strings.CutPrefix(kind, prefix)
-			if ok && filter.IsApplicable(name) && credentials.For(kind).Credential(filter.FieldPath) {
+		kinds := []string{prefix + strings.TrimPrefix(filter.ServiceName, prefix)}
+		if filter.ServiceName == "" {
+			clearName := credentials.Named(filter.FieldPath)
+			kinds = slices.DeleteFunc(credentials.Kinds(), func(kind string) bool {
+				return !strings.HasPrefix(kind, prefix) || !clearName && !discovered[kind]
+			})
+		}
+		for _, kind := range kinds {
+			rule := credentials.For(kind)
+			if rule != nil && slices.ContainsFunc(filter.AcceptableValues, func(value string) bool { return rule.Credential(filter.FieldPath, value) }) {
 				return importreport.Guidance(fmt.Sprintf(
 					"cannot filter %s by %s: it is a credential, and plans store filters; filter by another field", kind, filter.FieldPath))
 			}
 		}
 	}
 	return nil
+}
+
+// ResourceTypes collects the types of resources for CheckFilters.
+func ResourceTypes(services ...[]Resource) map[string]bool {
+	types := make(map[string]bool)
+	for _, resources := range services {
+		for i := range resources {
+			if info := resources[i].InstanceInfo; info != nil {
+				types[info.Type] = true
+			}
+		}
+	}
+	return types
 }
 
 func (r *Resource) credentialFindings(rule *credentials.Rule) (unsafe, uncleared bool, err error) {

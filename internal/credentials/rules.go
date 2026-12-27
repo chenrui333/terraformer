@@ -36,7 +36,7 @@ type Rule struct {
 	skipped   []string
 	checked   []string
 	unmarked  []string
-	notSecret map[string]bool
+	notSecret []string
 	condition
 }
 
@@ -48,7 +48,7 @@ var rules = sync.OnceValue(func() map[string]*Rule {
 	rules := make(map[string]*Rule)
 	get := func(kind string) *Rule {
 		if rules[kind] == nil {
-			rules[kind] = &Rule{notSecret: make(map[string]bool), condition: conditions[kind]}
+			rules[kind] = &Rule{condition: conditions[kind]}
 		}
 		return rules[kind]
 	}
@@ -65,7 +65,7 @@ var rules = sync.OnceValue(func() map[string]*Rule {
 					case checked:
 						rule.checked = append(rule.checked, path)
 					case notSecret:
-						rule.notSecret[path] = true
+						rule.notSecret = append(rule.notSecret, path)
 					}
 					if group == "unmarked" {
 						rule.unmarked = append(rule.unmarked, path)
@@ -78,7 +78,7 @@ var rules = sync.OnceValue(func() map[string]*Rule {
 		get(kind)
 	}
 	for _, rule := range rules {
-		for _, paths := range [][]string{rule.cleared, rule.skipped, rule.checked, rule.unmarked} {
+		for _, paths := range [][]string{rule.cleared, rule.skipped, rule.checked, rule.unmarked, rule.notSecret} {
 			slices.Sort(paths)
 		}
 		if rule.reason == "" {
@@ -102,27 +102,62 @@ func (r *Rule) Unmarked() []string {
 	return r.unmarked
 }
 
-// Credential reports a path that always holds a credential, or a value in one.
-// The path can have any key of a map.
-func (r *Rule) Credential(path string) bool {
-	return slices.ContainsFunc(slices.Concat(r.cleared, r.skipped), func(known string) bool {
-		want := strings.Split(strings.ReplaceAll(known, ".*", ""), ".")
-		names := strings.Split(path, ".")
-		if names[0] != want[0] {
-			return false
-		}
-		for _, name := range names {
-			if len(want) != 0 && name == want[0] {
-				want = want[1:]
-			}
-		}
-		return len(want) == 0
-	})
+// Credential reports whether a value at an argument path is a credential. The
+// path can have any key of a map, but no indexes.
+func (r *Rule) Credential(path, value string) bool {
+	if slices.ContainsFunc(slices.Concat(r.cleared, r.skipped), func(known string) bool { return inside(path, known) }) {
+		return true
+	}
+	if r.unsafe.test == nil || !slices.ContainsFunc(slices.Concat(r.checked, r.unsafe.secrets), func(known string) bool { return inside(path, known) }) {
+		return false
+	}
+	var item any = value
+	steps := strings.Split(path, ".")
+	for _, step := range slices.Backward(steps[1:]) {
+		item = map[string]any{step: item}
+	}
+	values := map[string]any{steps[0]: item}
+	maps.Copy(values, r.alone)
+	return r.unsafe.test(values)
 }
 
-// NotSecret reports a value that the provider marks as sensitive, but that is
-// not a credential.
-func (r *Rule) NotSecret(path string) bool { return r != nil && r.notSecret[path] }
+// inside reports a path at or below the known one, with or without map keys.
+func inside(path, known string) bool {
+	steps := strings.Split(path, ".")
+	want := strings.Split(strings.ReplaceAll(known, ".*", ""), ".")
+	if steps[0] != want[0] {
+		return false
+	}
+	for _, step := range steps {
+		if len(want) != 0 && step == want[0] {
+			want = want[1:]
+		}
+	}
+	return len(want) == 0
+}
+
+// ConditionPaths lists the arguments that the code checks, by resource type.
+// The schema check compares them with the pinned providers.
+func ConditionPaths() map[string][]string {
+	paths := make(map[string][]string)
+	for kind, c := range conditions {
+		if all := slices.Concat(c.unsafe.secrets, c.unsafe.others); len(all) != 0 {
+			slices.Sort(all)
+			paths[kind] = slices.Compact(all)
+		}
+	}
+	return paths
+}
+
+// NotSecret lists values that the provider marks as sensitive, but that are not
+// credentials. An import does not warn about them. It still skips a resource
+// that has a private key or a URL with a password there.
+func (r *Rule) NotSecret() []string {
+	if r == nil {
+		return nil
+	}
+	return r.notSecret
+}
 
 // Cleared lists what an import removes from configuration and state.
 func (r *Rule) Cleared() []string { return r.cleared }
@@ -135,11 +170,11 @@ func (r *Rule) Skipped() []string { return r.skipped }
 func (r *Rule) Checked() (paths []string, exact bool) { return r.checked, r.exact }
 
 // Conditional reports a rule that the table alone does not describe.
-func (r *Rule) Conditional() bool { return r.unsafe != nil }
+func (r *Rule) Conditional() bool { return r.unsafe.test != nil }
 
 // Applies reports whether the rule can change or refuse a resource.
 func (r *Rule) Applies() bool {
-	return r != nil && (len(r.cleared) != 0 || len(r.skipped) != 0 || len(r.checked) != 0 || r.unsafe != nil)
+	return r != nil && (len(r.cleared) != 0 || len(r.skipped) != 0 || len(r.checked) != 0 || len(r.notSecret) != 0 || r.unsafe.test != nil)
 }
 
 // Reason explains a refusal. It never has a value from the resource.
@@ -153,12 +188,13 @@ func (r *Rule) SecretID() bool { return r.secretID }
 
 // Unsafe reports a representation of a resource that must not be written.
 func (r *Rule) Unsafe(values map[string]any) bool {
-	if holds(values, r.skipped...) || r.unsafe != nil && r.unsafe(values) {
+	if holds(values, r.skipped...) || r.unsafe.test != nil && r.unsafe.test(values) {
 		return true
 	}
-	return !r.exact && slices.ContainsFunc(r.checked, func(path string) bool {
+	known := func(path string) bool {
 		return anyText(values, path, func(_, text string) bool { return Known(text) })
-	})
+	}
+	return !r.exact && slices.ContainsFunc(r.checked, known) || slices.ContainsFunc(r.notSecret, known)
 }
 
 // Uncleared reports a value that an import would have removed.

@@ -74,14 +74,18 @@ func lists(value any, path string, attributes map[string]string) any {
 }
 
 // each calls visit for the values at an argument path until it returns true.
-// The path names nested blocks without their indexes, and "*" is any map key.
+// The path names nested blocks without their indexes. The step "*" is any map
+// key, which flat state splits at its dots, or any entry of a list that older
+// provider versions have instead of the map.
 func each(value any, path string, visit func(any) bool) bool {
 	step, rest, _ := strings.Cut(path, ".")
 	switch value := value.(type) {
 	case nil:
 		return false
 	case []any:
-		return slices.ContainsFunc(value, func(item any) bool { return each(item, path, visit) })
+		return slices.ContainsFunc(value, func(item any) bool {
+			return each(item, path, visit) || step == "*" && each(item, rest, visit)
+		})
 	case map[string]any:
 		if path == "" {
 			return visit(value)
@@ -93,11 +97,34 @@ func each(value any, path string, visit func(any) bool) bool {
 			if each(item, rest, visit) {
 				return true
 			}
+			if _, ok := item.(map[string]any); ok && each(item, path, visit) {
+				return true
+			}
 		}
 		return false
 	default:
 		return path == "" && visit(value)
 	}
+}
+
+// MatchFlat reports whether a key of flat state is at or below an argument
+// path. The path is the same as for each.
+func MatchFlat(key string, path []string) bool {
+	if len(path) == 0 {
+		return true
+	}
+	if key == "" {
+		return false
+	}
+	step, rest, _ := strings.Cut(key, ".")
+	if path[0] == "*" {
+		return MatchFlat(rest, path[1:]) || MatchFlat(rest, path)
+	}
+	if step == path[0] {
+		return MatchFlat(rest, path[1:])
+	}
+	_, err := strconv.ParseUint(step, 10, 64) // an index
+	return err == nil && MatchFlat(rest, path)
 }
 
 // filled reports a value that is not null, empty or a structure of those.
@@ -157,11 +184,11 @@ func text(values any, path string) string {
 }
 
 // plainHeaders never carry a credential. Many checks send Cache-Control.
-var plainHeaders = []string{"accept", "accept-encoding", "accept-language", "cache-control", "content-type", "pragma", "user-agent"}
+var plainHeaders = []string{"accept", "accept-encoding", "accept-language", "cache-control", "content-type", "host", "pragma", "user-agent"}
 
 // PrivateHeaders returns the values of request headers at the argument paths
 // that can carry a credential, which is any header outside a short list. The
-// argument is a map of names, a list of maps with a header and a value, or
+// argument is a map of names, a list of maps with a header or key and a value, or
 // text such as "Accept=a,Accept-Language=b".
 func PrivateHeaders(values map[string]any, paths ...string) []string {
 	var private []string
@@ -181,14 +208,19 @@ func PrivateHeaders(values map[string]any, paths ...string) []string {
 				list, _ := value.(string)
 				for header := range strings.SplitSeq(list, ",") {
 					name, value, _ := strings.Cut(header, "=")
-					add(strings.TrimSpace(name), value)
+					// "Accept=text/html,text/plain;q=0.5" is one header.
+					if name = strings.TrimSpace(name); !strings.ContainsAny(name, "/;") {
+						add(name, value)
+					}
 				}
 				return false
 			}
-			if header, ok := fields["header"]; ok && (len(fields) == 1 || len(fields) == 2 && fields["value"] != nil) {
-				name, _ := header.(string)
-				add(name, fields["value"])
-				return false
+			for _, field := range []string{"header", "key"} {
+				if header, ok := fields[field]; ok && (len(fields) == 1 || len(fields) == 2 && fields["value"] != nil) {
+					name, _ := header.(string)
+					add(name, fields["value"])
+					return false
+				}
 			}
 			for name, value := range fields {
 				add(name, value)

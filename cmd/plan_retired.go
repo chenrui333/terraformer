@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -84,7 +86,11 @@ func (plan *ImportPlan) checkCredentials() error {
 			filters = append(filters, parsed...)
 		}
 	}
-	if err := terraformutils.CheckFilters(plan.Provider, filters); err != nil {
+	types := map[string]bool(nil)
+	if len(filters) != 0 {
+		types = terraformutils.ResourceTypes(slices.Collect(maps.Values(plan.ImportedResource))...)
+	}
+	if err := terraformutils.CheckFilters(plan.Provider, filters, types); err != nil {
 		return err
 	}
 	return terraformutils.CheckCredentials(plan.ImportedResource, filters)

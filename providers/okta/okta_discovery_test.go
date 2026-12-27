@@ -5,6 +5,7 @@ package okta
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -148,10 +149,12 @@ func TestOktaEventHookRefreshBoundaries(t *testing.T) {
 				"headers": tc.headers,
 			})
 			var g EventHookGenerator
-			g.Resources = []terraformutils.Resource{{InstanceState: tfcompat.NewInstanceStateShimmedFromValue(state, state.Type(), 0)}}
-			err := g.PostConvertHook()
+			r := terraformutils.NewSimpleResource("wh-1", "wh-1", "okta_event_hook", "okta", nil)
+			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(state, state.Type(), 0)
+			g.Resources = []terraformutils.Resource{r}
+			err := errors.Join(terraformutils.CheckCredentials(map[string][]terraformutils.Resource{"hooks": g.Resources}, nil), g.PostConvertHook())
 			if (err != nil) != tc.reject || (err != nil && strings.Contains(err.Error(), "private")) {
-				t.Fatalf("PostConvertHook() = %v, want reject=%t without exposing credentials", err, tc.reject)
+				t.Fatalf("got %v, want reject=%t without exposing credentials", err, tc.reject)
 			}
 		})
 	}

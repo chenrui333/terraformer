@@ -233,7 +233,7 @@ func refreshScope(ctx context.Context, mapping *terraformutils.ProvidersMapping,
 func validateImportFilters(provider terraformutils.ProviderGenerator, filters, resources, excludes []string) error {
 	parsed, err := terraformutils.ParseFilters(filters)
 	if err == nil {
-		if err := terraformutils.CheckFilters(provider.GetName(), parsed); err != nil {
+		if err := terraformutils.CheckFilters(provider.GetName(), parsed, nil); err != nil {
 			return err
 		}
 	}
@@ -491,6 +491,9 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	if err != nil {
 		return importreport.ProviderFailure("resource discovery", err)
 	}
+	if err := checkDiscoveredFilters(provider.GetName(), options.Filter, selected.GetResources()); err != nil {
+		return err
+	}
 	if configurer, ok := selected.(importProviderConfigurer); ok {
 		if err := configurer.ConfigureImportProvider(providerWrapper); err != nil {
 			return importreport.ProviderFailure("provider configuration", err)
@@ -504,6 +507,17 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	log.Println(provider.GetName() + " done importing " + service)
 
 	return nil
+}
+
+func checkDiscoveredFilters(provider string, raw []string, resources []terraformutils.Resource) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	filters, err := terraformutils.ParseFilters(raw)
+	if err != nil {
+		return err
+	}
+	return terraformutils.CheckFilters(provider, filters, terraformutils.ResourceTypes(resources))
 }
 
 func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
@@ -624,8 +638,11 @@ func (plan *ImportPlan) validateForPublication(provider terraformutils.ProviderG
 	if err := plan.validateResources(); err != nil {
 		return err
 	}
-	if err := plan.checkCredentials(); err != nil {
-		return err
+	// A replay has already done this in checkCompatibility.
+	if !plan.isReplay() {
+		if err := plan.checkCredentials(); err != nil {
+			return err
+		}
 	}
 	// Saved selections are already expanded and exclusions applied. Check
 	// filters for both CLI and Go replay without running discovery-only auth.

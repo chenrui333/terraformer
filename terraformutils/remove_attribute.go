@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 )
 
@@ -35,7 +35,7 @@ func (r *Resource) RemoveAttribute(paths ...string) error {
 	}
 	state := r.InstanceState
 	for key := range state.Attributes {
-		if slices.ContainsFunc(steps, func(steps []string) bool { return flatAttribute(key, steps) }) {
+		if slices.ContainsFunc(steps, func(steps []string) bool { return credentials.MatchFlat(key, steps) }) {
 			delete(state.Attributes, key)
 		}
 	}
@@ -81,13 +81,17 @@ func (s *Service) OmitZero(resourceType string, paths ...string) {
 }
 
 // visitAttribute calls visit for each block that has the attribute. The step
-// "*" is any map key.
+// "*" is any map key, or any entry of a list that older providers have instead.
 func visitAttribute(value any, steps []string, visit func(block map[string]any, name string)) {
+	entry, keyed := steps, steps[0] == "*" && len(steps) > 1
+	if keyed {
+		entry = steps[1:]
+	}
 	switch value := value.(type) {
 	case map[string]any:
-		if steps[0] == "*" && len(steps) > 1 {
+		if keyed {
 			for _, item := range value {
-				visitAttribute(item, steps[1:], visit)
+				visitAttribute(item, entry, visit)
 			}
 			return
 		}
@@ -99,27 +103,11 @@ func visitAttribute(value any, steps []string, visit func(block map[string]any, 
 		}
 	case []any:
 		for _, item := range value {
-			visitAttribute(item, steps, visit)
+			visitAttribute(item, entry, visit)
 		}
 	case []map[string]any:
 		for _, item := range value {
-			visitAttribute(item, steps, visit)
+			visitAttribute(item, entry, visit)
 		}
 	}
-}
-
-// flatAttribute reports whether a flatmap key is the attribute or part of it.
-// The step "*" is any map key.
-func flatAttribute(key string, steps []string) bool {
-	for _, step := range steps {
-		name, rest, _ := strings.Cut(key, ".")
-		if _, err := strconv.ParseUint(name, 10, 64); err == nil {
-			name, rest, _ = strings.Cut(rest, ".")
-		}
-		if name != step && step != "*" {
-			return false
-		}
-		key = rest
-	}
-	return true
 }

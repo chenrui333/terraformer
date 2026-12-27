@@ -106,14 +106,40 @@ func TestFiltersCannotHoldCredentials(t *testing.T) {
 		{"aws", "Type=ssm_parameter;Name=type;Value=String", false},
 		{"aws", "Type=cognito_user_pool;Name=client_secret;Value=other", false},
 		{"aws", "cognito_user_pool_client=client", false},
+		{"aws", "Type=aws_cognito_user_pool_client;Name=client_secret;Value=" + secret, true},
+		{"google-beta", "Type=container_cluster;Name=master_auth.client_key;Value=" + secret, true},
+		{"google", "Type=container_cluster;Name=master_auth.client_key;Value=" + secret, true},
+		{"datadog", "Type=synthetics_test;Name=request_basicauth.password;Value=" + secret, true},
+		{"datadog", "Type=synthetics_test;Name=request_basicauth.password;Value='{{ PASSWORD }}'", false},
+		{"ibm", "Type=cd_toolchain_tool_gitlab;Name=parameters.api_token;Value=" + secret, true},
+		{"mackerel", "Type=monitor;Name=external.headers.Authorization;Value=" + secret, true},
+		{"mackerel", "Type=monitor;Name=external.headers.Accept;Value=text/plain", false},
+		{"aws", "Type=api_gateway_stage;Name=variables.dbPassword;Value=" + secret, true},
+		{"aws", "Type=codepipeline_webhook;Name=authentication;Value=GITHUB_HMAC", false},
+		{"aws", "Type=ssm_parameter;Name=value;Value='postgres://app:" + secret + "@db/x'", true},
+		{"aws", "Type=ssm_parameter;Name=value;Value=blue", false},
+		// These names are clear only with the type.
+		{"aws", "Name=value;Value=blue", false},
+		{"azurerm", "Name=logs;Value=blue", false},
+		{"datadog", "Name=key;Value=blue", false},
 	} {
 		filters, err := terraformutils.ParseFilter(tc.filter)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = terraformutils.CheckFilters(tc.provider, filters)
+		err = terraformutils.CheckFilters(tc.provider, filters, nil)
 		if (err != nil) != tc.refused || err != nil && strings.Contains(err.Error(), secret) {
 			t.Errorf("%s: %v", tc.filter, err)
+		}
+	}
+	filters, err := terraformutils.ParseFilter("Name=value;Value=" + secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, refused := range map[string]bool{"aws_ssm_parameter": false, "aws_api_gateway_api_key": true} {
+		types := terraformutils.ResourceTypes([]terraformutils.Resource{terraformutils.NewSimpleResource("one", "one", kind, "aws", nil)})
+		if err := terraformutils.CheckFilters("aws", filters, types); (err != nil) != refused {
+			t.Errorf("with %s discovered: %v", kind, err)
 		}
 	}
 }

@@ -31,12 +31,14 @@ func TestPrivateHeaders(t *testing.T) {
 		"sink": []any{map[string]any{"extra": []any{
 			map[string]any{"header": "User-Agent", "value": "probe"}, map[string]any{"header": "X-Token", "value": "c"},
 		}}},
-		"text": "Accept=application/json, X-Key=d", "plain": "accept=text/plain",
+		"text": "Accept=application/json, X-Key=d", "plain": "accept=text/html,application/xml;q=0.9,*/*;q=0.8",
+		"hooks": []any{map[string]any{"key": "Host", "value": "example.com"}, map[string]any{"key": "X-Hook", "value": "e"}},
+		"lists": map[string]any{"Host": []any{"example.com"}, "X-List": []any{"f"}},
 	}
-	got := PrivateHeaders(values, "headers", "step.headers", "sink.extra", "absent.headers", "text", "plain")
+	got := PrivateHeaders(values, "headers", "step.headers", "sink.extra", "absent.headers", "text", "plain", "hooks", "lists")
 	slices.Sort(got)
 	// A map that has a key named "header" is still read by name.
-	if !slices.Equal(got, []string{"Accept", "a", "b", "c", "d"}) {
+	if !slices.Equal(got, []string{"?", "Accept", "a", "b", "c", "d", "e"}) {
 		t.Errorf("values = %q, want those of the private headers", got)
 	}
 }

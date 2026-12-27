@@ -68,6 +68,30 @@ var conditional = map[string]struct{ unsafe, safe []object }{
 		unsafe: []object{{"provider_type": "Google"}},
 		safe:   []object{{"provider_type": "SAML", "provider_details": object{"MetadataURL": "https://idp.example.com/metadata"}}},
 	},
+	"azurerm_data_factory_linked_service_azure_blob_storage": {
+		unsafe: []object{{"service_endpoint": "https://a.blob.core.windows.net/?sig=" + Canary}},
+		safe:   []object{{"service_endpoint": "https://a.blob.core.windows.net/", "use_managed_identity": true}},
+	},
+	"cloudflare_healthcheck": {
+		unsafe: []object{{"http_config": object{"header": object{"X-Key": blocks{Canary}}}}},
+		safe:   []object{{"http_config": object{"header": object{"Host": blocks{"example.com"}}}}},
+	},
+	"cloudflare_load_balancer_monitor": {
+		unsafe: []object{{"header": object{"X-Key": blocks{Canary}}}},
+		safe:   []object{{"header": object{"Host": blocks{"example.com"}}}},
+	},
+	"google_cloud_scheduler_job": {
+		unsafe: []object{{"http_target": blocks{object{"headers": object{"Authorization": Canary}}}}},
+		safe:   []object{{"http_target": blocks{object{"headers": object{"Content-Type": "application/json"}}}}},
+	},
+	"google_monitoring_uptime_check_config": {
+		unsafe: []object{{"http_check": blocks{object{"headers": object{"Authorization": Canary}}}}},
+		safe:   []object{{"http_check": blocks{object{"headers": object{"Authorization": "******"}, "mask_headers": true}}}, {"http_check": blocks{object{"headers": object{"Host": "example.com"}}}}},
+	},
+	"okta_event_hook": {
+		unsafe: []object{{"headers": blocks{object{"key": "X-Key", "value": Canary}}}, {"auth": object{"type": "HEADER", "key": "Authorization"}}},
+		safe:   []object{{"channel": object{"uri": "https://example.com/events"}, "auth": object{}, "headers": blocks{}}, {"headers": blocks{object{"key": "Accept", "value": "text/plain"}}}},
+	},
 	"aws_glue_connection": {
 		unsafe: []object{
 			{"connection_properties": object{"PASSWORD": Canary}},
@@ -80,6 +104,7 @@ var conditional = map[string]struct{ unsafe, safe []object }{
 		},
 		safe: []object{
 			{"connection_properties": object{"JDBC_CONNECTION_URL": "jdbc:postgresql://db.example.com:5432/orders?user=app&sslmode=require", "JDBC_ENFORCE_SSL": "true"}},
+			{"connection_properties": object{"SECRET_ID": "prod/orders"}},
 			{"connection_properties": object{"KAFKA_BOOTSTRAP_SERVERS": "b1.example.com:9094", "KAFKA_SSL_ENABLED": "true"}},
 			{"connection_properties": object{"JDBC_CONNECTION_URL": "jdbc:oracle:thin://@db.example.com:1521/orders"}},
 		},
@@ -89,8 +114,8 @@ var conditional = map[string]struct{ unsafe, safe []object }{
 		safe:   []object{{"action": blocks{object{"type": "forward", "target_group_arn": "arn"}}}},
 	},
 	"aws_mwaa_environment": {
-		unsafe: []object{{"airflow_configuration_options": object{"smtp.smtp_password": Canary}}, {"airflow_configuration_options": object{"core.home": databaseURL}}},
-		safe:   []object{{"airflow_configuration_options": object{"core.parallelism": "8", "secrets.backend_kwargs": `{"connections_prefix":"airflow"}`}}},
+		unsafe: []object{{"airflow_configuration_options": object{"smtp.smtp_password": Canary}}, {"airflow_configuration_options": object{"core.home": databaseURL}}, {"airflow_configuration_options": object{"secrets.backend_kwargs": `{"token":"` + Canary + `"}`}}},
+		safe:   []object{{"airflow_configuration_options": object{"core.parallelism": "8", "smtp.smtp_password_secret": "smtp", "secrets.backend_kwargs": `{"connections_prefix":"airflow"}`}}},
 	},
 	"aws_pipes_pipe": {
 		unsafe: []object{{"target_parameters": blocks{object{"http_parameters": blocks{object{"query_string_parameters": object{"apiKey": Canary}}}}}}},
@@ -231,6 +256,17 @@ func RuleCases(t testing.TB) []RuleCase {
 		}
 		for _, path := range rule.Cleared() {
 			add(path, at(path, Canary), false, true)
+			if parent, attribute, ok := strings.Cut(path, ".*."); ok {
+				entry := at(attribute, Canary)
+				for _, key := range []string{"eu.prod", "2024", "1.2"} {
+					add(path+" with key "+key, at(parent, object{key: entry}), false, true)
+				}
+				add(path+" in an older list", at(parent, blocks{entry}), false, true)
+			}
+		}
+		for _, path := range rule.NotSecret() {
+			add(path+" ordinary", at(path, "ordinary"), false, false)
+			add(path+" with a key", at(path, "-----BEGIN PRIVATE KEY-----"+Canary), true, false)
 		}
 		tools := strings.HasPrefix(kind, "ibm_cd_toolchain_tool_")
 		own := conditional[kind]
@@ -264,8 +300,8 @@ func RuleCases(t testing.TB) []RuleCase {
 	return cases
 }
 
-func at(path, value string) object {
-	var item any = value
+func at(path string, value any) object {
+	item := value
 	steps := strings.Split(path, ".")
 	for i := len(steps) - 1; i >= 0; i-- {
 		item = object{strings.Replace(steps[i], "*", "KEY", 1): item}
