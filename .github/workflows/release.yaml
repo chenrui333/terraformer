@@ -241,15 +241,8 @@ jobs:
         key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
     - name: Verify restored module contents
       run: go mod verify
-    # Only the non-publishing snapshot can consume a previous compilation.
-    # Build tag assets with fresh, runner-local objects shared within a target.
-    - name: Reuse the Linux full-suite cache for a snapshot
-      if: github.event_name == 'workflow_dispatch' && inputs.release_tag == '' && matrix.goos == 'linux' && matrix.goarch == 'amd64'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.go.outputs.GOCACHE }}
-        key: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
-        restore-keys: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+    # No validation job compiles with the release flags, so no cache of theirs
+    # fits. Each target builds fresh objects and shares them between binaries.
     - name: Build target binaries
       env:
         RELEASE_REF: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_name) || 'snapshot' }}
@@ -271,7 +264,7 @@ jobs:
         if [[ "$TERRAFORMER_BUILD_GOOS" != windows ]]; then
           mkdir -p .goreleaser-extra/all-binaries
           GOOS="$TERRAFORMER_BUILD_GOOS" GOARCH="$TERRAFORMER_BUILD_GOARCH" \
-            go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn -ldflags "$TERRAFORMER_LDFLAGS" \
+            go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn -trimpath -gcflags=all=-l -gcflags=std= -gcflags=github.com/aws/...= -gcflags=github.com/aws/aws-sdk-go-v2/service/.../types=-l -gcflags=github.com/chenrui333/terraformer/cmd/...= -gcflags=github.com/chenrui333/terraformer/internal/...= -gcflags=github.com/chenrui333/terraformer/terraformutils/...= -ldflags "$TERRAFORMER_LDFLAGS" \
             -o ".goreleaser-extra/all-binaries/terraformer-all-${TERRAFORMER_BUILD_GOOS}-${TERRAFORMER_BUILD_GOARCH}" .
           (cd .goreleaser-extra/all-binaries && sha256sum terraformer-* > SHA256SUMS)
         fi

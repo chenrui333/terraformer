@@ -64,3 +64,17 @@ func TestReleaseTagsAgree(t *testing.T) {
 		}
 	}
 }
+
+// The workflow that compares two revisions reads its flags from release.yaml.
+func TestReleaseFlagsAgree(t *testing.T) {
+	for _, path := range []string{".goreleaser.yaml", ".github/workflows/release.yaml", "snap/snapcraft.yaml"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.Join(strings.Fields(strings.ReplaceAll(string(data), "\n      - ", " ")), " ")
+		if !strings.Contains(text, " "+ReleaseFlags+" ") {
+			t.Errorf("%s does not compile with %q", path, ReleaseFlags)
+		}
+	}
+}
