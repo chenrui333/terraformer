@@ -228,6 +228,8 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 	if err != nil {
 		return nil, s.crash("validate", err)
 	}
+	// The old plugin SDK validates arguments in random order.
+	slices.SortStableFunc(found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return found, nil
 }
 
