@@ -84,7 +84,7 @@ func (q Query) filter(nodes []node, back incoming, scope []bool) []bool {
 			continue
 		}
 		keep[i] = true
-		for _, consumer := range back.at(index32(i)) {
+		for consumer := range back.all(index32(i)) {
 			if scope == nil || scope[consumer] {
 				keep[consumer] = true
 			}

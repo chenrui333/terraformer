@@ -408,6 +408,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 		selected = q.filter(nodes.rows, back, selected)
 	}
 	members := order(nodes.rows, forward, back, selected)
+	forward.restore()
 	if selected != nil {
 		visible := 0
 		for i, n := range nodes.rows {
@@ -502,48 +503,70 @@ func (o outgoing) all(v uint32) iter.Seq[uint32] {
 	}
 }
 
-// incoming lists each distinct source once.
+// restore undoes the reuse of the sources by incoming.
+func (o outgoing) restore() {
+	for v := range len(o.offsets) - 1 {
+		from := index32(v)
+		for i := range o.at(from) {
+			o.at(from)[i].from = from
+		}
+	}
+}
+
+// incoming lists each distinct source once. A dense graph has several edges for
+// each node, so the lists take no memory of their own: outgoing's offsets
+// already tell the source of each reference, and refs[i].from is entry i here.
 type incoming struct {
 	offsets []uint32
-	ids     []uint32
+	refs    []reference
 }
 
-func (a incoming) at(v uint32) []uint32 {
-	return a.ids[a.offsets[v]:a.offsets[v+1]]
+func (a incoming) at(v uint32) []reference {
+	return a.refs[a.offsets[v]:a.offsets[v+1]]
 }
 
-func (a incoming) all(v uint32) iter.Seq[uint32] { return slices.Values(a.at(v)) }
+func (a incoming) all(v uint32) iter.Seq[uint32] {
+	return func(yield func(uint32) bool) {
+		for _, ref := range a.at(v) {
+			if !yield(ref.from) {
+				return
+			}
+		}
+	}
+}
 
+// adjacency overwrites the source of each reference until restore.
 func adjacency(nodes []node, refs []reference) (outgoing, incoming) {
 	forward := outgoing{make([]uint32, len(nodes)+1), refs}
-	back := incoming{offsets: make([]uint32, len(nodes)+1)}
-	repeated := func(i int) bool {
-		return i > 0 && refs[i-1].from == refs[i].from && refs[i-1].to == refs[i].to
-	}
-	distinct := 0
+	back := incoming{make([]uint32, len(nodes)+1), refs}
 	for i, e := range refs {
 		// References already sort by source, then target.
 		forward.offsets[e.from+1]++
-		if repeated(i) {
+		if i > 0 && refs[i-1].from == e.from && refs[i-1].to == e.to {
 			continue
 		}
-		distinct++
 		back.offsets[e.to]++
 		if e.from != e.to {
 			nodes[e.to].dependents++
 		}
 	}
+	total := uint32(0)
 	for i := range nodes {
 		forward.offsets[i+1] += forward.offsets[i]
-		back.offsets[i+1] += back.offsets[i]
+		total += back.offsets[i]
+		back.offsets[i] = total
 	}
+	back.offsets[len(nodes)] = total
 	// Reverse offsets currently hold exclusive ends. Fill backwards to
 	// leave start offsets and preserve ascending source order.
-	back.ids = make([]uint32, distinct)
-	for i, e := range slices.Backward(refs) {
-		if !repeated(i) {
-			back.offsets[e.to]--
-			back.ids[back.offsets[e.to]] = e.from
+	for v := range slices.Backward(nodes) {
+		from := index32(v)
+		edges := forward.at(from)
+		for i, e := range slices.Backward(edges) {
+			if i == 0 || edges[i-1].to != e.to {
+				back.offsets[e.to]--
+				refs[back.offsets[e.to]].from = from
+			}
 		}
 	}
 	return forward, back
@@ -600,7 +623,7 @@ func order(nodes []node, forward outgoing, back incoming, selected []bool) []uin
 				stack = stack[:len(stack)-1]
 				continue
 			}
-			w := adj[top.next]
+			w := adj[top.next].from
 			top.next++
 			if !visited[w] {
 				visited[w] = true

@@ -35,7 +35,7 @@ func TestGraphMemory(t *testing.T) {
 	}
 	runtime.ReadMemStats(&after)
 	// 32 for a node, 12 for each edge and the rest for indexes.
-	if used := (after.TotalAlloc - before.TotalAlloc) / count; used > 145 {
+	if used := (after.TotalAlloc - before.TotalAlloc) / count; used > 125 {
 		t.Errorf("a node with %d edges takes %d bytes", degree, used)
 	} else {
 		t.Logf("%d bytes for each node", used)
