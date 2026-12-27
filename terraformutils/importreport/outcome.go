@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/chenrui333/terraformer/internal/sorting"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
 )
 
@@ -465,7 +466,7 @@ func addReason(rows []ReasonCount, row ReasonCount) []ReasonCount {
 }
 
 func sortReasons(rows []ReasonCount) []ReasonCount {
-	slices.SortFunc(rows, func(a, b ReasonCount) int {
+	sorting.Func(rows, func(a, b ReasonCount) int {
 		return cmp.Or(cmp.Compare(a.Code, b.Code), cmp.Compare(a.Effect, b.Effect), cmp.Compare(a.Type, b.Type), compareBool(a.Requested, b.Requested))
 	})
 	return rows
@@ -552,7 +553,7 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 	out.Counts.Requested = in.requested
 
 	services := slices.Clone(in.services)
-	slices.SortStableFunc(services, func(a, b *service) int { return cmp.Compare(a.name, b.name) })
+	sorting.StableFunc(services, func(a, b *service) int { return cmp.Compare(a.name, b.name) })
 	for _, s := range services {
 		row := ServiceOutcome{Service: unrecognized, Status: ServiceWithheld, Reasons: append([]ReasonCount{}, failed[s.name]...),
 			Counts: Counts{Requested: s.requested, Observed: s.observed, Imported: s.imported}}

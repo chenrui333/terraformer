@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chenrui333/terraformer/internal/sorting"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -269,7 +270,8 @@ func (s *Skips) All() []Skip {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.SortedFunc(slices.Values(s.rows), func(a, b Skip) int {
+	rows := slices.Clone(s.rows)
+	sorting.Func(rows, func(a, b Skip) int {
 		if n := strings.Compare(string(a.Reason), string(b.Reason)); n != 0 {
 			return n
 		}
@@ -278,4 +280,5 @@ func (s *Skips) All() []Skip {
 		}
 		return compareBool(a.Requested, b.Requested)
 	})
+	return rows
 }
