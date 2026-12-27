@@ -184,6 +184,28 @@ func TestRetirementBlockers(t *testing.T) {
 	check("replaced consumers", r, 0)
 }
 
+// Within one account both scans show the old resources. Only a consumer that
+// the source scan does not show belongs to the destination.
+func TestSequenceWithinOneAccount(t *testing.T) {
+	r := sketch(2, [2]int{2, 1})
+	d := r.Destination
+	d.Observation = r.Observation
+	d.Nodes = slices.Clone(r.Nodes)
+	d.Nodes = append(d.Nodes, Node{Number: 3, Item: 3, Type: "aws_vpc", Key: sourceScope + "aws_vpc/s3", Ownership: "account", Stage: 1, States: []int{1}, Reasons: []string{"managed"}})
+	d.Edges = []Edge{{From: 2, To: 1}}
+	if s := sequence(t, r); s.Steps[0].Retirement&NeededByDestination != 0 || len(s.Crossings) != 0 {
+		t.Errorf("an old consumer counts as a new one: %+v", s)
+	}
+	d.Edges = append(d.Edges, Edge{From: 3, To: 1})
+	s := sequence(t, r)
+	if s.Steps[0].Retirement&NeededByDestination == 0 || s.Steps[1].Retirement&NeededByDestination != 0 {
+		t.Errorf("%+v", s.Steps)
+	}
+	if want := (Crossing{Destination: true, Kind: CrossOtherSide, From: "aws_vpc", To: "aws_vpc"}); len(s.Crossings) != 1 || s.Crossings[want] != 1 {
+		t.Errorf("%+v", s.Crossings)
+	}
+}
+
 // Compare random graphs with definitions that ignore cost.
 func TestSequenceMatchesItsDefinition(t *testing.T) {
 	random := rand.New(rand.NewPCG(7, 22)) //nolint:gosec // Reproducible input.

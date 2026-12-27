@@ -320,11 +320,15 @@ func (r *Report) Sequence() (Sequence, error) {
 	if err != nil {
 		return Sequence{}, err
 	}
+	opposite, err := numbers(r.Destination.Nodes)
+	if err != nil {
+		return Sequence{}, err
+	}
 	s := Sequence{Steps: make([]Step, len(r.Nodes)), Crossings: map[Crossing]int{}}
 	verified := link(len(r.Nodes), r.Edges, at, func(e Edge) bool { return !e.Inferred })
 	inferred := link(len(r.Nodes), r.Edges, at, func(e Edge) bool { return e.Inferred })
 	s.classify(r, at)
-	s.cross(r, verified, inferred)
+	s.cross(r, verified, inferred, opposite)
 	c := verified.group()
 	moves := func(v int32) bool { return s.Steps[v].Status == Remaining }
 	depth, after := verified.layers(c, moves)
@@ -444,7 +448,7 @@ func (s *Sequence) classify(r *Report, at func(int) (int32, bool)) {
 }
 
 // cross records dependencies on anything that does not move along.
-func (s *Sequence) cross(r *Report, verified, inferred digraph) {
+func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(int) (int32, bool)) {
 	count := func(destination, guess bool, kind string, from, to *Node) {
 		s.Crossings[Crossing{Destination: destination, Kind: kind, CrossAccount: accountOf(from) != accountOf(to),
 			From: typeOf(from), To: typeOf(to), Inferred: guess}]++
@@ -503,16 +507,12 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph) {
 	if len(back) == 0 {
 		return
 	}
-	number, err := numbers(r.Destination.Nodes)
-	if err != nil {
-		return
-	}
 	seen := make(map[[2]int32]bool)
 	// A verified reference is stronger than an inferred one for the same pair.
 	for _, guess := range []bool{false, true} {
 		for _, e := range r.Destination.Edges {
-			from, ok := number(e.From)
-			to, found := number(e.To)
+			from, ok := opposite(e.From)
+			to, found := opposite(e.To)
 			if e.Inferred != guess || !ok || !found || seen[[2]int32{from, to}] {
 				continue
 			}
