@@ -1,0 +1,18 @@
+providers/ibm/ibm_provider.go
+  h_9df9c32c3f321d 11,28-29
+providers/ibm/inventory.go
+  h_9df9c32c3f321d 11,65-67,70,92,95-96,98,105-108,113-119
+providers/ibm/ownership_test.go
+  h_9df9c32c3f321d 8,12,32-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d4e605ad34fb2ea362177b5a6abaa7ae4742c96e",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
