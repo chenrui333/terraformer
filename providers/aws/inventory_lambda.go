@@ -264,6 +264,7 @@ func lambdaFunctionNames(ctx context.Context, cfg aws.Config, account string, c 
 func lambdaFunctionCount(ctx context.Context, cfg aws.Config) int64 {
 	var flags sdkFlags
 	client := (*lambdaSDKReader)(lambda.NewFromConfig(cfg, func(o *lambda.Options) { o.Protocol = flags.wrap(o.Protocol) }))
+	//listcheck:allow error -1 never equals a count, so the collection stays incomplete
 	out, err := client.GetAccountSettings(ctx, &lambda.GetAccountSettingsInput{})
 	if err != nil || out.AccountUsage == nil || flags.seen[lambdaschemas.AccountUsage_FunctionCount] != 1 {
 		return -1
