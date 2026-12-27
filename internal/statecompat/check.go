@@ -21,9 +21,11 @@ import (
 type Checker struct {
 	Plugin   *Plugin
 	Provider string
-	// Services returns new generators, whose changes after a refresh can
-	// correct what the shared code writes.
+	// Services returns new generators. Their hooks change what the shared code
+	// writes after a refresh.
 	Services func() map[string]terraformutils.ServiceGenerator
+	// Owners names the services that import a type.
+	Owners map[string][]string
 }
 
 // Finding is a difference between Terraformer and a provider. Its path has no
@@ -40,8 +42,10 @@ func (f Finding) key() string { return f.Check + " " + f.Path }
 type Result struct {
 	Type     string    `json:"type"`
 	Findings []Finding `json:"findings,omitempty"`
-	// Untested explains which part could not run.
-	Untested []string `json:"untested,omitempty"`
+	// Untested explains which parts could not run. Each one needs a decision.
+	Untested []Finding `json:"untested,omitempty"`
+	// NotPlanned explains why no plan was compared with the state.
+	NotPlanned string `json:"not_planned,omitempty"`
 	// Exclusive lists arguments that the provider does not accept together.
 	// Only its source tells if a read returns more than one of them.
 	Exclusive []string `json:"exclusive,omitempty"`
@@ -62,6 +66,8 @@ type subject struct {
 	scale  int
 	calls  int // left for this type
 	blocks int // left for this type
+	// crashed has an error for each method that stopped the plugin.
+	crashed map[string]string
 }
 
 // A type can have thousands of combinations. Count calls instead of time, so
@@ -102,27 +108,100 @@ func (c *Checker) Check(kind string) Result {
 	s.scale = 1 + s.shape.size()/largeType
 	base, reason := s.base()
 	if reason != "" {
-		result.Untested = append(result.Untested, "no valid configuration: "+reason)
+		result.untested("configuration", "no valid configuration: "+reason)
 	}
 	result.Findings = s.compare(plain, base, &result)
 	s.calls = 1
 	result.Exclusive = s.exclusive()
-	if len(result.Findings) == 0 || c.Services == nil {
-		return result
+	if c.Services != nil {
+		s.runServices(base, &result)
 	}
-	// The import succeeds if the service that lists the type corrects it.
-	services := c.Services()
-	for _, name := range s.correctingServices(plain, services) {
-		corrected := func(state cty.Value) (output, error) {
-			return generate(c.Plugin.Wrapper(), c.Provider, kind, state, services[name])
-		}
-		left := make(map[string]bool)
-		for _, f := range s.compare(corrected, base, nil) {
-			left[f.key()] = true
-		}
-		result.Findings = slices.DeleteFunc(result.Findings, func(f Finding) bool { return !left[f.key()] })
+	for _, method := range slices.Sorted(maps.Keys(s.crashed)) {
+		result.Findings = append(result.Findings, Finding{"crash", method, shorten(s.crashed[method])})
 	}
 	return result
+}
+
+func (r *Result) untested(part, detail string) {
+	r.Untested = append(r.Untested, Finding{"untested", part, shorten(detail)})
+}
+
+// runServices repeats the comparison with the hooks of each service that owns
+// the type, because this is what an import writes. A hook can correct a finding
+// of the shared code. It can also leave out values on purpose, so a missing
+// value counts only if the shared code loses it, too.
+func (s *subject) runServices(base tree, result *Result) {
+	services := s.Services()
+	owners := slices.DeleteFunc(slices.Clone(s.Owners[s.kind]), func(name string) bool { return services[name] == nil })
+	if len(owners) == 0 {
+		result.untested("service", "the guide does not name a service that imports this type")
+		return
+	}
+	plain := make(map[string]bool)
+	for _, f := range result.Findings {
+		plain[f.key()] = true
+	}
+	var found []Finding
+	for _, name := range owners {
+		terraformutils.ConfigureService(services[name], name, false, s.Provider)
+		run := &serviceRun{subject: s, service: services[name]}
+		after := s.compare(run.generate, base, nil)
+		if run.imported == 0 {
+			result.untested("service", name+" imports none of the synthetic objects: "+run.refusal)
+			after = result.Findings
+		}
+		for _, f := range after {
+			if plain[f.key()] || f.Check != "value" && f.Check != "plan" {
+				found = append(found, f)
+			}
+		}
+		if run.crash != "" {
+			found = append(found, Finding{"hook", name, shorten(run.crash)})
+		}
+	}
+	slices.SortStableFunc(found, func(a, b Finding) int { return strings.Compare(a.key(), b.key()) })
+	result.Findings = slices.CompactFunc(found, func(a, b Finding) bool { return a.key() == b.key() })
+}
+
+// A serviceRun passes states through the hooks of one service.
+type serviceRun struct {
+	*subject
+	service  terraformutils.ServiceGenerator
+	imported int
+	refusal  string // the last reason not to import an object
+	crash    string
+	waiting  bool
+}
+
+func (r *serviceRun) generate(state cty.Value) (output, error) {
+	if r.waiting {
+		return output{}, errSkipped
+	}
+	type answer struct {
+		output
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		out, err := generate(r.Plugin.Wrapper(), r.Provider, r.kind, state, r.service)
+		done <- answer{out, err}
+	}()
+	select {
+	case got := <-done:
+		switch {
+		case got.err == nil:
+			r.imported++
+		case errors.Is(got.err, errHookCrashed):
+			r.crash = got.err.Error()
+			return output{}, errSkipped // Reported once.
+		case errors.Is(got.err, errSkipped):
+			r.refusal = got.err.Error()
+		}
+		return got.output, got.err
+	case <-time.After(5 * time.Second):
+		r.waiting, r.refusal = true, "its hook waits for an API"
+		return output{}, errSkipped
+	}
 }
 
 // legacySDK tells the old plugin SDK, which adds an ID that a configuration
@@ -130,49 +209,6 @@ func (c *Checker) Check(kind string) Result {
 func legacySDK(block *configschema.Block) bool {
 	id := block.Attributes["id"]
 	return id != nil && id.Optional && id.Computed
-}
-
-// correctingServices returns the services that change the type at all.
-func (s *subject) correctingServices(plain generator, services map[string]terraformutils.ServiceGenerator) []string {
-	s.Plugin.lenient.Store(true)
-	defer s.Plugin.lenient.Store(false)
-	var names []string
-	full, empty := &filler{budget: 400}, &filler{budget: 400, empty: true}
-	states := []cty.Value{s.state(full.fill(s.shape, 0)), s.state(empty.fill(s.shape, 0))}
-	plainConfig := make([]string, len(states))
-	for i, state := range states {
-		if out, err := plain(state); err == nil {
-			plainConfig[i] = string(out.config)
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(services)) {
-		terraformutils.ConfigureService(services[name], name, false, s.Provider)
-		for i, state := range states {
-			if plainConfig[i] == "" {
-				continue
-			}
-			type answer struct {
-				output
-				err error
-			}
-			done := make(chan answer, 1)
-			go func() {
-				after, err := generate(s.Plugin.Wrapper(), s.Provider, s.kind, state, services[name])
-				done <- answer{after, err}
-			}()
-			select {
-			case after := <-done:
-				if after.err == nil && string(after.config) != plainConfig[i] || errors.Is(after.err, errSkipped) {
-					names = append(names, name)
-				}
-			case <-time.After(5 * time.Second): // Waits for an API.
-			}
-			if slices.Contains(names, name) {
-				break
-			}
-		}
-	}
-	return names
 }
 
 func (s *subject) state(t tree) cty.Value {
@@ -189,9 +225,20 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 	}
 	found, err := s.Plugin.Validate(s.kind, config, s.typ)
 	if err != nil {
-		return nil, errors.Join(err, s.Plugin.restart())
+		return nil, s.crash("validate", err)
 	}
 	return found, nil
+}
+
+// crash starts the plugin again if it stopped. A later part must not hide it.
+func (s *subject) crash(method string, err error) error {
+	if errors.Is(err, errCrashed) {
+		if s.crashed == nil {
+			s.crashed = make(map[string]string)
+		}
+		s.crashed[method] = err.Error()
+	}
+	return errors.Join(err, s.Plugin.restart())
 }
 
 // base finds a configuration that the provider accepts.
@@ -226,7 +273,7 @@ func (s *subject) compare(gen generator, base tree, result *Result) []Finding {
 		}
 	}
 	if (s.calls < 0 || s.blocks < 0) && result != nil {
-		result.Untested = append(result.Untested, "some nested blocks: "+errTooMany.Error())
+		result.untested("combinations", "some nested blocks: "+errTooMany.Error())
 	}
 	return slices.SortedFunc(maps.Values(found), func(a, b Finding) int { return strings.Compare(a.key(), b.key()) })
 }
@@ -280,7 +327,7 @@ func (s *subject) readState(out output, state cty.Value, add adder) {
 	value, found, err := s.Plugin.Upgrade(s.kind, out.instance.SchemaVersion, out.instance.Attributes, s.typ)
 	switch {
 	case errors.Is(err, errCrashed):
-		add("state", "", errors.Join(err, s.Plugin.restart()).Error())
+		_ = s.crash("upgrade", err)
 	case err != nil:
 		add("state", "", err.Error())
 	case len(found) != 0:
@@ -317,14 +364,18 @@ func (s *subject) verdict(gen generator, state cty.Value) ([]Problem, cty.Value)
 // provider accepts, and to leave out the others.
 func (s *subject) emptyValues(gen generator, base tree, add adder, result *Result) {
 	planned := false
-	if !s.legacy {
+	if s.legacy {
+		if result != nil {
+			result.NotPlanned = "types of the old plugin SDK are not planned"
+		}
+	} else {
 		state := s.state(base)
 		unchanged, err := s.unchanged(state, s.shape.desired(state, false))
 		if err == nil && !unchanged {
 			err = errors.New("the provider changes its own state")
 		}
 		if err != nil && result != nil {
-			result.Untested = append(result.Untested, "no plan: "+shorten(err.Error()))
+			result.NotPlanned = shorten(err.Error())
 		}
 		planned = err == nil
 	}
@@ -396,7 +447,7 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 func (s *subject) unchanged(state, config cty.Value) (bool, error) {
 	planned, err := s.Plugin.Plan(s.kind, state, s.shape.proposed(state, config), config, s.typ)
 	if err != nil {
-		return false, errors.Join(err, s.Plugin.restart())
+		return false, s.crash("plan", err)
 	}
 	if len(planned.Problems) != 0 {
 		return false, errors.New(planned.Problems[0].String())

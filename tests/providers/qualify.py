@@ -61,6 +61,7 @@ def check_state(binary, name, types, report, collected, package):
             '-v', f'{root}:/work', '-v', f'{plugin.resolve()}:/plugin/{plugin.name}:ro', '-v', f'{binary.resolve()}:/state.test:ro',
             '-e', 'HOME=/tmp', '-e', 'AWS_EC2_METADATA_DISABLED=true', '-e', 'CHECKPOINT_DISABLE=1',
             '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}',
+            '-v', f"{PINS.parents[2] / 'docs'}:/docs:ro", '-e', 'TERRAFORMER_STATE_DOCS=/docs',
             '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
             IMAGE, '/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'], check=False)
         results = json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists() else []
@@ -70,16 +71,24 @@ def check_state(binary, name, types, report, collected, package):
 
 
 def state_errors(table, types, results):
-    """Fail for a finding without a decision, and for a decision without a finding."""
-    found = {(result['type'], f"{finding['check']} {finding.get('path', '')}".strip()): finding['detail']
-             for result in results for finding in result.get('findings') or ()}
+    """Fail for a finding or an untested part without a decision, and for a stale decision."""
+    found = {}
+    for result in results:
+        for part in (result.get('findings') or []) + (result.get('untested') or []):
+            found[result['type'], f"{part['check']} {part.get('path', '')}".strip()] = part['detail']
+    table = {kind: dict(keys) for kind, keys in table.items()}
+    # A decision for "*" covers one limit that many types of a provider share.
+    shared = table.pop('*', {})
     decided = {(kind, key) for kind, keys in table.items() for key in keys}
     for kind in sorted(set(types) - {result['type'] for result in results}):
         yield f'{kind}: the state check did not finish'
     for kind, key in sorted(found.keys() - decided):
-        yield f'{kind}: {key}: {found[kind, key]}'
+        if key not in shared:
+            yield f'{kind}: {key}: {found[kind, key]}'
     for kind, key in sorted(decided - found.keys()):
         yield f'{kind}: {key}: decision in state.json without a finding'
+    for key in sorted(shared.keys() - {key for _, key in found}):
+        yield f'*: {key}: decision in state.json without a finding'
 
 
 def changes(before, after, path):

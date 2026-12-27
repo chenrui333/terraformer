@@ -11,6 +11,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -52,6 +54,11 @@ func TestStateCompatibility(t *testing.T) {
 		defer func() { _ = recover() }() // Some list their services from an API.
 		return newProvider().GetSupportedService()
 	}
+	guide, err := os.ReadFile(filepath.Join(os.Getenv("TERRAFORMER_STATE_DOCS"), providerGuide(name)+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := documentedServices(name, string(guide), slices.Collect(maps.Keys(services())))
 	results := make([]statecompat.Result, len(kinds))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -61,7 +68,7 @@ func TestStateCompatibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer plugin.Close()
-		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services}
+		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners}
 		wg.Go(func() {
 			for i := range jobs {
 				start := time.Now()
@@ -79,15 +86,17 @@ func TestStateCompatibility(t *testing.T) {
 	wg.Wait()
 	counts := map[string]int{}
 	for _, result := range results {
-		switch {
-		case len(result.Findings) != 0:
-			counts["invalid"]++
-		case len(result.Untested) != 0:
+		if len(result.Findings) != 0 {
+			counts["with findings"]++
+		}
+		if len(result.Untested) != 0 {
 			counts["partly tested"]++
-		default:
-			counts["valid"]++
+		}
+		if result.NotPlanned != "" {
+			counts["not planned: "+result.NotPlanned]++
 		}
 	}
+	t.Logf("%s: %d types", name, len(results))
 	for _, status := range slices.Sorted(maps.Keys(counts)) {
 		t.Logf("%s: %d %s", name, counts[status], status)
 	}
@@ -97,5 +106,40 @@ func TestStateCompatibility(t *testing.T) {
 	}
 	if err := os.WriteFile(os.Getenv("TERRAFORMER_STATE_REPORT"), report, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+var guideEntry = regexp.MustCompile("^(?:[*-] +|\\| *)\\[?`([^`]+)`")
+
+// documentedServices finds the services that import each type. Guides list the
+// types below or next to their service, or name the service after its only type.
+func documentedServices(provider, guide string, services []string) map[string][]string {
+	owners := make(map[string][]string)
+	var service string
+	for line := range strings.Lines(guide) {
+		if match := guideEntry.FindStringSubmatch(line); match != nil {
+			service = match[1]
+		} else if strings.HasPrefix(line, "#") {
+			service = ""
+		}
+		for _, kind := range documentedProviderResources(provider, line) {
+			short := strings.TrimPrefix(kind, strings.TrimSuffix(provider, "-beta")+"_")
+			for _, name := range []string{service, kind, short} {
+				if slices.Contains(services, name) && !slices.Contains(owners[kind], name) {
+					owners[kind] = append(owners[kind], name)
+					break
+				}
+			}
+		}
+	}
+	return owners
+}
+
+func TestDocumentedServices(t *testing.T) {
+	guide := "*   `network`\n    * `test_vpc`\n    * `test_subnet`\n\n| Service | Types |\n| `disks` | `test_disk`, `test_snapshot` |\n\n## Names\n* `test_role`\n* `test_other`\n"
+	got := documentedServices("test", guide, []string{"network", "disks", "test_role"})
+	want := map[string][]string{"test_vpc": {"network"}, "test_subnet": {"network"}, "test_disk": {"disks"}, "test_snapshot": {"disks"}, "test_role": {"test_role"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

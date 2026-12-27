@@ -52,13 +52,18 @@ class DriftTest(unittest.TestCase):
 
 class StateDecisionTest(unittest.TestCase):
     def test_new_stale_and_missing_results(self):
-        table = {'test_a': {'config wait': 'no import sets it', 'zero size': 'fixed since'}}
+        table = {'test_a': {'config wait': 'no import sets it', 'zero size': 'fixed since'},
+                 '*': {'crash plan': 'needs a configured client', 'untested service': 'gone'}}
         results = [{'type': 'test_a', 'findings': [{'check': 'config', 'path': 'wait', 'detail': 'Unsupported argument'},
                                                    {'check': 'zero', 'path': 'ttl', 'detail': 'expected ttl to be at least 1'}]},
-                   {'type': 'test_b', 'findings': [{'check': 'state', 'detail': 'cannot read it'}]}, {'type': 'test_c'}]
+                   {'type': 'test_b', 'findings': [{'check': 'state', 'detail': 'cannot read it'}, {'check': 'crash', 'path': 'plan', 'detail': 'EOF'}]},
+                   {'type': 'test_c', 'untested': [{'check': 'untested', 'path': 'configuration', 'detail': 'the plugin stopped'}],
+                    'findings': [{'check': 'crash', 'path': 'validate', 'detail': 'the plugin stopped'}]}]
         self.assertEqual(list(state_errors(table, ['test_a', 'test_b', 'test_c', 'test_d'], results)), [
             'test_d: the state check did not finish', 'test_a: zero ttl: expected ttl to be at least 1',
-            'test_b: state: cannot read it', 'test_a: zero size: decision in state.json without a finding'])
+            'test_b: state: cannot read it', 'test_c: crash validate: the plugin stopped',
+            'test_c: untested configuration: the plugin stopped', 'test_a: zero size: decision in state.json without a finding',
+            '*: untested service: decision in state.json without a finding'])
 
 
 class SensitiveDecisionTest(unittest.TestCase):

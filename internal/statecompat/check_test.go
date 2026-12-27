@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/zclconf/go-cty/cty"
@@ -26,6 +27,7 @@ import (
 type fakeType struct {
 	block    *configschema.Block
 	validate func(config cty.Value) []Problem
+	crashes  bool // while it validates
 }
 
 func startFake(t *testing.T, types map[string]fakeType) *Plugin {
@@ -71,6 +73,9 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 			out = appendBytes(out, 2, entry)
 		}
 	case "ValidateResourceConfig":
+		if kind.crashes {
+			return nil, status.Error(codes.Unavailable, "error reading from server: EOF")
+		}
 		config, err := decodeValue(field(in, 2), blockType(kind.block))
 		if err != nil {
 			return nil, err
@@ -107,7 +112,7 @@ func encodeBlock(block *configschema.Block) []byte {
 	for name, attr := range block.Attributes {
 		raw, _ := ctyjson.MarshalType(attr.Type)
 		item := appendBytes(appendBytes(nil, 1, []byte(name)), 2, raw)
-		out = appendBytes(out, 2, flag(flag(flag(item, 4, attr.Required), 5, attr.Optional), 6, attr.Computed))
+		out = appendBytes(out, 2, flag(flag(flag(flag(item, 4, attr.Required), 5, attr.Optional), 6, attr.Computed), 11, attr.WriteOnly))
 	}
 	for name, nested := range block.BlockTypes {
 		item := appendBytes(appendBytes(nil, 1, []byte(name)), 2, encodeBlock(&nested.Block))
@@ -118,11 +123,110 @@ func encodeBlock(block *configschema.Block) []byte {
 
 func check(t *testing.T, typ fakeType) Result {
 	t.Helper()
+	return checkService(t, typ, nil)
+}
+
+func checkService(t *testing.T, typ fakeType, service terraformutils.ServiceGenerator) Result {
+	t.Helper()
 	if typ.validate == nil {
 		typ.validate = func(cty.Value) []Problem { return nil }
 	}
 	plugin := startFake(t, map[string]fakeType{"example_thing": typ})
-	return (&Checker{Plugin: plugin, Provider: "example"}).Check("example_thing")
+	checker := &Checker{Plugin: plugin, Provider: "example"}
+	if service != nil {
+		checker.Owners = map[string][]string{"example_thing": {"things"}}
+		checker.Services = func() map[string]terraformutils.ServiceGenerator {
+			return map[string]terraformutils.ServiceGenerator{"things": service}
+		}
+	}
+	return checker.Check("example_thing")
+}
+
+type fakeService struct {
+	terraformutils.Service
+	hook func(*fakeService) error
+}
+
+func (s *fakeService) PostConvertHook() error { return s.hook(s) }
+
+func keys(findings []Finding) (out []string) {
+	for _, f := range findings {
+		out = append(out, strings.TrimSpace(f.key()))
+	}
+	return out
+}
+
+// The check has to say what it did not test.
+func TestServiceHooksAndCrashes(t *testing.T) {
+	number := &configschema.Attribute{Type: cty.Number, Optional: true}
+	plain := fakeType{block: &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "size": number}}}
+	// Only the hook can correct this one: the message comes with any size.
+	picky := plain
+	picky.validate = func(config cty.Value) []Problem {
+		if config.GetAttr("size").IsNull() {
+			return []Problem{{Path: []string{"size"}, Message: "size is needed"}}
+		}
+		return nil
+	}
+	for name, tc := range map[string]struct {
+		typ                fakeType
+		hook               func(*fakeService) error
+		findings, untested []string
+	}{
+		"nothing to do": {plain, func(*fakeService) error { return nil }, nil, nil},
+		"crash in a hook": {plain, func(s *fakeService) error {
+			_ = s.Resources[0].Item["missing"].([]any)[0]
+			return nil
+		}, []string{"hook things"}, []string{"untested service"}},
+		"invalid value from a hook": {plain, func(s *fakeService) error {
+			s.Resources[0].Item["unknown"] = "a"
+			return nil
+		}, []string{"config unknown", "invalid"}, nil},
+		"value that a hook leaves out": {plain, func(s *fakeService) error {
+			delete(s.Resources[0].Item, "size")
+			return nil
+		}, nil, nil},
+		"service without objects": {plain, func(s *fakeService) error {
+			s.Resources = nil
+			return nil
+		}, nil, []string{"untested service"}},
+		"crash of the plugin": {fakeType{block: plain.block, crashes: true}, func(*fakeService) error { return nil }, []string{"crash validate"}, []string{"untested configuration"}},
+		"hook that breaks a valid object": {picky, func(s *fakeService) error {
+			delete(s.Resources[0].Item, "size")
+			return nil
+		}, []string{"invalid size"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := checkService(t, tc.typ, &fakeService{hook: tc.hook})
+			if got := keys(result.Findings); !slices.Equal(got, tc.findings) {
+				t.Errorf("findings = %q, want %q", got, tc.findings)
+			}
+			if got := keys(result.Untested); !slices.Equal(got, tc.untested) {
+				t.Errorf("untested = %q, want %q", got, tc.untested)
+			}
+			if !strings.Contains(result.NotPlanned, "old plugin SDK") && !tc.typ.crashes {
+				t.Errorf("not planned = %q", result.NotPlanned)
+			}
+		})
+	}
+}
+
+// A service that never imports an object cannot excuse the shared code.
+func TestSkippedObjectsKeepFindings(t *testing.T) {
+	typ := fakeType{block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
+		"id": legacyID, "secret": {Type: cty.String, Required: true, WriteOnly: true}, // No state has it.
+	}}}
+	for _, drop := range []bool{false, true} {
+		result := checkService(t, typ, &fakeService{hook: func(s *fakeService) error {
+			if drop {
+				s.Resources = nil
+			}
+			return nil
+		}})
+		if len(result.Findings) == 0 {
+			t.Errorf("drop %v: lost the finding: %+v", drop, result)
+		}
+	}
 }
 
 var (

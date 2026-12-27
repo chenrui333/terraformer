@@ -109,6 +109,9 @@ func (p *Plugin) Close() { p.client.Kill() }
 
 // restart replaces a plugin that a call has crashed.
 func (p *Plugin) restart() error {
+	if p.client == nil {
+		return nil // A test serves it.
+	}
 	p.client.Kill()
 	return p.start()
 }

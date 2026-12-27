@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -24,6 +25,8 @@ type output struct {
 
 // errSkipped means that a service refuses to import the resource.
 var errSkipped = errors.New("the service does not import this resource")
+
+var errHookCrashed = errors.New("the hook crashed")
 
 // generate passes a refreshed state through the same steps as an import. The
 // service can be nil, which leaves out its own changes.
@@ -50,7 +53,14 @@ func generate(wrapper *providerwrapper.ProviderWrapper, provider, kind string, s
 	report := importreport.New()
 	mapping.Convert(context.Background(), wrapper, report, 0)
 	if report.HasIncompleteSince(0) {
-		return output{}, errors.New("the conversion failed")
+		event := report.Events[0]
+		switch refusal, hook := strings.CutPrefix(event.Error, "post-convert hook: "); {
+		case hook && event.Reason == importreport.ReasonInternal:
+			return output{}, fmt.Errorf("%w: %s", errHookCrashed, refusal)
+		case hook: // It asks for a real object, or refuses a value.
+			return output{}, fmt.Errorf("%w: %s", errSkipped, refusal)
+		}
+		return output{}, errors.New("the conversion failed: " + event.Error)
 	}
 	rows := service.GetResources()
 	if len(rows) == 0 {
