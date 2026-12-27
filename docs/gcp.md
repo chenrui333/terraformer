@@ -113,6 +113,7 @@ List of supported GCP services:
     * `google_monitoring_group`
     * `google_monitoring_notification_channel`
     * `google_monitoring_uptime_check_config`
+    * Uptime checks with request headers other than common ones such as `Host` are skipped, or rejected if selected by exact ID, unless `mask_headers` is set.
 *   `networkEndpointGroups`
     * `google_compute_network_endpoint_group`
 *   `networks`
@@ -156,6 +157,7 @@ List of supported GCP services:
     * `google_compute_route`
 *   `schedulerJobs`
     * `google_cloud_scheduler_job`
+    * Jobs with HTTP headers other than common ones such as `Content-Type` are skipped, or rejected if selected by exact ID, because a header can contain a credential.
 *   `secretManager` (metadata only)
     * `google_secret_manager_secret`
 *   `securityPolicies`

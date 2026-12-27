@@ -164,7 +164,7 @@ sensitive value without a decision.
 | `checked` | An import skips a resource if the value is recognized as a credential. Other values are written with a warning. |
 | `state` | State still has the value, and an import warns about it. |
 | `unread` | The provider does not set it from the API, or sets a mask or placeholder. |
-| `not-secret` | The provider marks the value, but it is not a credential. An import does not warn. |
+| `not-secret` | The provider marks the value, but it is not a credential. An import does not warn, but it still skips a resource with a private key or a URL with a password there. |
 
 The table has three groups. Configuration can have the `marked` arguments. Only
 state can have the `computed` ones. The `unmarked` ones are credentials that the
@@ -173,15 +173,18 @@ provider does not mark.
 `internal/credentials/conditions.go` completes the table for a resource type:
 
 - why a resource is skipped, in words that help the user
-- a check that needs more than one value, such as the type of a parameter
+- a check that needs more than one value, such as the type of a parameter. It
+  lists its arguments, and the qualification workflow looks for them in the
+  provider schemas
 - `onRequest`, if a user can still import the resource by its exact ID
 - `secretID`, if the ID itself is a credential, which must not be logged
 
 Add an unsafe and a safe example for each new check to
 `internal/credentialtest/cases.go`. The tests run all rules against
 configuration, typed state and flat state, both as an import and as an edited
-plan. For a new `cleared` decision, add a functional fixture that plans no
-change.
+plan. Those cases come from the table, so also add a credential that a provider
+does not mark to `TestRequiredRules`. For a new `cleared` decision, add a
+functional fixture that plans no change.
 
 `cmd/canary_test.go` runs the whole command with a synthetic provider that puts
 a different fake credential in each place. It fails if one of them reaches the
