@@ -15,6 +15,8 @@ resources out silently. Read the upgrade steps before you import again.
   are skipped, for example in LaunchDarkly, Datadog, Auth0, Mackerel, Logz.io,
   New Relic, Tencent Cloud, Azure Data Factory and IBM Cloud toolchains.
 * Selecting a skipped object by exact ID stops the import and shows the reason.
+  IBM Cloud toolchain tools are imported instead, with a hash that you must
+  replace before Terraform recreates the tool.
 * Generated state marks sensitive attributes. An import warns when a
   credential still reaches configuration.
 
@@ -24,7 +26,7 @@ resources out silently. Read the upgrade steps before you import again.
   for every account, and removing any of them could delete the organization.
 * **Every page** is now read for AWS SES, IoT, StackSets, Budgets and Direct
   Connect, and for Okta, Heroku, PagerDuty, IONOS Cloud, commercetools and
-  LaunchDarkly. Datadog imports every selected Slack account.
+  Tencent Cloud COS. Datadog imports every selected Slack account.
 * **Google Cloud** imports GKE clusters of the selected regions only, and stops
   while a selected location is unreachable.
 * **Objects that share a name** in different zones, clusters or jurisdictions
@@ -78,13 +80,14 @@ resources out silently. Read the upgrade steps before you import again.
 3. **Do not apply a plan that destroys objects missing from a new import.**
    They may be skipped now. Remove them from state, or manage them by hand.
 4. Expect more resources from providers whose lists were cut off.
-5. Okta policies, authenticators and factors get new, stable addresses once.
+5. Okta app sign-on policies, authenticators and factors get new, stable addresses once.
    Objects that share a name can also get new addresses. Use
    `terraform state mv` when you merge into existing state.
 6. Grant the new AWS permissions: `organizations:DescribeOrganization`,
    `workspaces:DescribeWorkspaceDirectories` and, for unfiltered
    `vpc_endpoint_service` imports,
-   `ec2:DescribeVpcEndpointConnectionNotifications`.
+   `ec2:DescribeVpcEndpointConnectionNotifications` and
+   `ec2:DescribeVpcEndpoints`.
 7. Collect both AWS inventories again before you compare them, and regenerate
    saved plans.
 8. Import Cloudflare zone settings, CAA records, Spectrum applications and
