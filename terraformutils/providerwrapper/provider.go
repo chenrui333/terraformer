@@ -19,7 +19,6 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
-	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 
 	"github.com/zclconf/go-cty/cty"
 	"google.golang.org/grpc"
@@ -300,7 +299,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		result = verified
 	}
 
-	next := tfcompat.NewInstanceStateShimmedFromValue(result.NewState, int(resourceSchema.Version))
+	next := tfcompat.NewInstanceStateShimmedFromValue(result.NewState, schema.ResourceType(resourceSchema.Block), int(resourceSchema.Version))
 	next.Private = result.Private
 	next.Identity = result.Identity
 	preserveKubernetesManifestID(info.Type, next, state)
@@ -310,7 +309,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		return nil, fmt.Errorf("refresh %s: provider read returned no resource ID", info.Type)
 	}
 	if imported {
-		populateKubernetesManifestFromObject(info.Type, next)
+		populateKubernetesManifestFromObject(info.Type, resourceSchema.Block, next)
 	}
 	return next, nil
 }
@@ -482,27 +481,34 @@ func preserveImportID(next *tfcompat.InstanceState, previous *tfcompat.InstanceS
 	}
 }
 
-func populateKubernetesManifestFromObject(resourceType string, state *tfcompat.InstanceState) {
+func populateKubernetesManifestFromObject(resourceType string, block *configschema.Block, state *tfcompat.InstanceState) {
 	if resourceType != kubernetesManifestResourceType || state == nil || len(state.TypedAttributes) == 0 {
 		return
 	}
 
-	attributes, err := typedjson.UnmarshalObject(state.TypedAttributes)
-	if err != nil {
+	var attributes map[string]json.RawMessage
+	if err := json.Unmarshal(state.TypedAttributes, &attributes); err != nil {
 		return
 	}
-
-	object, ok := attributes["object"].(map[string]interface{})
-	changed := false
-	if !manifestHasValue(attributes["manifest"]) && ok && len(object) > 0 {
-		attributes["manifest"] = kubernetesmanifest.ConfigFromObject(object)
-		changed = true
-	}
-
-	if !changed {
+	manifest, err := tfcompat.DynamicValue(attributes["manifest"])
+	if err != nil || manifestHasValue(manifest) {
 		return
 	}
-
+	value, err := tfcompat.DynamicValue(attributes["object"])
+	object, _ := value.(map[string]any)
+	if err != nil || len(object) == 0 {
+		return
+	}
+	if attributes["manifest"], err = tfcompat.MarshalDynamic(kubernetesmanifest.ConfigFromObject(object)); err != nil {
+		return
+	}
+	// The importer returns null for absent blocks, but Terraform compares the
+	// state with a configuration, where an absent block is an empty list.
+	for name, nested := range block.BlockTypes {
+		if nested.Nesting == configschema.NestingList && string(attributes[name]) == "null" {
+			attributes[name] = json.RawMessage("[]")
+		}
+	}
 	raw, err := json.Marshal(attributes)
 	if err != nil {
 		return

@@ -221,7 +221,7 @@ func TestPrintTfStatePreservesManifestObjectTypedAttribute(t *testing.T) {
 		"kubernetes",
 		nil,
 	)
-	resource.InstanceState.TypedAttributes = json.RawMessage("{\"manifest\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\"},\"object\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"status\":{\"phase\":\"Ready\"}}}")
+	resource.InstanceState.TypedAttributes = json.RawMessage("{\"object\":{\"value\":{\"kind\":\"Widget\"},\"type\":[\"object\",{\"kind\":\"string\"}]}}")
 
 	stateBytes, err := PrintTfState([]Resource{resource})
 	if err != nil {
@@ -241,8 +241,8 @@ func TestPrintTfStatePreservesManifestObjectTypedAttribute(t *testing.T) {
 	if !ok {
 		t.Fatalf("object attribute type = %T, want map[string]interface{}", attributes["object"])
 	}
-	if object["kind"] != "Widget" {
-		t.Fatalf("object.kind = %v, want %q", object["kind"], "Widget")
+	if value, _ := object["value"].(map[string]any); value["kind"] != "Widget" || object["type"] == nil {
+		t.Fatalf("object = %v, want its value and type", object)
 	}
 }
 
@@ -256,11 +256,12 @@ func TestConvertTypedStatePreservesCurrentTypedAttributes(t *testing.T) {
 		nil,
 		nil,
 	)
-	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(map[string]cty.Value{
+	value := cty.ObjectVal(map[string]cty.Value{
 		"id":        cty.StringVal("kind-lemur"),
 		"length":    cty.NumberIntVal(2),
 		"separator": cty.StringVal("-"),
-	}), 0)
+	})
+	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(value, value.Type(), 0)
 	originalTypedAttributes := append([]byte(nil), resource.InstanceState.TypedAttributes...)
 
 	if err := resource.ConvertTypedState(nil); err != nil {
@@ -320,13 +321,14 @@ func TestPrintTfStateCanPlanWithTerraformCLI(t *testing.T) {
 		nil,
 		nil,
 	)
-	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(map[string]cty.Value{
+	value := cty.ObjectVal(map[string]cty.Value{
 		"id":        cty.StringVal("kind-lemur"),
 		"keepers":   cty.NullVal(cty.Map(cty.String)),
 		"length":    cty.NumberIntVal(2),
 		"prefix":    cty.NullVal(cty.String),
 		"separator": cty.StringVal("-"),
-	}), 0)
+	})
+	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(value, value.Type(), 0)
 
 	testDir := t.TempDir()
 	stateBytes, err := PrintTfState([]Resource{resource})
@@ -377,14 +379,15 @@ func testStateBytes(t *testing.T) []byte {
 		nil,
 		nil,
 	)
-	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(map[string]cty.Value{
+	value := cty.ObjectVal(map[string]cty.Value{
 		"cidr_block":           cty.StringVal("10.0.0.0/16"),
 		"enable_dns_hostnames": cty.BoolVal(true),
 		"id":                   cty.StringVal("vpc-123"),
 		"tags": cty.MapVal(map[string]cty.Value{
 			"env": cty.StringVal("test"),
 		}),
-	}), 2)
+	})
+	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(value, value.Type(), 2)
 	resource.Outputs = Outputs{{"aws_vpc_main_id", tfcompat.OutputState{Type: "string", Value: "vpc-123"}}}
 
 	stateBytes, err := PrintTfState([]Resource{resource})

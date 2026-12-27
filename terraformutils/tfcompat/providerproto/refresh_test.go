@@ -24,6 +24,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/hashicorp/go-plugin"
 	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"github.com/zclconf/go-cty/cty/msgpack"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -161,6 +162,67 @@ func TestRefreshKeepsImportIdentity(t *testing.T) {
 		state, err := terraformutils.PrintTfState(service.Resources)
 		if err != nil || bytes.Contains(state, []byte("import_id")) || bytes.Contains(state, []byte("eu/shared")) {
 			t.Errorf("v%d: the import ID reached the state: %v", version, err)
+		}
+	}
+}
+
+// Terraform needs the type of each dynamic value to read the state again, but
+// the configuration contains the value alone.
+func TestRefreshKeepsDynamicTypes(t *testing.T) {
+	text, null := cty.StringVal, cty.NullVal
+	size := cty.MustParseNumberVal("9007199254740993")
+	value := cty.ObjectVal(map[string]cty.Value{
+		"id": text("one"), "any": text("1.2"), "size": size, "unset": null(cty.DynamicPseudoType), "cleared": null(cty.String),
+		"body": cty.ObjectVal(map[string]cty.Value{
+			"list": cty.ListVal([]cty.Value{size}), "set": cty.SetVal([]cty.Value{text("b"), text("a")}),
+			"tuple": cty.TupleVal([]cty.Value{cty.True, null(cty.String)}), "value": text("inner"), "type": text("named"),
+		}),
+		"items":  cty.ListVal([]cty.Value{text("a"), text("b")}),
+		"groups": cty.SetVal([]cty.Value{cty.True}),
+		"labels": cty.MapVal(map[string]cty.Value{"team.a": size}),
+		"nested": cty.ObjectVal(map[string]cty.Value{"flags": cty.NumberIntVal(128), "tag": text("issue")}),
+		"rule":   cty.TupleVal([]cty.Value{cty.ObjectVal(map[string]cty.Value{"match": cty.True, "key": text("synthetic")})}),
+	})
+	const want = `{"any":{"value":"1.2","type":"string"},"body":{"value":{"list":[9007199254740993],"set":["a","b"],"tuple":[true,null],
+		"type":"named","value":"inner"},"type":["object",{"list":["list","number"],"set":["set","string"],"tuple":["tuple",["bool","string"]],
+		"type":"string","value":"string"}]},"cleared":{"value":null,"type":"string"},"groups":[{"value":true,"type":"bool"}],"id":"one",
+		"items":[{"value":"a","type":"string"},{"value":"b","type":"string"}],"labels":{"team.a":{"value":9007199254740993,"type":"number"}},
+		"nested":{"flags":{"value":128,"type":"number"},"tag":"issue"},
+		"rule":{"value":[{"key":"synthetic","match":true}],"type":["tuple",[["object",{"key":"string","match":"bool"}]]]},
+		"size":{"value":9007199254740993,"type":"number"},"unset":null}`
+	for _, version := range []int{5, 6} {
+		script := &refreshScript{dynamicState: []byte("schema only")}
+		wrapper := newRefreshFixture(t, version, script)
+		typ := wrapper.GetSchema().ResourceTypes["example"].Block.ImpliedType()
+		data, err := msgpack.Marshal(value, typ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script.dynamicState, script.importMsgpack = data, data
+		r := terraformutils.NewSimpleResource("one", "one", "example", "demo", nil)
+		r.InstanceState.Meta = map[string]any{"import_id": "parent:child"}
+		r.Refresh(wrapper)
+		if r.RefreshError != nil {
+			t.Fatal(r.RefreshError)
+		}
+		var expected, got bytes.Buffer
+		if err := errors.Join(json.Compact(&expected, []byte(want)), json.Compact(&got, r.InstanceState.TypedAttributes)); err != nil {
+			t.Fatal(err)
+		}
+		if got.String() != expected.String() {
+			t.Errorf("v%d: got  %s\nwant %s", version, &got, &expected)
+		}
+		// This is how Terraform decodes the attributes of a state file.
+		decoded, err := ctyjson.Unmarshal(r.InstanceState.TypedAttributes, typ.WithoutOptionalAttributesDeep())
+		if err != nil || !decoded.RawEquals(value) {
+			t.Errorf("v%d: Terraform would read %#v: %v", version, decoded, err)
+		}
+		if err := errors.Join(r.ConvertTFstate(wrapper), r.ConvertTypedState(wrapper)); err != nil {
+			t.Fatal(err)
+		}
+		if item, err := json.Marshal(r.Item); err != nil || !strings.HasPrefix(string(item), `{"any":"1.2","body":{"list":[9007199254740993],"set":["a","b"],`) ||
+			!strings.Contains(string(item), `"items":["a","b"],"labels":{"team.a":9007199254740993},"nested":{"flags":128,"tag":"issue"},"rule":[{"key":"synthetic","match":true}],"size":9007199254740993`) {
+			t.Errorf("v%d: configuration contains type information: %s, %v", version, item, err)
 		}
 	}
 }
@@ -411,10 +473,21 @@ type refreshScript struct {
 	importMsgpack   []byte
 	readMsgpack     []byte
 	identityMsgpack []byte
+	dynamicState    []byte // selects the schema with dynamic attributes
+}
+
+// The types of the attributes that dynamicTestState sets.
+var dynamicTestAttributes = map[string]string{
+	"any": `"dynamic"`, "size": `"dynamic"`, "unset": `"dynamic"`, "cleared": `"dynamic"`, "body": `"dynamic"`,
+	"items": `["list","dynamic"]`, "groups": `["set","dynamic"]`, "labels": `["map","dynamic"]`,
+	"nested": `["object",{"flags":"dynamic","tag":"string"}]`,
 }
 
 func (s *refreshScript) read(ctx context.Context, state, private, identity []byte) (jsonState, msgpackState []byte, err error) {
 	s.reads.Add(1)
+	if s.dynamicState != nil {
+		return nil, s.dynamicState, nil
+	}
 	v, err := msgpack.Unmarshal(state, cty.Object(map[string]cty.Type{"id": cty.String, "name": cty.String}))
 	if err != nil {
 		return nil, nil, err
@@ -516,6 +589,16 @@ type refreshServer5 struct {
 
 func (s *refreshServer5) GetSchema(context.Context, *tfplugin5.GetProviderSchema_Request) (*tfplugin5.GetProviderSchema_Response, error) {
 	s.script.schemas.Add(1)
+	if s.script.dynamicState != nil {
+		block := &tfplugin5.Schema_Block{Attributes: []*tfplugin5.Schema_Attribute{{Name: "id", Type: []byte(`"string"`), Computed: true}}}
+		for name, typ := range dynamicTestAttributes {
+			block.Attributes = append(block.Attributes, &tfplugin5.Schema_Attribute{Name: name, Type: []byte(typ), Optional: true})
+		}
+		block.BlockTypes = []*tfplugin5.Schema_NestedBlock{{TypeName: "rule", Nesting: tfplugin5.Schema_NestedBlock_LIST, Block: &tfplugin5.Schema_Block{
+			Attributes: []*tfplugin5.Schema_Attribute{{Name: "match", Type: []byte(`"dynamic"`), Optional: true}, {Name: "key", Type: []byte(`"string"`), Optional: true, Sensitive: true}},
+		}}}
+		return &tfplugin5.GetProviderSchema_Response{ResourceSchemas: map[string]*tfplugin5.Schema{"example": {Block: block}}}, nil
+	}
 	schema := &tfplugin5.Schema{Version: 3, Block: &tfplugin5.Schema_Block{Attributes: []*tfplugin5.Schema_Attribute{
 		{Name: "id", Type: []byte(`"string"`), Computed: true},
 		{Name: "name", Type: []byte(`"string"`), Required: true},
@@ -586,6 +669,16 @@ type refreshServer6 struct {
 
 func (s *refreshServer6) GetProviderSchema(context.Context, *tfplugin6.GetProviderSchema_Request) (*tfplugin6.GetProviderSchema_Response, error) {
 	s.script.schemas.Add(1)
+	if s.script.dynamicState != nil {
+		block := &tfplugin6.Schema_Block{Attributes: []*tfplugin6.Schema_Attribute{{Name: "id", Type: []byte(`"string"`), Computed: true}}}
+		for name, typ := range dynamicTestAttributes {
+			block.Attributes = append(block.Attributes, &tfplugin6.Schema_Attribute{Name: name, Type: []byte(typ), Optional: true})
+		}
+		block.BlockTypes = []*tfplugin6.Schema_NestedBlock{{TypeName: "rule", Nesting: tfplugin6.Schema_NestedBlock_LIST, Block: &tfplugin6.Schema_Block{
+			Attributes: []*tfplugin6.Schema_Attribute{{Name: "match", Type: []byte(`"dynamic"`), Optional: true}, {Name: "key", Type: []byte(`"string"`), Optional: true, Sensitive: true}},
+		}}}
+		return &tfplugin6.GetProviderSchema_Response{ResourceSchemas: map[string]*tfplugin6.Schema{"example": {Block: block}}}, nil
+	}
 	schema := &tfplugin6.Schema{Version: 3, Block: &tfplugin6.Schema_Block{Attributes: []*tfplugin6.Schema_Attribute{
 		{Name: "id", Type: []byte(`"string"`), Computed: true},
 		{Name: "name", Type: []byte(`"string"`), Required: true},

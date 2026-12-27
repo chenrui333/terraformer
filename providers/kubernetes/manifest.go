@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 // The provider's computed object remains a faithful read. Only strip known
@@ -59,7 +60,7 @@ func normalizeManifest(r *terraformutils.Resource, group, kind string) error {
 	if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
 		return fmt.Errorf("decode %s manifest state: %w", kind, err)
 	}
-	raw, err := json.Marshal(manifest)
+	raw, err := tfcompat.MarshalDynamic(manifest)
 	if err != nil {
 		return fmt.Errorf("encode %s manifest: %w", kind, err)
 	}

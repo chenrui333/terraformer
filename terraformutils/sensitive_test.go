@@ -7,14 +7,18 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
 const sensitiveTestValue = "synthetic-credential"
@@ -30,7 +34,20 @@ func sensitiveTestSchema() *providerproto.GetProviderSchemaResponse {
 			Nesting: nesting, Attributes: map[string]*configschema.Attribute{"token": secret()},
 		}}
 	}
+	loose := configschema.Block{Attributes: map[string]*configschema.Attribute{"any": {Type: cty.DynamicPseudoType, Optional: true}, "password": secret()}}
+	rule := configschema.Block{Attributes: loose.Attributes, BlockTypes: map[string]*configschema.NestedBlock{
+		"inner": {Block: loose, Nesting: configschema.NestingList}, "by_key": {Block: loose, Nesting: configschema.NestingMap},
+		"one": {Block: loose, Nesting: configschema.NestingSingle}, "login": {Block: login, Nesting: configschema.NestingMap},
+		"member": {Block: login, Nesting: configschema.NestingSet},
+	}}
 	return &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{
+		"demo_dynamic": {Block: &configschema.Block{
+			Attributes: map[string]*configschema.Attribute{"id": plain(), "hidden": {Type: cty.DynamicPseudoType, Optional: true, Sensitive: true}},
+			BlockTypes: map[string]*configschema.NestedBlock{
+				"rule": {Block: rule, Nesting: configschema.NestingList}, "group": {Block: rule, Nesting: configschema.NestingMap}, "by_key": {Block: loose, Nesting: configschema.NestingMap},
+				"member": {Block: loose, Nesting: configschema.NestingSet}, "one": {Block: loose, Nesting: configschema.NestingSingle},
+			},
+		}},
 		"demo_plain": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": plain(), "name": plain()}}},
 		"demo_key": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
 			"id": plain(), "key": secret(), "fingerprint": {Type: cty.String, Computed: true, Sensitive: true},
@@ -96,6 +113,8 @@ func TestStateMarksSchemaSensitiveValues(t *testing.T) {
 				path(attr("member")),
 				path(attr("single"), attr("token")),
 			}},
+		{"absent dynamic blocks", "demo_dynamic", `{"id":"1","hidden":null,"rule":null,"by_key":{"value":{},"type":["object",{}]},"member":[],"one":null}`,
+			[]string{path(attr("hidden"))}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := "null"
@@ -107,6 +126,101 @@ func TestStateMarksSchemaSensitiveValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The value of dynamic blocks has a type of its own, which decides the steps.
+// Decode the state as Terraform does and look for secrets outside every path.
+func TestSensitivePathsMatchDynamicValues(t *testing.T) {
+	const kind = "demo_dynamic"
+	schema := sensitiveTestSchema()
+	text := cty.StringVal
+	loose := func(v cty.Value) cty.Value {
+		return cty.ObjectVal(map[string]cty.Value{"any": v, "password": text(sensitiveTestValue)})
+	}
+	login := cty.ObjectVal(map[string]cty.Value{"user": text("a"), "password": text(sensitiveTestValue)})
+	byKey := cty.ObjectVal(map[string]cty.Value{`a.b"`: loose(cty.True), "c": loose(text("x"))})
+	rule := func(inner cty.Value) cty.Value {
+		return cty.ObjectVal(map[string]cty.Value{
+			"any": text("x"), "password": text(sensitiveTestValue), "inner": inner, "by_key": byKey, "one": loose(cty.True),
+			"login": cty.MapVal(map[string]cty.Value{"d.e": login}), "member": cty.SetVal([]cty.Value{login}),
+		})
+	}
+	for name, fields := range map[string]map[string]cty.Value{
+		"list in list": {"rule": cty.TupleVal([]cty.Value{rule(cty.TupleVal([]cty.Value{loose(cty.True), loose(text("x"))})), rule(cty.NullVal(cty.DynamicPseudoType))})},
+		"list in map":  {"group": cty.ObjectVal(map[string]cty.Value{"g": rule(cty.TupleVal([]cty.Value{loose(cty.True)}))})},
+		"outer map":    {"by_key": byKey},
+		"not a list":   {"one": loose(cty.True), "member": cty.SetVal([]cty.Value{loose(cty.True)})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			typ := schema.ResourceTypes[kind].Block.ImpliedType().WithoutOptionalAttributesDeep()
+			values := map[string]cty.Value{}
+			for field, typ := range typ.AttributeTypes() {
+				values[field] = cty.NullVal(typ)
+			}
+			maps.Copy(values, fields)
+			r := NewSimpleResource("one", "one", kind, "demo", nil)
+			raw, err := tfcompat.MarshalTypedAttributesFromValue(cty.ObjectVal(values), typ)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.InstanceState.TypedAttributes = raw
+			if err := newSensitiveReview(schema).markState(&r); err != nil {
+				t.Fatal(err)
+			}
+			state, err := ctyjson.Unmarshal(raw, typ)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var paths []cty.Path
+			for _, encoded := range r.InstanceState.SensitivePaths {
+				path := decodeStatePath(t, encoded)
+				if _, err := path.Apply(state); err != nil {
+					t.Errorf("%s does not exist in the state: %v", encoded, err)
+				}
+				paths = append(paths, path)
+			}
+			secrets := 0
+			if err := cty.Walk(state, func(path cty.Path, value cty.Value) (bool, error) {
+				if value.Type() == cty.String && value.RawEquals(text(sensitiveTestValue)) {
+					secrets++
+					if !slices.ContainsFunc(paths, path.HasPrefix) {
+						t.Errorf("no path covers the secret at %#v", path)
+					}
+				}
+				return true, nil
+			}); err != nil || secrets == 0 {
+				t.Fatalf("found %d secrets: %v", secrets, err)
+			}
+		})
+	}
+}
+
+func decodeStatePath(t *testing.T, raw json.RawMessage) cty.Path {
+	t.Helper()
+	var steps []struct {
+		Type  string
+		Value json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &steps); err != nil {
+		t.Fatal(err)
+	}
+	var path cty.Path
+	for _, step := range steps {
+		if step.Type == "get_attr" {
+			var name string
+			if err := json.Unmarshal(step.Value, &name); err != nil {
+				t.Fatal(err)
+			}
+			path = path.GetAttr(name)
+			continue
+		}
+		key, err := ctyjson.Unmarshal(step.Value, cty.DynamicPseudoType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path = path.Index(key)
+	}
+	return path
 }
 
 // A saved plan is replayed without a schema, and must publish the same state.

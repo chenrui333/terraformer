@@ -20,7 +20,7 @@ func refreshedVpnConnection(t *testing.T, attrs map[string]cty.Value) terraformu
 	t.Helper()
 	refreshed := cty.ObjectVal(attrs)
 	r := terraformutils.NewSimpleResource("vpn-1", "vpn-1", "aws_vpn_connection", "aws", VpnConnectionAllowEmptyValues)
-	r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(refreshed, 0)
+	r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(refreshed, refreshed.Type(), 0)
 	if err := r.ParseTFstate(terraformutils.NewFlatmapParser(r.InstanceState.Attributes, nil, nil), refreshed.Type()); err != nil {
 		t.Fatal(err)
 	}

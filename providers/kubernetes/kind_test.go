@@ -233,7 +233,7 @@ func TestManifestDesiredMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := terraformutils.NewSimpleResource("worker", "worker", manifestTerraformResourceName, "kubernetes", nil)
-	r.InstanceState.SetTypedAttributes([]byte(`{"manifest":` + object + `,"object":` + object + `}`))
+	r.InstanceState.SetTypedAttributes([]byte(`{"manifest":{"value":` + object + `},"object":{"value":` + object + `}}`))
 	r.Item = map[string]any{"manifest": manifest}
 	k := &Kind{Group: "karpenter.k8s.aws", Name: "EC2NodeClass", TerraformType: manifestTerraformResourceName}
 	k.Resources = []terraformutils.Resource{r}
@@ -245,9 +245,13 @@ func TestManifestDesiredMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta := manifest["metadata"].(map[string]any)
-	if !reflect.DeepEqual(attrs["manifest"], manifest) || !reflect.DeepEqual(meta["annotations"], map[string]any{"example.org/keep": "yes"}) ||
+	desired, observed := attrs["manifest"]["value"].(map[string]any), attrs["object"]["value"].(map[string]any)
+	if typ, _ := json.Marshal(attrs["manifest"]["type"]); !strings.HasPrefix(string(typ), `["object",{"apiVersion":"string"`) {
+		t.Errorf("the state lost the type of the manifest: %s", typ)
+	}
+	if !reflect.DeepEqual(desired, manifest) || !reflect.DeepEqual(meta["annotations"], map[string]any{"example.org/keep": "yes"}) ||
 		!reflect.DeepEqual(meta["finalizers"], []any{"example.org/keep"}) || manifest["spec"].(map[string]any)["associatePublicIPAddress"] != false ||
-		len(attrs["object"]["metadata"].(map[string]any)["annotations"].(map[string]any)) != 4 {
+		len(observed["metadata"].(map[string]any)["annotations"].(map[string]any)) != 4 {
 		t.Fatalf("desired and observed metadata diverged incorrectly: %v", attrs)
 	}
 }

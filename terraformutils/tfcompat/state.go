@@ -80,12 +80,14 @@ type OutputState struct {
 	Value     interface{}
 }
 
-func NewInstanceStateShimmedFromValue(state cty.Value, schemaVersion int) *InstanceState {
+// NewInstanceStateShimmedFromValue needs the type from the schema: only that
+// one tells which values are dynamic.
+func NewInstanceStateShimmedFromValue(state cty.Value, schemaType cty.Type, schemaVersion int) *InstanceState {
 	attributes := FlatmapValueFromHCL2(state)
 	instanceState := &InstanceState{
 		ID:              attributes["id"],
 		Attributes:      attributes,
-		TypedAttributes: TryTypedAttributesFromValue(state),
+		TypedAttributes: TryTypedAttributesFromValue(state, schemaType),
 		Meta: map[string]interface{}{
 			"schema_version": schemaVersion,
 		},
@@ -94,20 +96,22 @@ func NewInstanceStateShimmedFromValue(state cty.Value, schemaVersion int) *Insta
 	return instanceState
 }
 
-func TryTypedAttributesFromValue(state cty.Value) json.RawMessage {
-	raw, err := MarshalTypedAttributesFromValue(state)
+func TryTypedAttributesFromValue(state cty.Value, schemaType cty.Type) json.RawMessage {
+	raw, err := MarshalTypedAttributesFromValue(state, schemaType)
 	if err != nil {
 		return nil
 	}
 	return raw
 }
 
-func MarshalTypedAttributesFromValue(state cty.Value) (json.RawMessage, error) {
+// MarshalTypedAttributesFromValue encodes attributes as in a version 4 state
+// file, where a dynamic value is an object with its value and type.
+func MarshalTypedAttributesFromValue(state cty.Value, schemaType cty.Type) (json.RawMessage, error) {
 	if state == cty.NilVal || state.IsNull() {
 		return nil, nil
 	}
 	unmarked, _ := state.UnmarkDeep()
-	raw, err := ctyjson.Marshal(unmarked, unmarked.Type())
+	raw, err := ctyjson.Marshal(unmarked, schemaType)
 	if err != nil {
 		return nil, err
 	}

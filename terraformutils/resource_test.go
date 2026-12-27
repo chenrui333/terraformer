@@ -172,14 +172,12 @@ func TestTypedAttributesAsMapFiltersIgnoredTopLevelAttributes(t *testing.T) {
 	raw := json.RawMessage(`{
 		"id": "apiVersion=example.com/v1,kind=Widget,name=sample",
 		"manifest": {
-			"apiVersion": "example.com/v1",
-			"kind": "Widget"
+			"value": {"apiVersion": "example.com/v1", "kind": "Widget"},
+			"type": ["object", {"apiVersion": "string", "kind": "string"}]
 		},
-		"object": {
-			"computed": true
-		}
+		"object": {"value": {"computed": true}, "type": ["object", {"computed": "bool"}]}
 	}`)
-	attributes, err := typedAttributesAsMap(raw, []*regexp.Regexp{
+	attributes, err := typedAttributesAsMap(raw, manifestSchema().ResourceTypes["kubernetes_manifest"].Block.ImpliedType(), []*regexp.Regexp{
 		regexp.MustCompile("^id$"),
 		regexp.MustCompile("^object$"),
 	})
@@ -216,7 +214,7 @@ func TestSetOrderAndProviderMetadataAcrossDiscovery(t *testing.T) {
 			}
 			input := cty.ObjectVal(map[string]cty.Value{"id": cty.StringVal(id), "rules": cty.SetVal(members)})
 			r := NewSimpleResource(id, id, "example_item", "example", nil)
-			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(input, 1)
+			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(input, input.Type(), 1)
 			r.InstanceState.Private = []byte("opaque-" + id)
 			r.InstanceState.Identity = &tfcompat.ResourceIdentity{Version: 2, Data: ctyjson.SimpleJSONValue{
 				Value: cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal(id)}),
@@ -336,7 +334,7 @@ func TestMapComputedFieldsRespectElementBoundaries(t *testing.T) {
 				fields["dynamic"] = cty.BoolVal(true) // Trigger typed fallback.
 			}
 			r := NewSimpleResource("one", "one", "demo", "demo", nil)
-			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(fields), 1)
+			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(fields), pass.schema.ResourceType(block), 1)
 			if err := pass.convert(&r); err != nil {
 				t.Fatal(err)
 			}
@@ -359,7 +357,7 @@ func TestTypedFallbackFiltersNestedAttributes(t *testing.T) {
 	r := NewResource("one", "one", "demo", "demo", map[string]string{
 		"dynamic.key": "value", "parts.#": "1", "parts.0.status": "internal", "parts.0.name": "keep",
 	}, nil, nil)
-	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"dynamic":{"key":"value"},"parts":[{"status":"internal","name":"keep"}]}`))
+	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"dynamic":{"value":{"key":"value"},"type":["object",{"key":"string"}]},"parts":[{"status":"internal","name":"keep"}]}`))
 	r.IgnoreKeys = []string{`^parts\.[0-9]+\.status$`}
 	schema := &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{
 		"demo": {Block: &configschema.Block{
@@ -425,12 +423,12 @@ func TestConvertTFstateUsesTypedManifestWhenFlatmapHasNoManifest(t *testing.T) {
 			Attributes: map[string]string{
 				"id": "apiVersion=example.com/v1,kind=Widget,name=sample",
 			},
-			TypedAttributes: json.RawMessage("{\"id\":\"apiVersion=example.com/v1,kind=Widget,name=sample\",\"manifest\":{},\"object\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"metadata\":{\"name\":\"sample\",\"uid\":\"uid-123\",\"resourceVersion\":\"123\",\"managedFields\":[{\"manager\":\"controller\"}]},\"spec\":{\"bigInteger\":9007199254740993},\"status\":{\"phase\":\"Ready\"}},\"field_manager\":null,\"timeouts\":null,\"wait\":null}"),
+			TypedAttributes: json.RawMessage("{\"id\":\"apiVersion=example.com/v1,kind=Widget,name=sample\",\"manifest\":{\"value\":{},\"type\":[\"object\",{}]},\"object\":{\"value\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"metadata\":{\"name\":\"sample\",\"uid\":\"uid-123\",\"resourceVersion\":\"123\",\"managedFields\":[{\"manager\":\"controller\"}]},\"spec\":{\"bigInteger\":9007199254740993},\"status\":{\"phase\":\"Ready\"}},\"type\":\"dynamic\"},\"field_manager\":null,\"timeouts\":[],\"wait\":[]}"),
 		},
 		IgnoreKeys: []string{"^id$"},
 	}
 
-	if err := newConversion(kubernetesManifestTestSchema()).convert(&resource); err != nil {
+	if err := newConversion(manifestSchema()).convert(&resource); err != nil {
 		t.Fatalf("ConvertTFstate() error = %v", err)
 	}
 
@@ -538,6 +536,34 @@ func TestConversionRespectsPerResourceRules(t *testing.T) {
 	if err := pass.convert(&r); err == nil {
 		t.Fatal("expected an invalid pattern error")
 	}
+}
+
+// An empty list of computed fields replaces the defaults of the provider, but an
+// empty list of blocks means that there is none.
+func TestManifestKeepsEmptyComputedFields(t *testing.T) {
+	r := NewSimpleResource("one", "one", "kubernetes_manifest", "kubernetes", nil)
+	r.InstanceState.TypedAttributes = json.RawMessage(`{"manifest":{"value":{"kind":"Widget"},"type":["object",{"kind":"string"}]},"object":null,"computed_fields":[],"wait":[]}`)
+	if err := newConversion(manifestSchema()).convert(&r); err != nil {
+		t.Fatal(err)
+	}
+	hcl, err := HclPrintResource([]Resource{r}, nil, "hcl", true)
+	if err != nil || !strings.Contains(string(hcl), "computed_fields = []") || strings.Contains(string(hcl), "wait") {
+		t.Errorf("unexpected configuration: %v\n%s", err, hcl)
+	}
+}
+
+// The provider declares both objects without a type.
+func manifestSchema() *providerproto.GetProviderSchemaResponse {
+	return &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{
+		"kubernetes_manifest": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
+			"manifest": {Type: cty.DynamicPseudoType, Required: true},
+			"object":   {Type: cty.DynamicPseudoType, Optional: true, Computed: true},
+
+			"computed_fields": {Type: cty.List(cty.String), Optional: true},
+		}, BlockTypes: map[string]*configschema.NestedBlock{
+			"wait": {Nesting: configschema.NestingList}, "timeouts": {Nesting: configschema.NestingList},
+		}}},
+	}}
 }
 
 func kubernetesManifestTestSchema() *providerproto.GetProviderSchemaResponse {

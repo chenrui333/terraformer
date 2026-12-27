@@ -13,6 +13,10 @@ var serverOwnedMetadataKeys = []string{
 	"uid",
 }
 
+// ConfigFromObject returns the fields that a manifest can set. The provider
+// reads an unset field as null, exactly like a field that is null in the API.
+// A manifest can express neither: the provider removes every null before it
+// applies one, and plans a change for as long as the null remains.
 func ConfigFromObject(object map[string]interface{}) map[string]interface{} {
 	manifest := copyMap(object)
 	delete(manifest, "status")
@@ -30,7 +34,9 @@ func ConfigFromObject(object map[string]interface{}) map[string]interface{} {
 func copyMap(value map[string]interface{}) map[string]interface{} {
 	copyValue := make(map[string]interface{}, len(value))
 	for key, child := range value {
-		copyValue[key] = copyInterface(child)
+		if child != nil {
+			copyValue[key] = copyInterface(child)
+		}
 	}
 	return copyValue
 }

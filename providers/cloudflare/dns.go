@@ -118,6 +118,9 @@ func (g *DNSGenerator) PostConvertHook() error {
 		if resource.InstanceInfo.Type == "cloudflare_dns_record" {
 			if val, ok := resource.Item["data"].(map[string]interface{}); ok && len(val) == 0 {
 				delete(g.Resources[i].Item, "data")
+			} else if ok {
+				// The provider derives the content of such records.
+				delete(g.Resources[i].Item, "content")
 			}
 			if val, ok := resource.Item["content"].(string); ok && val == "" {
 				delete(g.Resources[i].Item, "content")
