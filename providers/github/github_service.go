@@ -9,10 +9,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 	"golang.org/x/oauth2"
 )
 
@@ -36,12 +37,32 @@ type GithubService struct { //nolint
 	terraformutils.Service
 }
 
+// installationTokens lets go-github send app tokens only to the configured API.
+type installationTokens struct {
+	app *ghinstallation.Transport
+}
+
+func (s installationTokens) Token() (*oauth2.Token, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	token, err := s.app.Token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Without an expiry, oauth2 would reuse the first token for the whole import.
+	_, refreshAt, err := s.app.Expiry()
+	if err != nil {
+		return nil, err
+	}
+	return &oauth2.Token{AccessToken: token, TokenType: "token", Expiry: refreshAt}, nil
+}
+
 func (g *GithubService) createClient() (*github.Client, error) {
 	baseURL, err := normalizeGithubBaseURL(g.GetArgs()["base_url"].(string))
 	if err != nil {
 		return nil, err
 	}
-	var client *http.Client
+	var tokens oauth2.TokenSource
 	if g.Args["app_id"].(int64) != 0 && g.Args["installation_id"].(int64) != 0 && g.Args["pem"].(string) != "" {
 		itr, err := ghinstallation.New(http.DefaultTransport, g.Args["app_id"].(int64), g.Args["installation_id"].(int64), []byte(g.Args["pem"].(string)))
 		if err != nil {
@@ -50,15 +71,14 @@ func (g *GithubService) createClient() (*github.Client, error) {
 		// The installation token exchange has its own URL independent of
 		// go-github's REST client. Both must target the same API prefix.
 		itr.BaseURL = baseURL
-		client = &http.Client{Transport: itr}
+		tokens = installationTokens{itr}
 	} else {
-		ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: g.Args["token"].(string)})
-		client = oauth2.NewClient(context.Background(), ts)
+		tokens = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: g.Args["token"].(string)})
 	}
 	if baseURL == githubDefaultURL {
-		return github.NewClient(github.WithHTTPClient(client))
+		return github.NewClient(github.WithTokenSource(tokens))
 	}
-	return github.NewClient(github.WithHTTPClient(client), github.WithURLs(&baseURL, &baseURL))
+	return github.NewClient(github.WithTokenSource(tokens), github.WithURLs(&baseURL, &baseURL))
 }
 
 // Mirror integrations/github v6.13.0's getBaseURL and REST path selection:
