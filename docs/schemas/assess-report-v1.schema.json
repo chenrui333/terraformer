@@ -161,7 +161,7 @@
         "before", "now", "evidence_complete", "comparable", "waves", "groups", "move_together", "inferred_dependencies",
         "other_inferred_dependencies",
         "verified_boundary_dependencies", "inferred_boundary_dependencies", "manual_coordination",
-        "retirement_blockers", "ownership_changes", "explanations", "resources"
+        "retirement_blockers", "ownership_changes", "explanations"
       ],
       "properties": {
         "before": {
@@ -276,7 +276,7 @@
         },
         "resources": {
           "type": "array",
-          "description": "Every source resource, by node number.",
+          "description": "Every source resource, by node number. Present only with --resources.",
           "items": {
             "type": "object",
             "required": ["node", "owner", "status"],

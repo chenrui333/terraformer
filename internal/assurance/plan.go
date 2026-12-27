@@ -39,7 +39,7 @@ type Plan struct {
 	Ownership    *[]Transfer `json:"ownership_changes"` // nil unless compared
 
 	Explanations []Explanation `json:"explanations"`
-	Resources    Resources     `json:"resources"`
+	Resources    Resources     `json:"resources,omitzero"` // only on request
 }
 
 // Tally counts source resources.
@@ -155,6 +155,8 @@ type Resources struct {
 	steps []migration.Step
 	lost  map[int]bool // resources whose owner went missing
 }
+
+func (r Resources) IsZero() bool { return r.steps == nil }
 
 func (r Resources) All() iter.Seq[Resource] {
 	return func(yield func(Resource) bool) {
@@ -323,7 +325,9 @@ func (r *Report) sequence(in *Input) {
 	p.Together, p.Inferred = []Together{}, make([]Guess, 0, len(s.Inferences))
 	p.VerifiedBoundary, p.InferredBoundary = []Boundary{}, []Boundary{}
 	p.Coordination, p.Retirement, p.Explanations = []Reason{}, []Reason{}, []Explanation{}
-	p.Resources = Resources{nodes, s.Steps, in.Lost.Owners[0]}
+	if in.Resources {
+		p.Resources = Resources{nodes, s.Steps, in.Lost.Owners[0]}
+	}
 	p.Now = tally(nodes, s, in.Lost.Owners[0])
 	for i := range p.Waves {
 		p.Waves[i].Wave = i + 1

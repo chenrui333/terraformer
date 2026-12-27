@@ -205,12 +205,16 @@ Markdown and HTML start with short answers. In JSON they are here:
 |---|---|
 | What does the source still manage? | `plan.now.source_managed` |
 | What already has a destination owner? | `plan.now.destination_owned` |
-| What is shared? | `plan.now.shared`, and `shared` on each resource |
-| What blocks retirement of the source? | `plan.retirement_blockers`, and the same field on each resource |
+| What is shared? | `plan.now.shared` |
+| What blocks retirement of the source? | `plan.retirement_blockers` |
 | Which evidence is missing or old? | `explanations` |
 | What changed since the previous assessment? | `new_blockers`, `recurring_blockers`, `resolved_blockers`, `unconfirmed_resolutions`, `plan.before` and `plan.ownership_changes` |
 | Which decisions expire soon? | `decisions` with `expires_soon` |
 | Which dependencies cross the boundary? | `plan.verified_boundary_dependencies` and `plan.inferred_boundary_dependencies` |
+
+JSON gives counts. Add `--resources` for one row per source resource under
+`plan.resources`, with its status, owner, wave, group and reasons. For 100,000 resources
+that adds about 20 MB. The HTML page always has these rows.
 
 ### Before and now
 

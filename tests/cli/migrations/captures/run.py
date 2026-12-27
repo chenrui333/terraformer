@@ -251,7 +251,7 @@ def replay(binary, path, root):
                 '--fail-on', ','.join(gates)]
         expected = capture.step['assess']
         code = 7 if expected.keys() & {'fail', 'not_evaluable'} else 0
-        text = run([*args, '--private-report', 'assess-private.json'], code, folder, capture.secrets())
+        text = run([*args, '--resources', '--private-report', 'assess-private.json'], code, folder, capture.secrets())
         verdict = json.loads(text)
         check_assess(capture, verdict, code, label)
         if 'plan' in capture.step:

@@ -134,8 +134,8 @@ func (r *Report) data(w *bufio.Writer) error {
 				services = append(services, service)
 			}
 			step, status, owner := migration.Step{}, 0, 0
-			if i == 0 && j < len(r.Plan.Resources.steps) {
-				step = r.Plan.Resources.steps[j]
+			if i == 0 && j < len(r.steps) {
+				step = r.steps[j]
 				status = int(step.Status)
 			} else if n.Item != 0 {
 				status = len(statuses) - 1

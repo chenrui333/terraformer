@@ -26,7 +26,23 @@ func newMove(t *testing.T, day string) evidence {
 
 func plan(t *testing.T, args ...string) planned {
 	t.Helper()
-	return decodeReport(t, run(t, 0, append([]string{"assess", "--as-of", asOf, "--manifest"}, args...)...))
+	return decodeReport(t, run(t, 0, append([]string{"assess", "--resources", "--as-of", asOf, "--manifest"}, args...)...))
+}
+
+func TestResourceRowsAreOptional(t *testing.T) {
+	path := newMove(t, "2027-03-10").manifest(nil)
+	args := []string{"assess", "--as-of", asOf, "--manifest", path}
+	if out := run(t, 0, args...); strings.Contains(out, `"resources":[`) || !strings.Contains(out, `"plan":{`) {
+		t.Errorf("rows by default: %s", out)
+	}
+	if out := run(t, 0, append(args, "--resources")...); !strings.Contains(out, `"resources":[{"node":1,`) {
+		t.Errorf("no rows: %s", out)
+	}
+	for _, format := range []string{"markdown", "html"} {
+		if out := run(t, 1, append(args, "--resources", "--format", format)...); !strings.Contains(out, "--resources requires --format json") {
+			t.Error(out)
+		}
+	}
 }
 
 func TestPlanAnswersTheReviewer(t *testing.T) {
@@ -238,7 +254,7 @@ func TestExternalResourcesAreNotFree(t *testing.T) {
 	if p := plan(t, path).Plan; p.Now.External != 1 || p.Now.RetirementBlocked != 0 {
 		t.Fatalf("%+v", p.Now)
 	}
-	if text := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"); !strings.Contains(text, "| 0 of 1 resource are held back. Another party manages 1 more") {
+	if text := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"); !strings.Contains(text, "| 0 of 1 resource held back. Another party manages 1 more") {
 		t.Error(text)
 	}
 }

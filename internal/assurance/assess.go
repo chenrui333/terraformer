@@ -41,6 +41,7 @@ type Input struct {
 	AsOf        time.Time
 	MaxAge      time.Duration // zero skips freshness
 	Gates       []string
+	Resources   bool // list each source resource
 }
 
 // Order proposes the order of both reviews. Assess needs it for its plan.
@@ -95,6 +96,7 @@ type Report struct {
 	outdated   int  // inventories from the wrong time, which support no conclusion
 	comparable bool // a comparison could have shown any new finding
 	current    *migration.Report
+	steps      []migration.Step
 	lost       migration.Lost
 }
 
@@ -348,7 +350,7 @@ func Assess(in Input) Report {
 	r.explain(in)
 	r.sequence(&in)
 	r.evaluate(in, current)
-	r.current, r.lost = &in.Current, in.Lost
+	r.current, r.steps, r.lost = &in.Current, in.Sequence.Steps, in.Lost
 	return r
 }
 

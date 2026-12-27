@@ -419,7 +419,7 @@ func TestCaptureVerdictsMatchTheSchema(t *testing.T) {
 			if problems := manifests.validate(string(manifest)); len(problems) > 0 {
 				t.Errorf("%s: %v", folder, problems)
 			}
-			args := []string{"assess", "--manifest", path, "--private-report", private}
+			args := []string{"assess", "--resources", "--manifest", path, "--private-report", private}
 			if c.Error != "" {
 				run(t, 1, args...)
 				continue
