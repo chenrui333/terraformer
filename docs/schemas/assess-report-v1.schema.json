@@ -328,7 +328,7 @@
         "unowned": {"$ref": "#/$defs/count", "description": "No supplied state owns it."},
         "owner_unknown": {"$ref": "#/$defs/count"},
         "needs_coordination": {"$ref": "#/$defs/count"},
-        "retirement_blocked": {"$ref": "#/$defs/count"}
+        "retirement_blocked": {"$ref": "#/$defs/count", "description": "External resources never count. The source cannot retire them."}
       }
     },
     "boundary": {

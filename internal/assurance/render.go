@@ -153,7 +153,10 @@ func (r *Report) answers() [][]string {
 	if now.Unowned > 0 {
 		managed += fmt.Sprintf(". No supplied state owns %d", now.Unowned)
 	}
-	held := fmt.Sprintf("%d of %s are held back", now.RetirementBlocked, plural(now.Resources, "resource", "resources"))
+	held := fmt.Sprintf("%d of %s are held back", now.RetirementBlocked, plural(now.Resources-now.External, "resource", "resources"))
+	if now.External > 0 {
+		held += fmt.Sprintf(". Another party manages %d more", now.External)
+	}
 	if !p.EvidenceComplete {
 		held += ". Evidence is incomplete and can hide more"
 	}

@@ -228,6 +228,21 @@ func TestLostEvidenceIsNotProgress(t *testing.T) {
 	}
 }
 
+// Nobody can retire a resource that another party manages, so it is neither
+// held back nor free.
+func TestExternalResourcesAreNotFree(t *testing.T) {
+	w := newWorld(t, "2027-03-10")
+	r := resources(w.left)[1]
+	r["ownership"], r["evidence"] = "external", []string{"provider-managed"}
+	path := w.manifest("")
+	if p := plan(t, path).Plan; p.Now.External != 1 || p.Now.RetirementBlocked != 0 {
+		t.Fatalf("%+v", p.Now)
+	}
+	if text := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"); !strings.Contains(text, "| 0 of 1 resource are held back. Another party manages 1 more") {
+		t.Error(text)
+	}
+}
+
 func deny(s object) {
 	c := s["collections"].([]object)[0]
 	c["status"], c["resources"] = "denied", []object{}
