@@ -1,0 +1,162 @@
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 110-111,128,137-142
+CLAUDE.md
+  h_9df9c32c3f321d 458,462-464,870,872
+cmd/import.go
+  h_9df9c32c3f321d 276,460-470,641
+cmd/state_compat_test.go
+  h_9df9c32c3f321d 1-153
+docs/ibmcloud.md
+  h_9df9c32c3f321d 19-22
+docs/import-outcome.md
+  h_9df9c32c3f321d 43-44,70-75,121-139
+docs/provider-architecture.md
+  h_9df9c32c3f321d 483-506,510
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 68-88
+internal/statecompat/check.go
+  h_9df9c32c3f321d 1-637
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 1-297
+internal/statecompat/config.go
+  h_9df9c32c3f321d 1-33
+internal/statecompat/generate.go
+  h_9df9c32c3f321d 1-128
+internal/statecompat/plugin.go
+  h_9df9c32c3f321d 1-308
+internal/statecompat/repair.go
+  h_9df9c32c3f321d 1-393
+internal/statecompat/repair_test.go
+  h_9df9c32c3f321d 1-25
+internal/statecompat/values.go
+  h_9df9c32c3f321d 1-487
+providers/aws/lambda.go
+  h_9df9c32c3f321d 123-124,127-131
+providers/aws/lambda_test.go
+  h_9df9c32c3f321d 10,545-567
+providers/aws/sg.go
+  h_9df9c32c3f321d 442,446
+providers/aws/sg_test.go
+  h_9df9c32c3f321d 60-68
+providers/azuread/application.go
+  h_9df9c32c3f321d 13-17
+providers/azuread/azuread_resource_test.go
+  h_9df9c32c3f321d 107-121
+providers/azuread/azuread_service.go
+  h_9df9c32c3f321d 107-115
+providers/azuread/service_principal.go
+  h_9df9c32c3f321d 13-17
+providers/ibm/endpoints_test.go
+  h_9df9c32c3f321d 1-41
+providers/ibm/ibm_cd_toolchain.go
+  h_9df9c32c3f321d 203-205,403-406,494-496,574,581-582,606,610-611,675
+providers/ibm/utils.go
+  h_9df9c32c3f321d 43-62
+providers/keycloak/generator.go
+  h_9df9c32c3f321d 413,416-417,420-423,425,429,432,435,438,446,448-449,451,461-464,474,483-484,492-493,503,508,513,519,528,541,546,551,556,561,566-567,587,594,599,604,622-632
+providers/keycloak/hook_test.go
+  h_9df9c32c3f321d 1-34
+providers/openstack/compute.go
+  h_9df9c32c3f321d 98,169-176,179-186
+providers/openstack/compute_test.go
+  h_9df9c32c3f321d 10,15,102-133
+providers/panos/firewall_networking.go
+  h_9df9c32c3f321d 630,634,638,642,646,650,654,658,662
+providers/panos/panorama_networking.go
+  h_9df9c32c3f321d 742,746,750,754,758,762,766,770,774
+providers/panos/panos_provider_test.go
+  h_9df9c32c3f321d 276-297
+providers/tencentcloud/cdn.go
+  h_9df9c32c3f321d 65
+terraformutils/addresses.go
+  h_9df9c32c3f321d 1-71
+terraformutils/addresses_test.go
+  h_9df9c32c3f321d 1-37
+terraformutils/argument_rules.go
+  h_9df9c32c3f321d 1-194
+terraformutils/argument_rules_test.go
+  h_9df9c32c3f321d 1-94
+terraformutils/flatmap.go
+  h_9df9c32c3f321d 28-29,60,63,68,72,74,76,90,98,104-105,109-113,120,124-137,139-140,142-143,175,189,208,231,235,397,415,447,451-452,457,486,490,492-493
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 75,78-87,444
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 72-74,108-109
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 144,184-209
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 7,9-10,151-177,192-195
+terraformutils/providers_mapping_test.go
+  h_9df9c32c3f321d 9,92-123
+terraformutils/providerwrapper/provider.go
+  h_9df9c32c3f321d 111-115
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 1-370
+terraformutils/rejected_values_test.go
+  h_9df9c32c3f321d 1-293
+terraformutils/resource.go
+  h_9df9c32c3f321d 178,183,208,265,269-279
+terraformutils/resource_literals.go
+  h_9df9c32c3f321d 5-11,22-35,39-40,45-46,50,54-192
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 19,211-213,245-323,327
+terraformutils/terraformoutput/publication_guard_test.go
+  h_9df9c32c3f321d 8-9,13,154-203
+terraformutils/tfcompat/configschema/decoder.go
+  h_9df9c32c3f321d 1-95
+terraformutils/tfcompat/configschema/schema.go
+  h_9df9c32c3f321d 45
+terraformutils/tfcompat/flatmap.go
+  h_9df9c32c3f321d 211-212,214-217
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5.pb.go
+  h_9df9c32c3f321d 536-571,580,592,605,616,628,641,652,664,677,688,700,713,730,742,829,841,925,937,1043,1055,1119,1131,1190,1202,1231,1243,1294-1389,1400,1412,1425,1451,1463,1476,1499,1511,1524,1574,1586,1599,1641,1653,1666,1702,1714,1727,1768,1780,1793,1818,1830,1843,1856,1868,1881,1994-2000,2043,2046-2047,2065,2077-2102,2107-2109,2111-2112,2115,2118-2119,2124-2158,2166,2177
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5.proto
+  h_9df9c32c3f321d 121-130,187
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5_grpc.pb.go
+  h_9df9c32c3f321d 35,47,81-90,127,147-149,216-233,303-306
+terraformutils/tfcompat/internal/tfplugin6/tfplugin6.pb.go
+  h_9df9c32c3f321d 591-626,635,647,660,671,683,696,707,719,732,743,755,768,785,797,884,896,981,993,1106,1118,1183,1195,1254,1266,1325,1337,1366,1378,1429-1524,1535,1547,1560,1586,1598,1611,1634,1646,1659,1709,1721,1734,1776,1788,1801,1837,1849,1862,1903,1915,1928,1953,1965,1978,1991,2003,2016,2145-2151,2194,2197-2198,2216,2229-2255,2260-2262,2264-2265,2267,2269,2271,2274-2275,2280-2314,2322,2333
+terraformutils/tfcompat/internal/tfplugin6/tfplugin6.proto
+  h_9df9c32c3f321d 135-144,201
+terraformutils/tfcompat/internal/tfplugin6/tfplugin6_grpc.pb.go
+  h_9df9c32c3f321d 35,47,81-90,127,147-149,216-233,303-306
+terraformutils/tfcompat/providerproto/provider.go
+  h_9df9c32c3f321d 84,273-292,435-445,524
+terraformutils/tfcompat/providerproto/provider6.go
+  h_9df9c32c3f321d 188-198,233,287
+tests/providers/azuread_enterprise_case.py
+  h_9df9c32c3f321d 1-40
+tests/providers/azurerm_linkedservice_case.py
+  h_9df9c32c3f321d 1-43
+tests/providers/cloudflare_spectrum_case.py
+  h_9df9c32c3f321d 1-37
+tests/providers/functional.py
+  h_9df9c32c3f321d 19-20,185-190,199
+tests/providers/functional.sh
+  h_9df9c32c3f321d 41,50-53,57-61,84,93
+tests/providers/ibm_toolchain_case.py
+  h_9df9c32c3f321d 1-116
+tests/providers/panos_proxy_case.py
+  h_9df9c32c3f321d 1-12
+tests/providers/panos_settings_case.py
+  h_9df9c32c3f321d 1-51
+tests/providers/pins.json
+  h_9df9c32c3f321d 284-285,306-307,369,580-588,883-885
+tests/providers/qualify.py
+  h_9df9c32c3f321d 4,17-18,26,48-49,53-94,233,239-240,262,269-270,282-283
+tests/providers/state.json
+  h_9df9c32c3f321d 1-317
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 9,53-68,145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7de04b2aea3dfd6bbaff6f5a9d21ed927e7ac6df",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
