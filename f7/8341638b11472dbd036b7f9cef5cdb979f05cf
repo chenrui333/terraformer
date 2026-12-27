@@ -1,0 +1,16 @@
+cmd/outcome.go
+  h_9df9c32c3f321d 261,271
+cmd/outcome_test.go
+  h_9df9c32c3f321d 502-558
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f78341638b11472dbd036b7f9cef5cdb979f05cf",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
