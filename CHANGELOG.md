@@ -25,7 +25,7 @@ an incomplete result. Offline assessments propose an order for a migration.
   value that an import leaves out.
 * Most passwords and keys that a provider computes are no longer written to state.
 * The real provider plugins now read and validate generated state and
-  configuration of about 1,900 resource types before a release.
+  configuration of about 2,000 resource types before a release.
 * Values that a provider rejects are left out, and empty values that it needs
   are kept.
 
@@ -69,30 +69,37 @@ an incomplete result. Offline assessments propose an order for a migration.
      monitors, and Okta event hooks with a credential in a header or URL
    * GitHub webhooks whose URL can hold a token
    * AWS Backup plans that EFS or an organization policy controls
-3. Regenerate saved plans. Plans and filters that hold a credential are refused.
-4. Objects of one type that share a name get different addresses, usually with a
+3. **AWS databases:** `docdb` and `neptune` also wrote clusters of other engines
+   as `aws_docdb_*` and `aws_neptune_*`. Now each service imports only its own.
+   Import `rds`, `docdb` and `neptune` into empty directories. If you keep the
+   old output, run `terraform state rm` for each resource of another service,
+   then delete its configuration before you apply. Never destroy these
+   resources. They are your real databases.
+4. Regenerate saved plans. Plans and filters that hold a credential are refused.
+5. Objects of one type that share a name get different addresses, usually with a
    suffix from their ID. If the output directory already has one of them under
    its old address, the import stops and explains how to move it. Terraformer
    cannot see state that you copied elsewhere.
-5. Expect more resources: Cloud Build triggers, Keycloak mappers, Linode
+6. Expect more resources: Cloud Build triggers, Keycloak mappers, Linode
    StackScripts, Data Factory Data Explorer services and New Relic tags.
-6. More imports stop instead of returning part of a list, for example
+7. More imports stop instead of returning part of a list, for example
    Cloudflare lists and OpenStack volumes.
-7. Google Cloud Build: name each region for its own triggers, and `global` for
+8. Google Cloud Build: name each region for its own triggers, and `global` for
    global ones.
-8. New Relic `tags` resources are identified by entity GUID. Update saved filters.
-9. Vultr firewall rules that share a number, and OpenStack attachments of a
-   shared volume, can get a new address.
-10. IBM Cloud toolchains are read from `--region`. Converted `ibm_cis_filter` and
+9. New Relic `tags` resources are identified by entity GUID. Update saved filters.
+10. Vultr firewall rules that share a number, and OpenStack attachments of a
+   shared volume, can get a new address. So can Opal objects that share a name,
+   which were numbered by their order.
+11. IBM Cloud toolchains are read from `--region`. Converted `ibm_cis_filter` and
     `ibm_cis_rate_limit` objects are imported as rulesets. Reconcile old state,
     or select the old objects by ID.
-11. Import again before you compare generated files, because empty and rejected
+12. Import again before you compare generated files, because empty and rejected
     values are handled differently.
-12. Grant the new read-only AWS permissions in the [AWS guide](docs/aws.md) to
+13. Grant the new read-only AWS permissions in the [AWS guide](docs/aws.md) to
     inventory the new types.
-13. `--strict` refuses a GitLab group with subgroups until you set
+14. `--strict` refuses a GitLab group with subgroups until you set
     `--include-subgroups` to `true` or `false`.
-14. The `assess` JSON report has a new `plan` property.
+15. The `assess` JSON report has a new `plan` property.
 
 ### Known limits
 
