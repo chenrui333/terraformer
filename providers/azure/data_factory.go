@@ -433,6 +433,11 @@ func (az *DataFactoryGenerator) PostConvertHook() error {
 			return err
 		}
 	}
+	// A readable connection string needs an account key or a shared access
+	// signature. Every other login of Blob storage uses another argument.
+	if err := az.SkipRefreshed("azurerm_data_factory_linked_service_azure_blob_storage", "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal", terraformutils.HoldsAny("connection_string_insecure")); err != nil {
+		return err
+	}
 	for i, resource := range az.Resources {
 		// AzureRM also reads the first pipeline into the older arguments.
 		if resource.InstanceInfo.Type == "azurerm_data_factory_trigger_schedule" && resource.Item["pipeline"] != nil {

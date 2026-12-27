@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/appsync"
 	appsynctypes "github.com/aws/aws-sdk-go-v2/service/appsync/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -208,7 +209,7 @@ func (g *AppSyncGenerator) addAPIKeys(svc *appsyncSDKReader, apiID string) error
 				continue
 			}
 			if g.hasIDFilterFor(appSyncAPIKeyResourceType) {
-				return fmt.Errorf("cannot import API keys of AppSync API %q: %s", apiID, reason)
+				return importreport.Guidance(fmt.Sprintf("cannot import API keys of AppSync API %q: %s", apiID, reason))
 			}
 			skipped++
 		}
