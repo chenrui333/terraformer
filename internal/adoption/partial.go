@@ -275,7 +275,7 @@ func (r *Report) UnresolvedClaims(scanned ...inventory.Snapshot) int {
 		for n := range s.Collections {
 			col := &s.Collections[n]
 			types[col.Type] = true
-			if positiveMatchOnly(col.Type) && len(r.outside) > 0 {
+			if len(r.outside) > 0 {
 				r.unobservedOutside(s, col, resources)
 			}
 		}
@@ -291,8 +291,12 @@ func (r *Report) UnresolvedClaims(scanned ...inventory.Snapshot) int {
 }
 
 // unobservedOutside adds claims on the scope of another snapshot that match
-// none of its rows, for a type whose scan cannot prove absence.
+// none of its rows, if the scan or the recorded ID cannot prove absence.
 func (r *Report) unobservedOutside(s *inventory.Snapshot, col *inventory.Collection, resources map[slot]bool) {
+	always := positiveMatchOnly(col.Type)
+	if !always && groupRuleTypes["ingress"] != col.Type && groupRuleTypes["egress"] != col.Type {
+		return
+	}
 	current, observed := snapshotScope(s), make(map[scopedClaim]bool, len(col.Resources))
 	for i := range col.Resources {
 		row := &col.Resources[i]
@@ -308,7 +312,7 @@ func (r *Report) unobservedOutside(s *inventory.Snapshot, col *inventory.Collect
 			continue
 		}
 		for _, claim := range claims {
-			if !observed[at] && !slices.ContainsFunc(claim.variants, func(id string) bool { return observed[scopedClaim{at.scope, identity(at.typ, id)}] }) {
+			if (always || claim.byMatch) && !observed[at] && !slices.ContainsFunc(claim.variants, func(id string) bool { return observed[scopedClaim{at.scope, identity(at.typ, id)}] }) {
 				resources[claim.slot] = true
 			}
 		}
