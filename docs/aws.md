@@ -899,12 +899,12 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_s3tables_table_bucket_policy`
     * `aws_s3tables_table_policy`
 *   `sagemaker`
+    * [AWS ended SageMaker Edge Manager](https://docs.aws.amazon.com/sagemaker/latest/dg/edge-eol.html) on April 26, 2024. Device fleets are no longer imported. Remove `aws_sagemaker_device_fleet` filters and regenerate affected plans in a fresh directory.
     * `aws_sagemaker_algorithm`
     * `aws_sagemaker_app`
     * `aws_sagemaker_app_image_config`
     * `aws_sagemaker_code_repository`
     * `aws_sagemaker_data_quality_job_definition`
-    * `aws_sagemaker_device_fleet`
     * `aws_sagemaker_domain`
     * `aws_sagemaker_endpoint`
     * `aws_sagemaker_endpoint_configuration`

@@ -114,18 +114,16 @@ To run both steps in CI and share only a redacted verdict, use
 | `go run ./build -profile infra` | Full | No | Yes | No |
 | `go run ./build -profile infra -aws-core` | Reduced | No | Yes | No |
 | `go run ./build -profile cluster` (Kubernetes and Helm) | No | Yes | Yes | No |
-| [`bash build/build-review.sh terraformer-review`](review-binary.md) | No | No | Yes | No |
+| [Published `terraformer-review`](review-binary.md) | No | No | Yes | No |
 
 Run these commands from the repository root. For `infra` or `cluster`, add `-with vault,okta` for the optional providers. Run `inventory --help` on a discovery build to check what it can collect. A reduced catalog can review saved inventories of types it cannot collect itself. Use a standard binary if you also need bucket recovery. The review commands never perform publication.
 
-For a review machine, build `terraformer-review` from source and substitute
-`./terraformer-review` for `terraformer` in the `graph`, `compare`, `adopt`,
+For a review machine, [install `terraformer-review`](review-binary.md#get-it) and substitute it for `terraformer` in the `graph`, `compare`, `adopt`,
 `migration-review`, `migration-diff` and [`assess`](assurance.md) examples. The flags, report formats and detailed exit codes
 are shared. This binary does not include cloud SDKs, `inventory`, `import`,
 `plan`, `recover`, or Kubernetes list linking. Use a Kubernetes-enabled build
-for the EKS example. Building may download Go modules; running the binary needs
-only your local inputs. It is not a separate release download by default. See
-[Review-only binary](review-binary.md) for other platforms and Windows notes.
+for the EKS example. Running the binary needs only your local inputs. See
+[Review-only binary](review-binary.md) for source builds and Windows notes.
 
 To check the dependency boundary and compare JSON and exit codes against an
 existing binary, run `bash build/check-review.sh ./terraformer` with `jq` installed.
