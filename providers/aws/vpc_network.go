@@ -82,7 +82,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 					continue
 				}
 				if aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
-					g.countKept(importreport.ReasonProviderManaged, prefixKind, id) // IPAM writes its entries
+					g.countKept(importreport.ReasonUnsupported, prefixKind, id) // IPAM writes its entries, and Terraform would, too
 					continue
 				}
 				switch list.State {
