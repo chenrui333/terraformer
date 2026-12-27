@@ -3,6 +3,7 @@
 package selection
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -19,8 +20,20 @@ var unlinked = map[string]string{
 }
 
 func TestLargePackagesStayUnlinked(t *testing.T) {
+	for _, platform := range []string{"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			t.Parallel()
+			system, arch, _ := strings.Cut(platform, "/")
+			checkUnlinked(t, "GOOS="+system, "GOARCH="+arch, "CGO_ENABLED=0")
+		})
+	}
+}
+
+func checkUnlinked(t *testing.T, platform ...string) {
+	t.Helper()
 	list := exec.Command("go", "list", "-deps", "-tags="+ReleaseTags, ".")
 	list.Dir = filepath.Join("..", "..", "..")
+	list.Env = append(os.Environ(), platform...)
 	var problems strings.Builder
 	list.Stderr = &problems
 	out, err := list.Output()
