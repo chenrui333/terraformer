@@ -17,8 +17,8 @@ type StackScriptGenerator struct {
 func (g StackScriptGenerator) createResources(stackscriptList []linodego.Stackscript) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, stackscript := range stackscriptList {
-		// Avoid importing all community stackscripts
-		if !stackscript.IsPublic {
+		// Linode also lists every public StackScript of other users.
+		if stackscript.Mine || !stackscript.IsPublic {
 			resources = append(resources, terraformutils.NewSimpleResource(
 				strconv.Itoa(stackscript.ID),
 				strconv.Itoa(stackscript.ID),
