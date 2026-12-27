@@ -1,0 +1,14 @@
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 48-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "18492680feb4594b1fe8d776392c8583506954fa",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
