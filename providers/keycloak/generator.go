@@ -554,6 +554,7 @@ func (g *RealmGenerator) PostConvertHook() error {
 		if r.InstanceInfo.Type == "keycloak_ldap_full_name_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_group_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_role_mapper" ||
+			r.InstanceInfo.Type == "keycloak_ldap_hardcoded_attribute_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_hardcoded_group_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_hardcoded_role_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_msad_lds_user_account_control_mapper" ||

@@ -3,9 +3,11 @@
 package keycloak
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
 
@@ -14,10 +16,17 @@ func TestClientMapperDiscoverySkipsLegacyScripts(t *testing.T) {
 		OpenidClient: keycloak.OpenidClient{RealmId: "tenant", ClientId: "client-uuid"},
 		ProtocolMappers: []*keycloak.GenericProtocolMapper{
 			{Id: "legacy", Name: "script", ProtocolMapper: "oidc-script-based-protocol-mapper"},
+			{Id: "claim", Name: "address", ProtocolMapper: "oidc-address-mapper"},
 			{Id: "aud", Name: "audience", ProtocolMapper: "oidc-audience-mapper"},
 		},
 	}
-	resources := (RealmGenerator{}).createOpenIDProtocolMapperResources("display-name", client)
+	var skips importreport.Skips
+	var g RealmGenerator
+	g.CollectSkips(&skips)
+	resources := g.createOpenIDProtocolMapperResources("display-name", client)
+	if want := []importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: "keycloak_generic_protocol_mapper", Objects: 2}}; !slices.Equal(skips.All(), want) {
+		t.Fatalf("got skips %v, want %v", skips.All(), want)
+	}
 	if len(resources) != 1 || resources[0].InstanceInfo.Type != "keycloak_openid_audience_protocol_mapper" {
 		t.Fatalf("unexpected mapper resources: %v", resources)
 	}
@@ -28,9 +37,12 @@ func TestClientMapperDiscoverySkipsLegacyScripts(t *testing.T) {
 }
 
 func TestLDAPMapperImportIdentity(t *testing.T) {
-	mappers := []interface{}{&keycloak.LdapRoleMapper{Id: "roles", Name: "app roles", LdapUserFederationId: "fed-uuid"}}
+	mappers := []interface{}{
+		&keycloak.LdapRoleMapper{Id: "roles", Name: "app roles", LdapUserFederationId: "fed-uuid"},
+		&keycloak.LdapHardcodedAttributeMapper{Id: "team", Name: "team", LdapUserFederationId: "fed-uuid"},
+	}
 	resources := (RealmGenerator{}).createLdapMapperResources("tenant", "directory", &mappers)
-	if len(resources) != 1 || resources[0].InstanceInfo.Type != "keycloak_ldap_role_mapper" {
+	if len(resources) != 2 || resources[0].InstanceInfo.Type != "keycloak_ldap_role_mapper" || resources[1].InstanceInfo.Type != "keycloak_ldap_hardcoded_attribute_mapper" {
 		t.Fatalf("unexpected mapper resources: %v", resources)
 	}
 	state := resources[0].InstanceState
