@@ -158,7 +158,7 @@
       "type": "object",
       "description": "A candidate order for reviewing what still has to move, and what holds back the retirement of the source. Reports before 0.22.0 do not have it.",
       "required": [
-        "before", "now", "evidence_complete", "comparable", "waves", "groups", "move_together", "inferred_dependencies",
+        "before", "now", "evidence_complete", "comparable", "waves", "groups", "finished_groups", "move_together", "inferred_dependencies",
         "other_inferred_dependencies",
         "verified_boundary_dependencies", "inferred_boundary_dependencies", "manual_coordination",
         "retirement_blockers", "ownership_changes", "explanations"
@@ -204,7 +204,7 @@
         },
         "groups": {
           "type": "array",
-          "description": "No verified dependency leads from one group to another. Shared prerequisites belong to none.",
+          "description": "Groups with something left to move, or all of them with --resources. No verified dependency leads from one group to another. Shared prerequisites belong to none.",
           "items": {
             "type": "object",
             "required": ["group", "resources", "remaining", "needs_coordination", "last_wave", "inferred_links"],
@@ -221,6 +221,7 @@
             }
           }
         },
+        "finished_groups": {"$ref": "#/$defs/count", "description": "Groups with nothing left to move, listed or not."},
         "move_together": {
           "type": "array",
           "description": "Resources that need each other. No order separates them.",

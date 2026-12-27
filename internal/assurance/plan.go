@@ -25,7 +25,8 @@ type Plan struct {
 
 	// Only verified dependencies decide waves, groups and sets.
 	Waves    []Wave     `json:"waves"`
-	Groups   []Group    `json:"groups"`
+	Groups   []Group    `json:"groups"`          // without finished ones, unless resources are listed
+	Finished int        `json:"finished_groups"` // groups with nothing left to move
 	Together []Together `json:"move_together"`
 	// Inferred dependencies that would change the order, and a count of others.
 	Inferred []Guess     `json:"inferred_dependencies"`
@@ -402,6 +403,17 @@ func (r *Report) sequence(in *Input) {
 		}
 		e.Sides = []string{"source"}
 		p.Explanations = append(p.Explanations, e)
+	}
+	// A large source has many groups of one resource that has already moved.
+	open := []Group{}
+	for _, g := range p.Groups {
+		if g.Remaining > 0 {
+			open = append(open, g)
+		}
+	}
+	p.Finished = len(p.Groups) - len(open)
+	if !in.Resources {
+		p.Groups = open
 	}
 	// Numbers of a review that this command built are positions.
 	for _, g := range s.Inferences {

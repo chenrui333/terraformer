@@ -213,8 +213,9 @@ Markdown and HTML start with short answers. In JSON they are here:
 | Which dependencies cross the boundary? | `plan.verified_boundary_dependencies` and `plan.inferred_boundary_dependencies` |
 
 JSON gives counts. Add `--resources` for one row per source resource under
-`plan.resources`, with its status, owner, wave, group and reasons. For 100,000 resources
-that adds about 20 MB. The HTML page always has these rows.
+`plan.resources`, with its status, owner, wave, group and reasons. It also lists the groups
+that have nothing left to move, which are otherwise only counted. For 100,000 resources
+this can add more than 20 MB. The HTML page always has these rows.
 
 ### Before and now
 

@@ -265,25 +265,19 @@ func (r *Report) order(d *document) {
 	})
 }
 
-// groups lists the largest open groups first. A large source has many with a
-// single resource that has already moved.
+// groups lists the largest open groups first. Text never has finished ones.
 func (r *Report) groups(d *document) {
-	all := r.Plan.Groups
-	if len(all) == 0 {
+	open := slices.Clone(r.Plan.Groups)
+	all := len(open) + r.Plan.Finished
+	if all == 0 {
 		return
-	}
-	var open []Group
-	for _, g := range all {
-		if g.Remaining > 0 {
-			open = append(open, g)
-		}
 	}
 	sorting.Func(open, func(a, b Group) int {
 		return cmp.Or(cmp.Compare(b.Remaining, a.Remaining), cmp.Compare(a.Group, b.Group))
 	})
 	d.heading("Independent groups")
 	d.paragraph(fmt.Sprintf("%s, of which %d still have something to move. No verified dependency leads from one to another.",
-		plural(len(all), "group", "groups"), len(open)))
+		plural(all, "group", "groups"), len(open)))
 	if len(open) == 0 {
 		return
 	}

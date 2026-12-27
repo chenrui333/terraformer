@@ -29,6 +29,20 @@ func plan(t *testing.T, args ...string) planned {
 	return decodeReport(t, run(t, 0, append([]string{"assess", "--resources", "--as-of", asOf, "--manifest"}, args...)...))
 }
 
+func TestFinishedGroupsAreCounted(t *testing.T) {
+	path := newMove(t, "2027-03-10").manifest(nil)
+	args := []string{"assess", "--as-of", asOf, "--manifest", path}
+	if p := decodeReport(t, run(t, 0, args...)).Plan; len(p.Groups) != 1 || p.Groups[0].Remaining != 1 || p.Finished != 1 {
+		t.Errorf("%+v, %d finished", p.Groups, p.Finished)
+	}
+	if p := decodeReport(t, run(t, 0, append(args, "--resources")...)).Plan; len(p.Groups) != 2 || p.Finished != 1 {
+		t.Errorf("--resources: %+v, %d finished", p.Groups, p.Finished)
+	}
+	if text := run(t, 0, append(args, "--format", "markdown")...); !strings.Contains(text, "2 groups, of which 1 still have something to move.") {
+		t.Error(text)
+	}
+}
+
 func TestResourceRowsAreOptional(t *testing.T) {
 	path := newMove(t, "2027-03-10").manifest(nil)
 	args := []string{"assess", "--as-of", asOf, "--manifest", path}
