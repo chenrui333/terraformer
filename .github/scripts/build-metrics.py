@@ -53,18 +53,31 @@ def benchmark_samples(path):
     return cpu, samples
 
 
+# Median B/op and allocs/op on Linux with -cpu=2 -count=5. Independent of cache
+# and CPU timing.
+ALLOCATION_LIMITS = {
+    "cmd/BenchmarkReplayPublication-2": (3_600_000, 20_000),
+    "providers/aws/BenchmarkSecurityGroupDenseCycleDetection-2": (73_000, 910),
+    "terraformutils/BenchmarkConnectServices/parent/400x400-2": (74_000, 1_400),
+    "terraformutils/BenchmarkConnectServices/blocks.refs/400x400-2": (59_000, 480),
+    "terraformutils/BenchmarkFilterCleanup/2000-2": (305_000, 12),
+}
+
+
+def run_budgeted_benchmarks():
+    """Pull requests run only the fixtures with a limit, with the full job's options."""
+    fixtures = [name.split("/Benchmark") for name in ALLOCATION_LIMITS]
+    packages = sorted({"./" + package for package, _ in fixtures})
+    names = sorted({"Benchmark" + name.split("/")[0].removesuffix("-2") for _, name in fixtures})
+    with (work / "benchmarks.txt").open("w") as out:
+        subprocess.run(["go", "test", *packages, "-run", "^$", "-bench", f"^({'|'.join(names)})$",
+                        "-benchmem", "-benchtime=250ms", "-count=5", "-cpu=2"], stdout=out, check=True)
+
+
 def check_allocations():
-    # Linux full job, -cpu=2 -count=5. Independent of cache and CPU timing.
-    limits = {
-        "cmd/BenchmarkReplayPublication-2": (3_600_000, 20_000),
-        "providers/aws/BenchmarkSecurityGroupDenseCycleDetection-2": (73_000, 910),
-        "terraformutils/BenchmarkConnectServices/parent/400x400-2": (74_000, 1_400),
-        "terraformutils/BenchmarkConnectServices/blocks.refs/400x400-2": (59_000, 480),
-        "terraformutils/BenchmarkFilterCleanup/2000-2": (305_000, 12),
-    }
     _, samples = benchmark_samples(work / "benchmarks.txt")
     errors = []
-    for name, bounds in limits.items():
+    for name, bounds in ALLOCATION_LIMITS.items():
         case = samples.get(f"github.com/chenrui333/terraformer/{name}", {})
         for unit, limit in zip(("B/op", "allocs/op"), bounds):
             values = case.get(unit, [])
@@ -137,6 +150,9 @@ def report():
 
 if sys.argv[1] == "report":
     report()
+elif sys.argv[1] == "allocations":
+    run_budgeted_benchmarks()
+    check_allocations()
 elif sys.argv[1] == "check-allocations":
     check_allocations()
 else:

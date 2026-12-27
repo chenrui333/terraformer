@@ -43,6 +43,8 @@ jobs:
       run: python3 -m unittest discover -s tests/providers -p 'test_*.py'
     - name: Exercise release-profile storage and provider transport
       run: go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
+    - name: Check fixture allocation budgets
+      run: python3 .github/scripts/build-metrics.py allocations
 
   preflight_build:
     name: preflight build packages
@@ -84,9 +86,6 @@ jobs:
       env:
         BASE_REF: ${{ github.event.pull_request.base.sha }}
       run: |
-        if ! git diff --quiet "$BASE_REF" HEAD -- tools/aws-gap-inventory providers/aws docs/aws.md; then
-          go test ./tools/aws-gap-inventory -count=1
-        fi
         if ! git diff --quiet "$BASE_REF" HEAD -- build terraformutils/terraformoutput \
           cmd/root.go cmd/import.go cmd/plan.go cmd/publication_test.go cmd/operations_profile_test.go \
           'cmd/provider_cmd_*.go' providers/aws/aws_provider.go 'providers/aws/catalog_*.go'; then
@@ -109,12 +108,8 @@ jobs:
       run: bash build/check-profiles.sh
 
   provider_dependency_tests:
-    name: provider dependency tests (${{ matrix.shard }})
+    name: provider dependency tests
     if: github.event_name == 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [a, b, cmd]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -127,15 +122,14 @@ jobs:
       run: bash .github/scripts/free-disk.sh
     - name: Install Go
       uses: ./.github/actions/setup-preflight-go
-    - name: Test provider and command packages
+    # "test (ubuntu-latest)" owns the packages in pr-core-packages.txt.
+    - name: Test the other provider and command packages
       env:
         MODE: quick
         BASE_REF: ${{ github.event.pull_request.base.sha }}
         ONLY_PROVIDER_COMMAND_TESTS: "1"
-        PROVIDER_COMMAND_TEST_SHARD: ${{ matrix.shard }}
       run: bash .github/scripts/provider-dependency-preflight.sh
     - name: Check Terraform provider compatibility
-      if: matrix.shard == 'cmd'
       env:
         MODE: quick
         BASE_REF: ${{ github.event.pull_request.base.sha }}
@@ -178,11 +172,10 @@ jobs:
         bash .github/scripts/test-lint-gate.sh
         bash .github/scripts/test-rerun-unstarted.sh
         bash .github/scripts/test-aws-readers.sh
-    - name: Check provider command test shards
+    - name: Check that pull requests test every package
       env:
         MODE: full
-        BASE_REF: ${{ github.event.pull_request.base.sha }}
-        ONLY_CHECK_PROVIDER_COMMAND_TEST_SHARDS: "1"
+        ONLY_CHECK_PR_TEST_COVERAGE: "1"
       run: bash .github/scripts/provider-dependency-preflight.sh
     - name: Run provider dependency preflight
       env:
@@ -198,23 +191,26 @@ jobs:
     name: provider dependency preflight
     if: ${{ always() && github.event_name == 'pull_request' }}
     needs:
+    - test
     - preflight_build
     - provider_dependency_tests
     - provider_dependency_validation
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Check provider preflight shards
+    - name: Check provider preflight jobs
       env:
+        CORE_RESULT: ${{ needs.test.result }}
         BUILD_RESULT: ${{ needs.preflight_build.result }}
         PROVIDER_TEST_RESULT: ${{ needs.provider_dependency_tests.result }}
         VALIDATION_RESULT: ${{ needs.provider_dependency_validation.result }}
       run: |
+        printf 'core tests: %s\n' "$CORE_RESULT"
         printf 'preflight build and vet: %s\n' "$BUILD_RESULT"
         printf 'provider dependency tests and provider compatibility: %s\n' "$PROVIDER_TEST_RESULT"
         printf 'provider dependency validation: %s\n' "$VALIDATION_RESULT"
-        if [[ "$BUILD_RESULT" != "success" || "$PROVIDER_TEST_RESULT" != "success" || "$VALIDATION_RESULT" != "success" ]]; then
-          printf 'provider dependency preflight failed because one or more shards failed.\n' >&2
+        if [[ "$CORE_RESULT" != "success" || "$BUILD_RESULT" != "success" || "$PROVIDER_TEST_RESULT" != "success" || "$VALIDATION_RESULT" != "success" ]]; then
+          printf 'provider dependency preflight failed because one or more jobs failed.\n' >&2
           exit 1
         fi
 

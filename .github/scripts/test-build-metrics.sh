@@ -94,3 +94,26 @@ assert_budget_failure 'allocs/op exceeds'
 sed '$d' "$fixture/benchmarks.txt" > "$fixture/new"
 mv "$fixture/new" "$fixture/benchmarks.txt"
 assert_budget_failure 'expected five valid'
+
+# The pull request check runs only the budgeted fixtures and fails with them.
+budget_samples 3600000 20000
+mkdir "$fixture/bin"
+cat > "$fixture/bin/go" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" > "$fixture/args"
+cat "$fixture/samples"
+exit "\$(cat "$fixture/status")"
+EOF2
+chmod +x "$fixture/bin/go"
+mv "$fixture/benchmarks.txt" "$fixture/samples"
+echo 0 > "$fixture/status"
+PATH="$fixture/bin:$PATH" measure allocations
+for name in ConnectServices FilterCleanup ReplayPublication SecurityGroupDenseCycleDetection; do
+  grep -Fq "Benchmark$name" "$fixture/args"
+done
+if grep -Fq PrintTfState "$fixture/args"; then exit 1; fi
+echo 1 > "$fixture/status"
+if PATH="$fixture/bin:$PATH" measure allocations > "$fixture/log" 2>&1; then
+  echo 'unexpectedly accepted a failed benchmark run' >&2
+  exit 1
+fi
