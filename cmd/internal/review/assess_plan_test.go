@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/internal/assurance"
 )
 
 // newMove describes a move in which one of two resources has a new owner.
@@ -154,4 +156,79 @@ func TestReportsNeverPermitAnything(t *testing.T) {
 			t.Errorf("%s output does not say what is left to check", format)
 		}
 	}
+}
+
+// Evidence that is gone proves nothing, so no number may look like progress.
+func TestLostEvidenceIsNotProgress(t *testing.T) {
+	split := func(w *world, second ...string) {
+		w.leftStates = []object{state("a", leftIDs[0]), state("b", second...)}
+	}
+	consumer := func(w *world) object {
+		s := w.region("eu-west-1", "vpc-44444444")
+		resources(s)[0]["links"] = []object{{"relation": "peer-vpc", "type": "aws_vpc", "id": leftIDs[0], "account": leftAccount, "region": "us-east-1"}}
+		return s
+	}
+	for _, tc := range []struct {
+		name     string
+		old, now func(w *world)
+		code     string
+	}{
+		{"forgotten state", func(w *world) { split(w, leftIDs[1:]...) }, func(w *world) { split(w); w.leftStates = w.leftStates[:1] }, "state_no_longer_supplied"},
+		{"forgotten second owner", func(w *world) { w.leftStates = append(w.leftStates, state("b", leftIDs[0])) }, func(*world) {}, "state_no_longer_supplied"},
+		{"forgotten claim on an unseen object", func(w *world) { w.leftStates = append(w.leftStates, state("b", "vpc-99999999")) }, func(*world) {}, "state_no_longer_supplied"},
+		{"all states forgotten", func(*world) {}, func(w *world) { w.leftStates = nil }, "state_not_supplied"},
+		{"states supplied only now", func(w *world) { w.leftStates = nil }, func(*world) {}, ""},
+		{"forgotten context", func(w *world) { w.leftContext = []object{consumer(w)} }, func(*world) {}, "context_no_longer_supplied"},
+		{"denied source", func(*world) {}, func(w *world) { deny(w.left) }, "insufficient_discovery"},
+		{"denied destination", func(*world) {}, func(w *world) { deny(w.right) }, "insufficient_discovery"},
+		{"denied destination before", func(w *world) { deny(w.right) }, func(*world) {}, ""},
+		{"denied context", func(w *world) { w.leftContext = []object{consumer(w)} }, func(w *world) { s := consumer(w); deny(s); w.leftContext = []object{s} }, "insufficient_discovery"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+			tc.old(old)
+			tc.now(now)
+			path := now.manifest(old.private())
+			r := plan(t, path)
+			if r.Plan.Comparable || tc.code != "" && r.Resolved.Count != 0 {
+				t.Errorf("comparable %v, resolved %+v", r.Plan.Comparable, r.Resolved)
+			}
+			if tc.code != "" && (r.Plan.EvidenceComplete || r.Readiness != "incomplete" ||
+				!slices.ContainsFunc(r.Explanations, func(e assurance.Explanation) bool { return e.Code == tc.code })) {
+				t.Errorf("complete %v, readiness %s, explanations %+v", r.Plan.EvidenceComplete, r.Readiness, r.Explanations)
+			}
+			for _, change := range *r.Plan.Ownership {
+				if tc.code == "state_no_longer_supplied" && change.After != "unknown" {
+					t.Errorf("knows the owner without its state: %+v", change)
+				}
+			}
+			_, table, _ := strings.Cut(run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"), "## Before and now\n")
+			table, _, _ = strings.Cut(table, "\n## ")
+			if strings.Count(table, "| not comparable |") != 8 || !strings.Contains(table, "do not show progress") {
+				t.Errorf("reads as progress: %s", table)
+			}
+			gates := "ownership-conflicts,new-blockers,unreviewed-changes"
+			v := assess(t, 7, path, "--fail-on", gates)
+			if tc.code != "" && (v.gate("new-blockers") == "pass" || tc.code == "state_no_longer_supplied" && v.gate("ownership-conflicts") == "pass") {
+				t.Errorf("%+v", v.Gates)
+			}
+		})
+	}
+	// Taking a finished workspace off the list is fine, and so is a replaced state.
+	for name, edit := range map[string]func(old, now *world){
+		"unchanged":        func(*world, *world) {},
+		"empty workspace":  func(old, _ *world) { old.leftStates = append(old.leftStates, state("b")) },
+		"replaced lineage": func(_, now *world) { now.leftStates = []object{state("other", leftIDs...)} },
+	} {
+		old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
+		edit(old, now)
+		if p := plan(t, now.manifest(old.private())).Plan; !p.Comparable || !p.EvidenceComplete {
+			t.Errorf("%s: %+v", name, p.Now)
+		}
+	}
+}
+
+func deny(s object) {
+	c := s["collections"].([]object)[0]
+	c["status"], c["resources"] = "denied", []object{}
 }

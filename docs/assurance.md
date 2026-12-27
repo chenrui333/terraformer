@@ -135,7 +135,7 @@ of one run. Never match numbers between runs.
 | `manual_migration` | Its state is tainted, deposed or otherwise needs a manual step. |
 | `unverified_partition` | A version 1 global inventory does not record its AWS partition. |
 | `blocked_dependency`, `cycle` | It depends on a blocked resource, or on itself through others. |
-| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified` | Evidence is missing. The report explains each one that occurs. |
+| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `context_no_longer_supplied` | Evidence is missing. The report explains each one that occurs. |
 | `policy_active`, `policy_expired`, `policy_ambiguous` | A recorded decision applies. See below. |
 
 ### Missing or old evidence
@@ -212,6 +212,21 @@ Markdown and HTML start with short answers. In JSON they are here:
 | Which decisions expire soon? | `decisions` with `expires_soon` |
 | Which dependencies cross the boundary? | `plan.verified_boundary_dependencies` and `plan.inferred_boundary_dependencies` |
 
+### Before and now
+
+"Before and now" compares the counts with the previous review. If `plan.comparable` is
+`false`, the page says "not comparable" for every row, and no difference shows progress.
+That is the case if either review lacks a scan or a state, if the evidence is old, or if
+something that the previous review had is no longer listed:
+
+* `state_no_longer_supplied`: a state is missing and nothing else shows who owns its
+  resources. List it again. If you retired the workspace, list its empty state for one
+  more run.
+* `context_no_longer_supplied`: a `context` inventory, or one of its types, is missing. The
+  resources in it may still need something here.
+
+Both also make the readiness `incomplete`, and no blocker counts as resolved.
+
 ### Limits
 
 "Limits" (`limits` in JSON) lists why finding nothing would prove nothing:
@@ -224,6 +239,7 @@ Markdown and HTML start with short answers. In JSON they are here:
 | `unresolved_state_claims` | State resources of a scanned type that cannot be matched to one object, or whose object a [complete scan can miss](adoption.md#when-state-and-inventory-ids-differ). Another owner may be hidden, even if no row is marked `unsupported`. A resource with several such instances counts once. |
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
+| `state_no_longer_supplied`, `context_no_longer_supplied` | The previous review had a state or a context inventory that is not listed now. |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
 | Others, such as `freshness_unverified` or `incomplete_coverage` | The same evidence gaps that `migration-diff` reports. |
 

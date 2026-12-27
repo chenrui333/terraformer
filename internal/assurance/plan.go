@@ -20,6 +20,8 @@ type Plan struct {
 	Now    Tally  `json:"now"`
 	// False if missing, old or contradictory evidence can hide dependencies.
 	EvidenceComplete bool `json:"evidence_complete"`
+	// Whether a difference between the two tallies can mean progress.
+	Comparable bool `json:"comparable"`
 
 	// Only verified dependencies decide waves, groups and sets.
 	Waves    []Wave     `json:"waves"`
@@ -151,6 +153,7 @@ type Resource struct {
 type Resources struct {
 	nodes []migration.Node
 	steps []migration.Step
+	lost  map[int]bool // resources whose owner went missing
 }
 
 func (r Resources) All() iter.Seq[Resource] {
@@ -170,7 +173,7 @@ func (r Resources) All() iter.Seq[Resource] {
 				continue
 			}
 			kind, service := describe(n)
-			row := Resource{Node: n.Number, Type: kind, Service: service, Owner: n.Owner(false), Status: statusNames[step.Status],
+			row := Resource{Node: n.Number, Type: kind, Service: service, Owner: ownerOf(n, false, r.lost), Status: statusNames[step.Status],
 				Shared: step.Shared, Group: int(step.Group), Wave: int(step.Wave), WaitsFor: int(step.After), Set: int(step.Together),
 				NeededBy: n.Dependents, Counterpart: int(step.Counterpart),
 				Coordination: reasons(step.Coordinate), Retirement: reasons(step.Retirement)}
@@ -264,7 +267,14 @@ func codeNames(codes migration.Codes) []string {
 	return list
 }
 
-func tally(nodes []migration.Node, s *migration.Sequence) Tally {
+func ownerOf(n *migration.Node, destination bool, lost map[int]bool) string {
+	if lost[n.Number] {
+		return "unknown"
+	}
+	return n.Owner(destination)
+}
+
+func tally(nodes []migration.Node, s *migration.Sequence, lost map[int]bool) Tally {
 	var t Tally
 	for i := range s.Steps {
 		step := &s.Steps[i]
@@ -285,7 +295,7 @@ func tally(nodes []migration.Node, s *migration.Sequence) Tally {
 		if len(nodes[i].States) > 0 {
 			t.SourceManaged++
 		}
-		switch nodes[i].Owner(false) {
+		switch ownerOf(&nodes[i], false, lost) {
 		case "none":
 			t.Unowned++
 		case "unknown":
@@ -308,13 +318,13 @@ func tally(nodes []migration.Node, s *migration.Sequence) Tally {
 func (r *Report) sequence(in *Input) {
 	p := &r.Plan
 	nodes, s := in.Current.Nodes, &in.Sequence
-	p.EvidenceComplete = in.Current.ExitCode != 3 && r.outdated == 0
+	p.EvidenceComplete = in.Current.ExitCode != 3 && r.outdated == 0 && !in.Lost.Any()
 	p.Waves, p.Groups = make([]Wave, s.Waves), make([]Group, s.Groups)
 	p.Together, p.Inferred = []Together{}, make([]Guess, 0, len(s.Inferences))
 	p.VerifiedBoundary, p.InferredBoundary = []Boundary{}, []Boundary{}
 	p.Coordination, p.Retirement, p.Explanations = []Reason{}, []Reason{}, []Explanation{}
-	p.Resources = Resources{nodes, s.Steps}
-	p.Now = tally(nodes, s)
+	p.Resources = Resources{nodes, s.Steps, in.Lost.Owners[0]}
+	p.Now = tally(nodes, s, in.Lost.Owners[0])
 	for i := range p.Waves {
 		p.Waves[i].Wave = i + 1
 	}
@@ -440,18 +450,36 @@ func (r *Report) sequence(in *Input) {
 	if in.Previous == nil {
 		return
 	}
-	before := tally(in.Previous.Nodes, &in.Before)
+	before := tally(in.Previous.Nodes, &in.Before, nil)
+	p.Comparable = r.comparable && !incomparable(in.Previous) && !incomparable(&in.Current)
 	p.Before = &before
 	changes := []Transfer{}
 	for _, t := range in.Progress.Transfers(in.Previous, &in.Current) {
-		side := "source"
+		side, lost := "source", in.Lost.Owners[0]
 		if t.Destination {
-			side = "destination"
+			side, lost = "destination", in.Lost.Owners[1]
+		}
+		if lost[t.Node.Number] {
+			t.After = "unknown"
 		}
 		kind, _ := describe(t.Node)
 		changes = append(changes, Transfer{side, t.Node.Number, kind, t.Before, t.After})
 	}
 	p.Ownership = &changes
+}
+
+// incomparable reports whether a review lacks scans or states. Even the same
+// gap in both reviews can hide more one time than the other.
+func incomparable(r *migration.Report) bool {
+	for _, side := range []*migration.Report{r, r.Destination} {
+		for _, reason := range side.Reasons {
+			switch reason {
+			case "insufficient_discovery", "state_not_supplied", "no_observations":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func known(kind string) string {

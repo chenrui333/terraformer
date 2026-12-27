@@ -158,7 +158,7 @@
       "type": "object",
       "description": "A candidate order for reviewing what still has to move, and what holds back the retirement of the source. Reports before 0.22.0 do not have it.",
       "required": [
-        "before", "now", "evidence_complete", "waves", "groups", "move_together", "inferred_dependencies",
+        "before", "now", "evidence_complete", "comparable", "waves", "groups", "move_together", "inferred_dependencies",
         "other_inferred_dependencies",
         "verified_boundary_dependencies", "inferred_boundary_dependencies", "manual_coordination",
         "retirement_blockers", "ownership_changes", "explanations", "resources"
@@ -172,6 +172,10 @@
         "evidence_complete": {
           "type": "boolean",
           "description": "If false, missing or old evidence can hide dependencies and blockers."
+        },
+        "comparable": {
+          "type": "boolean",
+          "description": "If false, no difference between before and now shows progress, because evidence is missing, old or different in one of them. Always false without a previous review."
         },
         "waves": {
           "type": "array",

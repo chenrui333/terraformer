@@ -141,7 +141,7 @@ func (r *Report) data(w *bufio.Writer) error {
 				status = len(statuses) - 1
 			}
 			if n.Item != 0 {
-				name := n.Owner(i == 1)
+				name := ownerOf(n, i == 1, r.lost.Owners[i])
 				for owners[owner] != name {
 					owner++
 				}

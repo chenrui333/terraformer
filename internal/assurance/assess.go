@@ -35,6 +35,7 @@ type Input struct {
 	Progress    migration.Progress // previous to current, with identities
 	Sequence    migration.Sequence // of the current review
 	Before      migration.Sequence // of the previous review, if any
+	Lost        migration.Lost     // since the previous review
 	Inventories []Inventory
 	NotSupplied []string // manifest keys
 	AsOf        time.Time
@@ -47,8 +48,12 @@ func (in *Input) Order() (err error) {
 	if in.Sequence, err = in.Current.Sequence(); err != nil || in.Previous == nil {
 		return err
 	}
-	in.Before, err = in.Previous.Sequence()
-	return err
+	if in.Before, err = in.Previous.Sequence(); err != nil {
+		return err
+	}
+	in.Lost = in.Current.LostSince(in.Previous)
+	in.Sequence.Forget(&in.Lost)
+	return nil
 }
 
 type Inventory struct {
@@ -90,6 +95,7 @@ type Report struct {
 	outdated   int  // inventories from the wrong time, which support no conclusion
 	comparable bool // a comparison could have shown any new finding
 	current    *migration.Report
+	lost       migration.Lost
 }
 
 type Bucket struct {
@@ -264,6 +270,11 @@ func conflict(reason string) bool {
 	return false
 }
 
+const (
+	stateLost   = "state_no_longer_supplied"
+	contextLost = "context_no_longer_supplied"
+)
+
 func newBucket() Bucket { return Bucket{Items: []Item{}} }
 
 // Assess never removes a finding: every blocker in the review stays listed,
@@ -306,6 +317,16 @@ func Assess(in Input) Report {
 	sorting.Func(r.Counts, func(a, b Count) int {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Service, b.Service), cmp.Compare(a.Reason, b.Reason))
 	})
+	for i := range current {
+		if in.Lost.States[i] {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, stateLost, len(in.Lost.Owners[i])})
+			limits[Change{Side: current[i].name, Kind: stateLost}] = max(1, len(in.Lost.Owners[i]))
+		}
+		if n := in.Lost.Contexts[i]; n > 0 {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, contextLost, 0})
+			limits[Change{Side: current[i].name, Kind: contextLost}] = n
+		}
+	}
 	r.addDecisions(&in.Current, current, in.AsOf)
 	if in.Current.ExitCode == 3 && len(r.Evidence.Incomplete) == 0 {
 		r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{Side: "source", Reason: "unclassified"})
@@ -314,7 +335,7 @@ func Assess(in Input) Report {
 		r.Evidence.Freshness = freshness(in)
 	}
 	switch {
-	case in.Current.ExitCode == 3 || r.outdated > 0:
+	case in.Current.ExitCode == 3 || r.outdated > 0 || in.Lost.Any():
 		r.Readiness = Incomplete
 	// Without an active decision to explain it, trust the review's outcome.
 	case r.Blockers.Count > 0 || in.Current.ExitCode != 0 && !slices.ContainsFunc(r.Decisions, func(d Decision) bool { return d.Status == "active" }):
@@ -327,7 +348,7 @@ func Assess(in Input) Report {
 	r.explain(in)
 	r.sequence(&in)
 	r.evaluate(in, current)
-	r.current = &in.Current
+	r.current, r.lost = &in.Current, in.Lost
 	return r
 }
 

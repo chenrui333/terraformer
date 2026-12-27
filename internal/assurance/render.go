@@ -105,6 +105,9 @@ func (r *Report) overview(d *document) {
 	if before := r.Plan.Before; before != nil {
 		d.heading("Before and now")
 		now := &r.Plan.Now
+		if !r.Plan.Comparable {
+			d.paragraph("Evidence is missing, old or different in one of the two reviews. These numbers do not show progress.")
+		}
 		var rows [][]string
 		for _, row := range []struct {
 			label       string
@@ -120,7 +123,10 @@ func (r *Report) overview(d *document) {
 			{"With something that holds back retirement", before.RetirementBlocked, now.RetirementBlocked},
 		} {
 			difference := "none"
-			if row.now != row.before {
+			switch {
+			case !r.Plan.Comparable:
+				difference = "not comparable"
+			case row.now != row.before:
 				difference = fmt.Sprintf("%+d", row.now-row.before)
 			}
 			rows = append(rows, []string{row.label, strconv.Itoa(row.before), strconv.Itoa(row.now), difference})
@@ -233,6 +239,10 @@ func (r *Report) order(d *document) {
 		if more := len(p.Waves) - len(rows); more > 0 {
 			d.note(fmt.Sprintf("%d more waves in the JSON report.", more))
 		}
+	}
+	if len(p.Waves) == 0 && p.Now.Resources > 0 && !p.EvidenceComplete {
+		d.heading("Candidate waves")
+		d.paragraph("Nothing that was observed still has to move. Evidence is incomplete, so resources can be missing.")
 	}
 	r.groups(d)
 	section(d, "Resources that move together", p.Together, func(t Together) string {

@@ -698,6 +698,23 @@ func (s *Sequence) group(g digraph, c components) {
 	}
 }
 
+// Forget treats an owner that went missing with its state as unknown.
+func (s *Sequence) Forget(l *Lost) {
+	for i := range s.Steps {
+		step := &s.Steps[i]
+		if step.Status.outside() {
+			continue
+		}
+		if l.Owners[0][i+1] {
+			step.Retirement |= UnclearOwner
+			step.wait(UnclearOwner)
+		}
+		if l.Owners[1][int(step.Counterpart)] {
+			step.Retirement |= ReplacementNotOwned
+		}
+	}
+}
+
 // Owner names the side whose state owns a resource, if there is exactly one.
 func (n *Node) Owner(destination bool) string {
 	own, opposite := "source", "destination"
