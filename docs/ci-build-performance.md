@@ -433,6 +433,31 @@ version.
 
 ## Timing Baseline
 
+The final heads of pull requests 1313 to 1332 took a median of 14.3 minutes
+from the first run to the last required check, and 44 runner minutes. The
+longest wait for a runner in each was a median of 7.2 minutes, so fewer and
+shorter jobs help more than extra shards. Lint restored saved facts in 4 of 19
+runs: 86 to 177 seconds for its main step, against 463 to 978 without them.
+Larger caches had evicted the facts.
+
+"Before" is the median job time of those heads. "After" ran each changed job on
+a branch, without a pull request ([first](https://github.com/chenrui333/terraformer/actions/runs/52064387074)
+and [second](https://github.com/chenrui333/terraformer/actions/runs/52094996539) run),
+so it does not measure pull request wall time.
+
+| Pull request job | Before (s) | After (s) |
+| --- | ---: | ---: |
+| Lint, one provider changed, [saved facts](https://github.com/chenrui333/terraformer/actions/runs/52082262989) | 602 | 245 |
+| Lint, shared package changed, [saved facts](https://github.com/chenrui333/terraformer/actions/runs/52083394205) | 602 | 363 |
+| `test (ubuntu-latest)`, now with allocation budgets | 200 | 266, 279 |
+| Provider tests: three jobs, now one | 418 | 188, 249 |
+| `provider dependency validation` | 168 | 153, 150 |
+| `offline (default)`, now with the full pruning check | 198 | 256 |
+
+The first `offline (default)` run took 517 seconds with an outdated build cache.
+A push to a development branch ran the [full Linux suite](https://github.com/chenrui333/terraformer/actions/runs/52092637173)
+in 511 seconds.
+
 [Main run 49145732138](https://github.com/chenrui333/terraformer/actions/runs/49145732138)
 spent 17.6 seconds compiling the provider graph on macOS ARM64, 1,397.6
 seconds in Build and 305.6 seconds in Test. Linux took 3.2, 84.5 and 51.9
