@@ -27,8 +27,9 @@ func TestReadMemory(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	kept := uint64(unsafe.Sizeof(Resource{}) + degree*unsafe.Sizeof(Link{}))
 	// Besides what it returns, Read needs a copy of each resource and its text.
-	// Lists that grow by copying take five times as much.
-	if used := (after.TotalAlloc - before.TotalAlloc) / count; used > 5*kept/2 {
+	// It takes 2.3 times as much, or 2.5 times in a race build. Lists that grow
+	// by copying take five times as much.
+	if used := (after.TotalAlloc - before.TotalAlloc) / count; used > 3*kept {
 		t.Errorf("read %d bytes for each resource of %d bytes", used, kept)
 	} else {
 		t.Logf("read %d bytes for each resource of %d bytes", used, kept)
