@@ -10,6 +10,11 @@ func (az *ServicePrincipalServiceGenerator) InitResources() error {
 	return az.initDirectoryObjects("service_principal")
 }
 
+func (az *ServicePrincipalServiceGenerator) PostConvertHook() error {
+	az.omitFeatureBlocks()
+	return nil
+}
+
 func (az *ServicePrincipalServiceGenerator) GetResourceConnections() map[string][]string {
 	return map[string][]string{
 		"servicePrincipal": {"id"},

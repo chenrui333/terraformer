@@ -31,6 +31,9 @@ type ImportPlan struct {
 	Args             []string
 	ImportedResource map[string][]terraformutils.Resource
 	decoded          bool
+	// Publication may release each resource as soon as it is staged. Only the
+	// addresses remain, for the report.
+	disposable bool
 }
 
 // UnmarshalJSON gives Go callers the same wire checks as LoadPlanfile.
@@ -122,6 +125,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 			}
 
 			plan.Options.run = options.run
+			plan.disposable = true
 			if err := options.context().Err(); err != nil {
 				return err
 			}
@@ -169,6 +173,19 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 	return decodePlan(f)
 }
 
+// inputSize is only a hint. It returns zero if the size is not known.
+func inputSize(input io.Reader) int64 {
+	switch input := input.(type) {
+	case *os.File:
+		if info, err := input.Stat(); err == nil {
+			return info.Size()
+		}
+	case interface{ Size() int64 }: // Readers of strings and bytes.
+		return input.Size()
+	}
+	return 0
+}
+
 func decodePlan(input io.Reader) (*ImportPlan, error) {
 	// JSON null decoded directly into a string becomes "", which can select
 	// a different provider variant or fall back to environment credentials.
@@ -207,7 +224,7 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 		case strings.EqualFold(name, "Args"):
 			dst = &args
 		case strings.EqualFold(name, "ImportedResource"):
-			if err := plan.decodeInventory(dec); err != nil {
+			if err := plan.decodeInventory(dec, inputSize(input)); err != nil {
 				return nil, err
 			}
 			continue
@@ -241,7 +258,7 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 
 const rowsPerPiece = 1024
 
-func (plan *ImportPlan) decodeInventory(dec *json.Decoder) error {
+func (plan *ImportPlan) decodeInventory(dec *json.Decoder, size int64) error {
 	token, err := dec.Token()
 	if err != nil {
 		return err
@@ -273,12 +290,22 @@ func (plan *ImportPlan) decodeInventory(dec *json.Decoder) error {
 		if token != json.Delim('[') {
 			return errors.New("expected a service resource array")
 		}
-		// Growing one slice copies every row several times. Collect full
-		// pieces instead and join them once, when the count is known.
+		// Growing one slice copies every row several times. After the first
+		// piece, make room for the rest of the service, as if all remaining
+		// services had the same size. Collect more pieces if that is too
+		// little, and join them when the count is known.
 		var pieces [][]terraformutils.Resource
 		rows := []terraformutils.Resource{}
+		start := dec.InputOffset()
 		for dec.More() {
-			if len(rows) == rowsPerPiece {
+			if len(rows) == rowsPerPiece && pieces == nil {
+				// No complete row is shorter than the lower limit.
+				perRow := max(256, (dec.InputOffset()-start)/rowsPerPiece)
+				services := max(1, len(plan.Options.Resources)-len(plan.ImportedResource))
+				rest := int(max(0, size-dec.InputOffset())/perRow) / services
+				rows = append(make([]terraformutils.Resource, 0, rowsPerPiece+rest+rest/32), rows...)
+				pieces = [][]terraformutils.Resource{}
+			} else if len(rows) == cap(rows) && pieces != nil {
 				pieces = append(pieces, rows)
 				rows = make([]terraformutils.Resource, 0, rowsPerPiece)
 			}
@@ -290,7 +317,7 @@ func (plan *ImportPlan) decodeInventory(dec *json.Decoder) error {
 		if _, err := dec.Token(); err != nil { // ]
 			return err
 		}
-		if pieces != nil {
+		if len(pieces) != 0 {
 			rows = slices.Concat(append(pieces, rows)...)
 		}
 		plan.ImportedResource[service] = rows

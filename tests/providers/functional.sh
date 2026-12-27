@@ -38,7 +38,7 @@ for plugin in "${!plugins[@]}"; do
 done
 go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
 for name in "${!plugins[@]}"; do
-  python3 - "$name" "$work/mirror" "${cases[@]}" <<'PY'
+  python3 - "$name" "$work" "${cases[@]}" <<'PY'
 import json
 import shutil
 import sys
@@ -47,15 +47,18 @@ sys.path.insert(0, 'tests/providers')
 from qualify import exported_schema, version_for_case, PINS
 pin = json.loads(PINS.read_text())[sys.argv[1]]
 own = [case for case in sys.argv[3:] if case.split('_')[0] == sys.argv[1]]
-# One mirror cannot make a case choose between two versions of a plugin.
-versions = {version_for_case(pin, case) for case in own} or {pin['version']}
-if len(versions) != 1:
-    raise SystemExit(f'{sys.argv[1]} cases need separate runs for versions {sorted(versions)}')
-exported_schema(shutil.which('terraform'), pin['source'], versions.pop(), Path(sys.argv[2]))
+# Terraformer rejects two versions in one mirror, so opt-in cases have their own.
+for version in {version_for_case(pin, case) for case in own} or {pin['version']}:
+    mirror = 'mirror' if version == pin['version'] else 'mirror-opt-in'
+    exported_schema(shutil.which('terraform'), pin['source'], version, Path(sys.argv[2]) / mirror)
 PY
 done
 # OpenTofu's mirror walk requires a real registry directory, not a symlink.
-cp -al "$work/mirror/registry.terraform.io" "$work/mirror/registry.opentofu.org"
+for mirror in "$work"/mirror*; do
+  if [[ -d $mirror/registry.terraform.io ]]; then
+    cp -al "$mirror/registry.terraform.io" "$mirror/registry.opentofu.org"
+  fi
+done
 if $cluster; then go test -c -o "$work/kube.test" ./tests/kubernetes; fi
 if [[ -v plugins[yandex] ]]; then
   go build -mod=readonly -o "$work/yandex-api" ./tests/providers/yandex
@@ -78,7 +81,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 
 # No credentials, Docker socket, home directory or external network interface.
 run=(docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only
   --user "$(id -u):$(id -g)" --tmpfs "/tmp:rw,exec,nosuid,size=512m"
-  -v "$work:/tools:ro" -v "$PWD/tests/providers:/cases:ro" "${hosts[@]}"
+  -v "$work:/tools:ro" -v "$PWD/tests/providers:/src/tests/providers:ro" "${hosts[@]}"
   -e TFM_BINARY=/tools/terraformer -e TFM_PROVIDER_MIRROR=/tools/mirror
   -e TF_BINARY=/tools/terraform -e TOFU_BINARY=/tools/tofu
   python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3)
@@ -87,6 +90,6 @@ if $cluster; then
   "${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' || status=1
 fi
 if ((${#cases[@]})); then
-  "${run[@]}" python3 -B /cases/functional.py "${cases[@]}" || status=1
+  "${run[@]}" python3 -B /src/tests/providers/functional.py "${cases[@]}" || status=1
 fi
 exit "$status"

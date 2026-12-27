@@ -72,7 +72,27 @@
                 },
                 "complete": {"$ref": "#/$defs/complete"},
                 "counts": {"$ref": "#/$defs/counts"},
-                "reasons": {"$ref": "#/$defs/reasons"}
+                "reasons": {"$ref": "#/$defs/reasons"},
+                "notes": {
+                  "type": "array",
+                  "description": "Changes to imported objects. They leave no object out.",
+                  "items": {
+                    "type": "object",
+                    "required": ["code", "type", "arguments"],
+                    "properties": {
+                      "code": {
+                        "enum": ["rejected-values"],
+                        "description": "rejected-values counts arguments that are missing in the configuration, because the provider rejects their values. The log names them."
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "The Terraform resource type.",
+                        "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+                      },
+                      "arguments": {"$ref": "#/$defs/count"}
+                    }
+                  }
+                }
               }
             }
           }

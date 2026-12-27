@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/gophercloud/gophercloud/v2"
 )
@@ -95,5 +97,37 @@ func TestComputeReportsUnreadableAttachments(t *testing.T) {
 		if err != nil || len(g.Resources) != 2 || !slices.Equal(skips.All(), []importreport.Skip{tc.want}) {
 			t.Errorf("%s: got %d resources, skips %v and %v; want both servers and %v", name, len(g.Resources), skips.All(), err, tc.want)
 		}
+	}
+}
+
+func TestVolumeAttachmentsOfServersWithOneName(t *testing.T) {
+	row := func(id, name, kind string) terraformutils.Resource {
+		r := terraformutils.NewSimpleResource(id, name, kind, "openstack", nil)
+		r.Item = map[string]any{}
+		if server, volume, ok := strings.Cut(id, "/"); ok {
+			r.Item = map[string]any{"instance_id": server, "volume_id": volume, "device": "/dev/vdb"}
+		}
+		return r
+	}
+	g := &ComputeGenerator{}
+	g.Resources = []terraformutils.Resource{
+		row("s1/v1", "webvdb", volumeAttachment), row("s1/v2", "webvdc", volumeAttachment), row("s1", "web", "openstack_compute_instance_v2"),
+		row("s2/v3", "webvdb", volumeAttachment), row("s2", "web", "openstack_compute_instance_v2"),
+	}
+	terraformutils.SeparateAddresses(g.Resources)
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	first, second, other := g.Resources[0], g.Resources[1], g.Resources[3]
+	for _, tc := range []struct{ attachment, server terraformutils.Resource }{{first, g.Resources[2]}, {second, g.Resources[2]}, {other, g.Resources[4]}} {
+		if got, want := tc.attachment.Item["instance_id"], "${openstack_compute_instance_v2."+tc.server.ResourceName+".id}"; got != want {
+			t.Errorf("instance_id = %v, want %s", got, want)
+		}
+	}
+	if g.Resources[2].ResourceName == g.Resources[4].ResourceName || first.ResourceName == other.ResourceName || first.Item["volume_id"] != "v1" {
+		t.Errorf("addresses are not separate or a volume is not literal: %v", g.Resources)
+	}
+	if !reflect.DeepEqual(second.Item["depends_on"], []string{volumeAttachment + "." + first.ResourceName}) || first.Item["depends_on"] != nil || other.Item["depends_on"] != nil {
+		t.Errorf("wrong order: %v, %v, %v", first.Item, second.Item, other.Item)
 	}
 }

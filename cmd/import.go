@@ -291,11 +291,7 @@ func importScope(provider terraformutils.ProviderGenerator, options ImportOption
 		return err
 	}
 
-	providerMapping.ConvertTFStates(providerWrapper, processReport)
-	// change structs with additional data for each resource
-	providerMapping.CleanupProviders(ctx, processReport, eventStart)
-	providerMapping.ConvertTypedStates(providerWrapper, processReport)
-	providerMapping.ReviewSensitiveValues(providerWrapper, processReport)
+	providerMapping.Convert(ctx, providerWrapper, processReport, eventStart)
 
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
 }
@@ -481,7 +477,17 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	resourcesByService := providerMapping.GetResourcesByService()
 	if provider, ok := providerMapping.GetBaseProvider().(importResourcesPostProcessor); ok {
 		losses := providerMapping.CheckLosses(report)
-		resourcesByService = provider.PostProcessImportResources(resourcesByService)
+		if err := terraformutils.CatchPanic(func() error {
+			resourcesByService = provider.PostProcessImportResources(resourcesByService)
+			return nil
+		}); err != nil {
+			err = fmt.Errorf("post-process hook: %w", err)
+			report.FailScope(scope, importreport.ResourceEvent{
+				Service: providerMapping.GetBaseProvider().GetName(), Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
+				Error: err.Error(), Reason: importreport.ReasonInternal,
+			})
+			return err
+		}
 		explainPostProcessing(report, provider)
 		losses(resourcesByService)
 		if strict && report.ScopeBlocked(scope, options.run.outcome().Accept) {
@@ -639,6 +645,7 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	check.Discovered(selected, skips)
 	selected.InitialCleanup()
 	check.Kept(selected)
+	terraformutils.SeparateAddresses(selected.GetResources())
 	if err := terraformutils.PopulateIgnoreKeys(selected.GetResources(), providerWrapper); err != nil {
 		return nil, importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), fmt.Errorf("read %s schema: %w", service, err))
 	}
@@ -857,7 +864,15 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 			if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
 				return nil, err
 			}
+			if plan.disposable {
+				releaseConfiguration(resources)
+			}
 			return resources, nil
+		}
+		g.Staged = func() {
+			if plan.disposable {
+				releaseState(resources)
+			}
 		}
 	}
 	services := slices.Sorted(maps.Keys(importedResource))
@@ -875,6 +890,10 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 			compacted = make([]terraformutils.Resource, 0, total)
 			for _, service := range services {
 				compacted = append(compacted, importedResource[service]...)
+				if plan.disposable {
+					// The copies are staged, and released, instead.
+					releaseState(importedResource[service])
+				}
 			}
 		}
 		render(&generations[0], "", compacted)
@@ -921,6 +940,26 @@ func (options ImportOptions) bucketState() (*terraformoutput.BucketState, error)
 		return nil, nil
 	}
 	return nil, fmt.Errorf("unknown state destination %q", options.State)
+}
+
+// releaseConfiguration drops what only the configuration files need. State has
+// its own copy of the attributes, except in plans from older providers.
+func releaseConfiguration(resources []terraformutils.Resource) {
+	for i := range resources {
+		r := &resources[i]
+		r.Item, r.AdditionalFields, r.DataFiles = nil, nil, nil
+		if len(r.InstanceState.TypedAttributes) != 0 {
+			r.InstanceState.Attributes = nil
+		}
+	}
+}
+
+func releaseState(resources []terraformutils.Resource) {
+	for i := range resources {
+		r := &resources[i]
+		r.Item, r.AdditionalFields, r.DataFiles = nil, nil, nil
+		r.InstanceState, r.Outputs = nil, nil
+	}
 }
 
 func writeConnectionFiles(provider terraformutils.ProviderGenerator, serviceName string, options ImportOptions, importedResource map[string][]terraformutils.Resource, path, stage string) error {

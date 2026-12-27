@@ -16,20 +16,18 @@ import (
 	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
-	chart "helm.sh/helm/v4/pkg/chart/v2"
 	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
-	helmrelease "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/client-go/rest"
 )
 
 type fakeReleaseDiscovery struct {
-	listed        []*helmrelease.Release
-	getByID       map[string]*helmrelease.Release
+	listed        []*releaseRecord
+	getByID       map[string]*releaseRecord
 	listWasCalled bool
 	gotIDs        []string
 }
 
-func (d *fakeReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.Release, error) {
+func (d *fakeReleaseDiscovery) GetRelease(namespace, name string) (*releaseRecord, error) {
 	id := releaseImportID{Namespace: namespace, Name: name}.String()
 	d.gotIDs = append(d.gotIDs, id)
 	release, ok := d.getByID[id]
@@ -39,7 +37,7 @@ func (d *fakeReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.
 	return release, nil
 }
 
-func (d *fakeReleaseDiscovery) ListReleases() ([]*helmrelease.Release, error) {
+func (d *fakeReleaseDiscovery) ListReleases() ([]*releaseRecord, error) {
 	d.listWasCalled = true
 	return d.listed, nil
 }
@@ -353,15 +351,16 @@ func TestReleaseStatusSkipPredicates(t *testing.T) {
 
 	for status, want := range testCases {
 		t.Run(status.String(), func(t *testing.T) {
-			if got := isImportableReleaseStatus(status); got != want {
-				t.Fatalf("isImportableReleaseStatus(%q) = %v, want %v", status, got, want)
+			rows := new(ReleaseGenerator).selectLatestImportableReleases([]*releaseRecord{testRelease("api", "default", 1, status)})
+			if got := len(rows) == 1; got != want {
+				t.Fatalf("release with status %q selected = %v, want %v", status, got, want)
 			}
 		})
 	}
 }
 
 func TestLatestReleaseSelectionRequiresLatestRevisionToBeDeployed(t *testing.T) {
-	releases := []*helmrelease.Release{
+	releases := []*releaseRecord{
 		testRelease("api", "default", 1, helmreleasecommon.StatusDeployed),
 		testRelease("api", "default", 2, helmreleasecommon.StatusFailed),
 		testRelease("web", "default", 1, helmreleasecommon.StatusSuperseded),
@@ -381,7 +380,7 @@ func TestLatestReleaseSelectionRequiresLatestRevisionToBeDeployed(t *testing.T) 
 func TestReleaseSkipReasons(t *testing.T) {
 	g, skips := &ReleaseGenerator{}, &importreport.Skips{}
 	g.CollectSkips(skips)
-	g.selectLatestImportableReleases([]*helmrelease.Release{
+	g.selectLatestImportableReleases([]*releaseRecord{
 		testRelease("kept-history", "default", 1, helmreleasecommon.StatusUninstalled),
 		testRelease("leaving", "default", 1, helmreleasecommon.StatusUninstalling),
 		testRelease("broken", "default", 1, helmreleasecommon.StatusFailed),
@@ -397,11 +396,10 @@ func TestReleaseSkipReasons(t *testing.T) {
 
 func TestReleaseResourceSeedsSafeFields(t *testing.T) {
 	release := testRelease("nginx", "default", 3, helmreleasecommon.StatusDeployed)
-	release.Chart.Metadata.Name = "nginx-chart"
-	release.Chart.Metadata.Version = "1.2.3"
-	release.Info.Description = "Install complete"
+	release.Chart, release.ChartVersion = "nginx-chart", "1.2.3"
+	release.Description = "Install complete"
 
-	resources := createReleaseResources([]*helmrelease.Release{release})
+	resources := createReleaseResources([]*releaseRecord{release})
 	if len(resources) != 1 {
 		t.Fatalf("resources = %d, want 1", len(resources))
 	}
@@ -425,7 +423,7 @@ func TestReleaseResourceSeedsSafeFields(t *testing.T) {
 }
 
 func TestReleaseResourceLabelCollisions(t *testing.T) {
-	releases := []*helmrelease.Release{
+	releases := []*releaseRecord{
 		testRelease("c", "a_b", 1, helmreleasecommon.StatusDeployed),
 		testRelease("b_c", "a", 1, helmreleasecommon.StatusDeployed),
 	}
@@ -469,17 +467,21 @@ func TestReleaseResourceLabelCollisions(t *testing.T) {
 }
 
 func TestReleaseResourceDoesNotExportValuesSecretsOrManifests(t *testing.T) {
-	release := testRelease("payments", "apps", 1, helmreleasecommon.StatusDeployed)
-	release.Config = map[string]interface{}{
+	stored := helmRelease("payments", "apps", 1, helmreleasecommon.StatusDeployed)
+	stored.Config = map[string]interface{}{
 		"adminPassword": "should-not-export",
 	}
-	release.Manifest = "apiVersion: v1\nkind: Secret\ndata:\n  password: should-not-export\n"
-	release.Chart.Values = map[string]interface{}{
+	stored.Manifest = "apiVersion: v1\nkind: Secret\ndata:\n  password: should-not-export\n"
+	stored.Chart.Values = map[string]interface{}{
 		"token": "should-not-export",
 	}
-	release.Info.Description = "rotated secret token"
+	stored.Info.Description = "rotated secret token"
+	release, err := decodeReleaseMetadata([]byte(encodeRelease(t, stored, true)), "apps", "payments")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	resources := createReleaseResources([]*helmrelease.Release{release})
+	resources := createReleaseResources([]*releaseRecord{release})
 	if len(resources) != 1 {
 		t.Fatalf("resources = %d, want 1", len(resources))
 	}
@@ -583,9 +585,9 @@ func TestReleasePostConvertHookStripsRefreshedValues(t *testing.T) {
 
 func TestReleaseResourceOmitsMissingChartAndRepository(t *testing.T) {
 	release := testRelease("local", "default", 1, helmreleasecommon.StatusDeployed)
-	release.Chart = nil
+	release.Chart, release.ChartVersion = "", ""
 
-	resources := createReleaseResources([]*helmrelease.Release{release})
+	resources := createReleaseResources([]*releaseRecord{release})
 	if len(resources) != 1 {
 		t.Fatalf("resources = %d, want 1", len(resources))
 	}
@@ -599,7 +601,7 @@ func TestReleaseResourceOmitsMissingChartAndRepository(t *testing.T) {
 
 func TestReleaseGeneratorInitResourcesUsesRealDiscovery(t *testing.T) {
 	discovery := &fakeReleaseDiscovery{
-		listed: []*helmrelease.Release{
+		listed: []*releaseRecord{
 			testRelease("nginx", "apps", 1, helmreleasecommon.StatusDeployed),
 		},
 	}
@@ -621,7 +623,7 @@ func TestReleaseGeneratorInitResourcesUsesRealDiscovery(t *testing.T) {
 
 func TestReleaseGeneratorExactFiltersUseNamespaceNameGets(t *testing.T) {
 	discovery := &fakeReleaseDiscovery{
-		getByID: map[string]*helmrelease.Release{
+		getByID: map[string]*releaseRecord{
 			"default/nginx":              testRelease("nginx", "default", 1, helmreleasecommon.StatusDeployed),
 			"kube-system/metrics-server": testRelease("metrics-server", "kube-system", 2, helmreleasecommon.StatusDeployed),
 		},
@@ -712,21 +714,9 @@ func TestReleasePostRefreshCleanupDropsExactFilterMismatchAfterProviderIDNormali
 	}
 }
 
-func testRelease(name, namespace string, version int, status helmreleasecommon.Status) *helmrelease.Release {
-	return &helmrelease.Release{
-		Name:      name,
-		Namespace: namespace,
-		Version:   version,
-		Info: &helmrelease.Info{
-			Status:      status,
-			Description: "Install complete",
-		},
-		Chart: &chart.Chart{
-			Metadata: &chart.Metadata{
-				Name:    name,
-				Version: "0.1.0",
-			},
-			Values: map[string]interface{}{},
-		},
+func testRelease(name, namespace string, version int, status helmreleasecommon.Status) *releaseRecord {
+	return &releaseRecord{
+		Name: name, Namespace: namespace, Version: version, Status: status.String(),
+		Description: "Install complete", Chart: name, ChartVersion: "0.1.0",
 	}
 }

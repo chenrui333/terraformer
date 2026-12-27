@@ -55,9 +55,9 @@ func privateReview(t *testing.T) Report {
 		return g
 	}
 	left, right := graph(a), graph(b)
-	r, err := Bilateral(a, b, left, right, owners, owners, diff, left.Nodes[0].Key, true)
+	r, err := Bilateral(a, b, left, right, owners, owners, diff, left.Nodes.Key(0), true)
 	check(err)
-	rule := `{"side":"source","partition":"aws","key":"` + left.Nodes[0].Key + `","classification":"retained","owner":"o","reason":"r"}`
+	rule := `{"side":"source","partition":"aws","key":"` + left.Nodes.Key(0) + `","classification":"retained","owner":"o","reason":"r"}`
 	check(r.ApplyPolicy(strings.NewReader(`{"version":1,"declarations":[`+rule+`]}`), time.Now(), a, b, left, right, true))
 	r.Destination.Nodes[0].OtherStates = []int{1}
 	r.Observation.Unresolved = 1

@@ -55,7 +55,8 @@ a folder:
 - has output files that someone edited, applied or deleted since the last import
 
 Some errors can only appear while it writes, for example a full disk, a refused
-upload to a bucket, or a file of yours with the name of a new output file. The
+upload to a bucket, a file of yours with the name of a new output file, or a
+[changed address](#objects-with-the-same-name). The
 command then exits 1, and regions or projects that it already wrote stay.
 
 `terraformer import plan` does not accept `--strict`, because it does not repeat
@@ -83,6 +84,12 @@ entry in `scopes` is one region, project or account, in the order of the command
 
 `observed` can be larger than the other counts together. Filters on attributes,
 duplicates and an output that was not published also leave objects out.
+
+`notes` appears on a service if an imported object lacks arguments. The code
+`rejected-values` counts values that the provider returns but does not accept in
+a configuration, for example a zero for a setting that is off. The log on stderr
+names each argument. Notes do not make an import incomplete, but check the first
+plan of these objects.
 
 `status` says how far a service got: `published`, `withheld` (discovery finished,
 but nothing was written), `failed` or `not-started`.
@@ -164,6 +171,25 @@ that need a filter from you.
 For example, S3 does not say if four equal public access settings of an account
 come from the account or from an Organizations policy. Terraformer skips them
 with `operator-input`. Check both, then accept the code.
+
+## Objects with the same name
+
+If several objects of a type have the same name, Terraformer adds 16 characters to
+each of their addresses, for example `tfer--web-6b86b273ff34fce1`. They depend
+only on the ID. The log shows each old and new address.
+
+An address can therefore change when a second object gets the same name, or when
+it disappears. If the output folder already holds an import with the old address,
+Terraformer refuses to change it and writes nothing. Import into an empty folder,
+then keep the old state in one of these ways:
+
+- Add a `moved` block for each changed address to the new configuration.
+- Run `terraform state mv OLD_ADDRESS NEW_ADDRESS`.
+
+Terraformer sees only the state in its output folder or bucket. If you copied a
+state elsewhere, compare its addresses with the new import yourself, and read the
+plan. A changed address without a move shows as destroy and create. It also
+cannot compare types whose state has no `id`.
 
 ## Limits
 

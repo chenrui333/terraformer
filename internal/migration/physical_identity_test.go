@@ -72,7 +72,7 @@ func TestBilateralPhysicalIdentity(t *testing.T) {
 			if slices.Contains(n.Reasons, "cross_state_conflict") != conflict || n.Blocked != conflict || (report.ExitCode == 6) != conflict {
 				t.Fatalf("side %d: want conflict=%t; got exit %d, node %+v", i, conflict, report.ExitCode, n)
 			}
-			if n.Key != []string{l.Nodes[0].Key, r.Nodes[0].Key}[i] {
+			if n.Key != []string{l.Nodes.Key(0), r.Nodes.Key(0)}[i] {
 				t.Fatalf("physical comparison changed displayed key: %s", n.Key)
 			}
 		}

@@ -5,11 +5,11 @@ package kubernetes
 import (
 	"context"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -31,13 +31,15 @@ func (d *DefaultServiceAccount) InitResources() error {
 	return d.initResources(clients.core)
 }
 
-func (d *DefaultServiceAccount) initResources(client core.CoreV1Interface) error {
+func (d *DefaultServiceAccount) initResources(client *cluster.Client) error {
 	terraformType := d.TerraformType
 	if terraformType == "" {
 		terraformType = extractTfResourceName(defaultServiceAccountKind)
 	}
 
-	list := client.ServiceAccounts(metav1.NamespaceAll).List
+	list := func(ctx context.Context, opts metav1.ListOptions) (*cluster.ObjectList[string], error) {
+		return cluster.List[string](ctx, client, metav1.NamespaceAll, "serviceaccounts", opts)
+	}
 	return listItems(context.Background(), &d.KubernetesService, list, func(obj runtime.Object) {
 		account := obj.(metav1.Object)
 		name := account.GetNamespace() + "/" + account.GetName()

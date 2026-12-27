@@ -153,6 +153,7 @@ type Skips struct {
 	mu       sync.Mutex
 	rows     []Skip
 	filtered map[string]int
+	omitted  map[string]int
 	// IDs that filters name. They never leave the process.
 	named map[string]bool
 }
@@ -215,6 +216,32 @@ func (s *Skips) Filtered(resourceType string, objects int) {
 		s.filtered = make(map[string]int)
 	}
 	s.filtered[resourceType] += objects
+}
+
+// Omitted records arguments that are missing in the configuration of imported
+// objects of a type, because the provider rejects their values.
+func (s *Skips) Omitted(resourceType string, arguments int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.omitted == nil {
+		s.omitted = make(map[string]int)
+	}
+	s.omitted[resourceType] += arguments
+}
+
+func (s *Skips) notes() []Note {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var notes []Note
+	for _, typ := range slices.Sorted(maps.Keys(s.omitted)) {
+		if resourceType.MatchString(typ) {
+			notes = append(notes, Note{Code: noteRejected, Type: typ, Arguments: s.omitted[typ]})
+		}
+	}
+	return notes
 }
 
 // Explained counts the objects of each type that have a reason or that filters

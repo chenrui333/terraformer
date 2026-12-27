@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
@@ -412,32 +411,32 @@ func (g *RealmGenerator) PostConvertHook() error {
 			mapRealmIDs[r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
 		}
 		if r.InstanceInfo.Type == "keycloak_ldap_user_federation" {
-			mapUserFederationIDs[r.Item["realm_id"].(string)+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
+			mapUserFederationIDs[text(r.Item["realm_id"])+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
 		}
 		if r.InstanceInfo.Type == "keycloak_group" {
-			mapGroupIDs[r.Item["realm_id"].(string)+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
-			mapGroupNames[r.Item["realm_id"].(string)+"_"+r.Item["name"].(string)] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
+			mapGroupIDs[text(r.Item["realm_id"])+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
+			mapGroupNames[text(r.Item["realm_id"])+"_"+text(r.Item["name"])] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
 		}
 		if r.InstanceInfo.Type == "keycloak_openid_client" {
-			mapClientIDs[r.Item["realm_id"].(string)+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
-			mapClientNames[r.Item["realm_id"].(string)+"_"+r.InstanceState.ID] = r.Item["client_id"].(string)
-			mapClientClientNames[r.Item["realm_id"].(string)+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".client_id}"
-			mapClientClientIDs[r.Item["realm_id"].(string)+"_"+r.InstanceState.Attributes["client_id"]] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".client_id}"
+			mapClientIDs[text(r.Item["realm_id"])+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
+			mapClientNames[text(r.Item["realm_id"])+"_"+r.InstanceState.ID] = text(r.Item["client_id"])
+			mapClientClientNames[text(r.Item["realm_id"])+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".client_id}"
+			mapClientClientIDs[text(r.Item["realm_id"])+"_"+r.InstanceState.Attributes["client_id"]] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".client_id}"
 			if _, exist := r.InstanceState.Attributes["service_account_user_id"]; exist {
-				mapServiceAccountUserIDs[r.Item["realm_id"].(string)+"_"+r.InstanceState.Attributes["service_account_user_id"]] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".service_account_user_id}"
+				mapServiceAccountUserIDs[text(r.Item["realm_id"])+"_"+r.InstanceState.Attributes["service_account_user_id"]] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".service_account_user_id}"
 			}
 		}
 		if r.InstanceInfo.Type == "keycloak_openid_client_scope" {
-			mapScopeNames[r.Item["realm_id"].(string)+"_"+r.Item["name"].(string)] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
+			mapScopeNames[text(r.Item["realm_id"])+"_"+text(r.Item["name"])] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
 		}
 		if r.InstanceInfo.Type == "keycloak_user" {
-			mapUserNames[r.Item["realm_id"].(string)+"_"+r.Item["username"].(string)] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".username}"
+			mapUserNames[text(r.Item["realm_id"])+"_"+text(r.Item["username"])] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".username}"
 		}
 		if r.InstanceInfo.Type == "keycloak_authentication_flow" || r.InstanceInfo.Type == "keycloak_authentication_subflow" {
-			mapAuthenticationFlowAliases[r.Item["realm_id"].(string)+"_"+r.Item["alias"].(string)] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".alias}"
+			mapAuthenticationFlowAliases[text(r.Item["realm_id"])+"_"+text(r.Item["alias"])] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".alias}"
 		}
 		if r.InstanceInfo.Type == "keycloak_authentication_execution" {
-			mapAuthenticationExecutionIDs[r.Item["realm_id"].(string)+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
+			mapAuthenticationExecutionIDs[text(r.Item["realm_id"])+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
 		}
 	}
 
@@ -445,43 +444,26 @@ func (g *RealmGenerator) PostConvertHook() error {
 	// Separate loop for roles to avoid fetching with a key that is not present in the map
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type == "keycloak_role" {
-			mapRoleIDs[r.Item["realm_id"].(string)+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
+			mapRoleIDs[text(r.Item["realm_id"])+"_"+r.InstanceState.ID] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".id}"
 			if _, exist := r.Item["client_id"]; exist {
-				mapClientRoleNames[r.Item["realm_id"].(string)+"_"+mapClientNames[r.Item["realm_id"].(string)+"_"+r.Item["client_id"].(string)]+"."+r.Item["name"].(string)] = mapClientClientNames[r.Item["realm_id"].(string)+"_"+r.Item["client_id"].(string)] + ".${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
-				mapClientRoleShortNames[r.Item["realm_id"].(string)+"_"+mapClientNames[r.Item["realm_id"].(string)+"_"+r.Item["client_id"].(string)]+"."+r.Item["name"].(string)] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
+				mapClientRoleNames[text(r.Item["realm_id"])+"_"+mapClientNames[text(r.Item["realm_id"])+"_"+text(r.Item["client_id"])]+"."+text(r.Item["name"])] = mapClientClientNames[text(r.Item["realm_id"])+"_"+text(r.Item["client_id"])] + ".${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
+				mapClientRoleShortNames[text(r.Item["realm_id"])+"_"+mapClientNames[text(r.Item["realm_id"])+"_"+text(r.Item["client_id"])]+"."+text(r.Item["name"])] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
 			} else {
-				mapClientRoleNames[r.Item["realm_id"].(string)+"_"+r.Item["name"].(string)] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
+				mapClientRoleNames[text(r.Item["realm_id"])+"_"+text(r.Item["name"])] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + ".name}"
 			}
 		}
 	}
 
 	// For each resource, modify import if needed...
 	for i, r := range g.Resources {
-		// Escape keycloak text inputs not to get unpredictable results or errors when Terraform will try to interpret variables ($ vs $$)
-		// TODO: ensure that we escape all existing fields
-		if strings.Contains(r.InstanceState.Attributes["consent_screen_text"], "$") {
-			g.Resources[i].Item["consent_screen_text"] = strings.ReplaceAll(r.InstanceState.Attributes["consent_screen_text"], "$", "$$")
-		}
-		if strings.Contains(r.InstanceState.Attributes["name"], "$") {
-			g.Resources[i].Item["name"] = strings.ReplaceAll(r.InstanceState.Attributes["name"], "$", "$$")
-		}
-		if strings.Contains(r.InstanceState.Attributes["description"], "$") {
-			g.Resources[i].Item["description"] = strings.ReplaceAll(r.InstanceState.Attributes["description"], "$", "$$")
-		}
-		if strings.Contains(r.InstanceState.Attributes["root_url"], "$") {
-			g.Resources[i].Item["root_url"] = strings.ReplaceAll(r.InstanceState.Attributes["root_url"], "$", "$$")
-		}
-
 		// Sort supported_locales to get reproducible results for keycloak_realm resources
 		if r.InstanceInfo.Type == "keycloak_realm" {
 			if _, exist := r.Item["internationalization"]; exist {
-				for _, v := range r.Item["internationalization"].([]interface{}) {
-					sortedSupportedLocales := make([]string, len(v.(map[string]interface{})["supported_locales"].([]interface{})))
-					for k, vv := range v.(map[string]interface{})["supported_locales"].([]interface{}) {
-						sortedSupportedLocales[k] = vv.(string)
+				for _, v := range items(r.Item["internationalization"]) {
+					block, _ := v.(map[string]interface{})
+					if locales := items(block["supported_locales"]); locales != nil {
+						sort.Slice(locales, func(a, b int) bool { return text(locales[a]) < text(locales[b]) })
 					}
-					sort.Strings(sortedSupportedLocales)
-					v.(map[string]interface{})["supported_locales"] = sortedSupportedLocales
 				}
 			}
 		}
@@ -490,7 +472,7 @@ func (g *RealmGenerator) PostConvertHook() error {
 		// Set an empty string slice if the attribute doesn't exist as it is mandatory
 		if r.InstanceInfo.Type == "keycloak_default_groups" {
 			if groupIDs, ok := r.Item["group_ids"].([]interface{}); ok {
-				r.Item["group_ids"] = references(groupIDs, mapGroupIDs, r.Item["realm_id"].(string)+"_")
+				r.Item["group_ids"] = references(groupIDs, mapGroupIDs, text(r.Item["realm_id"])+"_")
 			} else {
 				g.Resources[i].Item["group_ids"] = []string{}
 			}
@@ -499,8 +481,8 @@ func (g *RealmGenerator) PostConvertHook() error {
 		// Sort valid_redirect_uris and web_origins to get reproducible results for keycloak_openid_client resources
 		if r.InstanceInfo.Type == "keycloak_openid_client" {
 			if _, exist := r.Item["valid_redirect_uris"]; exist {
-				sortedValidRedirectUris := make([]string, len(r.Item["valid_redirect_uris"].([]interface{})))
-				for k, v := range r.Item["valid_redirect_uris"].([]interface{}) {
+				sortedValidRedirectUris := make([]string, len(items(r.Item["valid_redirect_uris"])))
+				for k, v := range items(r.Item["valid_redirect_uris"]) {
 					sortedValidRedirectUris[k] = v.(string)
 				}
 				sort.Strings(sortedValidRedirectUris)
@@ -508,8 +490,8 @@ func (g *RealmGenerator) PostConvertHook() error {
 			}
 
 			if _, exist := r.Item["web_origins"]; exist {
-				sortedWebOrigins := make([]string, len(r.Item["web_origins"].([]interface{})))
-				for k, v := range r.Item["web_origins"].([]interface{}) {
+				sortedWebOrigins := make([]string, len(items(r.Item["web_origins"])))
+				for k, v := range items(r.Item["web_origins"]) {
 					sortedWebOrigins[k] = v.(string)
 				}
 				sort.Strings(sortedWebOrigins)
@@ -519,23 +501,23 @@ func (g *RealmGenerator) PostConvertHook() error {
 
 		// Sort composite_roles to get reproducible results for keycloak_role resources
 		if _, exist := r.Item["composite_roles"]; exist && r.InstanceInfo.Type == "keycloak_role" {
-			r.Item["composite_roles"] = references(r.Item["composite_roles"].([]interface{}), mapRoleIDs, r.Item["realm_id"].(string)+"_")
+			r.Item["composite_roles"] = references(items(r.Item["composite_roles"]), mapRoleIDs, text(r.Item["realm_id"])+"_")
 		}
 
 		// Sort default_scopes to get reproducible results for keycloak_openid_client_default_scopes resources
 		if _, exist := r.Item["default_scopes"]; exist && r.InstanceInfo.Type == "keycloak_openid_client_default_scopes" {
-			r.Item["default_scopes"] = references(r.Item["default_scopes"].([]interface{}), mapScopeNames, r.Item["realm_id"].(string)+"_")
+			r.Item["default_scopes"] = references(items(r.Item["default_scopes"]), mapScopeNames, text(r.Item["realm_id"])+"_")
 		}
 
 		// Sort optional_scopes to get reproducible results for keycloak_openid_client_optional_scopes resources
 		if _, exist := r.Item["optional_scopes"]; exist && r.InstanceInfo.Type == "keycloak_openid_client_optional_scopes" {
-			r.Item["optional_scopes"] = references(r.Item["optional_scopes"].([]interface{}), mapScopeNames, r.Item["realm_id"].(string)+"_")
+			r.Item["optional_scopes"] = references(items(r.Item["optional_scopes"]), mapScopeNames, text(r.Item["realm_id"])+"_")
 		}
 
 		// Sort role_ids to get reproducible results for keycloak_group_roles resources
 		if r.InstanceInfo.Type == "keycloak_group_roles" {
 			if roleIDs, ok := r.Item["role_ids"].([]interface{}); ok {
-				r.Item["role_ids"] = references(roleIDs, mapRoleIDs, r.Item["realm_id"].(string)+"_")
+				r.Item["role_ids"] = references(roleIDs, mapRoleIDs, text(r.Item["realm_id"])+"_")
 			} else {
 				g.Resources[i].Item["role_ids"] = []string{}
 			}
@@ -544,7 +526,7 @@ func (g *RealmGenerator) PostConvertHook() error {
 		// Sort members to get reproducible results for keycloak_group_memberships resources
 		// Map members to keycloak_user.foo.username Terraform variables
 		if r.InstanceInfo.Type == "keycloak_group_memberships" {
-			r.Item["members"] = references(r.Item["members"].([]interface{}), mapUserNames, r.Item["realm_id"].(string)+"_")
+			r.Item["members"] = references(items(r.Item["members"]), mapUserNames, text(r.Item["realm_id"])+"_")
 		}
 
 		// Map ldap_user_federation_id attributes to keycloak_ldap_user_federation.foo.id Terraform variables for ldap mappers resources
@@ -557,33 +539,33 @@ func (g *RealmGenerator) PostConvertHook() error {
 			r.InstanceInfo.Type == "keycloak_ldap_msad_lds_user_account_control_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_msad_user_account_control_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_user_attribute_mapper" {
-			setReference(r.Item, "ldap_user_federation_id", mapUserFederationIDs, r.Item["realm_id"].(string)+"_"+g.Resources[i].Item["ldap_user_federation_id"].(string))
+			setReference(r.Item, "ldap_user_federation_id", mapUserFederationIDs, text(r.Item["realm_id"])+"_"+text(g.Resources[i].Item["ldap_user_federation_id"]))
 		}
 
 		// Map group to keycloak_group.foo.name Terraform variables for ldap hardcoded group mapper resources
 		if r.InstanceInfo.Type == "keycloak_ldap_hardcoded_group_mapper" {
-			setReference(r.Item, "group", mapGroupNames, r.Item["realm_id"].(string)+"_"+r.Item["group"].(string))
+			setReference(r.Item, "group", mapGroupNames, text(r.Item["realm_id"])+"_"+text(r.Item["group"]))
 		}
 
 		// Map role to Terraform variables for ldap hardcoded role mapper resources
 		if r.InstanceInfo.Type == "keycloak_ldap_hardcoded_role_mapper" {
-			setReference(r.Item, "role", mapClientRoleNames, r.Item["realm_id"].(string)+"_"+r.Item["role"].(string))
+			setReference(r.Item, "role", mapClientRoleNames, text(r.Item["realm_id"])+"_"+text(r.Item["role"]))
 		}
 
 		// Map parent_id to keycloak_group.foo.id Terraform variables for keycloak_group resources
 		if _, exist := r.Item["parent_id"]; exist && r.InstanceInfo.Type == "keycloak_group" {
-			setReference(r.Item, "parent_id", mapGroupIDs, r.Item["realm_id"].(string)+"_"+r.Item["parent_id"].(string))
+			setReference(r.Item, "parent_id", mapGroupIDs, text(r.Item["realm_id"])+"_"+text(r.Item["parent_id"]))
 		}
 
 		// Map group_id to keycloak_group.foo.id Terraform variables for keycloak_group_memberships and keycloak_group_roles resources
 		if r.InstanceInfo.Type == "keycloak_group_memberships" || r.InstanceInfo.Type == "keycloak_group_roles" {
-			setReference(r.Item, "group_id", mapGroupIDs, r.Item["realm_id"].(string)+"_"+r.Item["group_id"].(string))
+			setReference(r.Item, "group_id", mapGroupIDs, text(r.Item["realm_id"])+"_"+text(r.Item["group_id"]))
 		}
 
 		// Map service_account_user_id to keycloak_openid_client.foo.service_account_user_id Terraform variables for service account role resources
 		if r.InstanceInfo.Type == "keycloak_openid_client_service_account_role" {
-			setReference(r.Item, "service_account_user_id", mapServiceAccountUserIDs, r.Item["realm_id"].(string)+"_"+r.Item["service_account_user_id"].(string))
-			setReference(r.Item, "role", mapClientRoleShortNames, r.Item["realm_id"].(string)+"_"+mapClientNames[r.Item["realm_id"].(string)+"_"+r.Item["client_id"].(string)]+"."+r.Item["role"].(string))
+			setReference(r.Item, "service_account_user_id", mapServiceAccountUserIDs, text(r.Item["realm_id"])+"_"+text(r.Item["service_account_user_id"]))
+			setReference(r.Item, "role", mapClientRoleShortNames, text(r.Item["realm_id"])+"_"+mapClientNames[text(r.Item["realm_id"])+"_"+text(r.Item["client_id"])]+"."+text(r.Item["role"]))
 		}
 
 		// Map client_id attributes to keycloak_openid_client.foo.id Terraform variables for open id mappers resources
@@ -603,24 +585,24 @@ func (g *RealmGenerator) PostConvertHook() error {
 			r.InstanceInfo.Type == "keycloak_openid_client_default_scopes" ||
 			r.InstanceInfo.Type == "keycloak_openid_client_optional_scopes" ||
 			r.InstanceInfo.Type == "keycloak_role") {
-			if ref, ok := mapClientIDs[r.Item["realm_id"].(string)+"_"+r.Item["client_id"].(string)]; ok {
+			if ref, ok := mapClientIDs[text(r.Item["realm_id"])+"_"+text(r.Item["client_id"])]; ok {
 				g.Resources[i].Item["client_id"] = ref
 			}
 		}
 
 		// Map included_client_audience to keycloak_openid_client.foo.client_id Terraform variables for open id audience mapper resources
 		if _, exist := r.Item["included_client_audience"]; exist && r.InstanceInfo.Type == "keycloak_openid_audience_protocol_mapper" {
-			setReference(r.Item, "included_client_audience", mapClientClientIDs, r.Item["realm_id"].(string)+"_"+r.Item["included_client_audience"].(string))
+			setReference(r.Item, "included_client_audience", mapClientClientIDs, text(r.Item["realm_id"])+"_"+text(r.Item["included_client_audience"]))
 		}
 
 		// Map parent_flow_alias attributes to keycloak_authentication_(sub)flow.foo.alias Terraform variables for authentication subflow and execution resources
 		if r.InstanceInfo.Type == "keycloak_authentication_subflow" || r.InstanceInfo.Type == "keycloak_authentication_execution" {
-			setReference(r.Item, "parent_flow_alias", mapAuthenticationFlowAliases, r.Item["realm_id"].(string)+"_"+r.Item["parent_flow_alias"].(string))
+			setReference(r.Item, "parent_flow_alias", mapAuthenticationFlowAliases, text(r.Item["realm_id"])+"_"+text(r.Item["parent_flow_alias"]))
 		}
 
 		// Map execution_id attributes to keycloak_authentication_execution_config.foo.execution_id Terraform variables for authentication execution config resources
 		if r.InstanceInfo.Type == "keycloak_authentication_execution_config" {
-			setReference(r.Item, "execution_id", mapAuthenticationExecutionIDs, r.Item["realm_id"].(string)+"_"+r.Item["execution_id"].(string))
+			setReference(r.Item, "execution_id", mapAuthenticationExecutionIDs, text(r.Item["realm_id"])+"_"+text(r.Item["execution_id"]))
 		}
 
 		// Keycloak refresh can return both selectors, but configuration accepts only one.
@@ -637,4 +619,15 @@ func (g *RealmGenerator) PostConvertHook() error {
 		}
 	}
 	return nil
+}
+
+// A refreshed object can lack any argument.
+func text(value any) string {
+	s, _ := value.(string)
+	return s
+}
+
+func items(value any) []any {
+	list, _ := value.([]any)
+	return list
 }

@@ -281,7 +281,8 @@
     "version": "3.10.0",
     "protocol": "5.0",
     "families": {
-      "azuread_group": "P"
+      "azuread_group": "P",
+      "azuread_service_principal": "P"
     },
     "lifecycle": "Graph path IDs are required."
   },
@@ -302,6 +303,8 @@
       "azurerm_container_registry_webhook": "P",
       "azurerm_cosmosdb_sql_container": "P",
       "azurerm_cosmosdb_sql_database": "P",
+      "azurerm_data_factory_linked_service_azure_blob_storage": "P",
+      "azurerm_data_factory_linked_service_sql_server": "P",
       "azurerm_data_factory_pipeline": "P",
       "azurerm_data_factory_trigger_schedule": "P",
       "azurerm_dns_a_record": "P",
@@ -363,6 +366,7 @@
       "cloudflare_list": "P",
       "cloudflare_r2_bucket": "P",
       "cloudflare_ruleset": "P",
+      "cloudflare_spectrum_application": "P",
       "cloudflare_turnstile_widget": "P",
       "cloudflare_web_analytics_site": "P",
       "cloudflare_worker": "P",
@@ -573,6 +577,15 @@
     "version": "2.11.0",
     "protocol": "5.0",
     "families": {
+      "ibm_cd_tekton_pipeline": "P",
+      "ibm_cd_tekton_pipeline_definition": "P",
+      "ibm_cd_tekton_pipeline_property": "P",
+      "ibm_cd_tekton_pipeline_trigger": "P",
+      "ibm_cd_tekton_pipeline_trigger_property": "P",
+      "ibm_cd_toolchain": "P",
+      "ibm_cd_toolchain_tool_custom": "P",
+      "ibm_cd_toolchain_tool_githubconsolidated": "P",
+      "ibm_cd_toolchain_tool_pipeline": "P",
       "ibm_cis": "P",
       "ibm_cis_domain": "P",
       "ibm_cis_filter": "P",
@@ -873,7 +886,9 @@
       }
     },
     "families": {
-      "panos_address": "P"
+      "panos_address": "P",
+      "panos_general_settings": "P",
+      "panos_telemetry": "P"
     }
   },
   "rabbitmq": {

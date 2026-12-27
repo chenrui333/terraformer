@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/iancoleman/strcase"
@@ -19,7 +20,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 )
 
@@ -53,13 +53,12 @@ func (m *MetadataPatch) InitResources() error {
 	return m.initResources(clients.dynamic, apis.lists)
 }
 
-func kubernetesPreferredResources(dc discovery.DiscoveryInterface) (clusterAPIs, error) {
-	//listcheck:allow error the caller counts the groups that were not read
-	lists, err := dc.ServerPreferredResources()
+//listcheck:allow error the caller counts the groups that were not read
+func withoutFailedGroups(lists []*metav1.APIResourceList, err error) (clusterAPIs, error) {
 	apis := clusterAPIs{lists: lists}
 	if err != nil {
-		failed, partial := errors.AsType[*discovery.ErrGroupDiscoveryFailed](err)
-		if len(lists) == 0 || !partial {
+		failed, partial := errors.AsType[*cluster.GroupError](err)
+		if !partial || len(lists) == 0 {
 			return clusterAPIs{}, err
 		}
 		log.Printf("kubernetes: discovery skipped unavailable API groups: %v", err)

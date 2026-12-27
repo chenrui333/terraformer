@@ -4,7 +4,10 @@ package terraformutils
 
 import (
 	"context"
+	"log"
 	"maps"
+	"runtime"
+	"runtime/debug"
 	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -157,12 +160,33 @@ func (p *ProvidersMapping) ConvertTypedStates(wrapper *providerwrapper.ProviderW
 // PostConvert lets services that need a final API read use the import context.
 // Facades must forward the same context to the wrapped service.
 func PostConvert(ctx context.Context, service ServiceGenerator) error {
-	if hook, ok := service.(interface {
-		PostConvertHookContext(context.Context) error
-	}); ok {
-		return hook.PostConvertHookContext(ctx)
-	}
-	return service.PostConvertHook()
+	return CatchPanic(func() error {
+		if hook, ok := service.(interface {
+			PostConvertHookContext(context.Context) error
+		}); ok {
+			return hook.PostConvertHookContext(ctx)
+		}
+		return service.PostConvertHook()
+	})
+}
+
+// CatchPanic turns a panic in the code of a provider into an error, so that
+// one service cannot end the whole command.
+func CatchPanic(hook func() error) (err error) {
+	defer func() {
+		cause := recover()
+		if cause == nil {
+			return
+		}
+		log.Printf("[ERROR] a hook crashed:\n%s", debug.Stack())
+		text := "it crashed"
+		// Another panic value could quote a value of the user.
+		if fault, ok := cause.(runtime.Error); ok {
+			text += ": " + fault.Error()
+		}
+		err = importreport.WithReason(importreport.ReasonInternal, importreport.Guidance(text+"; report a bug with the redacted log"))
+	}()
+	return hook()
 }
 
 func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importreport.Report, eventStart int) {
@@ -179,10 +203,12 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 		report.AttributeFilters(p.checks[name].Attributes(service))
 		skips := report.ServiceSkips(name)
 		losses := NewLossCheck(service, service.GetFilters(), skips)
-		service.PostRefreshCleanup()
-		losses.Finish(service.GetResources())
-		losses = NewLossCheck(service, nil, skips)
-		err := service.ApplyCredentialRules()
+		err := CatchPanic(func() error {
+			service.PostRefreshCleanup()
+			losses.Finish(service.GetResources())
+			losses = NewLossCheck(service, nil, skips)
+			return service.ApplyCredentialRules()
+		})
 		if err == nil {
 			err = PostConvert(ctx, service)
 		}
