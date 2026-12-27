@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -24,6 +25,10 @@ func (g *CloudRunGenerator) InitResources() error {
 	region := g.GetArgs()["region"].(compute.Region).Name
 	// services.list requires an actual region; '-' is not supported.
 	if region == "" {
+		regions, _ := g.GetArgs()["regions"].([]string)
+		if !slices.ContainsFunc(regions, computeRegion.MatchString) {
+			g.CountUnread(importreport.ReasonOperatorInput, "google_"+cloudRunService)
+		}
 		g.Resources = nil
 		return nil
 	}
