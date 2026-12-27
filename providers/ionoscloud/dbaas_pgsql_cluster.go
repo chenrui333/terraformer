@@ -42,7 +42,7 @@ func (g DBaaSPgSQLClusterGenerator) createResources(
 func (g *DBaaSPgSQLClusterGenerator) InitResources() error {
 	client := g.generateClient()
 	dbaasAPIClient := client.DBaaSPgSQLApiClient
-	clusters, err := helpers.AllItems(dbaasAPIClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
+	clusters, err := helpers.AllItems(g.unreadList, dbaasAPIClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
 	if err != nil {
 		return err
 	}

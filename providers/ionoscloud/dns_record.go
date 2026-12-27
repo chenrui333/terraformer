@@ -19,7 +19,7 @@ func (g *DNSRecordGenerator) InitResources() error {
 	dnsAPIClient := client.DNSAPIClient
 	resourceType := "ionoscloud_dns_record"
 
-	zones, err := helpers.AllItems(dnsAPIClient.ZonesApi.ZonesGet(context.TODO()), (*dns.ZoneReadList).GetItems, (*dns.ZoneReadList).GetLinks)
+	zones, err := helpers.AllItems(g.unreadList, dnsAPIClient.ZonesApi.ZonesGet(context.TODO()), (*dns.ZoneReadList).GetItems, (*dns.ZoneReadList).GetLinks)
 	if err != nil {
 		return err
 	}
@@ -34,7 +34,7 @@ func (g *DNSRecordGenerator) InitResources() error {
 		}
 		// The list of one zone takes no offset, but the list of all records does.
 		if next := response.Links.GetNext(); next != nil && *next != "" {
-			records, err = helpers.AllItems(dnsAPIClient.RecordsApi.RecordsGet(context.TODO()).FilterZoneId(*zone.Id), (*dns.RecordReadList).GetItems, (*dns.RecordReadList).GetLinks)
+			records, err = helpers.AllItems(g.unreadList, dnsAPIClient.RecordsApi.RecordsGet(context.TODO()).FilterZoneId(*zone.Id), (*dns.RecordReadList).GetItems, (*dns.RecordReadList).GetLinks)
 			if err != nil {
 				return err
 			}

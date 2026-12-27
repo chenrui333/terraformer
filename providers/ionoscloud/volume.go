@@ -17,17 +17,17 @@ type VolumeGenerator struct {
 func (g *VolumeGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		servers, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
+		servers, err := helpers.AllItems(g.unreadList, cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
 		for _, server := range servers {
-			volumes, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersVolumesGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1), (*ionoscloud.AttachedVolumes).GetItems, (*ionoscloud.AttachedVolumes).GetLinks)
+			volumes, err := helpers.AllItems(g.unreadList, cloudAPIClient.ServersApi.DatacentersServersVolumesGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1), (*ionoscloud.AttachedVolumes).GetItems, (*ionoscloud.AttachedVolumes).GetLinks)
 			if err != nil {
 				return err
 			}

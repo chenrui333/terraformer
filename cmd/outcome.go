@@ -3,12 +3,14 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/spf13/cobra"
 )
 
 // exitStrict follows the detailed exit codes of the review commands (2 to 7).
@@ -53,6 +55,18 @@ func (e *strictError) Error() string {
 	return text.String()
 }
 
+// checkStarted refuses a provider command that selected nothing, if the user
+// asked for a check or a summary. Without a scope there is neither.
+func (run *importRun) checkStarted(cmd *cobra.Command) error {
+	if !run.strict && (run.path == "" || run.format != reportOutcome) || run.report != nil && run.report.CurrentScope() >= 0 {
+		return nil
+	}
+	if parent := cmd.Parent(); parent == nil || parent.Name() != "import" && parent.Name() != "plan" || cmd.Flags().Lookup("resources") == nil {
+		return nil // for example the list of services
+	}
+	return errors.New("nothing was imported: --resources and --excludes select no service")
+}
+
 // publishPending ends a strict command. It publishes every scope, or nothing
 // if one of them is incomplete.
 func (run *importRun) publishPending() error {
@@ -69,9 +83,20 @@ func (run *importRun) publishPending() error {
 	}
 	pending := run.pending
 	run.pending = nil
-	for i, publish := range pending {
-		pending[i] = nil // free the resources of the scope
-		if err := publish(); err != nil {
+	// Check every scope before the first one replaces files.
+	var refused []error
+	for _, scope := range pending {
+		refused = append(refused, scope.check())
+	}
+	if err := errors.Join(refused...); err != nil {
+		if ctx := run.ctx; ctx != nil && ctx.Err() != nil {
+			run.report.ScopeCancelled()
+		}
+		return fmt.Errorf("nothing was published: %w", err)
+	}
+	for i, scope := range pending {
+		pending[i] = pendingScope{} // free the resources of the scope
+		if err := scope.publish(); err != nil {
 			if ctx := run.ctx; ctx != nil && ctx.Err() != nil {
 				run.report.ScopeCancelled()
 			}
@@ -81,7 +106,7 @@ func (run *importRun) publishPending() error {
 	return nil
 }
 
-func (options ImportOptions) beginScope(report *importreport.Report, provider terraformutils.ProviderGenerator, args []string) {
+func (options ImportOptions) beginScope(report *importreport.Report, provider terraformutils.ProviderGenerator) {
 	output := importreport.Output{Kind: "configuration", State: "local", Location: publicLocation(options.PathPattern)}
 	command := importreport.CommandImport
 	if options.Plan {
@@ -95,8 +120,7 @@ func (options ImportOptions) beginScope(report *importreport.Report, provider te
 	if options.run != nil {
 		options.run.command = command
 	}
-	name := provider.GetName()
-	report.BeginScope(name, publicRegion(name, args), countIDs(options.Filter, nil), output)
+	report.BeginScope(provider.GetName(), countIDs(options.Filter, nil), output)
 }
 
 // publicLocation keeps only the placeholders of a path pattern. Other folders
@@ -113,19 +137,23 @@ func publicLocation(pattern string) string {
 	return strings.Join(parts, "/")
 }
 
-// publicRegion returns the region argument of providers that import one region
-// at a time. Regions of other providers are names that a user chose.
-func publicRegion(provider string, args []string) string {
-	index := 0
-	switch provider {
-	case "aws", "google", "google-beta", "tencentcloud":
-	case "ibm":
-		index = 1
-	default:
-		return ""
-	}
-	if index < len(args) {
-		return args[index]
+// acceptTarget completes the scope of a prepared provider. Its options can
+// change its name, for example to google-beta.
+func acceptTarget(report *importreport.Report, provider terraformutils.ProviderGenerator) {
+	report.AcceptTarget(provider.GetName(), publicRegion(provider))
+}
+
+// publicRegion returns the region that a prepared provider reads. AWS and
+// Google Cloud answered a request for it. Other providers do not check theirs,
+// so it could be any text.
+func publicRegion(provider terraformutils.ProviderGenerator) string {
+	switch provider.GetName() {
+	case "aws", "google", "google-beta":
+		if scoped, ok := provider.(interface{ DiscoveryArgs() []string }); ok {
+			if args := scoped.DiscoveryArgs(); len(args) != 0 {
+				return args[0]
+			}
+		}
 	}
 	return ""
 }
@@ -166,6 +194,22 @@ func requestedIDs(raw []string, service string, resources []terraformutils.Resou
 	return countIDs(raw, func(filter *terraformutils.ResourceFilter) bool {
 		return filter.ServiceName == "" || slices.Contains(names, filter.ServiceName)
 	})
+}
+
+// countUnreadCatalog reports that "*" could not select every service.
+func countUnreadCatalog(report *importreport.Report, provider terraformutils.ProviderGenerator) {
+	if catalog, ok := provider.(interface{ UnreadCatalog() int }); ok {
+		report.CountScope(importreport.Skip{Reason: importreport.ReasonIncompleteDiscovery, Lists: catalog.UnreadCatalog()})
+	}
+}
+
+// countDropped keeps requested services in the outcome that the provider does
+// not start, because the connected target is of another kind.
+func countDropped(report *importreport.Report, provider terraformutils.ProviderGenerator, names []string) {
+	recognizeServices(report, provider, names)
+	for _, name := range names {
+		report.ServiceSkips(name).Add(importreport.Skip{Reason: importreport.ReasonOperatorInput, Lists: 1})
+	}
 }
 
 // recognizeServices lets the outcome print the names of a static catalog.

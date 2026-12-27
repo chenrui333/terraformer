@@ -201,7 +201,7 @@ func (g *RepositorySettingsGenerator) loadOrganizationRulesets(ctx context.Conte
 		for _, ruleset := range rulesets {
 			// An enterprise can also apply its own rulesets to the organization.
 			if source := ruleset.SourceType; source != nil && *source != githubAPI.RulesetSourceTypeOrganization {
-				g.CountObjects(importreport.ReasonOwnership, "github_"+organizationRuleset, 1)
+				g.CountSkipped(importreport.ReasonOwnership, "github_"+organizationRuleset, strconv.FormatInt(ruleset.GetID(), 10))
 				continue
 			}
 			g.addRuleset(ruleset, "", organizationRuleset)

@@ -32,3 +32,21 @@ func TestIneligibleObjectsReachTheReport(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+// An untyped ID filter names an object too, but does not fail discovery.
+func TestIneligibleObjectsNamedByAnyFilter(t *testing.T) {
+	for filter, requested := range map[string]bool{"Name=id;Value=projects/p/secrets/one": true, "Name=id;Value=two": false} {
+		g := &SecretManagerGenerator{}
+		skips := &importreport.Skips{}
+		g.CollectSkips(skips)
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.ineligible(importreport.ReasonProviderManaged, secretKind, "one", "managed by another Google service", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := skips.All(); len(got) != 1 || got[0].Requested != requested {
+			t.Errorf("%s: counted %v", filter, got)
+		}
+	}
+}

@@ -19,7 +19,7 @@ type oktaApplicationSummary struct {
 	SignOnMode string
 }
 
-func (s *OktaService) getApplications(ctx context.Context, client *okta.APIClient, signOnMode string) ([]okta.ListApplications200ResponseInner, error) {
+func (s *OktaService) getApplications(ctx context.Context, client *okta.APIClient, signOnMode, resourceType string) ([]okta.ListApplications200ResponseInner, error) {
 	apps, err := collectPages(client.ApplicationAPI.ListApplications(ctx).Execute())
 	if err != nil {
 		return nil, err
@@ -32,7 +32,7 @@ func (s *OktaService) getApplications(ctx context.Context, client *okta.APIClien
 			continue
 		}
 		if reason := unsupportedApplication(summary.Name); reason != "" {
-			s.CountSkipped(reason, "", summary.ID)
+			s.CountSkipped(reason, resourceType, summary.ID)
 			continue
 		}
 		filterApps = append(filterApps, app)

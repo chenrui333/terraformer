@@ -10,7 +10,51 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ram/types"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
+
+// Only a VPC that the account does not have proves that the log is not ours.
+func TestNetworkFlowLogSkipReasons(t *testing.T) {
+	s := discoveryService(func(req *http.Request) (*http.Response, error) {
+		if err := req.ParseForm(); err != nil {
+			return nil, err
+		}
+		if req.Form.Get("Action") == "DescribeVpcs" {
+			return discoveryXML(200, `<DescribeVpcsResponse><vpcSet>
+				<item><vpcId>vpc-one</vpcId><ownerId>123456789012</ownerId><state>available</state></item>
+				<item><vpcId>vpc-new</vpcId><ownerId>123456789012</ownerId><state>pending</state></item></vpcSet></DescribeVpcsResponse>`)
+		}
+		var logs strings.Builder
+		for _, target := range []string{"vpc-one", "vpc-new", "vpc-shared", "subnet-1", "eni-1", "tgw-1"} {
+			logs.WriteString("<item><flowLogId>fl-" + target + "</flowLogId><resourceId>" + target + `</resourceId><flowLogStatus>ACTIVE</flowLogStatus>
+				<trafficType>ALL</trafficType><logDestination>arn:aws:s3:::logs</logDestination></item>`)
+		}
+		return discoveryXML(200, "<DescribeFlowLogsResponse><flowLogSet>"+logs.String()+"</flowLogSet></DescribeFlowLogsResponse>")
+	})
+	cfg, err := s.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, skips := &vpcNetworkGenerator{}, &importreport.Skips{}
+	g.CollectSkips(skips)
+	if err := g.ParseFilters([]string{"Type=flow_log;Name=name;Value=any"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discover((*ec2SDKReader)(ec2.NewFromConfig(cfg)), networkTestAccount, cfg.Region); err != nil {
+		t.Fatal(err)
+	}
+	if got := awsResourceIDs(g.Resources, "aws_flow_log"); !slices.Equal(got, []string{"fl-vpc-one"}) {
+		t.Errorf("found %v", got)
+	}
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonNotReady, Type: "aws_flow_log", Objects: 1},
+		{Reason: importreport.ReasonOwnership, Type: "aws_flow_log", Objects: 1},
+		{Reason: importreport.ReasonUnsupported, Type: "aws_flow_log", Objects: 3},
+	}
+	if got := skips.All(); !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
+	}
+}
 
 func TestNetworkDHCPAssociationScope(t *testing.T) {
 	s := discoveryService(func(req *http.Request) (*http.Response, error) {

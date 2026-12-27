@@ -21,7 +21,7 @@
       "type": "boolean",
       "description": "True if every scope is complete and the command did not stop early."
     },
-    "published": {"type": "boolean", "description": "True if every scope was written."},
+    "published": {"type": "boolean", "description": "True if every scope was written and the command did not stop early."},
     "scopes": {
       "type": "array",
       "description": "One entry for each region, project or account, in the order of the command.",
@@ -30,7 +30,11 @@
         "required": ["provider", "complete", "output", "counts", "reasons", "services"],
         "properties": {
           "provider": {"$ref": "#/$defs/name"},
-          "region": {"type": "string", "pattern": "^(global|[a-z]{2,}(-[a-z0-9]+)+)$"},
+          "region": {
+            "type": "string",
+            "description": "An AWS or Google Cloud region that the provider accepted.",
+            "pattern": "^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$"
+          },
           "complete": {"$ref": "#/$defs/complete"},
           "output": {
             "type": "object",
@@ -112,13 +116,17 @@
         "properties": {
           "code": {
             "enum": [
-              "authentication", "cancelled", "conversion", "credential", "deleted", "incomplete-discovery",
-              "internal", "not-ready", "operator-input", "ownership", "permission", "provider-error",
-              "provider-managed", "publication", "rate-limit", "unavailable", "unsupported"
+              "authentication", "cancelled", "conversion", "credential", "deleted", "duplicate",
+              "incomplete-discovery", "internal", "not-ready", "operator-input", "ownership", "permission", "provider-error",
+              "provider-managed", "publication", "rate-limit", "unavailable", "unexplained", "unsupported"
             ]
           },
           "effect": {"enum": ["skipped", "failed"]},
           "expected": {"type": "boolean", "description": "True if leaving this out is by design."},
+          "requested": {
+            "type": "boolean",
+            "description": "True if an ID filter names the objects. Leaving them out is never expected then."
+          },
           "type": {"type": "string", "description": "The Terraform resource type.", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"},
           "objects": {"$ref": "#/$defs/count"},
           "unread_lists": {

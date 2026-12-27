@@ -79,6 +79,7 @@ type ReasonCount struct {
 	Code        Reason `json:"code"`
 	Effect      string `json:"effect"`
 	Expected    bool   `json:"expected"`
+	Requested   bool   `json:"requested,omitempty"`
 	Type        string `json:"type,omitempty"`
 	Objects     int    `json:"objects"`
 	UnreadLists int    `json:"unread_lists"`
@@ -99,7 +100,7 @@ type Limit struct {
 var (
 	outcomeLimits = []Limit{
 		{"requested-only", "Terraformer checked only the requested services, regions and filters."},
-		{"unreported-omissions", "Some services can leave objects out without reporting them. The counts cover reported omissions."},
+		{"unreported-omissions", "Discovery of some services can leave objects out without reporting them. The counts cover reported omissions."},
 		{"unmatched-filters", "An ID filter that matches nothing is not a failure. Compare requested with observed."},
 	}
 	limitReplay  = Limit{"saved-plan", "This command used a saved plan. What discovery left out of the plan is not known."}
@@ -118,6 +119,7 @@ type scope struct {
 	cancelled        bool
 	services         []*service
 	failures         []ReasonCount
+	skips            Skips // what belongs to no service
 }
 
 type service struct {
@@ -150,18 +152,32 @@ func (r *Report) service(name string) *service {
 	return added
 }
 
-var regionName = regexp.MustCompile(`^(global|[a-z]{2,}(-[a-z0-9]+)+)$`)
+// The form of AWS and Google Cloud regions.
+var regionName = regexp.MustCompile(`^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$`)
 
 // BeginScope starts the part of the outcome that later calls and events
 // describe. Imports without a scope only have events. The filters of the scope
 // name the given number of IDs.
-func (r *Report) BeginScope(provider, region string, requested int, output Output) {
+func (r *Report) BeginScope(provider string, requested int, output Output) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !regionName.MatchString(region) {
-		region = ""
+	r.scopes = append(r.scopes, &scope{provider: cmp.Or(provider, unrecognized), requested: requested, output: output, start: len(r.Events)})
+}
+
+// AcceptTarget records what the current scope reads. Call it only after the
+// provider accepted its arguments: they can select another provider name, and
+// until then the region is text that the user typed.
+func (r *Report) AcceptTarget(provider, region string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.current()
+	if s == nil {
+		return
 	}
-	r.scopes = append(r.scopes, &scope{provider: cmp.Or(provider, unrecognized), region: region, requested: requested, output: output, start: len(r.Events)})
+	s.provider = cmp.Or(provider, s.provider)
+	if regionName.MatchString(region) {
+		s.region = region
+	}
 }
 
 // RequestService adds a service. Until RecognizeService confirms its name, the
@@ -181,6 +197,29 @@ func (r *Report) RecognizeService(name string) *Skips {
 	}
 	s.recognized = true
 	return s.skips
+}
+
+// CountScope adds a skip that belongs to no single service.
+func (r *Report) CountScope(skip Skip) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s := r.current(); s != nil {
+		s.skips.Add(skip)
+	}
+}
+
+// ServiceSkips returns the collector of a service in the current scope, or nil.
+func (r *Report) ServiceSkips(name string) *Skips {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.current()
+	if s == nil {
+		return nil
+	}
+	if i := slices.IndexFunc(s.services, func(s *service) bool { return s.name == name }); i >= 0 {
+		return s.services[i].skips
+	}
+	return nil
 }
 
 // ServiceDiscovered records a completed discovery. The skips that it reported
@@ -271,9 +310,22 @@ func newReasonCount(reason Reason, effect, typ string, objects, lists int) Reaso
 		Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
 }
 
+// newSkipCount judges a skip. A filter that names an object by ID asks for it,
+// so no reason to leave it out is expected.
+func newSkipCount(skip Skip) ReasonCount {
+	row := newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists)
+	if skip.Requested {
+		row.Requested, row.Expected = true, false
+		if skip.Reason.Expected() {
+			row.Action = "Remove the ID of the object from the filter."
+		}
+	}
+	return row
+}
+
 func addReason(rows []ReasonCount, row ReasonCount) []ReasonCount {
 	for i := range rows {
-		if r := &rows[i]; r.Code == row.Code && r.Effect == row.Effect && r.Type == row.Type {
+		if r := &rows[i]; r.Code == row.Code && r.Effect == row.Effect && r.Type == row.Type && r.Requested == row.Requested {
 			r.Objects += row.Objects
 			r.UnreadLists += row.UnreadLists
 			return rows
@@ -284,9 +336,19 @@ func addReason(rows []ReasonCount, row ReasonCount) []ReasonCount {
 
 func sortReasons(rows []ReasonCount) []ReasonCount {
 	slices.SortFunc(rows, func(a, b ReasonCount) int {
-		return cmp.Or(cmp.Compare(a.Code, b.Code), cmp.Compare(a.Effect, b.Effect), cmp.Compare(a.Type, b.Type))
+		return cmp.Or(cmp.Compare(a.Code, b.Code), cmp.Compare(a.Effect, b.Effect), cmp.Compare(a.Type, b.Type), compareBool(a.Requested, b.Requested))
 	})
 	return rows
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 func unexpected(rows []ReasonCount) bool {
@@ -328,6 +390,10 @@ func (r *Report) scopeOutcome(index int) ScopeOutcome {
 			failed[e.Service] = addReason(failed[e.Service], row)
 		}
 	}
+	for _, skip := range in.skips.All() {
+		out.Counts.Skipped += skip.Objects
+		out.Reasons = addReason(out.Reasons, newSkipCount(skip))
+	}
 	if in.cancelled {
 		out.Reasons = addReason(out.Reasons, newReasonCount(ReasonCancelled, effectFailed, "", 0, 0))
 	}
@@ -356,7 +422,7 @@ func (r *Report) scopeOutcome(index int) ScopeOutcome {
 		}
 		for _, skip := range s.skips.All() {
 			row.Counts.Skipped += skip.Objects
-			row.Reasons = addReason(row.Reasons, newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists))
+			row.Reasons = addReason(row.Reasons, newSkipCount(skip))
 		}
 		if !s.discovered {
 			row.Counts.Observed = row.Counts.Skipped
@@ -383,7 +449,7 @@ func (r *Report) Outcome(command string, strict bool) Outcome {
 	out := Outcome{
 		Version: 1, Terraformer: terraformerVersion.Version, Command: command, Strict: strict,
 		StartedAt: r.StartTime.UTC().Format(time.RFC3339), DurationMs: int(time.Since(r.StartTime).Milliseconds()),
-		Complete: len(r.scopes) != 0 && !r.stopped, Published: len(r.scopes) != 0,
+		Complete: len(r.scopes) != 0 && !r.stopped, Published: len(r.scopes) != 0 && !r.stopped,
 		Scopes: make([]ScopeOutcome, len(r.scopes)), Limits: slices.Clone(outcomeLimits),
 	}
 	for i := range r.scopes {

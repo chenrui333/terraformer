@@ -149,14 +149,14 @@ func disks(names ...string) *outcomeService {
 func importSample(t *testing.T, run *importRun, dir, region string, services map[string]*outcomeService) error {
 	t.Helper()
 	provider := &outcomeProvider{outputTestProvider{testProvider{name: "sample"}}, map[string]terraformutils.ServiceGenerator{}}
-	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl"}
+	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl", Plan: run.command == importreport.CommandPlan}
 	for name, service := range services {
 		provider.catalog[name] = service
 		options.Resources = append(options.Resources, name)
 	}
 	slices.Sort(options.Resources)
 	report := options.startReport()
-	options.beginScope(report, provider, nil)
+	options.beginScope(report, provider)
 	recognizeServices(report, provider, options.Resources)
 	defer func() {
 		if run.ctx != nil && run.ctx.Err() != nil {
@@ -241,6 +241,18 @@ func TestImportOutcomes(t *testing.T) {
 				}},
 			counts:  importreport.Counts{Observed: 2, Imported: 1, Skipped: 1},
 			reasons: []importreport.Reason{importreport.ReasonCredential}},
+		{name: "lost in a hook", status: importreport.ServicePublished,
+			service: &outcomeService{
+				discover: func(s *terraformutils.Service) error {
+					addDisks(s, "a", "b")
+					return nil
+				},
+				postConvert: func(s *terraformutils.Service) error {
+					s.Resources = s.Resources[:1]
+					return nil
+				}},
+			counts:  importreport.Counts{Observed: 2, Imported: 1, Skipped: 1},
+			reasons: []importreport.Reason{importreport.ReasonUnexplained}},
 		{name: "denied list", status: importreport.ServicePublished,
 			service: &outcomeService{discover: func(s *terraformutils.Service) error {
 				addDisks(s, "a")
@@ -341,6 +353,99 @@ func TestStrictDecidesBeforeAnyScopeIsPublished(t *testing.T) {
 	}
 	if o.Scopes[0].Output.Location != "{output}/{provider}/{service}/{folder}/" {
 		t.Errorf("location %q", o.Scopes[0].Output.Location)
+	}
+}
+
+// A provider can drop resources after every service is done.
+func TestPostProcessingLosses(t *testing.T) {
+	quietLog(t)
+	for name, want := range map[string]importreport.Reason{"explained": importreport.ReasonDuplicate, "silent": importreport.ReasonUnexplained} {
+		for _, strict := range []bool{false, true} {
+			provider, plan, _ := replayFixture(t)
+			var target terraformutils.ProviderGenerator = &overlappingServicesProvider{*provider}
+			if want == importreport.ReasonDuplicate {
+				target = &explainedOverlapProvider{overlappingServicesProvider{*provider}}
+			}
+			run := &importRun{ctx: t.Context(), strict: strict}
+			options := plan.Options
+			options.run, options.Resources = run, []string{"configmaps", "configmapdata"}
+			dir := options.PathOutput
+			report := options.startReport()
+			options.beginScope(report, target)
+			mapping := terraformutils.NewProvidersMapping(target)
+			for service, typ := range map[string]string{"configmaps": "sample_config_map", "configmapdata": "sample_config_map_data"} {
+				mapping.AddService(service, &terraformutils.Service{Resources: []terraformutils.Resource{replayResource("1", "one", typ)}})
+				report.RecognizeService(service)
+				report.ServiceDiscovered(service, 0, 1)
+			}
+			o, err := readOutcome(t, run, importFromPlan(mapping, options, nil, report, 0))
+			data := o.Scopes[0].Services[0]
+			if data.Service != "configmapdata" || len(data.Reasons) != 1 || data.Reasons[0].Code != want || data.Reasons[0].Objects != 1 ||
+				o.Complete != want.Expected() {
+				t.Errorf("%s: %+v", name, o)
+			}
+			code, _ := ExitStatus(err)
+			refused := strict && !want.Expected()
+			if (code == exitStrict) != refused || code != 0 && !refused || (files(t, dir) == 0) != refused {
+				t.Errorf("%s strict=%v: exit %d, %v", name, strict, code, err)
+			}
+		}
+	}
+}
+
+type explainedOverlapProvider struct{ overlappingServicesProvider }
+
+func (*explainedOverlapProvider) DroppedDuplicates() map[string][]importreport.Skip {
+	return map[string][]importreport.Skip{"configmapdata": {{Reason: importreport.ReasonDuplicate, Type: "sample_config_map_data", Objects: 1}}}
+}
+
+// What one scope would refuse must show before another scope replaces files.
+func TestStrictChecksEveryDestinationFirst(t *testing.T) {
+	quietLog(t)
+	for _, plan := range []bool{false, true} {
+		for name, damage := range map[string]func(*testing.T, string){
+			"fewer resources": func(*testing.T, string) {},
+			"foreign file": func(t *testing.T, folder string) {
+				if err := os.RemoveAll(folder); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(folder, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		} {
+			t.Run(fmt.Sprintf("%s plan=%v", name, plan), func(t *testing.T) {
+				dir := t.TempDir()
+				importBoth := func(first, second *outcomeService) (importreport.Outcome, error) {
+					run := &importRun{ctx: t.Context(), strict: true, command: map[bool]string{true: importreport.CommandPlan}[plan]}
+					if err := errors.Join(importSample(t, run, dir, "one", map[string]*outcomeService{"disks": first}),
+						importSample(t, run, dir, "two", map[string]*outcomeService{"disks": second})); err != nil {
+						t.Fatal(err)
+					}
+					return readOutcome(t, run, nil)
+				}
+				if _, err := importBoth(disks("a"), disks("a", "b")); err != nil {
+					t.Fatal(err)
+				}
+				service, file := "disks", "terraform.tfstate"
+				if plan {
+					service, file = "terraformer", "plan.json"
+				}
+				first := filepath.Join(dir, "sample", service, "one", file)
+				before := savedFile(t, first)
+				damage(t, filepath.Join(dir, "sample", service, "two"))
+				o, err := importBoth(disks("a", "b"), disks("a"))
+				if code, _ := ExitStatus(err); code != 1 || !strings.Contains(err.Error(), "nothing was published") {
+					t.Fatalf("exit %d, %v", code, err)
+				}
+				if o.Scopes[0].Output.Published || o.Published || o.Scopes[1].Reasons[0].Code != importreport.ReasonPublication || len(o.Scopes[0].Reasons) != 0 {
+					t.Errorf("got %+v", o)
+				}
+				if string(savedFile(t, first)) != string(before) {
+					t.Error("the first scope changed its files")
+				}
+			})
+		}
 	}
 }
 
@@ -454,6 +559,60 @@ func TestOutcomeFlags(t *testing.T) {
 	}
 }
 
+type partialCatalogProvider struct{ outcomeProvider }
+
+func (*partialCatalogProvider) UnreadCatalog() int { return 2 }
+
+func TestUnreadCatalogMakesTheScopeIncomplete(t *testing.T) {
+	for _, provider := range []terraformutils.ProviderGenerator{&outcomeProvider{}, &partialCatalogProvider{}} {
+		report := importreport.New()
+		report.BeginScope("sample", 0, importreport.Output{})
+		countUnreadCatalog(report, provider)
+		if _, partial := provider.(*partialCatalogProvider); report.ScopeComplete(0) == partial {
+			t.Errorf("%T: complete %v", provider, report.ScopeComplete(0))
+		}
+	}
+}
+
+// PAN-OS drops services for the other kind of device.
+func TestDroppedServicesStayInTheOutcome(t *testing.T) {
+	provider := &outcomeProvider{catalog: map[string]terraformutils.ServiceGenerator{"disks": disks(), "nets": disks()}}
+	report := importreport.New()
+	report.BeginScope("sample", 0, importreport.Output{})
+	recognizeServices(report, provider, []string{"disks"})
+	report.ServiceDiscovered("disks", 0, 0)
+	countDropped(report, provider, []string{"nets", "canary"})
+	o := report.Outcome(importreport.CommandImport, true)
+	rows := map[string]importreport.ServiceOutcome{}
+	for _, service := range o.Scopes[0].Services {
+		rows[service.Service] = service
+	}
+	if o.Complete || len(rows) != 3 || !rows["disks"].Complete {
+		t.Fatalf("got %+v", o)
+	}
+	for _, name := range []string{"nets", "unrecognized"} {
+		if row := rows[name]; row.Status != importreport.ServiceNotStarted || len(row.Reasons) != 1 || row.Reasons[0].Code != importreport.ReasonOperatorInput {
+			t.Errorf("%s: %+v", name, row)
+		}
+	}
+}
+
+type regionalProvider struct{ outputTestProvider }
+
+func (*regionalProvider) DiscoveryArgs() []string { return []string{"us-east-1", "canary"} }
+
+// Google Cloud gets its final name from --provider-type.
+func TestOutcomeNamesThePreparedProvider(t *testing.T) {
+	provider := &regionalProvider{outputTestProvider{testProvider{name: "google"}}}
+	report := importreport.New()
+	ImportOptions{}.beginScope(report, provider)
+	provider.name = "google-beta" // Init
+	acceptTarget(report, provider)
+	if scope := report.Outcome(importreport.CommandImport, false).Scopes[0]; scope.Provider != "google-beta" || scope.Region != "us-east-1" {
+		t.Errorf("got %+v", scope)
+	}
+}
+
 func TestPublicLabels(t *testing.T) {
 	for _, tc := range []struct{ pattern, want string }{
 		{"{output}/{provider}/canary/{service}/us-east-1", "{output}/{provider}/{folder}/{service}/{folder}"},
@@ -464,9 +623,13 @@ func TestPublicLabels(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", tc.pattern, got, tc.want)
 		}
 	}
-	if publicRegion("aws", []string{"us-east-1", "p"}) != "us-east-1" || publicRegion("ibm", []string{"canary", "us-south"}) != "us-south" ||
-		publicRegion("github", []string{"canary"}) != "" || publicRegion("aws", nil) != "" {
-		t.Error("wrong region")
+	for provider, want := range map[string]string{"aws": "us-east-1", "google": "us-east-1", "ibm": "", "tencentcloud": "", "sample": ""} {
+		if got := publicRegion(&regionalProvider{outputTestProvider{testProvider{name: provider}}}); got != want {
+			t.Errorf("%s: got region %q, want %q", provider, got, want)
+		}
+	}
+	if publicRegion(&outputTestProvider{testProvider{name: "aws"}}) != "" {
+		t.Error("printed a region that no provider confirmed")
 	}
 	r := terraformutils.NewSimpleResource("one", "one", "sample_disk", "sample", nil)
 	filters := []string{"disk=one:two", "sample_disk=two", "other=three", "Name=id;Value=four", "Type=disk;Name=size;Value=1"}

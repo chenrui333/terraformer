@@ -24,6 +24,8 @@ func (s *AwsFacade) SetVerbose(verbose bool) {
 	s.service.SetVerbose(verbose)
 }
 
+func (s *AwsFacade) GetFilters() []terraformutils.ResourceFilter { return s.service.GetFilters() }
+
 func (s *AwsFacade) ParseFilters(rawFilters []string) error {
 	return s.service.ParseFilters(rawFilters)
 }

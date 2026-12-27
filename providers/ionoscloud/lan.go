@@ -17,12 +17,12 @@ type LanGenerator struct {
 func (g *LanGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		lans, err := helpers.AllItems(cloudAPIClient.LANsApi.DatacentersLansGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Lans).GetItems, (*ionoscloud.Lans).GetLinks)
+		lans, err := helpers.AllItems(g.unreadList, cloudAPIClient.LANsApi.DatacentersLansGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Lans).GetItems, (*ionoscloud.Lans).GetLinks)
 		if err != nil {
 			return err
 		}

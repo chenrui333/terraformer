@@ -39,10 +39,15 @@ func builtinRealmRole(realm, name string) bool {
 // withoutBuiltins drops realm furniture unless a filter names its exact ID.
 func withoutBuiltins[T any](g *RealmGenerator, realm, typ string, objects []T, id func(T) string, builtin func(T) bool) []T {
 	before := len(objects)
-	objects = slices.DeleteFunc(objects, func(object T) bool { return builtin(object) && !g.selectedID(typ, id(object)) })
+	objects = slices.DeleteFunc(objects, func(object T) bool {
+		skip := builtin(object) && !g.selectedID(typ, id(object))
+		if skip {
+			g.CountSkipped(importreport.ReasonProviderManaged, "keycloak_"+typ, id(object))
+		}
+		return skip
+	})
 	if skipped := before - len(objects); skipped != 0 {
 		log.Printf("keycloak: skipped %d built-in %s objects in realm %s; select an exact ID to import one", skipped, typ, realm)
-		g.CountObjects(importreport.ReasonProviderManaged, "keycloak_"+typ, skipped)
 	}
 	return objects
 }

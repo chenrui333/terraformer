@@ -47,7 +47,12 @@ func (g InstancesGenerator) createResources(ctx context.Context, instancesList *
 					(g.selected(computeInstance, obj.Name, "name", obj.Name) || g.selected(computeInstance, full, "name", obj.Name)) {
 					return g.ineligible(importreport.ReasonProviderManaged, computeInstance, obj.Name, "the gke- prefix marks a node that GKE manages", true)
 				}
-				g.CountSkipped(importreport.ReasonProviderManaged, "google_"+computeInstance, obj.Name)
+				reason := importreport.ReasonUnsupported
+				// GKE puts this label on its nodes. A name alone proves nothing.
+				if _, node := obj.Labels["goog-gke-node"]; node {
+					reason = importreport.ReasonProviderManaged
+				}
+				g.CountSkipped(reason, "google_"+computeInstance, obj.Name)
 				continue
 			}
 			resource := terraformutils.NewResource(

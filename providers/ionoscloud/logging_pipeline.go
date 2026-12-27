@@ -19,7 +19,7 @@ func (g *LoggingPipelineGenerator) InitResources() error {
 	loggingAPIClient := client.LoggingAPIClient
 	resourceType := "ionoscloud_logging_pipeline"
 
-	pipelines, err := helpers.AllItems(loggingAPIClient.PipelinesApi.PipelinesGet(context.TODO()), (*logging.PipelineReadList).GetItems, (*logging.PipelineReadList).GetLinks)
+	pipelines, err := helpers.AllItems(g.unreadList, loggingAPIClient.PipelinesApi.PipelinesGet(context.TODO()), (*logging.PipelineReadList).GetItems, (*logging.PipelineReadList).GetLinks)
 	if err != nil {
 		return err
 	}

@@ -26,13 +26,22 @@ terraformer import aws --resources=vpc,sns --regions=us-east-1 \
 
 Codes 2 to 7 belong to the [review commands](getting-started.md#automation).
 
+Both options need at least one service. If `--excludes` removes all of them, the
+command exits 1.
+
 A strict command first discovers and checks every region and project, and then
 publishes. It keeps all of them in memory until then. If one of them is
 incomplete, existing files stay as they were. Without `--strict`, a command
 publishes each region or project as soon as it is ready.
 
-If writing the output fails, the command exits 1. Regions or projects that it
-wrote before the failure stay published, as without `--strict`.
+Before it writes the first region or project, a strict command also checks the
+identity of the session and every output folder: another import scope, fewer
+resources than before, an unfinished publication, or a state file that
+Terraformer did not write. If one check fails, it exits 1 and writes nothing.
+
+Some errors can only appear while it writes, for example a full disk, a refused
+upload to a bucket, or a file of yours with the name of a new output file. The
+command then exits 1, and regions or projects that it already wrote stay.
 
 `terraformer import plan` does not accept `--strict`, because it does not repeat
 the discovery. Use `--strict` with `terraformer plan`.
@@ -70,6 +79,7 @@ Expected reasons do not make an import incomplete:
 | Code | Meaning |
 |---|---|
 | `deleted` | The object is deleted, being deleted or retired. |
+| `duplicate` | Another resource in the output already contains the object. |
 | `ownership` | Another account, project or tool owns the object. |
 | `provider-managed` | The platform creates and manages the object. |
 | `unavailable` | The account, region or plan does not offer the service. |
@@ -85,26 +95,30 @@ All other reasons do:
 | `incomplete-discovery` | A list failed or did not return everything. |
 | `internal` | Terraformer or a provider plugin crashed. |
 | `not-ready` | The object is changing or failed. |
-| `operator-input` | A filter or option is missing or wrong. |
+| `operator-input` | A filter or option is missing or wrong, or you must decide if an object is yours. Select it by ID to import it. |
 | `permission` | Access was denied. Some services give the same answer for a feature that you do not have. |
 | `provider-error` | The provider plugin could not read the object. |
 | `publication` | The output could not be checked or written. |
 | `rate-limit` | The service throttled the requests. |
+| `unexplained` | Terraformer read the object, then dropped it without a reason. This is a bug. |
 | `unsupported` | Terraformer cannot represent the object or does not know the service. |
 
 To pass `--strict` with an object that Terraformer cannot import, exclude its
 service with `--excludes`, or select the other objects by ID with `--filter`.
 Manage the object by hand.
 
-A failed service always makes an import incomplete, whatever its reason.
+A failed service always makes an import incomplete, whatever its reason. So does
+an object that you select by ID and that Terraformer leaves out. Its reason has
+`requested`.
 
 ## Limits
 
 The summary lists its own limits:
 
 - Terraformer checks only the services, regions and filters that you request.
-- It counts reported omissions. Some services can still leave objects out
-  without reporting them. `complete` is not proof that nothing is missing.
+- It counts reported omissions. An object that Terraformer read and then dropped
+  always counts, but discovery can still leave objects out without reporting
+  them. `complete` is not proof that nothing is missing.
 - An ID filter that matches nothing is not a failure. Compare `requested` with
   `observed`.
 - `terraformer import plan` does not know what discovery left out of the plan.
@@ -113,8 +127,8 @@ The summary lists its own limits:
 ## Keep names private
 
 The outcome has no resource names, IDs, values, project names or error text. It
-does show service names, resource types, AWS, Google Cloud, IBM Cloud and Tencent
-Cloud regions, and your Terraformer version. Services of a Kubernetes import can
+does show service names, resource types, your Terraformer version, and AWS and
+Google Cloud regions that the provider accepted. Services of a Kubernetes import can
 be named after your custom resources.
 
 The default format, `--report-format events`, lists every imported resource by its

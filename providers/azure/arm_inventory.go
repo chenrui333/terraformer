@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
@@ -270,7 +271,10 @@ func armLabel(id string) string {
 func (az *AzureService) ineligibleARM(reason importreport.Reason, kind, id, detail string, explicit bool) error {
 	err := refuseARM(reason, id, detail, explicit)
 	if err == nil {
-		az.CountObjects(reason, "azurerm_"+kind, 1)
+		az.CountNamed(reason, "azurerm_"+kind, slices.ContainsFunc(az.Filter, func(f terraformutils.ResourceFilter) bool {
+			return f.FieldPath == "id" && f.IsApplicable(kind) &&
+				slices.ContainsFunc(f.AcceptableValues, func(value string) bool { return strings.EqualFold(value, id) })
+		}))
 	}
 	return err
 }

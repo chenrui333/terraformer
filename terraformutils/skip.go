@@ -16,11 +16,18 @@ func (s *Service) CollectSkips(skips *importreport.Skips) { s.skips = skips }
 
 // CountSkipped reports an object that discovery saw and left out, without a log
 // message. An ID filter that does not name the object excludes it already, so
-// it is not counted. Use the full Terraform type.
+// it is not counted. One that names it makes the import incomplete, whatever
+// the reason is. Use the full Terraform type.
 func (s *Service) CountSkipped(reason importreport.Reason, resourceType, id string) {
-	if excluded, _ := s.matchesID(resourceType, id); !excluded {
-		s.CountObjects(reason, resourceType, 1)
+	if excluded, exact := s.matchesID(resourceType, id); !excluded {
+		s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: exact})
 	}
+}
+
+// CountNamed is CountSkipped for services with their own form of ID, which know
+// if a filter asks for the object. Only call it for objects that filters select.
+func (s *Service) CountNamed(reason importreport.Reason, resourceType string, requested bool) {
+	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: requested})
 }
 
 // CountObjects is CountSkipped for objects that match the filters or have no
@@ -35,6 +42,10 @@ func (s *Service) CountObjects(reason importreport.Reason, resourceType string, 
 func (s *Service) CountUnread(reason importreport.Reason, resourceType string) {
 	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Lists: 1})
 }
+
+// CountFiltered explains a drop that LossCheck cannot, because a filter on one
+// type also excludes another one.
+func (s *Service) CountFiltered(resourceType string, n int) { s.skips.Filtered(resourceType, n) }
 
 // SkipResource reports an object that discovery must not import. An ID filter
 // that names it is a request for this object, so the import fails instead.

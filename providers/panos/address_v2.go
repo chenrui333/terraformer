@@ -345,7 +345,12 @@ func (g *objectGenerator) InitResources() error {
 	}
 	for _, reason := range slices.Sorted(maps.Keys(g.skipped)) {
 		log.Printf("panos v2: skipped %d of %s: %s", g.skipped[reason], g.Name, reason)
-		g.CountObjects(v2SkipCode(reason), v2Objects[g.Name].kind, g.skipped[reason])
+		code := v2SkipCode(reason)
+		if g.Name == "zones" && code == importreport.ReasonProviderManaged {
+			// includeZone knows only the name. The user has to decide.
+			code = importreport.ReasonOperatorInput
+		}
+		g.CountObjects(code, v2Objects[g.Name].kind, g.skipped[reason])
 	}
 	return nil
 }

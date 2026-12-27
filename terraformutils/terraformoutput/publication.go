@@ -327,15 +327,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 			return err
 		}
 	}
-	if old, err := tx.readManifest(manifestName); err == nil {
-		tx.Old = old
-		if err := tx.Old.checkRecord(remote); err != nil {
-			return err
-		}
-		if err := CheckReplacement(tx.Old.Owner, g.Owner, tx.Old.Counts, g.Counts); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	if err := tx.readOld(g, remote); err != nil {
 		return err
 	}
 
@@ -397,7 +389,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	}
 	if remote {
 		if _, err := root.Lstat(stateName); !errors.Is(err, fs.ErrNotExist) {
-			return errors.New("cannot publish remote state over an existing local state")
+			return errLocalState
 		}
 		tx.Next.Remote = stateDigest
 	} else {
@@ -423,11 +415,28 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	for name := range tx.Next.Files {
 		if _, tracked := tx.Old.Files[name]; !tracked {
 			if _, err := root.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("refusing to overwrite unmanaged file %s; use a separate destination", name)
+				return unmanagedFile(name)
 			}
 		}
 	}
 	return nil
+}
+
+// readOld loads the previous generation and refuses to replace another scope or
+// a larger one.
+func (tx *transaction) readOld(g Generation, remote bool) error {
+	old, err := tx.readManifest(manifestName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tx.Old = old
+	if err := tx.Old.checkRecord(remote); err != nil {
+		return err
+	}
+	return CheckReplacement(tx.Old.Owner, g.Owner, tx.Old.Counts, g.Counts)
 }
 
 func (tx *transaction) readManifest(name string) (m manifest, err error) {

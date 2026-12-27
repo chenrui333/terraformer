@@ -21,8 +21,11 @@ type Reason string
 
 const (
 	// Objects that an import leaves out by design. They do not make it
-	// incomplete.
+	// incomplete. Use these codes only for what the service says about the
+	// object. A name or a default flag that a user could also have chosen is
+	// a guess, and needs a code from the second group.
 	ReasonDeleted         Reason = "deleted"          // it is deleted, being deleted or retired
+	ReasonDuplicate       Reason = "duplicate"        // another resource in the output contains it
 	ReasonOwnership       Reason = "ownership"        // another account, project or tool owns it
 	ReasonProviderManaged Reason = "provider-managed" // the platform creates and manages it
 	ReasonUnavailable     Reason = "unavailable"      // the account, region or plan does not offer it
@@ -41,6 +44,7 @@ const (
 	ReasonProviderError       Reason = "provider-error"       // the provider plugin could not read the object
 	ReasonPublication         Reason = "publication"          // the output could not be checked or written
 	ReasonRateLimit           Reason = "rate-limit"           // the service throttled the requests
+	ReasonUnexplained         Reason = "unexplained"          // a hook dropped the object and gave no reason
 	ReasonUnsupported         Reason = "unsupported"          // Terraformer cannot represent the object
 )
 
@@ -51,10 +55,11 @@ var reasonActions = map[Reason]string{
 	ReasonConversion:          "Read the error on stderr. Exclude the service, or report a bug.",
 	ReasonCredential:          "Write this configuration by hand and take the secret from a secret store.",
 	ReasonDeleted:             "None.",
+	ReasonDuplicate:           "None.",
 	ReasonIncompleteDiscovery: "Rerun the import. If it fails again, read stderr, or exclude the service.",
 	ReasonInternal:            "Report a bug with the redacted log.",
 	ReasonNotReady:            "Wait until the object is stable, then rerun the import.",
-	ReasonOperatorInput:       "Correct the filter or option named on stderr, or exclude the service.",
+	ReasonOperatorInput:       "Read stderr, then correct the filter or option, select the object by ID, or exclude the service.",
 	ReasonOwnership:           "None. Import the object from the account or tool that owns it.",
 	ReasonPermission:          "Grant read access, or exclude the service if you do not use it.",
 	ReasonProviderError:       "Read the error on stderr, then rerun the import or exclude the service.",
@@ -62,6 +67,7 @@ var reasonActions = map[Reason]string{
 	ReasonPublication:         "Read the error on stderr and fix the output location.",
 	ReasonRateLimit:           "Rerun later, or import fewer services at a time.",
 	ReasonUnavailable:         "None.",
+	ReasonUnexplained:         "Report a bug with the resource type. Until it is fixed, write this configuration by hand.",
 	ReasonUnsupported:         "Write this configuration by hand, or exclude the service.",
 }
 
@@ -71,7 +77,7 @@ func Reasons() []Reason { return slices.Sorted(maps.Keys(reasonActions)) }
 // Expected reports that leaving something out for this reason is by design.
 func (r Reason) Expected() bool {
 	switch r {
-	case ReasonDeleted, ReasonOwnership, ReasonProviderManaged, ReasonUnavailable:
+	case ReasonDeleted, ReasonDuplicate, ReasonOwnership, ReasonProviderManaged, ReasonUnavailable:
 		return true
 	}
 	return false
@@ -125,17 +131,21 @@ type Skip struct {
 	Objects int
 	// Lists that discovery could not read. Nothing is known about their content.
 	Lists int
+	// Requested says that an ID filter names the objects. Leaving them out is
+	// never expected then.
+	Requested bool
 }
 
 // Skips collects the skips of one service. A nil collector ignores them.
 type Skips struct {
-	mu   sync.Mutex
-	rows []Skip
+	mu       sync.Mutex
+	rows     []Skip
+	filtered map[string]int
 }
 
 var resourceType = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
-// Add merges a skip with earlier ones for the same reason and type.
+// Add merges a skip with earlier ones of the same kind.
 func (s *Skips) Add(skip Skip) {
 	if s == nil || skip.Objects <= 0 && skip.Lists <= 0 {
 		return
@@ -147,13 +157,45 @@ func (s *Skips) Add(skip Skip) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.rows {
-		if row := &s.rows[i]; row.Reason == skip.Reason && row.Type == skip.Type {
+		if row := &s.rows[i]; row.Reason == skip.Reason && row.Type == skip.Type && row.Requested == skip.Requested {
 			row.Objects += skip.Objects
 			row.Lists += skip.Lists
 			return
 		}
 	}
 	s.rows = append(s.rows, skip)
+}
+
+// Filtered records objects that filters exclude. It explains why a hook drops
+// them, but reports do not show it.
+func (s *Skips) Filtered(resourceType string, objects int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.filtered == nil {
+		s.filtered = make(map[string]int)
+	}
+	s.filtered[resourceType] += objects
+}
+
+// Explained counts the objects of each type that have a reason or that filters
+// exclude.
+func (s *Skips) Explained() map[string]int {
+	objects := make(map[string]int)
+	if s == nil {
+		return objects
+	}
+	for _, skip := range s.All() {
+		objects[skip.Type] += skip.Objects
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for typ, n := range s.filtered {
+		objects[typ] += n
+	}
+	return objects
 }
 
 // All returns the skips ordered by reason and type.
@@ -167,6 +209,9 @@ func (s *Skips) All() []Skip {
 		if n := strings.Compare(string(a.Reason), string(b.Reason)); n != 0 {
 			return n
 		}
-		return strings.Compare(a.Type, b.Type)
+		if n := strings.Compare(a.Type, b.Type); n != 0 {
+			return n
+		}
+		return compareBool(a.Requested, b.Requested)
 	})
 }

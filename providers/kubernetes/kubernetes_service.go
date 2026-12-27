@@ -41,7 +41,13 @@ type clusterClients struct {
 	core      core.CoreV1Interface
 	metadata  metadata.Interface
 	dynamic   dynamic.Interface
-	preferred func() ([]*metav1.APIResourceList, error)
+	preferred func() (clusterAPIs, error)
+}
+
+// clusterAPIs has what the cluster serves, and the groups that did not answer.
+type clusterAPIs struct {
+	lists  []*metav1.APIResourceList
+	unread []schema.GroupVersion
 }
 
 func newClusterClients() (*clusterClients, error) {
@@ -75,7 +81,7 @@ func newClusterClients() (*clusterClients, error) {
 		core:     typed,
 		metadata: metadataClient,
 		dynamic:  dynamicClient,
-		preferred: sync.OnceValues(func() ([]*metav1.APIResourceList, error) {
+		preferred: sync.OnceValues(func() (clusterAPIs, error) {
 			return kubernetesPreferredResources(discoveryClient)
 		}),
 	}, nil
@@ -115,6 +121,22 @@ func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.G
 		}
 		return page, err
 	}, visit)
+}
+
+// countUnreadGroups reports API groups that did not answer discovery. Their
+// objects can have what a patch service imports.
+func (s *KubernetesService) countUnreadGroups(terraformType string, groups []schema.GroupVersion) {
+	service := strings.TrimPrefix(terraformType, "kubernetes_")
+	for _, gv := range groups {
+		prefix := "apiVersion=" + metadataPatchAPIVersion(gv) + ","
+		if slices.ContainsFunc(s.Filter, func(filter terraformutils.ResourceFilter) bool {
+			return filter.FieldPath == "id" && filter.IsApplicable(service) &&
+				!slices.ContainsFunc(filter.AcceptableValues, func(id string) bool { return strings.HasPrefix(id, prefix) })
+		}) {
+			continue
+		}
+		s.CountUnread(importreport.ReasonIncompleteDiscovery, terraformType)
+	}
 }
 
 // Patch import IDs start with the API version and kind of their object.
@@ -174,7 +196,7 @@ func listItems[T runtime.Object](
 func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terraformType, id string, builtin bool) bool {
 	if ownership.Metadata(item, group, kind).Blocked {
 		s.skipped++
-		s.CountObjects(importreport.ReasonOwnership, terraformType, 1)
+		s.CountSkipped(importreport.ReasonOwnership, terraformType, id)
 		return true
 	}
 	if !builtin {
@@ -187,7 +209,7 @@ func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terrafor
 		}
 	}
 	s.skipped++
-	s.CountObjects(importreport.ReasonProviderManaged, terraformType, 1)
+	s.CountSkipped(importreport.ReasonProviderManaged, terraformType, id)
 	return true
 }
 

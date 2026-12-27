@@ -174,7 +174,7 @@ func (g *ContainerGenerator) PostConvertHook() error {
 			return false
 		}
 		log.Printf("Skipping %s: its callback URL or headers may contain credentials", r.InstanceInfo.Id)
-		g.CountObjects(importreport.ReasonCredential, r.InstanceInfo.Type, 1)
+		g.CountSkipped(importreport.ReasonCredential, r.InstanceInfo.Type, r.InstanceState.ID)
 		if g.selectsExactly("container_registry_webhook", r.InstanceState.ID) {
 			err = importreport.WithReason(importreport.ReasonCredential, fmt.Errorf("selected %s cannot be imported without its callback credentials", r.InstanceInfo.Id))
 		}

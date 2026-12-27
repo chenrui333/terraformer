@@ -129,7 +129,7 @@ func (g *Wafv2Generator) loadWebACL(svc *wafv2.Client) error {
 			}
 			if acl.WebACL.ManagedByFirewallManager {
 				log.Printf("skipping WAFv2 web ACL %s: managed by Firewall Manager", StringValue(summary.Name))
-				g.CountObjects(importreport.ReasonOwnership, "aws_wafv2_web_acl", 1)
+				g.CountSkipped(importreport.ReasonOwnership, "aws_wafv2_web_acl", StringValue(summary.Id))
 				continue
 			}
 			if g.wantsWAF("wafv2_web_acl") {

@@ -43,7 +43,12 @@ func newCmdRoot(run *importRun) *cobra.Command {
 			}
 			return nil
 		},
-		PersistentPostRunE: func(*cobra.Command, []string) error { return run.publishPending() },
+		PersistentPostRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := run.checkStarted(cmd); err != nil {
+				return err
+			}
+			return run.publishPending()
+		},
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
 	if inventorySource != nil || kubernetesInventory != nil {

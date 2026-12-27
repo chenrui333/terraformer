@@ -148,7 +148,7 @@ func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 func (g *GenericGenerator) addResource(id, name, resourceType string, attrs map[string]string, ignore ...string) {
 	if id == "" || name == "" {
 		log.Printf("Skipping %s %q: missing ID or name", resourceType, id)
-		g.CountObjects(importreport.ReasonIncompleteDiscovery, resourceType, 1)
+		g.CountSkipped(importreport.ReasonIncompleteDiscovery, resourceType, id)
 		return
 	}
 	resource := terraformutils.NewResource(id, name, resourceType, g.ProviderName, attrs, nil, nil)
