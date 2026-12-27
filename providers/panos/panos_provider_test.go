@@ -279,7 +279,7 @@ func TestNetworkingKeepsRouterNames(t *testing.T) {
 	firewall, panorama := &FirewallNetworkingGenerator{}, &PanoramaNetworkingGenerator{}
 	for prefix, service := range map[string]terraformutils.ServiceGenerator{"panos_": firewall, "panos_panorama_": panorama} {
 		var resources []terraformutils.Resource
-		for _, name := range []string{"bgp", "static_route_ipv4", "bgp_aggregate", "bgp_aggregate_suppress_filter", "bgp_peer", "bgp_conditional_adv_advertise_filter"} {
+		for _, name := range []string{"virtual_router", "bgp", "static_route_ipv4", "bgp_aggregate", "bgp_aggregate_suppress_filter", "bgp_peer", "bgp_conditional_adv_advertise_filter"} {
 			r := terraformutils.NewSimpleResource(name, name, prefix+name, "panos", nil)
 			r.Item = map[string]any{"virtual_router": "edge", "bgp_aggregate": "summary", "peer_as": "65001"}
 			resources = append(resources, r)
