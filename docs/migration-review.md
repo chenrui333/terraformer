@@ -103,7 +103,8 @@ excluded infrastructure using `--policy`: no exception removes blockers from thi
 report. Context nodes are not primary resources; inspect their graphs separately.
 
 To run both steps in CI and share only a redacted verdict, use
-[`terraformer assess`](assurance.md).
+[`terraformer assess`](assurance.md). It also proposes [an order](assurance.md#plan-the-order)
+for what still has to move, which counts only verified dependencies.
 
 ## Choose a binary
 

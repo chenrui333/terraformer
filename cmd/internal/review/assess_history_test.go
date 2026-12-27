@@ -28,6 +28,7 @@ type world struct {
 	rightStates           []object
 	pairs                 []string
 	leftContext           []object
+	rightContext          []object
 	rules                 []object
 	noDestinationEvidence bool
 	queues                bool // both sides scan a mapped queue as well
@@ -83,12 +84,14 @@ func (w *world) manifest(previous string) string {
 			"state": 1, "workspace": "canary", "lineage": w.rightStates[0]["lineage"],
 			"providers": []object{scope(awsProvider, rightAccount), scope(awsProvider+".source", leftAccount)}}}}))
 	}
-	var context []string
-	for i, s := range w.leftContext {
-		context = append(context, filepath.Base(e.write(fmt.Sprintf("canary-context-%d.json", i), s)))
-	}
-	if len(context) > 0 {
-		m["source"].(object)["context"] = context
+	for name, snapshots := range map[string][]object{"source": w.leftContext, "destination": w.rightContext} {
+		var context []string
+		for i, s := range snapshots {
+			context = append(context, filepath.Base(e.write(fmt.Sprintf("canary-%s-context-%d.json", name, i), s)))
+		}
+		if len(context) > 0 {
+			m[name].(object)["context"] = context
+		}
 	}
 	if len(w.rules) > 0 {
 		m["policy"] = filepath.Base(e.write("canary-policy.json", object{"version": 1, "declarations": w.rules}))
@@ -789,6 +792,11 @@ func TestAssessRejectsInconsistentPrevious(t *testing.T) {
 		"no states":         func(m object) { delete(node(m), "states") },
 		"no ownership":      func(m object) { delete(node(m), "ownership") },
 		"clean outcome":     func(m object) { m["exit_code"] = 0 },
+		"typed context": func(m object) {
+			side := m["destination"].(object)
+			side["nodes"] = append(side["nodes"].([]any), object{"number": 99, "key": "x", "type": "aws_dynamodb_global_table", "ownership": "account",
+				"dependents": 0, "stage": 1, "states": []int{}, "reasons": []string{}, "blocked": false})
+		},
 	} {
 		if out := run(t, 1, "assess", "--as-of", asOf, "--manifest", now.manifest(rewrite(t, path, edit))); !strings.Contains(out, "manifest previous") {
 			t.Errorf("%s: %s", name, out)

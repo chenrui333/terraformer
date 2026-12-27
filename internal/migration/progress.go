@@ -305,6 +305,9 @@ var nodeDecoder = json.UnmarshalFromFunc(func(d *jsontext.Decoder, n *Node) erro
 		return errInvalidAssessment
 	}
 	n.Ownership, n.Dependents, n.Stage = *wire.Ownership, *wire.Dependents, *wire.Stage
+	if n.Item == 0 && n.Type != "" {
+		return errInvalidAssessment // only resources under review have one
+	}
 	n.States, n.Reasons, n.Blocked = *wire.States, *wire.Reasons, *wire.Blocked
 	return nil
 })
