@@ -26,7 +26,7 @@ def case(key):
         archive: ("fixture-archive", [rule("monthly", ScheduleExpression="cron(0 7 1 * ? *)")]),
     }
     selections = {
-        (nightly, tagged): {"SelectionName": "fixture-tagged", "IamRoleArn": role, "Resources": ["*"], "NotResources": [f"arn:aws:s3:::fixture-scratch"],
+        (nightly, tagged): {"SelectionName": "fixture-tagged", "IamRoleArn": role, "Resources": ["*"], "NotResources": ["arn:aws:s3:::fixture-scratch"],
                             "ListOfTags": [{"ConditionType": "STRINGEQUALS", "ConditionKey": "Backup", "ConditionValue": "daily"}],
                             "Conditions": {"StringEquals": [{"ConditionKey": "aws:ResourceTag/Tier", "ConditionValue": "gold"}], "StringNotEquals": [], "StringLike": [],
                                            "StringNotLike": [{"ConditionKey": "aws:ResourceTag/Team", "ConditionValue": "sandbox*"}]}},
@@ -86,7 +86,7 @@ def case(key):
         if automatic in "\n".join(files.values()):
             raise RuntimeError("configured a plan that EFS controls")
 
-    children = [path for path in responses if path.startswith(plans)]
+    children = [path for path in responses if path.startswith(plans) and not path.endswith("/selections")]
     result = api_case(
         key, "backup", "backup", handle,
         expected={"aws_backup_plan": [nightly, archive], "aws_backup_selection": [tagged, listed]},
