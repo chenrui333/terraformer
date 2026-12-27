@@ -4,7 +4,6 @@ package azure
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v9"
 )
@@ -175,14 +174,8 @@ func (az *SubnetGenerator) PostConvertHook() error {
 			continue
 		}
 		delete(resource.Item, "address_prefix")
-		// AzureRM reads absent write-only counters as 0, but validates
-		// explicit values as positive and requires the write-only ID.
-		for _, key := range [...]string{"network_security_group_id_wo_version", "route_table_id_wo_version"} {
-			switch resource.Item[key] {
-			case "0", json.Number("0"):
-				delete(resource.Item, key)
-			}
-		}
 	}
+	// These counters are positive and require the write-only ID.
+	az.OmitZero("azurerm_subnet", "network_security_group_id_wo_version", "route_table_id_wo_version")
 	return nil
 }

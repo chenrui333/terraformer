@@ -392,7 +392,7 @@ For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
 *   `synthetics_test`
     * `datadog_synthetics_test`
-        * **_NOTE:_** Tests with a literal login credential are skipped, or rejected if selected by exact ID, because Datadog returns it in plain text. Tests that use only variables, such as `{{ PASSWORD }}`, are imported.
+        * **_NOTE:_** Tests with a literal login credential, or a literal value in a request header, proxy header or gRPC metadata field such as `Authorization`, are skipped, or rejected if selected by exact ID, because Datadog returns it in plain text. Tests that use only variables, such as `{{ PASSWORD }}` or `Bearer {{ TOKEN }}` in a header, or common headers such as `Content-Type`, are imported.
 *   `tag_pipeline_ruleset`
     * `datadog_tag_pipeline_ruleset`
         * **_NOTE:_** Requires DataDog/datadog provider 3.39.0 or newer.

@@ -16,11 +16,16 @@ func TestLogStreamsWithCredentialsAreNotImported(t *testing.T) {
 	sink := func(field, value string) map[string]any {
 		return map[string]any{"name": "logs", "sink": []map[string]any{{field: value}}}
 	}
+	headers := func(name, value string) map[string]any {
+		return map[string]any{"name": "logs", "sink": []map[string]any{{"http_custom_headers": []map[string]any{{"header": name, "value": value}}}}}
+	}
 	credentialtest.Run(t, "auth0", func() terraformutils.ServiceGenerator { return &LogStreamGenerator{} }, []credentialtest.Case{
 		{Name: "datadog", Type: stream, Skipped: true, Item: sink("datadog_api_key", credentialtest.Canary)},
 		{Name: "http", Type: stream, Skipped: true, Item: sink("http_authorization", credentialtest.Canary)},
 		{Name: "segment", Type: stream, Skipped: true, Item: sink("segment_write_key", credentialtest.Canary)},
 		{Name: "splunk", Type: stream, Skipped: true, Item: sink("splunk_token", credentialtest.Canary)},
+		{Name: "http header", Type: stream, Skipped: true, Item: headers("X-Api-Key", credentialtest.Canary)},
+		{Name: "http plain header", Type: stream, Item: headers("Content-Type", "application/json")},
 		{Name: "http without authorization", Type: stream, Item: sink("http_endpoint", "https://logs.example.com")},
 		{Name: "eventbridge", Type: stream, Item: sink("aws_account_id", "123456789012")},
 	})

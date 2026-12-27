@@ -73,3 +73,9 @@ func (g *SecurityMonitoringRuleGenerator) InitResources() error {
 	g.Resources = g.createResources(securityMonitoringRuleResponses)
 	return nil
 }
+
+// PostConvertHook leaves out the learning period of a rule without one.
+func (g *SecurityMonitoringRuleGenerator) PostConvertHook() error {
+	g.OmitZero("datadog_security_monitoring_rule", "options.impossible_travel_options.baseline_user_locations_duration")
+	return nil
+}

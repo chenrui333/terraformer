@@ -36,7 +36,7 @@ var unmarkedCredentials = [...]struct {
 	kind  string
 	paths []string
 }{
-	{"auth0_log_stream", []string{"sink.sumo_source_address"}},
+	{"auth0_log_stream", []string{"sink.http_custom_headers", "sink.sumo_source_address"}},
 	{"auth0_resource_server", []string{"signing_secret"}},
 	{"aws_cloudfront_distribution", []string{"origin.custom_header.value"}},
 	{"aws_cognito_identity_provider", []string{"provider_details.client_secret", "provider_details.private_key"}},
@@ -47,8 +47,14 @@ var unmarkedCredentials = [...]struct {
 	{"azurerm_data_factory_linked_service_snowflake", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_sql_server", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_synapse", []string{"connection_string"}},
-	{"datadog_synthetics_test", []string{"api_step.request_basicauth.session_token", "request_basicauth.session_token"}},
+	{"datadog_synthetics_test", []string{
+		"api_step.request_basicauth.session_token", "api_step.request_headers", "api_step.request_metadata", "api_step.request_proxy.headers",
+		"request_basicauth.session_token", "request_headers", "request_metadata", "request_proxy.headers",
+	}},
 	{"heroku_app", []string{"config_vars"}},
+	{"ibm_cd_tekton_pipeline_property", []string{"value"}},
+	{"ibm_cd_tekton_pipeline_trigger", []string{"secret.value"}},
+	{"ibm_cd_tekton_pipeline_trigger_property", []string{"value"}},
 	{"kubernetes_secret_v1_data", []string{"data"}},
 	{"logzio_endpoint", []string{
 		"bigpanda.api_token", "custom.headers", "datadog.api_key", "microsoftteams.url", "opsgenie.api_key", "pagerduty.service_key",
@@ -183,15 +189,25 @@ func (review *sensitiveReview) warn(r *Resource) {
 	if typ == nil {
 		return
 	}
+	// Most pipeline properties are plain text. Their type tells which are not.
+	if strings.HasPrefix(r.InstanceInfo.Type, "ibm_cd_tekton_") && strings.HasSuffix(r.InstanceInfo.Type, "_property") && r.Item["type"] != "secure" {
+		return
+	}
 	var found []string
 	for _, path := range typ.arguments {
-		if holdsValue(r.Item, path) {
+		if holdsSensitiveValue(r, path) {
 			found = append(found, strings.Join(path, "."))
 		}
 	}
 	if found != nil {
 		log.Printf("[WARN] %s.%s: the generated configuration contains sensitive values: %s", r.InstanceInfo.Type, r.ResourceName, strings.Join(found, ", "))
 	}
+}
+
+// holdsSensitiveValue ignores arguments that hold only plain request headers.
+func holdsSensitiveValue(r *Resource, path []string) bool {
+	return holdsValue(r.Item, path) &&
+		(!strings.HasSuffix(path[len(path)-1], "headers") || len(PrivateHeaders(r, strings.Join(path, "."))) != 0)
 }
 
 // holdsValue reports whether value has a literal at path, in any list element.

@@ -275,3 +275,11 @@ func (g *DatabasesGenerator) InitResources() error {
 
 	return nil
 }
+
+// PostConvertHook leaves out the pause delay of databases that are not
+// serverless and the grace period of a manual failover policy.
+func (g *DatabasesGenerator) PostConvertHook() error {
+	g.OmitZero("azurerm_mssql_database", "auto_pause_delay_in_minutes")
+	g.OmitZero("azurerm_mssql_failover_group", "read_write_endpoint_failover_policy.grace_minutes")
+	return nil
+}

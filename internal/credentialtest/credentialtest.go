@@ -18,10 +18,11 @@ import (
 const Canary = "canary-credential"
 
 // Case is one refreshed resource. Skipped tells if it must not be imported.
+// With OnRequest, selecting it by its ID imports it.
 type Case struct {
-	Name, Type string
-	Item       map[string]any
-	Skipped    bool
+	Name, Type         string
+	Item               map[string]any
+	Skipped, OnRequest bool
 }
 
 // Run passes each case through the service, once as part of a full inventory
@@ -31,11 +32,12 @@ func Run(t *testing.T, provider string, newService func() terraformutils.Service
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			for _, filter := range []string{"", strings.TrimPrefix(tc.Type, provider+"_") + "=requested"} {
+				skipped := tc.Skipped && (filter == "" || !tc.OnRequest)
 				kept, output, err := convert(t, provider, newService(), tc, filter)
 				if strings.Contains(output, Canary) || err != nil && strings.Contains(err.Error(), Canary) {
 					t.Errorf("filter %q: a message contains the credential", filter)
 				}
-				if refused := err != nil; refused != (tc.Skipped && filter != "") {
+				if refused := err != nil; refused != (skipped && filter != "") {
 					t.Fatalf("filter %q: error = %v", filter, err)
 				} else if refused {
 					if !strings.Contains(err.Error(), tc.Type+` "requested"`) {
@@ -43,10 +45,10 @@ func Run(t *testing.T, provider string, newService func() terraformutils.Service
 					}
 					continue
 				}
-				if (len(kept) == 0) != tc.Skipped {
-					t.Fatalf("filter %q: kept %d resources, want skipped = %t", filter, len(kept), tc.Skipped)
+				if (len(kept) == 0) != skipped {
+					t.Fatalf("filter %q: kept %d resources, want skipped = %t", filter, len(kept), skipped)
 				}
-				if tc.Skipped && !strings.Contains(output, "Skipping "+tc.Type) {
+				if skipped && !strings.Contains(output, "Skipping "+tc.Type) {
 					t.Errorf("log = %q, want the skipped resource", output)
 				}
 			}

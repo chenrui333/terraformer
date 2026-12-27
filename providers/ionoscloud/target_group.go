@@ -40,3 +40,9 @@ func (g *TargetGroupGenerator) InitResources() error {
 	}
 	return nil
 }
+
+// PostConvertHook leaves out a health check without retries.
+func (g *TargetGroupGenerator) PostConvertHook() error {
+	g.OmitZero("ionoscloud_target_group", "health_check.retries")
+	return nil
+}

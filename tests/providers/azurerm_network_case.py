@@ -21,7 +21,7 @@ def case(key):
             'location': 'eastus', 'properties': {
                 'provisioningState': 'Succeeded', 'addressSpace': {'addressPrefixes': ['10.48.0.0/16']},
                 'dhcpOptions': {'dnsServers': ['10.48.1.4']}, 'subnets': [subnet],
-                'flowTimeoutInMinutes': 10, 'privateEndpointVNetPolicies': 'Disabled'}}
+                'privateEndpointVNetPolicies': 'Disabled'}}
     sku = {'name': 'Standard', 'tier': 'Regional'}
     prefix = {'id': prefix_id, 'name': 'fixture-prefix', 'type': 'Microsoft.Network/publicIPPrefixes',
               'location': 'eastus', 'sku': sku, 'properties': {

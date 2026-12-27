@@ -63,3 +63,15 @@ func (g *StorageAccountGenerator) InitResources() error {
 	g.Resources = resources
 	return nil
 }
+
+// PostConvertHook leaves out the retention of a change feed without a limit,
+// and the deprecated form of a setting that AzureRM reads twice.
+func (g *StorageAccountGenerator) PostConvertHook() error {
+	g.OmitZero("azurerm_storage_account", "blob_properties.change_feed_retention_in_days")
+	for _, r := range g.Resources {
+		if access, _ := r.Item["public_network_access"].(string); access != "" {
+			delete(r.Item, "public_network_access_enabled")
+		}
+	}
+	return nil
+}

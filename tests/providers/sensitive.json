@@ -775,7 +775,7 @@
         "type.url.auth.password": "skipped"
       },
       "panos_general_settings": {
-        "proxy_password": "unread"
+        "proxy_password": "skipped"
       },
       "panos_http_server_profile": {
         "http_server.password": "unread"
@@ -919,6 +919,7 @@
   "unmarked": {
     "auth0": {
       "auth0_log_stream": {
+        "sink.http_custom_headers": "skipped",
         "sink.sumo_source_address": "documented"
       },
       "auth0_resource_server": {
@@ -960,12 +961,29 @@
     "datadog": {
       "datadog_synthetics_test": {
         "api_step.request_basicauth.session_token": "skipped",
-        "request_basicauth.session_token": "skipped"
+        "api_step.request_headers": "skipped",
+        "api_step.request_metadata": "skipped",
+        "api_step.request_proxy.headers": "skipped",
+        "request_basicauth.session_token": "skipped",
+        "request_headers": "skipped",
+        "request_metadata": "skipped",
+        "request_proxy.headers": "skipped"
       }
     },
     "heroku": {
       "heroku_app": {
         "config_vars": "documented"
+      }
+    },
+    "ibm": {
+      "ibm_cd_tekton_pipeline_property": {
+        "value": "skipped"
+      },
+      "ibm_cd_tekton_pipeline_trigger": {
+        "secret.value": "skipped"
+      },
+      "ibm_cd_tekton_pipeline_trigger_property": {
+        "value": "skipped"
       }
     },
     "kubernetes": {

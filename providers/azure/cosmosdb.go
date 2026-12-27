@@ -4,7 +4,6 @@ package azure
 
 import (
 	"context"
-	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v4"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -32,14 +31,8 @@ func (g *CosmosDBGenerator) listSQLDatabasesAndContainersBehind(resourceGroupNam
 			return nil, nil, err
 		}
 		for _, sqlDatabase := range page.Value {
-			// NOTE:
-			// For a similar reason as
-			// https://github.com/terraform-providers/terraform-provider-azurerm/issues/7472#issuecomment-650684349
-			// The cosmosdb resource format change is NOT yet addressed in terraform provider
-			// This line is a workaround to convert to old format, and might be removed if they deprecate the old format
-			sqlDatabaseIDInOldFormat := strings.Replace(*sqlDatabase.ID, "sqlDatabases", "databases", 1)
 			resourcesDatabase = append(resourcesDatabase, terraformutils.NewSimpleResource(
-				sqlDatabaseIDInOldFormat,
+				*sqlDatabase.ID,
 				*sqlDatabase.Name,
 				"azurerm_cosmosdb_sql_database",
 				g.ProviderName,
@@ -52,14 +45,8 @@ func (g *CosmosDBGenerator) listSQLDatabasesAndContainersBehind(resourceGroupNam
 					return nil, nil, err
 				}
 				for _, sqlContainer := range containerPage.Value {
-					// NOTE:
-					// For a similar reason as
-					// https://github.com/terraform-providers/terraform-provider-azurerm/issues/7472#issuecomment-650684349
-					// The cosmosdb resource format change is NOT yet addressed in terraform provider
-					// This line is a workaround to convert to old format, and might be removed if they deprecate the old format
-					sqlContainerIDInOldFormat := strings.Replace(*sqlContainer.ID, "sqlDatabases", "databases", 1)
 					resourcesContainer = append(resourcesContainer, terraformutils.NewSimpleResource(
-						sqlContainerIDInOldFormat,
+						*sqlContainer.ID,
 						*sqlContainer.Name,
 						"azurerm_cosmosdb_sql_container",
 						g.ProviderName,
@@ -179,5 +166,15 @@ func (g *CosmosDBGenerator) InitResources() error {
 		g.Resources = append(g.Resources, resources...)
 	}
 
+	return nil
+}
+
+// PostConvertHook leaves out throughput that is shared, scaled or serverless,
+// and the key version of containers that predate it.
+func (g *CosmosDBGenerator) PostConvertHook() error {
+	for _, kind := range []string{"azurerm_cosmosdb_sql_container", "azurerm_cosmosdb_sql_database", "azurerm_cosmosdb_table"} {
+		g.OmitZero(kind, "throughput")
+	}
+	g.OmitZero("azurerm_cosmosdb_sql_container", "partition_key_version")
 	return nil
 }

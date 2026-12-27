@@ -251,3 +251,13 @@ func (az *SynapseGenerator) InitResources() error {
 	}
 	return nil
 }
+
+// PostConvertHook leaves out the size of a Spark pool that scales.
+func (az *SynapseGenerator) PostConvertHook() error {
+	for _, r := range az.Resources {
+		if r.InstanceInfo.Type == "azurerm_synapse_spark_pool" && r.Item["auto_scale"] != nil {
+			delete(r.Item, "node_count")
+		}
+	}
+	return nil
+}

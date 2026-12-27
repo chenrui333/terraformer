@@ -158,7 +158,7 @@ supported resource gets a sensitive argument without a decision.
 | Decision | Meaning |
 |---|---|
 | `cleared` | The importer removes the value, and the next plan is still empty. |
-| `skipped` | The importer skips a resource that has this value. |
+| `skipped` | The importer skips a resource that has this value. IBM toolchain tools can still be imported by exact ID, with a hash as the value. |
 | `unread` | The provider does not set it from the API, or sets a mask or placeholder. |
 | `not-secret` | The value is marked as sensitive but is not a credential. |
 | `documented` | The value is written, and the provider guide says so. |
