@@ -51,7 +51,7 @@ trap 'rm -f "$TEST_OUTPUT"' EXIT
 TEST_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/terraformer-pr-core-test.XXXXXX")"
 
 packages=()
-while IFS= read -r package; do
+while IFS= read -r package || [[ -n "$package" ]]; do
   packages+=("$package")
 done <.github/scripts/pr-core-packages.txt
 

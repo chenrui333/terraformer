@@ -308,11 +308,12 @@ saving the artifacts. `test (ubuntu-latest)` runs only the fixtures below, with
 the same options: `python3 .github/scripts/build-metrics.py allocations`.
 A missing fixture or incomplete sample set fails.
 The limits allow roughly 15% growth over [run 49145732138](https://github.com/chenrui333/terraformer/actions/runs/49145732138),
-rounded up for small allocation counts.
+rounded up for small allocation counts. The ReplayPublication baseline is from
+[run 52064387074](https://github.com/chenrui333/terraformer/actions/runs/52064387074).
 
 | Fixture | Baseline B/op, allocs/op | Maximum B/op, allocs/op |
 | --- | ---: | ---: |
-| ReplayPublication (100 rows) | 3,118,851 / 17,057 | 3,600,000 / 20,000 |
+| ReplayPublication (100 rows) | 520,149 / 5,017 | 600,000 / 5,800 |
 | SecurityGroupDenseCycleDetection | 63,000 / 786 | 73,000 / 910 |
 | ConnectServices parent 400×400 | 63,768 / 1,208 | 74,000 / 1,400 |
 | ConnectServices blocks.refs 400×400 | 50,984 / 408 | 59,000 / 480 |

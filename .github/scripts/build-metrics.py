@@ -56,7 +56,7 @@ def benchmark_samples(path):
 # Median B/op and allocs/op on Linux with -cpu=2 -count=5. Independent of cache
 # and CPU timing.
 ALLOCATION_LIMITS = {
-    "cmd/BenchmarkReplayPublication-2": (3_600_000, 20_000),
+    "cmd/BenchmarkReplayPublication-2": (600_000, 5_800),
     "providers/aws/BenchmarkSecurityGroupDenseCycleDetection-2": (73_000, 910),
     "terraformutils/BenchmarkConnectServices/parent/400x400-2": (74_000, 1_400),
     "terraformutils/BenchmarkConnectServices/blocks.refs/400x400-2": (59_000, 480),
@@ -69,9 +69,13 @@ def run_budgeted_benchmarks():
     fixtures = [name.split("/Benchmark") for name in ALLOCATION_LIMITS]
     packages = sorted({"./" + package for package, _ in fixtures})
     names = sorted({"Benchmark" + name.split("/")[0].removesuffix("-2") for _, name in fixtures})
-    with (work / "benchmarks.txt").open("w") as out:
-        subprocess.run(["go", "test", *packages, "-run", "^$", "-bench", f"^({'|'.join(names)})$",
-                        "-benchmem", "-benchtime=250ms", "-count=5", "-cpu=2"], stdout=out, check=True)
+    output = work / "benchmarks.txt"
+    with output.open("w") as out:
+        status = subprocess.run(["go", "test", *packages, "-run", "^$", "-bench", f"^({'|'.join(names)})$",
+                                 "-benchmem", "-benchtime=250ms", "-count=5", "-cpu=2"], stdout=out).returncode
+    print(output.read_text(), end="")
+    if status:
+        sys.exit("The benchmarks failed; see the output above")
 
 
 def check_allocations():
