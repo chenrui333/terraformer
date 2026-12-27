@@ -170,12 +170,13 @@ jobs:
         key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
         restore-keys: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
     - run: go mod verify
-    - name: Test disk cleanup, build metrics, replay comparison, lint gate and AWS linker checks
+    - name: Test disk cleanup, build metrics, replay comparison, lint gate, re-run helper and AWS linker checks
       run: |
         bash .github/scripts/test-free-disk.sh
         bash .github/scripts/test-build-metrics.sh
         python3 .github/scripts/test-compare-replay.py
         bash .github/scripts/test-lint-gate.sh
+        bash .github/scripts/test-rerun-unstarted.sh
         bash .github/scripts/test-aws-readers.sh
     - name: Check provider command test shards
       env:
