@@ -1,0 +1,17 @@
+terraformutils/terraformoutput/validation_chunk_test.go
+  h_9df9c32c3f321d 279-280
+  h_9df9c32c3f321d 22,270-278,281-319
+terraformutils/terraformoutput/validation.go
+  h_9df9c32c3f321d 11-12,17,307-311,313-315,329-367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4499b1aa01a3e0db14794314b1afe3fb0b8dc47",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
