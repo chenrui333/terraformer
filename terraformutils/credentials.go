@@ -83,10 +83,13 @@ func CheckCredentials(services map[string][]Resource, filters []ResourceFilter) 
 // they were discovered, or if the name of the field is clear. The error never
 // has the value.
 func CheckFilters(provider string, filters []ResourceFilter, discovered map[string]bool) error {
+	refuse := func(text string) error {
+		return importreport.WithReason(importreport.ReasonOperatorInput, importreport.Guidance(text))
+	}
 	prefix := strings.TrimSuffix(provider, "-beta") + "_"
 	for _, filter := range filters {
 		if slices.ContainsFunc(filter.AcceptableValues, credentials.Known) {
-			return importreport.Guidance("a filter value has a credential, and plans store filters; filter by another field")
+			return refuse("a filter value has a credential, and plans store filters; filter by another field")
 		}
 		if filter.FieldPath == "id" || len(filter.AcceptableValues) == 0 {
 			continue
@@ -101,7 +104,7 @@ func CheckFilters(provider string, filters []ResourceFilter, discovered map[stri
 		for _, kind := range kinds {
 			rule := credentials.For(kind)
 			if rule != nil && slices.ContainsFunc(filter.AcceptableValues, func(value string) bool { return rule.Credential(filter.FieldPath, value) }) {
-				return importreport.Guidance(fmt.Sprintf(
+				return refuse(fmt.Sprintf(
 					"cannot filter %s by %s: it is a credential, and plans store filters; filter by another field", kind, filter.FieldPath))
 			}
 		}

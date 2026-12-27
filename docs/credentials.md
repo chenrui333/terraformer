@@ -39,7 +39,8 @@ a URL with a password.
 
 Providers do not mark these, and Terraformer does not check them:
 
-- AWS Lambda environment variables
+- environment variables of services and jobs, such as AWS Lambda, App Runner,
+  Batch and Google Cloud Functions
 - AWS ECS container definitions, including their environment variables
 - AWS CodeBuild environment variables
 - user data and startup scripts of virtual machines
@@ -48,6 +49,7 @@ Providers do not mark these, and Terraformer does not check them:
 - Fastly VCL, snippets and dictionaries
 - Google Cloud Run metadata
 - fields inside `kubernetes_manifest`
+- URLs, unless a check above covers them
 - tags, descriptions and other free text
 
 Terraform and OpenTofu show these values in plan output.

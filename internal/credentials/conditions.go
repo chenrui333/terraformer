@@ -149,17 +149,18 @@ var conditions = map[string]condition{
 	"github_organization_webhook": {unsafe: credentialURL("configuration.url"), exact: true, reason: webhookReason},
 	"github_repository_webhook":   {unsafe: credentialURL("configuration.url"), exact: true, reason: webhookReason},
 
-	"google_cloud_scheduler_job": {unsafe: headers("http_target.headers"), reason: headerReason},
+	"google_cloud_scheduler_job": {
+		unsafe: anyOf(headers("http_target.headers", "app_engine_http_target.headers"),
+			credentialQuery("http_target.uri", "app_engine_http_target.relative_uri")),
+		reason: "its request headers or URL can contain a credential, and would be written to configuration and state",
+	},
 	"google_monitoring_uptime_check_config": {
-		unsafe: check{
-			secrets: []string{"http_check.headers"}, others: []string{"http_check.mask_headers"},
-			test: func(values map[string]any) bool {
-				// Google returns masked headers as asterisks.
+		unsafe: anyOf(headers("http_check.headers"), credentialQuery("http_check.path"),
+			check{others: []string{"http_check.mask_headers"}, test: func(values map[string]any) bool {
 				masked := each(values, "http_check.mask_headers", func(value any) bool { return value == true || value == "true" })
-				return !masked && len(PrivateHeaders(values, "http_check.headers")) != 0
-			},
-		},
-		reason: headerReason,
+				return masked && holds(values, "http_check.headers")
+			}}),
+		reason: "its request headers or path can contain a credential, or its headers are masked and an update would store the mask",
 	},
 
 	"ibm_cd_tekton_pipeline_property":          {unsafe: hashedProperty, exact: true, reason: hashedReason},
@@ -216,8 +217,9 @@ func not(path, value string) check {
 var (
 	// Free text can mention a password. These forms have one.
 	privateKey  = lazyregexp.New(`-----BEGIN [A-Z ]*PRIVATE KEY`)
-	urlPassword = lazyregexp.New(`://[^/\s:@?#]*:([^/\s@?#]+)@`)
-	placeholder = lazyregexp.New(`^(\$\{[^{}]*\}|\$[A-Z_][A-Z0-9_]*|\{[^{}]*\}|\{\{[^{}]*\}\}|<[^<>]*>|%s|%\([^()]*\)s?|\*+)$`)
+	urlPassword = lazyregexp.New(`://[^/\s:@?#]*:([^/\s@]+)@`)
+	urlPort     = lazyregexp.New(`^[0-9]{1,5}[?#]`) // so the "@" is not in the authority
+	placeholder = lazyregexp.New(`^(\$\{(?:[^{}:]|:[^{}=-])*\}|\$[A-Z_][A-Z0-9_]*|\{[^{}]*\}|\{\{[^{}]*\}\}|<[^<>]*>|%s|%\([^()]*\)s?|\*+)$`)
 
 	// The _secret form of an option names an entry in the secrets backend.
 	secretOption     = lazyregexp.New(`(?i)(password|passwd|secret_key|fernet_key|token|access_key|api_key|private_key|sql_alchemy_conn|result_backend|broker_url|basic_auth)_secret$`)
@@ -229,7 +231,7 @@ var (
 
 	gatewayName       = lazyregexp.New(`password|passwd|secret|token|credential|privatekey|accesskey|apikey|authorization`)
 	gatewayReference  = lazyregexp.New(`(arn|name|url|uri|id|ttl)$`)
-	gatewayValue      = lazyregexp.New(`^(AKIA|ASIA)[A-Z0-9]{16}$|^(?i:basic|bearer) \S|://[^/\s:@?#]+:[^/\s@?#]+@|-----BEGIN [A-Z ]*PRIVATE KEY`)
+	gatewayValue      = lazyregexp.New(`^(AKIA|ASIA)[A-Z0-9]{16}$|^(?i:basic|bearer) \S`)
 	gatewaySeparators = strings.NewReplacer("_", "", "-", "", ".", "")
 
 	propertyWord = lazyregexp.New(`(?i)passw|passcode|passphrase|pwd|secret|token|private_?key|credential|access_?key|api_?key`)
@@ -251,7 +253,7 @@ func Known(text string) bool {
 		return true
 	}
 	for _, match := range urlPassword.FindAllStringSubmatch(text, -1) {
-		if !placeholder.MatchString(match[1]) {
+		if !placeholder.MatchString(match[1]) && !urlPort.MatchString(match[1]) {
 			return true
 		}
 	}
@@ -290,9 +292,9 @@ func PathSegment(segment string) bool {
 func Parameter(name string) bool { return credentialParameter.MatchString(name) }
 
 // Property recognizes a connection property with a credential, by its name or
-// its text. SECRET_ID names a secret in Secrets Manager.
+// its text. SECRET_ID and the ARN of a secret name one in Secrets Manager.
 func Property(name, value string) bool {
-	if strings.EqualFold(name, "SECRET_ID") {
+	if strings.EqualFold(name, "SECRET_ID") || strings.HasPrefix(value, "arn:aws") && strings.Contains(value, ":secretsmanager:") {
 		return Known(value)
 	}
 	return propertyWord.MatchString(name) || propertyWord.MatchString(value) || propertyLogin.MatchString(value)
@@ -326,6 +328,24 @@ func callbackURL(path string) check {
 	}, path)
 }
 
+// credentialQuery finds a login or a parameter such as "key" in a URL or path.
+func credentialQuery(paths ...string) check {
+	return texts(func(_, endpoint string) bool { return queryCredential(endpoint) }, paths...)
+}
+
+func queryCredential(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.User != nil {
+		return true
+	}
+	for name := range u.Query() {
+		if Parameter(name) {
+			return true
+		}
+	}
+	return false
+}
+
 func httpParameters(blocks ...string) check {
 	var checks []check
 	for _, block := range blocks {
@@ -356,7 +376,7 @@ func gatewayParameters(literal func(string) bool) check {
 }
 
 func gatewayCredential(name, value string) bool {
-	if gatewayValue.MatchString(value) {
+	if gatewayValue.MatchString(value) || Known(value) {
 		return true
 	}
 	name = gatewaySeparators.Replace(strings.ToLower(name))
@@ -411,7 +431,9 @@ var (
 		"logging_bigquery": "account_name", "logging_gcs": "account_name", "logging_googlepubsub": "account_name",
 	}
 
-	fastlyLogging = check{others: fastlyPaths(), test: func(values map[string]any) bool {
+	fastlyLogging = check{secrets: []string{
+		"logging_https.header_value", "logging_https.tls_client_cert", "logging_https.url", "logging_syslog.token",
+	}, others: fastlyPaths(), test: func(values map[string]any) bool {
 		if holds(values, fastlyPrivate...) {
 			return true
 		}
@@ -440,7 +462,7 @@ func fastlyPaths() []string {
 	for block, identity := range fastlyIdentity {
 		paths = append(paths, block+"."+identity)
 	}
-	return append(paths, "logging_https.header_value", "logging_https.tls_client_cert", "logging_https.url", "logging_syslog.token")
+	return paths
 }
 
 // secretReference names a secret in Key Protect, Secrets Manager or Vault.

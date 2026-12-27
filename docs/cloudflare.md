@@ -79,8 +79,8 @@ List of supported Cloudflare services:
   * `cloudflare_load_balancer_pool`
 
   Health checks and monitors with request headers other than common ones such as
-  `Host` are skipped, or rejected if selected by exact ID, because a header can
-  contain a credential.
+  `Host` or `X-Forwarded-Proto` are skipped, or rejected if selected by exact
+  ID, because a header can contain a credential.
 * `logpush`
   * `cloudflare_logpush_job`
 * `magic_wan`

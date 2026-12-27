@@ -82,11 +82,19 @@ var conditional = map[string]struct{ unsafe, safe []object }{
 	},
 	"google_cloud_scheduler_job": {
 		unsafe: []object{{"http_target": blocks{object{"headers": object{"Authorization": Canary}}}}},
-		safe:   []object{{"http_target": blocks{object{"headers": object{"Content-Type": "application/json"}}}}},
+		safe: []object{
+			{"http_target": blocks{object{"uri": "https://example.com/run?job=daily", "headers": object{"Content-Type": "application/json"}}}},
+			{"app_engine_http_target": blocks{object{"headers": object{"X-Forwarded-Proto": "https"}}}},
+		},
 	},
 	"google_monitoring_uptime_check_config": {
-		unsafe: []object{{"http_check": blocks{object{"headers": object{"Authorization": Canary}}}}},
-		safe:   []object{{"http_check": blocks{object{"headers": object{"Authorization": "******"}, "mask_headers": true}}}, {"http_check": blocks{object{"headers": object{"Host": "example.com"}}}}},
+		unsafe: []object{
+			{"http_check": blocks{object{"headers": object{"Authorization": Canary}}}},
+			{"http_check": blocks{object{"headers": object{"Authorization": "******"}, "mask_headers": true}}},
+			{"http_check": blocks{object{"headers": object{"Host": "******"}, "mask_headers": true}}},
+			{"http_check": blocks{object{"path": "/health?token=" + Canary}}},
+		},
+		safe: []object{{"http_check": blocks{object{"headers": object{"Host": "example.com"}}}}},
 	},
 	"okta_event_hook": {
 		unsafe: []object{{"headers": blocks{object{"key": "X-Key", "value": Canary}}}, {"auth": object{"type": "HEADER", "key": "Authorization"}}},
@@ -131,7 +139,7 @@ var conditional = map[string]struct{ unsafe, safe []object }{
 	},
 	"aws_ssm_parameter": {
 		unsafe: []object{{"type": "SecureString", "value": Canary}, {"value": Canary}, {"type": "String", "value": databaseURL}},
-		safe:   []object{{"type": "String", "value": "blue"}, {"type": "StringList", "value": "a,b"}, {"type": "String", "value": "https://app:${PASSWORD}@db.example.com"}},
+		safe:   []object{{"type": "String", "value": "blue"}, {"type": "StringList", "value": "a,b"}, {"type": "String", "value": "https://app:${PASSWORD}@db.example.com"}, {"type": "String", "value": "https://app:$${PASSWORD}@db.example.com"}},
 	},
 	"aws_verifiedaccess_trust_provider": {
 		unsafe: []object{{"oidc_options": blocks{object{"client_id": "app"}}}, {"native_application_oidc_options": blocks{object{"client_id": "app"}}}},
@@ -295,6 +303,32 @@ func RuleCases(t testing.TB) []RuleCase {
 	for kind := range conditional {
 		if !credentials.For(kind).Applies() {
 			t.Errorf("%s: examples without a rule", kind)
+		}
+	}
+	return cases
+}
+
+// Values returns resources of every rule with text that a hook may rewrite, or
+// that looks like a credential to some checks only. It does not say which ones
+// an import keeps.
+func Values() []RuleCase {
+	var cases []RuleCase
+	for _, kind := range credentials.Kinds() {
+		rule := credentials.For(kind)
+		checked, _ := rule.Checked()
+		paths := slices.Concat(rule.Skipped(), rule.Cleared(), checked, rule.NotSecret(), credentials.ConditionPaths()[kind])
+		slices.Sort(paths)
+		for _, path := range slices.Compact(paths) {
+			for i, text := range []string{
+				"ordinary", "", "https://app:${PASSWORD}@db.example.com", "https://app:$${PASSWORD}@db.example.com", "https://app:$$${PASSWORD}@db.example.com",
+				"https://app:%{if true}x%{endif}@db.example.com", "https://app:%{x}@db.example.com", "https://app:${PW:-" + Canary + "}@db.example.com",
+				databaseURL, "<<EOF", "'${stageVariables.token}'", "${stageVariables.token}", "{{ PASSWORD }}", "Bearer {{ TOKEN }}", "{vault::a.b}", "$request.header.X",
+				"Data Source=db;User ID=${USER}", "SecureString", "String", "secure", "true",
+			} {
+				for form, value := range map[string]any{"text": text, "header": object{"X-Token": text}, "plain header": object{"Accept": text}} {
+					cases = append(cases, RuleCase{Name: fmt.Sprintf("%s %s %d as %s", kind, path, i, form), Type: kind, Item: at(path, value), OnRequest: rule.OnRequest()})
+				}
+			}
 		}
 	}
 	return cases

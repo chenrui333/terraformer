@@ -44,6 +44,9 @@ func TestPlansCannotPublishCredentials(t *testing.T) {
 	for _, tc := range credentialtest.RuleCases(t) {
 		for form, r := range tc.Resources(t) {
 			t.Run(tc.Name+" in "+form, func(t *testing.T) {
+				if !tc.Skipped && !tc.Cleared { // as the hooks leave it for publication
+					terraformutils.EscapeResourceLiterals([]terraformutils.Resource{r})
+				}
 				for _, filter := range []string{"", r.ServiceName() + "='" + r.InstanceState.ID + "'"} {
 					provider, plan, dir := replayFixture(t)
 					provider.name, plan.Provider = r.Provider, r.Provider

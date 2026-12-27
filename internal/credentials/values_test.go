@@ -33,12 +33,15 @@ func TestPrivateHeaders(t *testing.T) {
 		}}},
 		"text": "Accept=application/json, X-Key=d", "plain": "accept=text/html,application/xml;q=0.9,*/*;q=0.8",
 		"hooks": []any{map[string]any{"key": "Host", "value": "example.com"}, map[string]any{"key": "X-Hook", "value": "e"}},
-		"lists": map[string]any{"Host": []any{"example.com"}, "X-List": []any{"f"}},
+		"key":   map[string]any{"key": "g"}, "keys": map[string]any{"key": []any{"g"}},
+		"tracing": map[string]any{"X-Forwarded-Proto": "https", "traceparent": "00-a-b-01", "X-B3-TraceId": "a", "X-Datadog-Trace-Id": "1", "Connection": "close"},
+		"referer": []any{map[string]any{"Referer": "https://example.com/?token=h"}, map[string]any{"Referer": "https://example.com/a", "Origin": "https://example.com"}},
+		"lists":   map[string]any{"Host": []any{"example.com"}, "X-List": []any{"f"}},
 	}
-	got := PrivateHeaders(values, "headers", "step.headers", "sink.extra", "absent.headers", "text", "plain", "hooks", "lists")
+	got := PrivateHeaders(values, "headers", "step.headers", "sink.extra", "absent.headers", "text", "plain", "hooks", "lists", "key", "keys", "tracing", "referer")
 	slices.Sort(got)
 	// A map that has a key named "header" is still read by name.
-	if !slices.Equal(got, []string{"?", "Accept", "a", "b", "c", "d", "e"}) {
+	if !slices.Equal(got, []string{"?", "?", "Accept", "a", "b", "c", "d", "e", "g", "https://example.com/?token=h"}) {
 		t.Errorf("values = %q, want those of the private headers", got)
 	}
 }

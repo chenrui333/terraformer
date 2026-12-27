@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // decode returns generic maps and lists, whatever types the caller used.
@@ -17,6 +19,38 @@ func decode(raw []byte) (map[string]any, error) {
 	dec.UseNumber()
 	err := dec.Decode(&values)
 	return values, err
+}
+
+var templateMarker = lazyregexp.New(`([$%])[$%]*\{`)
+
+// unescape undoes what hooks do to configuration, so that a value gets the same
+// decision before and after them, and in state. Repeated markers count as one,
+// because the value can have escaped markers of its own.
+func unescape(value any) (string, bool) {
+	switch value := value.(type) {
+	case map[string]any:
+		for key, field := range value {
+			if text, ok := unescape(field); ok {
+				value[key] = text
+			}
+		}
+	case []any:
+		for i, field := range value {
+			if text, ok := unescape(field); ok {
+				value[i] = text
+			}
+		}
+	case string:
+		if !strings.Contains(value, "${") && !strings.Contains(value, "%{") {
+			return "", false
+		}
+		text := templateMarker.ReplaceAllString(value, "${1}{")
+		if rest, ok := strings.CutPrefix(text, "%{if true}<<%{endif}"); ok {
+			text = "<<" + rest
+		}
+		return text, true
+	}
+	return "", false
 }
 
 // expand rebuilds the structure of flat state. It has no schema, so a dot in a
@@ -183,50 +217,95 @@ func text(values any, path string) string {
 	return found
 }
 
-// plainHeaders never carry a credential. Many checks send Cache-Control.
-var plainHeaders = []string{"accept", "accept-encoding", "accept-language", "cache-control", "content-type", "host", "pragma", "user-agent"}
+// plainHeaders cannot carry a credential: negotiation, connection and cache
+// headers, and those that proxies and tracing add. X-B3 and X-Datadog headers
+// are trace IDs too.
+var (
+	plainHeaders = map[string]bool{
+		"accept": true, "accept-charset": true, "accept-encoding": true, "accept-language": true, "cache-control": true, "connection": true,
+		"content-encoding": true, "content-language": true, "content-length": true, "content-type": true, "date": true, "dnt": true, "expect": true,
+		"host": true, "if-match": true, "if-modified-since": true, "if-none-match": true, "if-range": true, "if-unmodified-since": true,
+		"keep-alive": true, "max-forwards": true, "origin": true, "pragma": true, "range": true, "referer": true, "te": true, "trailer": true,
+		"transfer-encoding": true, "upgrade": true, "upgrade-insecure-requests": true, "user-agent": true, "x-requested-with": true,
+
+		"forwarded": true, "via": true, "x-forwarded-for": true, "x-forwarded-host": true, "x-forwarded-port": true, "x-forwarded-prefix": true,
+		"x-forwarded-proto": true, "x-forwarded-scheme": true, "x-forwarded-server": true, "x-forwarded-ssl": true, "x-real-ip": true,
+
+		"b3": true, "traceparent": true, "tracestate": true, "uber-trace-id": true, "x-amzn-trace-id": true, "x-cloud-trace-context": true,
+		"x-correlation-id": true, "x-request-id": true,
+	}
+	plainPrefixes = []string{"x-b3-", "x-datadog-"}
+)
+
+func plainHeader(name, value string) bool {
+	name = strings.ToLower(name)
+	if name == "referer" && queryCredential(value) || Known(value) {
+		return false
+	}
+	return plainHeaders[name] || slices.ContainsFunc(plainPrefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
+}
 
 // PrivateHeaders returns the values of request headers at the argument paths
-// that can carry a credential, which is any header outside a short list. The
-// argument is a map of names, a list of maps with a header or key and a value, or
-// text such as "Accept=a,Accept-Language=b".
+// that can carry a credential, which is any header outside a list of plain
+// ones. The argument is a map of names, a list of maps with a header or key and
+// a value, or text such as "Accept=a,Accept-Language=b".
 func PrivateHeaders(values map[string]any, paths ...string) []string {
 	var private []string
 	add := func(name string, value any) {
-		if !slices.Contains(plainHeaders, strings.ToLower(name)) && filled(value) {
-			header, ok := value.(string)
+		text, ok := value.(string)
+		if filled(value) && !plainHeader(name, text) {
 			if !ok {
-				header = "?" // a dotted name in flat state
+				text = "?" // a list, or a dotted name in flat state
 			}
-			private = append(private, header)
+			private = append(private, text)
+		}
+	}
+	named := func(fields map[string]any) {
+		for name, value := range fields {
+			add(name, value)
 		}
 	}
 	for _, path := range paths {
-		each(values, path, func(value any) bool {
-			fields, ok := value.(map[string]any)
-			if !ok {
-				list, _ := value.(string)
-				for header := range strings.SplitSeq(list, ",") {
+		parent, last := "", path
+		if i := strings.LastIndexByte(path, '.'); i >= 0 {
+			parent, last = path[:i], path[i+1:]
+		}
+		each(values, parent, func(value any) bool {
+			block, _ := value.(map[string]any)
+			switch headers := block[last].(type) {
+			case string:
+				for header := range strings.SplitSeq(headers, ",") {
 					name, value, _ := strings.Cut(header, "=")
 					// "Accept=text/html,text/plain;q=0.5" is one header.
 					if name = strings.TrimSpace(name); !strings.ContainsAny(name, "/;") {
 						add(name, value)
 					}
 				}
-				return false
-			}
-			for _, field := range []string{"header", "key"} {
-				if header, ok := fields[field]; ok && (len(fields) == 1 || len(fields) == 2 && fields["value"] != nil) {
-					name, _ := header.(string)
-					add(name, fields["value"])
-					return false
+			case map[string]any:
+				named(headers)
+			case []any:
+				for _, item := range headers {
+					fields, _ := item.(map[string]any)
+					if name, value, ok := listedHeader(fields); ok {
+						add(name, value)
+					} else {
+						named(fields)
+					}
 				}
-			}
-			for name, value := range fields {
-				add(name, value)
 			}
 			return false
 		})
 	}
 	return private
+}
+
+// listedHeader reads an entry of a list or set of headers.
+func listedHeader(fields map[string]any) (name string, value any, ok bool) {
+	for _, field := range []string{"header", "key"} {
+		if header, found := fields[field]; found && (len(fields) == 1 || len(fields) == 2 && fields["value"] != nil) {
+			name, _ = header.(string)
+			return name, fields["value"], true
+		}
+	}
+	return "", nil, false
 }

@@ -55,6 +55,11 @@ func TestKnown(t *testing.T) {
 		"a://b:%s@c and postgres://app:hunter2@db/x":    true,
 		"http://localhost:8080?owner=me@example.com":    false,
 		"http://localhost:8080#me@example.com":          false,
+		"postgres://app:pa#ss1@db.example.com/x":        true,
+		"postgres://app:pa?ss1@db.example.com/x":        true,
+		"postgres://app:${PW:-hunter2}@db.example.com":  true,
+		"postgres://app:${PW:=hunter2}@db.example.com":  true,
+		"postgres://app:${env:PW}@db.example.com/x":     false,
 	} {
 		if got := Known(text); got != want {
 			t.Errorf("Known(%q) = %t, want %t", text, got, want)
@@ -67,7 +72,7 @@ func TestProperty(t *testing.T) {
 		name, value string
 		want        bool
 	}{
-		{"PASSWORD", "x", true}, {"SECRET_ID", "prod/db-secret", false}, {"SECRET_ID", "x://app:hunter2@db", true}, {"KAFKA_SASL_SCRAM_PASSWORD", "x", true},
+		{"PASSWORD", "x", true}, {"SECRET_ID", "prod/db-secret", false}, {"KAFKA_SASL_SCRAM_SECRETS_ARN", "arn:aws:secretsmanager:us-east-1:1:secret:a", false}, {"SECRETS_ARN", "hunter2", true}, {"SECRET_ID", "x://app:hunter2@db", true}, {"KAFKA_SASL_SCRAM_PASSWORD", "x", true},
 		{"JDBC_CONNECTION_URL", "jdbc:sqlserver://db:1433;databaseName=app;user=a;pwd=x", true},
 		{"JDBC_CONNECTION_URL", "jdbc:mysql://db/app?user=a&PWD = x", true},
 		{"JDBC_CONNECTION_URL", "jdbc:oracle:thin:app/x@db:1521:orcl", true},
@@ -130,6 +135,10 @@ func TestRequiredRules(t *testing.T) {
 		{"datadog_synthetics_global_variable", "value", key, false},
 		{"datadog_synthetics_test", "request_headers.Authorization", secret, false},
 		{"google_cloud_scheduler_job", "http_target.headers.Authorization", secret, false},
+		{"google_cloud_scheduler_job", "app_engine_http_target.headers.Authorization", secret, false},
+		{"google_cloud_scheduler_job", "http_target.uri", "https://example.com/run?key=" + secret, false},
+		{"google_cloud_scheduler_job", "http_target.headers.key", secret, false},
+		{"google_monitoring_uptime_check_config", "http_check.path", "/health?token=" + secret, false},
 		{"google_monitoring_uptime_check_config", "http_check.headers.Authorization", secret, false},
 		{"helm_release", "values", secret, true},
 		{"heroku_app", "config_vars", secret, true},
@@ -181,6 +190,7 @@ func TestGatewayCredentials(t *testing.T) {
 	}{
 		{"aws_api_gateway_stage", "variables.dbPassword", "hunter2", true},
 		{"aws_api_gateway_stage", "variables.upstream", "https://user:hunter2@example.test/", true},
+		{"aws_api_gateway_stage", "variables.upstream", "https://user:hun#ter2@example.test/", true},
 		{"aws_api_gateway_stage", "canary_settings.0.stage_variable_overrides.api_key", "hunter2", true},
 		{"aws_api_gateway_stage", "variables.tokenUrl", "https://example.test/oauth", false},
 		{"aws_api_gateway_stage", "variables.secret", "arn:aws:secretsmanager:us-west-2:123456789012:secret:db", false},

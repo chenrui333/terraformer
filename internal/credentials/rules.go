@@ -207,6 +207,7 @@ func Views(attributes map[string]string, typed []byte, configurations ...map[str
 	views := make([]map[string]any, 0, 2+len(configurations))
 	add := func(values map[string]any) {
 		if len(values) != 0 {
+			unescape(values)
 			views = append(views, values)
 		}
 	}
