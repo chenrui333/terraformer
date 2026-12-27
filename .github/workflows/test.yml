@@ -270,9 +270,11 @@ jobs:
         go-version-file: go.mod
         cache: false
     # Keep modules separate so release builds can reuse downloads without
-    # consuming a compiled object cache from a previous run.
+    # consuming a compiled object cache from a previous run. On macOS a
+    # download is faster than a restore.
     - name: Restore Go modules
       id: modules
+      if: runner.os == 'Linux'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.go.outputs.GOMODCACHE }}
@@ -351,7 +353,7 @@ jobs:
       if: runner.os == 'Linux'
       run: python3 .github/scripts/build-metrics.py check-allocations
     - name: Save Go modules
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.modules.outputs.cache-hit != 'true'
+      if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.modules.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.go.outputs.GOMODCACHE }}
