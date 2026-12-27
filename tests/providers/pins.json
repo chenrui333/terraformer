@@ -565,6 +565,15 @@
     "version": "2.11.0",
     "protocol": "5.0",
     "families": {
+      "ibm_cd_tekton_pipeline": "P",
+      "ibm_cd_tekton_pipeline_definition": "P",
+      "ibm_cd_tekton_pipeline_property": "P",
+      "ibm_cd_tekton_pipeline_trigger": "P",
+      "ibm_cd_tekton_pipeline_trigger_property": "P",
+      "ibm_cd_toolchain": "P",
+      "ibm_cd_toolchain_tool_custom": "P",
+      "ibm_cd_toolchain_tool_githubconsolidated": "P",
+      "ibm_cd_toolchain_tool_pipeline": "P",
       "ibm_cos_bucket": "I",
       "ibm_is_ike_policy": "P",
       "ibm_is_ipsec_policy": "P"
