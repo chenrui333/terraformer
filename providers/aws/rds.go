@@ -21,6 +21,42 @@ var RDSAllowEmptyValues = []string{"tags."}
 
 type RDSGenerator struct {
 	AWSService
+	// Clusters and subnet groups that the docdb and neptune services own.
+	foreignClusters map[string]bool
+	foreignSubnets  map[string]bool
+	rdsSubnets      map[string]bool
+}
+
+// engineClusters lists the clusters of one database engine.
+func engineClusters(svc rds.DescribeDBClustersAPIClient, engine string) ([]rdstypes.DBCluster, error) {
+	var clusters []rdstypes.DBCluster
+	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{Filters: engineFilter(engine)})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return nil, err
+		}
+		for _, cluster := range page.DBClusters {
+			if StringValue(cluster.Engine) == engine {
+				clusters = append(clusters, cluster)
+			}
+		}
+	}
+	return clusters, nil
+}
+
+func engineFilter(engine string) []rdstypes.Filter {
+	return []rdstypes.Filter{{Name: aws.String("engine"), Values: []string{engine}}}
+}
+
+// clusterSubnetGroups returns the subnet groups that these clusters use. The
+// API does not return the engine of a group.
+func clusterSubnetGroups(clusters []rdstypes.DBCluster) map[string]bool {
+	groups := make(map[string]bool)
+	for _, cluster := range clusters {
+		groups[StringValue(cluster.DBSubnetGroup)] = true
+	}
+	return groups
 }
 
 func rdsStatusImportable(status string) bool {
@@ -50,6 +86,7 @@ func rdsSnapshotUserOwned(id string, snapshotType *string) bool {
 }
 
 func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
+	g.foreignClusters, g.foreignSubnets, g.rdsSubnets = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
@@ -61,6 +98,12 @@ func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 			return err
 		}
 		for _, cluster := range page.DBClusters {
+			if rdsForeignEngine(cluster.Engine) {
+				g.foreignClusters[StringValue(cluster.DBClusterIdentifier)] = true
+				g.foreignSubnets[StringValue(cluster.DBSubnetGroup)] = true
+			} else {
+				g.rdsSubnets[StringValue(cluster.DBSubnetGroup)] = true
+			}
 			g.countUnready(rdsForeignEngine(cluster.Engine) || rdsStatusImportable(StringValue(cluster.Status)), "aws_rds_cluster", StringValue(cluster.DBClusterIdentifier), awsStateReason(StringValue(cluster.Status)))
 			if StringValue(cluster.DBClusterIdentifier) == "" || rdsForeignEngine(cluster.Engine) ||
 				!rdsStatusImportable(StringValue(cluster.Status)) {
@@ -118,7 +161,7 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 		for _, endpoint := range page.DBClusterEndpoints {
 			endpointID := StringValue(endpoint.DBClusterEndpointIdentifier)
 			clusterID := StringValue(endpoint.DBClusterIdentifier)
-			if endpointID == "" || clusterID == "" || !rdsCustomClusterEndpoint(endpoint) {
+			if endpointID == "" || clusterID == "" || g.foreignClusters[clusterID] || !rdsCustomClusterEndpoint(endpoint) {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -350,6 +393,9 @@ func (g *RDSGenerator) loadDBInstances(svc *rdsSDKReader) error {
 		}
 		for _, db := range page.DBInstances {
 			resourceName := StringValue(db.DBInstanceIdentifier)
+			if group := db.DBSubnetGroup; group != nil && !rdsForeignEngine(db.Engine) && g.rdsSubnets != nil {
+				g.rdsSubnets[StringValue(group.DBSubnetGroupName)] = true
+			}
 			if !rdsForeignEngine(db.Engine) && !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
 				// Members of a Multi-AZ DB cluster are never imported.
 				if StringValue(db.DBClusterIdentifier) == "" {
@@ -578,6 +624,9 @@ func (g *RDSGenerator) loadDBSubnetGroups(svc *rdsSDKReader) error {
 		}
 		for _, subnet := range page.DBSubnetGroups {
 			resourceName := StringValue(subnet.DBSubnetGroupName)
+			if g.foreignSubnets[resourceName] && !g.rdsSubnets[resourceName] {
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,

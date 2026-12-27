@@ -246,7 +246,7 @@ func TestNeptuneLoadClusterEndpointsPaginates(t *testing.T) {
 		},
 	}
 
-	if err := g.loadClusterEndpoints(client); err != nil {
+	if err := g.loadClusterEndpoints(client, []rdstypes.DBCluster{{DBClusterIdentifier: aws.String("graph-prod")}}); err != nil {
 		t.Fatalf("loadClusterEndpoints() error = %v", err)
 	}
 	if got, want := client.calls, 2; got != want {

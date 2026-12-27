@@ -39,11 +39,13 @@ func (g *DocDBGenerator) InitResources() error {
 	}
 	svc := (*rdsSDKReader)(rds.NewFromConfig(config))
 
-	if err := g.getClusters(svc); err != nil {
+	clusters, err := engineClusters(svc, "docdb")
+	if err != nil {
 		return err
 	}
+	g.addClusters(clusters)
 
-	if err := g.getSubnetGroups(svc); err != nil {
+	if err := g.getSubnetGroups(svc, clusterSubnetGroups(clusters)); err != nil {
 		return err
 	}
 
@@ -60,40 +62,30 @@ func (g *DocDBGenerator) InitResources() error {
 	return nil
 }
 
-func (g *DocDBGenerator) getClusters(svc *rdsSDKReader) error {
-	clusterPaginator := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
-	for clusterPaginator.HasMorePages() {
-		page, err := clusterPaginator.NextPage(context.TODO())
-		if err != nil {
-			return err
-		}
+func (g *DocDBGenerator) addClusters(clusters []rdstypes.DBCluster) {
+	for _, cluster := range clusters {
+		resourceName := StringValue(cluster.DBClusterIdentifier)
 
-		for _, cluster := range page.DBClusters {
-			resourceName := StringValue(cluster.DBClusterIdentifier)
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			resourceName,
+			resourceName,
+			"aws_docdb_cluster",
+			"aws",
+			docDBAllowEmptyValues))
 
+		for _, member := range cluster.DBClusterMembers {
+			instanceName := StringValue(member.DBInstanceIdentifier)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				resourceName,
-				resourceName,
-				"aws_docdb_cluster",
+				instanceName,
+				instanceName,
+				"aws_docdb_cluster_instance",
 				"aws",
 				docDBAllowEmptyValues))
-
-			for _, member := range cluster.DBClusterMembers {
-				instanceName := StringValue(member.DBInstanceIdentifier)
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-					instanceName,
-					instanceName,
-					"aws_docdb_cluster_instance",
-					"aws",
-					docDBAllowEmptyValues))
-			}
 		}
 	}
-
-	return nil
 }
 
-func (g *DocDBGenerator) getSubnetGroups(svc *rdsSDKReader) error {
+func (g *DocDBGenerator) getSubnetGroups(svc *rdsSDKReader, used map[string]bool) error {
 	subnetGroupPaginator := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
 
 	for subnetGroupPaginator.HasMorePages() {
@@ -104,6 +96,9 @@ func (g *DocDBGenerator) getSubnetGroups(svc *rdsSDKReader) error {
 
 		for _, subnetGroup := range page.DBSubnetGroups {
 			resourceName := StringValue(subnetGroup.DBSubnetGroupName)
+			if !used[resourceName] {
+				continue // The rds or neptune service owns it.
+			}
 
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
@@ -128,6 +123,9 @@ func (g *DocDBGenerator) getParameterGroups(svc *rdsSDKReader) error {
 
 		for _, parameterGroup := range page.DBClusterParameterGroups {
 			resourceName := StringValue(parameterGroup.DBClusterParameterGroupName)
+			if !strings.HasPrefix(StringValue(parameterGroup.DBParameterGroupFamily), "docdb") {
+				continue
+			}
 
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,

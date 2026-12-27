@@ -392,6 +392,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_docdb_cluster_parameter_group`
     * `aws_docdb_event_subscription`
     * `aws_docdb_subnet_group`
+    * The API also returns RDS and Neptune objects, which are left out. A subnet group does not name its engine, so only groups that a DocumentDB cluster uses are imported here. `rds` imports the unused ones.
 *   `dx`
     * `aws_dx_connection`
     * `aws_dx_gateway`
@@ -742,6 +743,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_neptune_event_subscription`
     * `aws_neptune_parameter_group`
     * `aws_neptune_subnet_group`
+    * Only objects of the Neptune engine are imported, and only subnet groups that a Neptune cluster uses.
 *   `networkfirewall`
     * `aws_networkfirewall_firewall`
     * `aws_networkfirewall_firewall_policy`

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
@@ -21,6 +22,7 @@ const (
 	neptuneParameterGroupResourceType        = "aws_neptune_parameter_group"
 	neptuneSubnetGroupResourceType           = "aws_neptune_subnet_group"
 	neptuneClusterEndpointIDSeparator        = ":"
+	neptuneEngine                            = "neptune"
 )
 
 var neptuneAllowEmptyValues = []string{"tags."}
@@ -41,13 +43,30 @@ func (g *NeptuneGenerator) InitResources() error {
 	}
 	svc := (*rdsSDKReader)(rds.NewFromConfig(config))
 
+	// Endpoints and subnet groups do not say which engine they belong to.
+	clusters := sync.OnceValues(func() ([]rdstypes.DBCluster, error) { return engineClusters(svc, neptuneEngine) })
+	withClusters := func(load func([]rdstypes.DBCluster) error) func() error {
+		return func() error {
+			owned, err := clusters()
+			if err != nil {
+				return err
+			}
+			return load(owned)
+		}
+	}
+
 	loaders := []neptuneResourceLoader{
-		{serviceName: "neptune_cluster", load: func() error { return g.loadClusters(svc) }},
+		{serviceName: "neptune_cluster", load: withClusters(func(owned []rdstypes.DBCluster) error {
+			g.addClusters(owned)
+			return nil
+		})},
 		{serviceName: "neptune_cluster_instance", load: func() error { return g.loadClusterInstances(svc) }},
-		{serviceName: "neptune_cluster_endpoint", load: func() error { return g.loadClusterEndpoints(svc) }},
+		{serviceName: "neptune_cluster_endpoint", load: withClusters(func(owned []rdstypes.DBCluster) error { return g.loadClusterEndpoints(svc, owned) })},
 		{serviceName: "neptune_cluster_parameter_group", load: func() error { return g.loadClusterParameterGroups(svc) }},
 		{serviceName: "neptune_parameter_group", load: func() error { return g.loadParameterGroups(svc) }},
-		{serviceName: "neptune_subnet_group", load: func() error { return g.loadSubnetGroups(svc) }},
+		{serviceName: "neptune_subnet_group", load: withClusters(func(owned []rdstypes.DBCluster) error {
+			return g.loadSubnetGroups(svc, clusterSubnetGroups(owned))
+		})},
 		{serviceName: "neptune_event_subscription", load: func() error { return g.loadEventSubscriptions(svc) }},
 	}
 	for _, loader := range loaders {
@@ -61,32 +80,27 @@ func (g *NeptuneGenerator) InitResources() error {
 	return nil
 }
 
-func (g *NeptuneGenerator) loadClusters(svc rds.DescribeDBClustersAPIClient) error {
-	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
-	for p.HasMorePages() {
-		page, err := p.NextPage(context.TODO())
-		if err != nil {
-			return err
-		}
-		for _, cluster := range page.DBClusters {
-			g.countUnready(StringValue(cluster.Engine) != "neptune" || neptuneRuntimeStatusImportable(StringValue(cluster.Status)), neptuneClusterResourceType, StringValue(cluster.DBClusterIdentifier), awsStateReason(StringValue(cluster.Status)))
-			if resource, ok := newNeptuneClusterResource(cluster); ok {
-				g.Resources = append(g.Resources, resource)
-			}
+func (g *NeptuneGenerator) addClusters(clusters []rdstypes.DBCluster) {
+	for _, cluster := range clusters {
+		g.countUnready(neptuneRuntimeStatusImportable(StringValue(cluster.Status)), neptuneClusterResourceType, StringValue(cluster.DBClusterIdentifier), awsStateReason(StringValue(cluster.Status)))
+		if resource, ok := newNeptuneClusterResource(cluster); ok {
+			g.Resources = append(g.Resources, resource)
 		}
 	}
-	return nil
 }
 
 func (g *NeptuneGenerator) loadClusterInstances(svc rds.DescribeDBInstancesAPIClient) error {
-	p := rds.NewDescribeDBInstancesPaginator(svc, &rds.DescribeDBInstancesInput{})
+	p := rds.NewDescribeDBInstancesPaginator(svc, &rds.DescribeDBInstancesInput{Filters: engineFilter(neptuneEngine)})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
 		for _, instance := range page.DBInstances {
-			g.countUnready(StringValue(instance.Engine) != "neptune" || neptuneRuntimeStatusImportable(StringValue(instance.DBInstanceStatus)), neptuneClusterInstanceResourceType, StringValue(instance.DBInstanceIdentifier), awsStateReason(StringValue(instance.DBInstanceStatus)))
+			if StringValue(instance.Engine) != neptuneEngine {
+				continue
+			}
+			g.countUnready(neptuneRuntimeStatusImportable(StringValue(instance.DBInstanceStatus)), neptuneClusterInstanceResourceType, StringValue(instance.DBInstanceIdentifier), awsStateReason(StringValue(instance.DBInstanceStatus)))
 			if resource, ok := newNeptuneClusterInstanceResource(instance); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -95,7 +109,11 @@ func (g *NeptuneGenerator) loadClusterInstances(svc rds.DescribeDBInstancesAPICl
 	return nil
 }
 
-func (g *NeptuneGenerator) loadClusterEndpoints(svc rds.DescribeDBClusterEndpointsAPIClient) error {
+func (g *NeptuneGenerator) loadClusterEndpoints(svc rds.DescribeDBClusterEndpointsAPIClient, clusters []rdstypes.DBCluster) error {
+	owned := make(map[string]bool, len(clusters))
+	for _, cluster := range clusters {
+		owned[StringValue(cluster.DBClusterIdentifier)] = true
+	}
 	p := rds.NewDescribeDBClusterEndpointsPaginator(svc, &rds.DescribeDBClusterEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -103,6 +121,9 @@ func (g *NeptuneGenerator) loadClusterEndpoints(svc rds.DescribeDBClusterEndpoin
 			return err
 		}
 		for _, endpoint := range page.DBClusterEndpoints {
+			if !owned[StringValue(endpoint.DBClusterIdentifier)] {
+				continue
+			}
 			g.countUnready(!neptuneCustomClusterEndpoint(endpoint) || neptuneEndpointStatusImportable(StringValue(endpoint.Status)), neptuneClusterEndpointResourceType, neptuneClusterEndpointImportID(StringValue(endpoint.DBClusterIdentifier), StringValue(endpoint.DBClusterEndpointIdentifier)), awsStateReason(StringValue(endpoint.Status)))
 			if resource, ok := newNeptuneClusterEndpointResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
@@ -120,6 +141,9 @@ func (g *NeptuneGenerator) loadClusterParameterGroups(svc rds.DescribeDBClusterP
 			return err
 		}
 		for _, parameterGroup := range page.DBClusterParameterGroups {
+			if !strings.HasPrefix(StringValue(parameterGroup.DBParameterGroupFamily), neptuneEngine) {
+				continue
+			}
 			if resource, ok := newNeptuneClusterParameterGroupResource(parameterGroup); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -136,6 +160,9 @@ func (g *NeptuneGenerator) loadParameterGroups(svc rds.DescribeDBParameterGroups
 			return err
 		}
 		for _, parameterGroup := range page.DBParameterGroups {
+			if !strings.HasPrefix(StringValue(parameterGroup.DBParameterGroupFamily), neptuneEngine) {
+				continue
+			}
 			if resource, ok := newNeptuneParameterGroupResource(parameterGroup); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -144,7 +171,7 @@ func (g *NeptuneGenerator) loadParameterGroups(svc rds.DescribeDBParameterGroups
 	return nil
 }
 
-func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPIClient) error {
+func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPIClient, used map[string]bool) error {
 	p := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -152,6 +179,9 @@ func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPICli
 			return err
 		}
 		for _, subnetGroup := range page.DBSubnetGroups {
+			if !used[StringValue(subnetGroup.DBSubnetGroupName)] {
+				continue // The rds or docdb service owns it.
+			}
 			if resource, ok := newNeptuneSubnetGroupResource(subnetGroup); ok {
 				g.Resources = append(g.Resources, resource)
 			}
