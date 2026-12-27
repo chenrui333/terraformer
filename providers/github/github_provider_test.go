@@ -9,13 +9,16 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 func TestGithubProviderServiceRegistration(t *testing.T) {
@@ -178,6 +181,7 @@ func TestGithubEnterpriseAppUsesDiscoveryEndpoint(t *testing.T) {
 	t.Setenv("GITHUB_APP_PEM_FILE", string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
 	t.Setenv("GITHUB_TOKEN", "")
 
+	var exchanges atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method + " " + r.URL.Path {
@@ -186,10 +190,12 @@ func TestGithubEnterpriseAppUsesDiscoveryEndpoint(t *testing.T) {
 				t.Error("expected app JWT for installation token exchange")
 			}
 			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"token":"installation-test","expires_at":"2099-01-01T00:00:00Z"}`))
+			// Always due for renewal, so no request may reuse the previous token.
+			_, _ = fmt.Fprintf(w, `{"token":"installation-%d","expires_at":%q}`,
+				exchanges.Add(1), time.Now().Add(30*time.Second).Format(time.RFC3339))
 		case "GET /tenant/api/v3/orgs/test-org/repos":
-			if r.Header.Get("Authorization") != "token installation-test" {
-				t.Error("expected installation token for repository inventory")
+			if r.Header.Get("Authorization") != fmt.Sprintf("token installation-%d", exchanges.Load()) {
+				t.Error("expected the current installation token for repository inventory")
 			}
 			_, _ = w.Write([]byte(`[{"name":"example"}]`))
 		default:
@@ -227,9 +233,14 @@ func TestGithubEnterpriseAppUsesDiscoveryEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repos, _, err := client.Repositories.ListByOrg(t.Context(), "test-org", nil)
-	if err != nil || len(repos) != 1 || repos[0].GetName() != "example" {
-		t.Fatalf("enterprise inventory did not use the installation token: %v", err)
+	for want := int32(1); want <= 2; want++ {
+		repos, _, err := client.Repositories.ListByOrg(t.Context(), "test-org", nil)
+		if err != nil || len(repos) != 1 || repos[0].GetName() != "example" {
+			t.Fatalf("enterprise inventory did not use the installation token: %v", err)
+		}
+		if got := exchanges.Load(); got != want {
+			t.Fatalf("installation tokens = %d, want %d", got, want)
+		}
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	ldapi "github.com/launchdarkly/api-client-go/v26"
+	ldapi "github.com/launchdarkly/api-client-go/v27"
 )
 
 type LaunchDarklyProvider struct { //nolint
