@@ -172,6 +172,7 @@ func (p *KubernetesProvider) SupportedServiceNames() ([]string, error) {
 }
 
 func (p *KubernetesProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
+	//listcheck:allow error InitService returns the same error before any import
 	catalog, err := p.loadCatalog()
 	if err != nil {
 		log.Printf("kubernetes: %v", err)

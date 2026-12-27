@@ -63,3 +63,11 @@ func (Client) Zones() ([]Item, *Response, error)                           { ret
 func (Client) Query(*Options) (*Counted, error)                            { return nil, nil }
 func (Client) Nested(*Options) (Nested, *http.Response, error)             { return Nested{}, nil, nil }
 func (Client) ModelWithoutPages(id string) (Nested, *http.Response, error) { return Nested{}, nil, nil }
+
+// Denied and Missing are errors of the service.
+type Denied struct{ error }
+
+type Missing struct{ error }
+
+func (Client) Get(id string) (Item, error) { return Item{}, nil }
+func (Client) Ping() error                 { return nil }

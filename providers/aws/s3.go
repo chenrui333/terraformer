@@ -597,6 +597,7 @@ func s3BucketWebsiteConfigured(output *s3.GetBucketWebsiteOutput) bool {
 // Only an absent configuration is optional. Skipping a denied read would
 // publish an inventory that silently lost the bucket's settings.
 //
+//listcheck:allow error the provider also reads features that a region lacks as unconfigured
 func s3BucketConfigurationError(err error) error {
 	if s3BucketConfigurationMissing(err) {
 		return nil

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package listcheck reports SDK list calls whose response says that the list
-// is incomplete while the caller never looks. Such an import succeeds with
-// resources missing.
+// is incomplete while the caller never looks, and read errors that get lost.
+// Such an import succeeds with resources missing.
 package listcheck
 
 import (
@@ -64,10 +64,10 @@ func (f Finding) String() string { return f.Position.String() + ": " + f.Message
 
 // Check reports unread fields in the packages and exemptions without one.
 func Check(fset *token.FileSet, packages []*Package) []Finding {
-	functions := map[*types.Func]function{}
+	functions, reading := map[*types.Func]function{}, map[*types.Func]bool{}
 	checkers := make([]*checker, len(packages))
 	for i, p := range packages {
-		checkers[i] = &checker{Package: p, fset: fset, functions: functions, parents: map[ast.Node]ast.Node{}}
+		checkers[i] = &checker{Package: p, fset: fset, functions: functions, reading: reading, parents: map[ast.Node]ast.Node{}}
 		checkers[i].index()
 	}
 	var findings []Finding
@@ -76,6 +76,7 @@ func Check(fset *token.FileSet, packages []*Package) []Finding {
 			c.allowed = c.exemptions(file)
 			for _, declaration := range file.Decls {
 				c.declaration(declaration)
+				c.errors(declaration)
 			}
 			for _, exemption := range c.allowed {
 				if !exemption.used {
@@ -92,6 +93,7 @@ type checker struct {
 	*Package
 	fset      *token.FileSet
 	functions map[*types.Func]function
+	reading   map[*types.Func]bool // whether a call can fail because of a service
 	parents   map[ast.Node]ast.Node
 	allowed   []*exemption
 	findings  []Finding
@@ -388,6 +390,11 @@ func (c *checker) callbacks(call *ast.CallExpr, scope ast.Node) {
 }
 
 func (c *checker) unread(node ast.Node, field string) {
+	c.finding(node, field, fmt.Sprintf("%s is never read, so the list can be incomplete; read it or add %q above the call", field, directive+" "+field+" <reason>"))
+}
+
+// finding reports a call unless an exemption covers it.
+func (c *checker) finding(node ast.Node, field, message string) {
 	position := c.fset.Position(node.Pos())
 	for _, allowed := range c.allowed {
 		if allowed.field == field && allowed.line == position.Line {
@@ -395,7 +402,7 @@ func (c *checker) unread(node ast.Node, field string) {
 			return
 		}
 	}
-	c.report(position, fmt.Sprintf("%s is never read, so the list can be incomplete; read it or add %q above the call", field, directive+" "+field+" <reason>"))
+	c.report(position, message)
 }
 
 func losses(response types.Type) []string {

@@ -167,6 +167,7 @@ func cloudflareRawGetOptional(
 	path string,
 	headers http.Header,
 ) (json.RawMessage, bool, error) {
+	//listcheck:allow error a bucket cannot exist in a jurisdiction that the account lacks
 	result, err := api.Get(ctx, path, headers)
 	if err != nil {
 		if cloudflareNotFoundError(err) || cloudflareUnsupportedJurisdictionError(err) {

@@ -152,6 +152,7 @@ func (g *Wafv2Generator) loadWebACLAssociations(svc *wafv2.Client, webACLArn *st
 		if strings.HasPrefix(string(resourceType), string(types.ResourceTypeAmplify)) {
 			continue
 		}
+		//listcheck:allow error web ACLs cannot protect a kind of resource that the region lacks
 		output, err := svc.ListResourcesForWebACL(context.TODO(),
 			&wafv2.ListResourcesForWebACLInput{WebACLArn: webACLArn, ResourceType: resourceType})
 		if wafv2ResourceTypeUnavailable(err) {
