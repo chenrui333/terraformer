@@ -1,0 +1,50 @@
+.github/workflows/probe-state.yml
+  h_9df9c32c3f321d 77,81-89,93,95
+cmd/state_compat_test.go
+  h_9df9c32c3f321d 22,48-50,64
+internal/statecompat/check.go
+  h_9df9c32c3f321d 47-49,67,92,204,207,248-250,297-306,308-309,311-313,315-336,338-361,364-365,368-382,513-518
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 169,186
+internal/statecompat/plugin.go
+  h_9df9c32c3f321d 295-305
+internal/statecompat/values.go
+  h_9df9c32c3f321d 206,315,389-415,423,425,427,441,454,461
+terraformutils/argument_rules.go
+  h_9df9c32c3f321d 6-7,126-186
+terraformutils/argument_rules_test.go
+  h_9df9c32c3f321d 68-87
+terraformutils/flatmap.go
+  h_9df9c32c3f321d 29,98,110-112,124-137,139-140,142-143,208,400
+terraformutils/providerwrapper/provider.go
+  h_9df9c32c3f321d 111-115
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 11,82,94-108,121-145,173,180-181,184-190,192-193,195-196,202,206,209,213
+terraformutils/resource.go
+  h_9df9c32c3f321d 271-281
+terraformutils/tfcompat/configschema/schema.go
+  h_9df9c32c3f321d 45
+terraformutils/tfcompat/providerproto/provider.go
+  h_9df9c32c3f321d 524
+terraformutils/tfcompat/providerproto/provider6.go
+  h_9df9c32c3f321d 233,287
+tests/providers/azurerm_linkedservice_case.py
+  h_9df9c32c3f321d 36-43
+tests/providers/ibm_toolchain_case.py
+  h_9df9c32c3f321d 47-48,63
+tests/providers/panos_settings_case.py
+  h_9df9c32c3f321d 44-45
+tests/providers/qualify.py
+  h_9df9c32c3f321d 65-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a688bc24858f7616c145795cf441547d08bb637b",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
