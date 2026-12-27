@@ -156,8 +156,58 @@ func TestKubernetesPreferredResourcesKeepsPartialDiscoveryResults(t *testing.T) 
 	if err != nil {
 		t.Fatalf("kubernetesPreferredResources() error = %v", err)
 	}
-	if len(got) != len(lists) {
-		t.Fatalf("lists len = %d, want %d", len(got), len(lists))
+	if len(got.lists) != len(lists) || len(got.unread) != 1 {
+		t.Fatalf("got %d lists and %v, want %d lists and one unread group", len(got.lists), got.unread, len(lists))
+	}
+}
+
+// An aggregated API that does not answer can hold labels, annotations and
+// environment variables.
+func TestUnreadGroupsReachTheReport(t *testing.T) {
+	clients := &clusterClients{preferred: func() (clusterAPIs, error) {
+		return clusterAPIs{unread: []schema.GroupVersion{{Group: "a.example.com", Version: "v1"}, {Group: "b.example.com", Version: "v1"}}}, nil
+	}}
+	for filter, want := range map[string]int{
+		"": 2,
+		"Type=labels;Name=id;Value='apiVersion=b.example.com/v1,kind=Thing,name=x'": 1,
+		"Type=labels;Name=id;Value='apiVersion=v1,kind=ConfigMap,name=x'":           0,
+	} {
+		service := &MetadataPatch{TerraformType: labelsTerraformType, AttributeName: "labels"}
+		service.clients = clients
+		if filter != "" {
+			if err := service.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		skips := &importreport.Skips{}
+		service.CollectSkips(skips)
+		if err := service.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		lists := 0
+		for _, skip := range skips.All() {
+			lists += skip.Lists
+			if skip.Reason != importreport.ReasonIncompleteDiscovery || skip.Type != labelsTerraformType {
+				t.Errorf("%q: %+v", filter, skip)
+			}
+		}
+		if lists != want {
+			t.Errorf("%q: %d unread lists, want %d", filter, lists, want)
+		}
+	}
+	env := &Env{}
+	env.clients = clients
+	skips := &importreport.Skips{}
+	env.CollectSkips(skips)
+	if err := env.InitResources(); err != nil || len(skips.All()) != 1 {
+		t.Errorf("env: %v, %v", skips.All(), err)
+	}
+
+	p := &KubernetesProvider{}
+	p.sessionCatalog().loadClients = func() (*clusterClients, error) { return clients, nil }
+	p.sessionCatalog().openWrapper = func(bool) (schemaWrapper, error) { return &catalogWrapper{}, nil }
+	if got := p.UnreadCatalog(); got != 2 {
+		t.Errorf("the catalog lacks %d groups, want 2", got)
 	}
 }
 

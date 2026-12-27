@@ -225,8 +225,12 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 		return err
 	}
 
+	wildcard := slices.Contains(options.Resources, "*")
 	providerWrapper, options, err := initOptionsAndWrapper(provider, options, args)
 	recognizeServices(processReport, provider, options.Resources)
+	if wildcard && err == nil {
+		countUnreadCatalog(processReport, provider)
+	}
 	if err != nil {
 		cat := importreport.ClassifyError(err)
 		if cat == importreport.CategoryAuth {

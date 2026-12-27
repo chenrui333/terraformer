@@ -509,6 +509,21 @@ func TestOutcomeFlags(t *testing.T) {
 	}
 }
 
+type partialCatalogProvider struct{ outcomeProvider }
+
+func (*partialCatalogProvider) UnreadCatalog() int { return 2 }
+
+func TestUnreadCatalogMakesTheScopeIncomplete(t *testing.T) {
+	for _, provider := range []terraformutils.ProviderGenerator{&outcomeProvider{}, &partialCatalogProvider{}} {
+		report := importreport.New()
+		report.BeginScope("sample", "", 0, importreport.Output{})
+		countUnreadCatalog(report, provider)
+		if _, partial := provider.(*partialCatalogProvider); report.ScopeComplete(0) == partial {
+			t.Errorf("%T: complete %v", provider, report.ScopeComplete(0))
+		}
+	}
+}
+
 func TestPublicLabels(t *testing.T) {
 	for _, tc := range []struct{ pattern, want string }{
 		{"{output}/{provider}/canary/{service}/us-east-1", "{output}/{provider}/{folder}/{service}/{folder}"},

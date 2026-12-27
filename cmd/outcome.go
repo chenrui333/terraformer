@@ -168,6 +168,13 @@ func requestedIDs(raw []string, service string, resources []terraformutils.Resou
 	})
 }
 
+// countUnreadCatalog reports that "*" could not select every service.
+func countUnreadCatalog(report *importreport.Report, provider terraformutils.ProviderGenerator) {
+	if catalog, ok := provider.(interface{ UnreadCatalog() int }); ok {
+		report.CountScope(importreport.Skip{Reason: importreport.ReasonIncompleteDiscovery, Lists: catalog.UnreadCatalog()})
+	}
+}
+
 // recognizeServices lets the outcome print the names of a static catalog.
 func recognizeServices(report *importreport.Report, provider terraformutils.ProviderGenerator, selected []string) {
 	var catalog map[string]terraformutils.ServiceGenerator

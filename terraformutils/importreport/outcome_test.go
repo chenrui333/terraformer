@@ -153,6 +153,20 @@ func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 	}
 }
 
+func TestScopeSkips(t *testing.T) {
+	r := New()
+	r.CountScope(Skip{Reason: ReasonIncompleteDiscovery, Lists: 1}) // no scope yet
+	r.BeginScope("sample", "", 0, Output{})
+	r.RecognizeService("disks")
+	r.ServiceDiscovered("disks", 0, 0)
+	r.CountScope(Skip{Reason: ReasonIncompleteDiscovery, Lists: 2})
+	o := r.Outcome(CommandImport, true)
+	encodeOutcome(t, o)
+	if rows := o.Scopes[0].Reasons; o.Complete || len(rows) != 1 || rows[0].UnreadLists != 2 || rows[0].Effect != effectSkipped || !o.Scopes[0].Services[0].Complete {
+		t.Errorf("got %+v", o)
+	}
+}
+
 func TestOutcomeAfterCancellation(t *testing.T) {
 	r := New()
 	output := Output{Kind: "plan", State: "bucket", Location: "{output}/{provider}/terraformer/plan.json"}

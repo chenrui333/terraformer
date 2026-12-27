@@ -119,6 +119,7 @@ type scope struct {
 	cancelled        bool
 	services         []*service
 	failures         []ReasonCount
+	skips            Skips // what belongs to no service
 }
 
 type service struct {
@@ -182,6 +183,15 @@ func (r *Report) RecognizeService(name string) *Skips {
 	}
 	s.recognized = true
 	return s.skips
+}
+
+// CountScope adds a skip that belongs to no single service.
+func (r *Report) CountScope(skip Skip) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s := r.current(); s != nil {
+		s.skips.Add(skip)
+	}
 }
 
 // ServiceSkips returns the collector of a service in the current scope, or nil.
@@ -365,6 +375,10 @@ func (r *Report) scopeOutcome(index int) ScopeOutcome {
 		} else {
 			failed[e.Service] = addReason(failed[e.Service], row)
 		}
+	}
+	for _, skip := range in.skips.All() {
+		out.Counts.Skipped += skip.Objects
+		out.Reasons = addReason(out.Reasons, newSkipCount(skip))
 	}
 	if in.cancelled {
 		out.Reasons = addReason(out.Reasons, newReasonCount(ReasonCancelled, effectFailed, "", 0, 0))

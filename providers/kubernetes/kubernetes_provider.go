@@ -50,6 +50,7 @@ type serviceCatalog struct {
 	loadClients func() (*clusterClients, error)
 	clients     *clusterClients
 	services    serviceFactories
+	unread      int // API groups whose services are missing
 	err         error
 }
 
@@ -160,6 +161,16 @@ func (p *KubernetesProvider) InitService(serviceName string, verbose bool) error
 	return nil
 }
 
+// UnreadCatalog counts the API groups whose services SupportedServiceNames
+// could not list.
+func (p *KubernetesProvider) UnreadCatalog() int {
+	catalog, err := p.loadCatalog()
+	if err != nil {
+		return 0 // the import fails with this error
+	}
+	return catalog.unread
+}
+
 // SupportedServiceNames lets list and wildcard imports propagate discovery
 // errors without constructing a generator for every advertised API.
 func (p *KubernetesProvider) SupportedServiceNames() ([]string, error) {
@@ -192,10 +203,11 @@ func (c *serviceCatalog) discover(verbose bool) error {
 	if err != nil {
 		return fmt.Errorf("kubernetes client setup: %w", err)
 	}
-	lists, err := clients.preferred()
+	apis, err := clients.preferred()
 	if err != nil {
 		return fmt.Errorf("kubernetes API discovery: %w", err)
 	}
+	c.unread = len(apis.unread)
 	provider, err := c.openWrapper(verbose)
 	// NewProviderWrapper can return a partially initialized plugin on error.
 	if provider != nil {
@@ -215,7 +227,7 @@ func (c *serviceCatalog) discover(verbose bool) error {
 	resources := serviceFactories{}
 	listableResources := map[kubernetesResourceID]struct{}{}
 	envResources := map[kubernetesResourceID]struct{}{}
-	for _, list := range lists {
+	for _, list := range apis.lists {
 		if len(list.APIResources) == 0 {
 			continue
 		}
