@@ -607,9 +607,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			for _, rl := range rateLimits {
-				g.Resources = append(g.Resources, g.loadRateLimit(crn, *z.ID, *rl.ID, domainDependsOn))
-			}
+			g.addRateLimits(zoneScope, rateLimits, zoneRulesets)
 
 			// Firewall -  Lockdown
 			firewallOpts := &zonelockdownv1.ZoneLockdownV1Options{
@@ -1054,6 +1052,27 @@ func (g *CISGenerator) addWAFPackages(endpoint, token, crn, zoneID string, migra
 	return nil
 }
 
+// addRateLimits decides who owns the rate limits of a domain. CIS upgraded the
+// old ones to rules, and nothing links the two forms. The rules win unless the
+// user selects an old object by ID.
+func (g *CISGenerator) addRateLimits(s *cisScope, limits []zoneratelimitsv1.RatelimitObject, rulesets []cisRuleset) {
+	upgraded := slices.ContainsFunc(rulesets, func(ruleset cisRuleset) bool {
+		return ruleset.Phase == cisRateLimits && slices.ContainsFunc(ruleset.rules, func(rule cisRule) bool { return rule.supported })
+	})
+	resources := make([]terraformutils.Resource, len(limits))
+	for i, limit := range limits {
+		resources[i] = g.loadRateLimit(s.crn, s.zone, *limit.ID, s.dependsOn)
+		s.oldLimits = s.oldLimits || g.selectsID("cis_rate_limit", resources[i])
+	}
+	if upgraded && !s.oldLimits {
+		for _, resource := range resources {
+			g.CountSkipped(importreport.ReasonDuplicate, "ibm_cis_rate_limit", resource.InstanceState.ID)
+		}
+		return
+	}
+	g.Resources = append(g.Resources, resources...)
+}
+
 // addFiltersAndRulesets decides who owns a custom rule. After the migration to
 // rulesets, CIS still returns a filter with the same expression for each one.
 // The ruleset has the whole rule, so it wins unless the user selects the old
@@ -1072,9 +1091,7 @@ func (g *CISGenerator) addFiltersAndRulesets(s *cisScope, filters []filtersv1.Fi
 	for _, filter := range filters {
 		resource := g.loadFilters(s.crn, s.zone, *filter.ID, s.dependsOn)
 		if filter.Expression != nil && converted[*filter.Expression] {
-			if g.selects(cisRulesetTypes...) || !slices.ContainsFunc(g.Filter, func(f terraformutils.ResourceFilter) bool {
-				return f.ServiceName == "cis_filter" && f.FieldPath == "id" && f.Filter(resource)
-			}) {
+			if g.selects(cisRulesetTypes...) || !g.selectsID("cis_filter", resource) {
 				g.CountSkipped(importreport.ReasonDuplicate, "ibm_cis_filter", s.id(*filter.ID))
 				continue
 			}
@@ -1083,7 +1100,7 @@ func (g *CISGenerator) addFiltersAndRulesets(s *cisScope, filters []filtersv1.Fi
 		g.Resources = append(g.Resources, resource)
 	}
 	return g.addRulesets(s, rulesets, func(ruleset *cisRuleset, rule *cisRule) bool {
-		return ruleset.Phase == cisCustomRules && owned[rule.Expression]
+		return ruleset.Phase == cisCustomRules && owned[rule.Expression] || ruleset.Phase == cisRateLimits && s.oldLimits
 	})
 }
 
