@@ -14,23 +14,25 @@ type Input struct {
 	Old, New             []string // output folders
 	OldStates, NewStates []string
 	Outcomes             []string // of the new import
-	Plan                 string
-	Private              bool // keep addresses for the private report
+	Plans                []string // one for each new folder
+	Private              bool     // keep addresses for the private report
 }
 
 type review struct {
 	old, new *side
+	plans    []*plan
 	reasons  map[string][]string // by type, from outcomes
 	groups   map[group]*collected
 	private  bool
 	accepted int // changes that the new configuration declares itself
+	unequal  int // matched resources with other attributes
 	versions map[Version]bool
 }
 
 // A group is what all resources of one finding share.
 type group struct {
-	planned                                                  bool
-	code, side, effect, typ, newType, argument, rule, detail string
+	planned                                                            bool
+	code, side, effect, typ, newType, argument, rule, possible, detail string
 }
 
 type collected struct {
@@ -39,7 +41,11 @@ type collected struct {
 }
 
 func (r *review) find(g group, oldAddress, newAddress, folder string, dependents int) {
+	hidden := g.newType != "" && publicType(g.newType) == ""
 	g.typ, g.newType = publicType(g.typ), publicType(g.newType)
+	if hidden || g.typ == "" {
+		g.argument, g.detail = "", "" // a private provider can name them after anything
+	}
 	if g.newType == g.typ {
 		g.newType = ""
 	}
@@ -90,15 +96,13 @@ func Run(ctx context.Context, in Input) (*Report, error) {
 	if len(in.New)+len(in.NewStates) != 0 {
 		r.compare(news)
 	}
-	if in.Plan != "" {
-		if err := r.readPlan(ctx, in.Plan, news); err != nil {
-			return nil, err
-		}
+	if err := r.readPlans(ctx, in, news); err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return r.report(in), nil
+	return r.report(), nil
 }
 
 func (r *review) addOutcome(path string) error {
@@ -110,7 +114,7 @@ func (r *review) addOutcome(path string) error {
 		r.new.gaps["unreadable-outcome"]++
 		return nil
 	}
-	if !*o.Complete {
+	if !*o.Complete || o.Published != nil && !*o.Published {
 		r.new.gaps["incomplete-import"]++
 	}
 	r.version("new", "terraformer", o.Terraformer)
@@ -199,7 +203,7 @@ func (r *review) inspect(s *side) {
 			}
 			if o.same(other) {
 				proven = true
-			} else if o.typ == other.typ && (o.opaque || o.root == other.root) {
+			} else if o.typ == other.typ && (o.opaque || o.root == other.root || o.attributes == other.attributes) {
 				possible = true
 			}
 		}
@@ -252,7 +256,7 @@ func (r *review) match(news objectIndex) []int32 {
 				return o.typ == n.typ && o.attributes == n.attributes && o.attributes != digest{}
 			},
 			func(o, n *object) bool { return o.typ == n.typ && o.address == n.address },
-			func(o, n *object) bool { return o.same(n) },
+			func(o, n *object) bool { return o.sameARN(&n.identity) },
 		} {
 			for _, i := range group {
 				o := &r.old.objects[i]
@@ -292,49 +296,59 @@ func (r *review) match(news objectIndex) []int32 {
 
 func (r *review) sameFolder(o, n *object) bool { return r.old.folder(o) == r.new.folder(n) }
 
-// folders pairs each old folder with the new one that has most of its objects.
-func (r *review) folders(matched []int32) []int32 {
+// folders pairs each old folder with the new one that has most of its objects,
+// and the other way around.
+func (r *review) folders(matched []int32) (pairs, homes []int32) {
 	type pair struct{ old, new int32 }
 	votes := make(map[pair]int)
 	for i, j := range matched {
 		if j >= 0 {
-			votes[pair{r.old.objects[i].root, r.new.objects[j].root}]++
+			votes[pair{r.old.objects[i].root, r.new.objects[j].root}] += 2
 		}
 	}
-	pairs := make([]int32, len(r.old.roots))
-	for i := range pairs {
-		pairs[i] = -1
-		best := 0
+	for i := range r.old.roots {
 		for j := range r.new.roots {
-			p := pair{int32(i), int32(j)}
-			n := 2 * votes[p]
-			if !r.old.roots[i].file && !r.new.roots[j].file && r.old.roots[i].name == r.new.roots[j].name {
-				n++ // the same name decides a draw, or an empty folder
+			if a, b := &r.old.roots[i], &r.new.roots[j]; !a.file && !b.file && a.name == b.name {
+				votes[pair{int32(i), int32(j)}]++ // decides a draw, or an empty folder
 			}
-			if n > best {
-				best, pairs[i] = n, p.new
-			}
-		}
-		if pairs[i] < 0 && len(r.old.roots) == 1 && len(r.new.roots) == 1 {
-			pairs[i] = 0
 		}
 	}
-	return pairs
+	best := func(from, to int, votes func(a, b int32) int) []int32 {
+		list := make([]int32, from)
+		for a := range list {
+			list[a] = -1
+			most := 0
+			for b := range to {
+				if n := votes(int32(a), int32(b)); n > most {
+					most, list[a] = n, int32(b)
+				}
+			}
+			if list[a] < 0 && from == 1 && to == 1 {
+				list[a] = 0
+			}
+		}
+		return list
+	}
+	return best(len(r.old.roots), len(r.new.roots), func(a, b int32) int { return votes[pair{a, b}] }),
+		best(len(r.new.roots), len(r.old.roots), func(a, b int32) int { return votes[pair{b, a}] })
 }
 
 func (r *review) compare(news objectIndex) {
 	matched := r.match(news)
-	pairs := r.folders(matched)
+	pairs, homes := r.folders(matched)
 	r.matchTypes(matched)
 	// The first old resource of an object stands for it. The others are
 	// duplicates, which inspect reports.
 	owner := make(map[int32]int32)
+	reported := make(map[int32]bool) // new objects that a finding or a gap covers
+	taken := make(map[place]bool)    // new blocks that an old resource has by address
 	for _, exact := range []bool{true, false} {
 		for i, j := range matched {
 			if j < 0 {
 				continue
 			}
 			o, n := &r.old.objects[i], &r.new.objects[j]
+			reported[j] = true
 			if _, taken := owner[j]; !taken && (!exact || o.typ == n.typ && o.address == n.address) {
 				owner[j] = int32(i)
 			}
@@ -349,25 +363,50 @@ func (r *review) compare(news objectIndex) {
 		// Another object at the old address is worse than a missing one.
 		collision := false
 		if pair >= 0 && o.key != (digest{}) && j != ambiguous {
-			if at, ok := r.new.occupied[place{pair, o.address}]; ok && at != j {
+			if at, ok := r.new.at(pair, o.address); ok && at != j {
 				n := &r.new.objects[at]
 				if collision = n.key != (digest{}) && !o.compatible(&n.identity); collision {
 					r.single(o, n, group{code: "address-collision", effect: Replace})
+					reported[at] = true
 				}
 			}
 		}
 		switch {
 		case j < 0 && (!collision || o.credential || o.foreign):
-			r.compareAlone(o, j, pair)
+			r.compareAlone(o, j, pair, taken)
 		case j < 0:
 		case owner[j] == int32(i):
-			r.comparePair(o, &r.new.objects[j], pair)
+			r.comparePair(o, &r.new.objects[j], pair, homes)
 		case o.foreign:
 			r.single(o, &r.new.objects[j], group{code: "wrong-service", effect: Destroy})
 		}
 	}
 	if len(r.old.objects) == 0 {
-		r.compareAddresses(pairs)
+		r.compareAddresses(pairs, taken)
+	}
+	for i, j := range matched {
+		if j != ambiguous {
+			continue
+		}
+		for _, n := range news.all(r.old.objects[i].key) {
+			reported[n] = true // counted as ambiguous-identity
+		}
+	}
+	r.reportNew(reported, taken)
+}
+
+// reportNew reports what no old resource stands for. An older release may have
+// missed it, and Terraform would create it again.
+func (r *review) reportNew(reported map[int32]bool, taken map[place]bool) {
+	for j := range r.new.objects {
+		if n := &r.new.objects[j]; !reported[int32(j)] && !n.deposed { //nolint:gosec // bounded by memory
+			r.find(group{code: "new-object", side: "new", effect: Create, typ: n.typ}, "", n.address, r.new.folder(n), r.new.dependents(n))
+		}
+	}
+	for _, at := range r.new.stateless {
+		if !taken[at] {
+			r.find(group{code: "new-object", side: "new", effect: Create, typ: r.new.resources[r.new.blocks[at]].typ}, "", at.address, r.new.roots[at.root].name, 0)
+		}
 	}
 }
 
@@ -381,36 +420,60 @@ func (r *review) single(o, n *object, g group) {
 	r.find(g, o.address, address, r.old.folder(o), r.old.dependents(o))
 }
 
-func (r *review) comparePair(o, n *object, pair int32) {
+func (r *review) comparePair(o, n *object, pair int32, homes []int32) {
 	detail := retirement(o.typ)
+	before, _ := r.old.block(o.root, o.base)
+	after, _ := r.new.block(n.root, n.base)
+	at := n.root // of the configuration
+	if after != nil {
+		at = after.root
+	}
+	if o.typ == n.typ && o.attributes != n.attributes {
+		r.unequal++
+	}
+	proven := o.opaque || o.sameARN(&n.identity) || o.attributes == n.attributes
 	switch {
 	case o.foreign:
 		r.single(o, n, group{code: "wrong-service", effect: Destroy})
 	case o.typ != n.typ:
 		r.single(o, n, group{code: "changed-type", effect: Replace, detail: detail})
-	case pair >= 0 && n.root != pair:
+	case pair >= 0 && n.root != pair || homes[n.root] != o.root:
 		r.single(o, n, group{code: "changed-folder", effect: Destroy})
 	case o.address != n.address:
-		if to, ok := r.new.moved[place{n.root, o.address}]; ok && to == n.address {
+		if to, ok := r.new.moved[place{at, o.address}]; ok && to == n.address {
 			r.accepted++
 			break
 		}
-		rule := ""
-		if shared := r.new.roots[n.root].shared[n.base]; shared != "" && o.typ+"."+shared == o.base {
-			rule = "shared-name"
+		g := group{code: "changed-address", effect: Replace}
+		if shared := r.new.roots[at].shared[n.base]; shared != "" && o.typ+"."+shared == o.base {
+			g.rule = "shared-name"
 		}
-		r.single(o, n, group{code: "changed-address", effect: Replace, rule: rule})
+		if !proven {
+			g.code = "possible-move"
+		}
+		r.single(o, n, g)
+	case !proven && before != nil && after != nil && r.old.roots[before.root].name != r.new.roots[after.root].name:
+		// Another folder can be another region or account.
+		r.single(o, n, group{code: "possible-move", effect: Replace})
 	}
-	before, _ := r.old.block(o.root, o.base)
-	after, _ := r.new.block(n.root, n.base)
 	r.compareArguments(o, before, after, n.address)
 }
 
-// compareAlone reports an old object that no new one matches by identity.
-func (r *review) compareAlone(o *object, matched, pair int32) {
+// compareAlone reports an old object that no new one matches by identity. Each
+// way out of it leaves a finding, a gap or a declared change.
+func (r *review) compareAlone(o *object, matched, pair int32, taken map[place]bool) {
 	if matched == ambiguous {
 		r.new.gaps["ambiguous-identity"]++
 		return
+	}
+	if at := r.new.configuration(pair); at >= 0 {
+		if keep, ok := r.new.removed[place{at, o.base}]; ok && keep {
+			r.accepted++
+			return
+		} else if ok {
+			r.single(o, nil, group{code: "removed-block", effect: Destroy})
+			return
+		}
 	}
 	if detail := retirement(o.typ); detail != "" {
 		r.single(o, nil, group{code: "removed-integration", effect: Destroy, detail: detail})
@@ -419,14 +482,12 @@ func (r *review) compareAlone(o *object, matched, pair int32) {
 	// Without an ID on one side, only the address is left.
 	if pair >= 0 {
 		after, _ := r.new.block(pair, o.base)
-		at, stated := r.new.occupied[place{pair, o.address}]
+		at, stated := r.new.at(pair, o.address)
 		if after != nil && (!stated || o.key == (digest{}) || r.new.objects[at].key == (digest{})) {
+			r.new.gaps["address-only"]++
+			taken[place{after.root, o.base}] = true
 			before, _ := r.old.block(o.root, o.base)
 			r.compareArguments(o, before, after, o.address)
-			return
-		}
-		if r.new.removed[place{pair, o.base}] {
-			r.accepted++
 			return
 		}
 	}
@@ -440,20 +501,38 @@ func (r *review) compareAlone(o *object, matched, pair int32) {
 			return
 		}
 	}
-	rule := "unknown"
+	g := group{code: "omitted", effect: Destroy, rule: "unknown"}
 	switch reasons := r.reasons[o.typ]; {
 	case o.credential:
-		rule = "credential"
+		g.rule = "credential"
 	case len(reasons) == 1:
-		rule = reasons[0]
+		g.possible = reasons[0]
 	case len(reasons) > 1:
-		rule = "several"
+		g.possible = "several"
 	}
-	r.single(o, nil, group{code: "omitted", effect: Destroy, rule: rule})
+	r.single(o, nil, g)
+}
+
+// configuration returns the folder that belongs to a root. For a separate state
+// file that is certain only if there is a single folder.
+func (s *side) configuration(at int32) int32 {
+	if at < 0 || !s.roots[at].file {
+		return at
+	}
+	found := int32(-1)
+	for i := range s.roots {
+		if !s.roots[i].file {
+			if found >= 0 {
+				return -1
+			}
+			found = int32(i) //nolint:gosec // bounded by the number of folders
+		}
+	}
+	return found
 }
 
 // compareAddresses is all that configuration without any old state allows.
-func (r *review) compareAddresses(pairs []int32) {
+func (r *review) compareAddresses(pairs []int32, taken map[place]bool) {
 	for key, i := range r.old.blocks {
 		before := &r.old.resources[i]
 		o := &object{address: key.address, base: key.address, typ: before.typ, root: key.root}
@@ -469,6 +548,8 @@ func (r *review) compareAddresses(pairs []int32) {
 			r.single(o, nil, group{code: "address-missing", effect: Unknown})
 			continue
 		}
+		taken[place{after.root, key.address}] = true
+		r.new.gaps["address-only"]++
 		r.compareArguments(o, before, after, o.address)
 	}
 }

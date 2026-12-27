@@ -141,12 +141,16 @@ for side in old new; do
   jq -n --arg name "$side" '{version: 4, resources: [{mode: "managed", type: "aws_vpc", name: $name,
     instances: [{attributes: {id: "vpc-0abcdef1234567890"}}]}]}' > "$work/$side/terraform.tfstate"
 done
-jq -n '{format_version: "1.2", terraform_version: "1.15.0", resource_changes: [{address: "aws_vpc.old", mode: "managed",
-  type: "aws_vpc", name: "old", change: {actions: ["delete"], before: {id: "vpc-0abcdef1234567890"}, after: null}}]}' > "$work/plan.json"
+jq -n '{format_version: "1.2", terraform_version: "1.15.0", planned_values: {}, resource_changes: [
+  {address: "aws_vpc.old", mode: "managed", type: "aws_vpc", name: "old", change: {actions: ["delete"], before: {id: "vpc-0abcdef1234567890"}, after: null}},
+  {address: "aws_vpc.new", mode: "managed", type: "aws_vpc", name: "new", change: {actions: ["create"], before: null, after: {}}}]}' > "$work/plan.json"
+jq -n '{format_version: "1.0", terraform_version: "1.15.0", values: {}}' > "$work/shown-state.json"
 cp -R "$work/old" "$work/same"
 upgrade=(upgrade-review --old "$work/old" --detailed-exitcode)
 check 0 '.result == "no_findings" and .planned == null and .inferred.findings == []' "${upgrade[@]}" --new "$work/same"
-check 2 '.result == "findings" and [.planned.findings[] | [.code, .rule]] == [["planned-destroy", "still-imported"]] and
+check 2 '.result == "findings" and [.planned.findings[] | [.code, .rule]] == [["planned-destroy", "still-imported"], ["planned-create", null]] and
   [.inferred.findings[].code] == ["changed-address"]' "${upgrade[@]}" --new "$work/new" --plan "$work/plan.json"
 check 3 '.result == "incomplete" and [.incomplete_evidence[].code] == ["not-supplied"]' "${upgrade[@]}" --plan "$work/plan.json"
+check 3 '.planned == null and [.incomplete_evidence[].code] == ["unreadable-plan"]' "${upgrade[@]}" --new "$work/same" --plan "$work/shown-state.json"
+check 3 '[.incomplete_evidence[].code] == ["not-planned", "plan-mismatch"]' "${upgrade[@]}" --new "$work/same" --plan "$work/plan.json"
 check 1 error "${upgrade[@]}" --new "$work/missing"

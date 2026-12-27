@@ -54,7 +54,7 @@ func TestUpgradeReviewReadsPublishedOutput(t *testing.T) {
 		if got := review(first, publish(format, map[string]string{"1": "web", "2": "api"}, "")); got != "no_findings 2 2" {
 			t.Errorf("%s: %s", format, got)
 		}
-		if got := review(first, publish(format, map[string]string{"1": "web_1", "3": "web_3"}, "web")); got != "findings 2 2 omitted/unknown/1 changed-address/shared-name/1" {
+		if got := review(first, publish(format, map[string]string{"1": "web_1", "3": "web_3"}, "web")); got != "findings 2 2 omitted/unknown/1 changed-address/shared-name/1 new-object//1" {
 			t.Errorf("%s: %s", format, got)
 		}
 	}

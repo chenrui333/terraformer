@@ -41,6 +41,7 @@ type root struct {
 	name   string            // relative to the output, empty for a state file
 	shared map[string]string // address to the name before a suffix
 	file   bool
+	stated bool // it has a state of its own
 }
 
 // A side is one version of the output.
@@ -53,7 +54,9 @@ type side struct {
 	anywhere   map[string]int32 // the only block with an address, or -1
 	occupied   map[place]int32  // objects by address
 	moved      map[place]string
-	removed    map[place]bool
+	elsewhere  map[string]int32 // objects in separate state files, -1 if several
+	stateless  []place          // blocks without an object
+	removed    map[place]bool   // true if the block keeps the object
 	references map[place]int
 	providers  map[[2]string]bool
 	gaps       map[string]int
@@ -61,11 +64,12 @@ type side struct {
 	states     int
 	manifests  int
 	opened     []os.FileInfo
+	ignored    []os.FileInfo // states with another name in a folder
 	names      map[string]string
 }
 
 func newSide(name string) *side {
-	return &side{name: name, blocks: make(map[place]int32), anywhere: make(map[string]int32), occupied: make(map[place]int32),
+	return &side{name: name, blocks: make(map[place]int32), anywhere: make(map[string]int32), occupied: make(map[place]int32), elsewhere: make(map[string]int32),
 		moved: make(map[place]string), removed: make(map[place]bool), references: make(map[place]int),
 		providers: make(map[[2]string]bool), gaps: make(map[string]int), names: make(map[string]string)}
 }
@@ -105,9 +109,24 @@ func (s *side) addFolder(ctx context.Context, path string) error {
 			case name == journalName:
 				s.gaps["interrupted-publication"]++
 				return fs.SkipDir
-			case path != resolved && strings.HasPrefix(name, "."):
+			case path != resolved && (name == ".terraform" || name == ".git"):
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			if info, err := os.Stat(path); err != nil || info.IsDir() {
+				s.gaps["linked-file"]++
+				return nil //nolint:nilerr // the report has the gap
+			}
+		}
+		if strings.HasSuffix(name, ".tfstate") && name != stateName {
+			info, err := os.Stat(path)
+			if err != nil {
+				return err
+			}
+			s.ignored = append(s.ignored, info)
+			found = true
 			return nil
 		}
 		config := strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".tf.json") || strings.HasSuffix(name, ".tofu") || strings.HasSuffix(name, ".tofu.json")
@@ -174,7 +193,7 @@ func (s *side) addState(ctx context.Context, path string, at int32) error {
 	}
 	first := len(s.objects)
 	err = readState(ctx, bufio.NewReaderSize(f, 64<<10), func(o *object, dependencies []string) {
-		o.root, o.typ = at, s.intern(o.typ)
+		o.root, o.typ, o.provider, o.filled = at, s.intern(o.typ), s.intern(o.provider), s.intern(o.filled)
 		for _, address := range dependencies {
 			s.references[place{at, address}]++
 		}
@@ -184,6 +203,7 @@ func (s *side) addState(ctx context.Context, path string, at int32) error {
 		return ctx.Err()
 	}
 	s.states++
+	s.roots[at].stated = true
 	if err != nil {
 		// The part before the error is real, but absence proves nothing.
 		s.gaps["unreadable-state"]++
@@ -236,8 +256,8 @@ func (s *side) add(part *fragment, at int32) {
 	for _, pair := range part.moved {
 		s.moved[place{at, pair[0]}] = pair[1]
 	}
-	for _, address := range part.removed {
-		s.removed[place{at, address}] = true
+	for _, block := range part.removed {
+		s.removed[place{at, block.from}] = block.keep
 	}
 	for _, address := range part.references {
 		s.references[place{at, address}]++
@@ -254,7 +274,7 @@ func (s *side) add(part *fragment, at int32) {
 				names[i] = s.intern(names[i])
 			}
 		}
-		r.typ = s.intern(r.typ)
+		r.typ, r.root = s.intern(r.typ), at
 		key := place{at, r.typ + "." + r.name}
 		if _, repeated := s.blocks[key]; repeated {
 			s.gaps["repeated-address"]++
@@ -310,24 +330,51 @@ func (s *side) addManifest(path string, at int32) {
 	}
 }
 
+// at returns the object with an address in a folder. The state of a folder can
+// also be a separate file.
+func (s *side) at(folder int32, address string) (int32, bool) {
+	if i, ok := s.occupied[place{folder, address}]; ok {
+		return i, true
+	}
+	if r := &s.roots[folder]; r.file || r.stated {
+		return 0, false
+	}
+	i, ok := s.elsewhere[address]
+	return i, ok && i >= 0
+}
+
 // finish counts what the files of a side do not show about each other.
 func (s *side) finish() {
-	files := slices.ContainsFunc(s.roots, func(r root) bool { return r.file })
-	stated := make(map[string]bool)
-	if files {
-		for i := range s.objects {
-			if s.roots[s.objects[i].root].file {
-				stated[s.objects[i].base] = true
+	owned := make(map[place]bool, len(s.objects))
+	stated := make(map[string]int)
+	for i := range s.objects {
+		o := &s.objects[i]
+		at := place{o.root, o.base}
+		if s.roots[o.root].file && !o.deposed {
+			if !owned[at] {
+				stated[o.base]++
+			}
+			if _, repeated := s.elsewhere[o.address]; repeated {
+				s.elsewhere[o.address] = -1
+			} else {
+				s.elsewhere[o.address] = int32(i) //nolint:gosec // bounded by memory
 			}
 		}
-	}
-	owned := make(map[place]bool, len(s.objects))
-	for i := range s.objects {
-		owned[place{s.objects[i].root, s.objects[i].base}] = true
+		owned[at] = true
 	}
 	for key := range s.blocks {
-		if !owned[key] && !stated[key.address] {
+		switch files := stated[key.address]; {
+		case owned[key]:
+		case s.roots[key.root].stated || files == 0:
 			s.gaps["state-missing"]++
+			s.stateless = append(s.stateless, key)
+		case files > 1:
+			s.gaps["ambiguous-address"]++
+		}
+	}
+	for _, info := range s.ignored {
+		if !slices.ContainsFunc(s.opened, func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
+			s.gaps["ignored-state"]++
 		}
 	}
 	for i := range s.objects {
@@ -351,6 +398,7 @@ type outcome struct {
 	Version     int    `json:"version"`
 	Terraformer string `json:"terraformer"`
 	Complete    *bool  `json:"complete"`
+	Published   *bool  `json:"published"`
 	Scopes      []struct {
 		Reasons  []outcomeReason `json:"reasons"`
 		Services []struct {

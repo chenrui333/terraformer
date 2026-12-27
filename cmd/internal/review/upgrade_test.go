@@ -115,6 +115,9 @@ func describe(section *upgrade.Section) []string {
 				s += " " + more
 			}
 		}
+		if f.Possible != "" {
+			s += " possibly " + f.Possible
+		}
 		if f.Side == "new" {
 			s += " new"
 		}
@@ -252,7 +255,7 @@ func TestUpgradeDatabases(t *testing.T) {
 	}
 	// The new import did not select rds.
 	r := reviewUpgrade(t, 2, "--old", (&output{}).add("aws_docdb_cluster", "canary_db", cluster).folder(t), "--new", (&output{}).add("aws_docdb_cluster", "canary_docs", docs).folder(t))
-	expect(t, &r.Inferred, "wrong-service destroy aws_docdb_cluster x1")
+	expect(t, &r.Inferred, "wrong-service destroy aws_docdb_cluster x1", "new-object create aws_docdb_cluster new x1")
 }
 
 func TestUpgradeCloudflare(t *testing.T) {
@@ -268,7 +271,7 @@ func TestUpgradeCloudflare(t *testing.T) {
 	old = (&output{}).add("aws_iam_role", "canary", object{"id": "canary-name-2024"})
 	next = (&output{}).add("aws_iam_group", "canary", object{"id": "canary-name-2024"})
 	r = reviewUpgrade(t, 2, "--old", old.folder(t), "--new", next.folder(t))
-	expect(t, &r.Inferred, "omitted destroy aws_iam_role unknown x1")
+	expect(t, &r.Inferred, "omitted destroy aws_iam_role unknown x1", "new-object create aws_iam_group new x1")
 }
 
 func TestUpgradeSharedNames(t *testing.T) {
@@ -282,7 +285,7 @@ func TestUpgradeSharedNames(t *testing.T) {
 		return o
 	}
 	r := reviewUpgrade(t, 2, "--old", old.folder(t), "--new", add("canary_1").folder(t))
-	expect(t, &r.Inferred, "changed-address replace aws_vpc shared-name x1")
+	expect(t, &r.Inferred, "changed-address replace aws_vpc shared-name x1", "new-object create aws_vpc new x1")
 	if n := r.Inferred.Findings[0].References; n != 1 {
 		t.Errorf("%d references", n)
 	}
@@ -292,7 +295,8 @@ func TestUpgradeSharedNames(t *testing.T) {
 	// A moved block in the new configuration settles it.
 	next := add("canary_1")
 	next.config.WriteString("moved {\n  from = aws_vpc.canary\n  to = aws_vpc.canary_0\n}\n")
-	r = reviewUpgrade(t, 0, "--old", old.folder(t), "--new", next.folder(t))
+	r = reviewUpgrade(t, 2, "--old", old.folder(t), "--new", next.folder(t))
+	expect(t, &r.Inferred, "new-object create aws_vpc new x1")
 	if r.Declared != 1 {
 		t.Errorf("declared %d", r.Declared)
 	}
@@ -313,7 +317,7 @@ func TestUpgradeOmissions(t *testing.T) {
 				{"code": "permission", "effect": "skipped", "type": "aws_sqs_queue"}, {"code": "canary", "effect": "skipped", "type": "aws_sns_topic"}}}}}}})
 	}
 	want := []string{"removed-integration destroy aws_sagemaker_device_fleet x1", "omitted destroy aws_ssm_parameter credential x1",
-		"omitted destroy aws_sqs_queue permission x1", "omitted destroy aws_sns_topic unknown x1", "omitted destroy  unknown x1"}
+		"omitted destroy aws_sqs_queue unknown possibly permission x1", "omitted destroy aws_sns_topic unknown x1", "omitted destroy  unknown x1"}
 	r := reviewUpgrade(t, 2, "--old", old.folder(t), "--new", next().folder(t), "--outcome", report(true))
 	expect(t, &r.Inferred, want...)
 	if !slices.Contains(r.Versions, upgrade.Version{Side: "new", Tool: "terraformer", Version: "0.23.0"}) {
@@ -330,7 +334,7 @@ func TestUpgradeOmissions(t *testing.T) {
 	}
 	r = reviewUpgrade(t, 3, "--old", next().add("aws_sqs_queue", "canary", object{"id": "canary"}).folder(t), "--new", root)
 	expect(t, &r.Inferred, "address-missing unknown aws_sqs_queue x1")
-	if got := gaps(&r); !slices.Equal(got, []string{"new missing-file", "new state-missing"}) {
+	if got := gaps(&r); !slices.Equal(got, []string{"new address-only", "new missing-file", "new state-missing"}) {
 		t.Error(got)
 	}
 }
@@ -398,17 +402,28 @@ func change(address, typ, name string, before, after any, actions ...string) obj
 
 func TestUpgradePlan(t *testing.T) {
 	const id = "01234567-89ab-cdef-0123-456789abcdef"
+	const first, second = "vpc-0123456789abcdef0", "vpc-0123456789abcdef1"
+	vars := object{"CANARY_ONE": "canary", "CANARY_TWO": "canary"}
 	next := (&output{}).add("heroku_app", "canary", object{"id": id}, `config_vars = { CANARY_ONE = "canary" }`).
 		add("aws_rds_cluster", "canary", object{"id": "canary-db", "arn": canaryARN, "engine": "aurora-mysql"}).
-		add("aws_vpc", "canary", object{"id": "vpc-0123456789abcdef0"}).add("aws_vpc", "canary_b", object{"id": "vpc-0123456789abcdef1"})
-	root := next.folder(t)
+		add("aws_vpc", "canary", object{"id": first}).add("aws_vpc", "canary_b", object{"id": second})
+	next.config.WriteString("moved {\n  from = aws_vpc.canary_old\n  to = aws_vpc.canary\n}\n")
+	old := (&output{}).add("heroku_app", "canary", object{"id": id, "stack": "canary", "config_vars": vars}, "config_vars = var.canary").
+		add("aws_docdb_cluster", "canary", object{"id": "canary-db", "arn": canaryARN, "engine": "aurora-mysql"}).
+		add("aws_sqs_queue", "canary", object{"id": "canary"}).
+		add("aws_vpc", "canary_old", object{"id": first}).add("aws_vpc", "canary_b", object{"id": second})
+	old.config.Reset()
+	for _, r := range old.resources {
+		fmt.Fprintf(&old.config, "resource %q %q {\n}\n", r["type"], r["name"])
+	}
+	root := old.folder(t)
 	e := evidence{t, t.TempDir()}
-	replace := change("aws_vpc.canary_b", "aws_vpc", "canary_b", object{"id": "canary"}, object{}, "delete", "create")
+	replace := change("aws_vpc.canary_b", "aws_vpc", "canary_b", object{"id": second}, object{}, "delete", "create")
 	replace["change"].(object)["replace_paths"] = []any{[]any{"cidr_block"}, []any{"tags", "canary"}}
-	moved := change("aws_vpc.canary", "aws_vpc", "canary", object{"id": "canary"}, object{"id": "canary"}, "no-op")
+	moved := change("aws_vpc.canary", "aws_vpc", "canary", object{"id": first}, object{"id": first}, "no-op")
 	moved["previous_address"] = "aws_vpc.canary_old"
 	changes := []object{
-		change("heroku_app.canary", "heroku_app", "canary", object{"id": id, "stack": "canary", "config_vars": object{"CANARY_ONE": "canary", "CANARY_TWO": "canary"}},
+		change("heroku_app.canary", "heroku_app", "canary", object{"id": id, "stack": "canary", "config_vars": vars},
 			object{"id": id, "stack": nil, "config_vars": object{"CANARY_ONE": "canary"}}, "update"),
 		change("aws_docdb_cluster.canary", "aws_docdb_cluster", "canary", object{"id": "canary-db", "arn": canaryARN}, nil, "delete"),
 		change("aws_sqs_queue.canary", "aws_sqs_queue", "canary", object{"id": "canary"}, nil, "forget"),
@@ -431,13 +446,16 @@ func TestUpgradePlan(t *testing.T) {
 	}
 	r := reviewUpgrade(t, 2, "--old", root, "--new", copyOf(t, next), "--plan", e.write("canary.json", plan(nil)))
 	expect(t, r.Planned, want...)
-	expect(t, &r.Inferred)
+	expect(t, &r.Inferred, "wrong-service destroy aws_docdb_cluster aws_rds_cluster x1", "omitted destroy aws_sqs_queue unknown x1",
+		"entries-removed update heroku_app config_vars x1", "argument-added unknown heroku_app config_vars x1")
 	// A plan alone gives planned findings, and the rest is missing evidence.
 	r = reviewUpgrade(t, 3, "--old", root, "--plan", e.write("canary.json", plan(nil)))
 	if len(r.Planned.Findings) != len(want) {
 		t.Error(describe(r.Planned))
 	}
-	expect(t, &r.Inferred)
+	if got := gaps(&r); !slices.Equal(got, []string{"new not-supplied"}) {
+		t.Error(got)
+	}
 	for name, tc := range map[string]struct {
 		plan any
 		gap  string
@@ -534,7 +552,9 @@ func TestUpgradeUsage(t *testing.T) {
 	root := (&output{}).add("aws_vpc", "canary", object{"id": "canary"}).folder(t)
 	state := filepath.Join(root, "canary", "service", "terraform.tfstate")
 	missing := filepath.Join(root, "canary-missing")
+	plan := evidence{t, t.TempDir()}.write("canary.json", planOf(nil))
 	for want, args := range map[string][]string{
+		"the same plan is supplied":     {"--old", root, "--plan", plan, "--plan", plan},
 		"provide --old or":              {"--new", root},
 		"provide --new or":              {"--old", root},
 		"cannot open --old: file":       {"--old", missing, "--new", root},
@@ -548,7 +568,7 @@ func TestUpgradeUsage(t *testing.T) {
 		"--format must be":              {"--old", root, "--new", root, "--format", "canary"},
 		"takes no arguments":            {"canary"},
 		"see upgrade-review --help":     {"--canary"},
-		"empty --plan":                  {"--old", root, "--plan", ""},
+		"empty file name in a flag":     {"--old", root, "--plan", ""},
 		"empty file name":               {"--old", "", "--new", root},
 	} {
 		var out bytes.Buffer

@@ -48,6 +48,8 @@ type object struct {
 	root               int32
 	identity
 	attributes digest
+	provider   string
+	filled     string              // names of attributes with a value, joined by spaces
 	keys       map[string][]string // of watched maps with values
 	credential bool                // current rules would leave it out
 	foreign    bool                // it belongs to another service
@@ -58,8 +60,9 @@ type object struct {
 var errState = errors.New("state cannot be read")
 
 type stateResource struct {
-	Module, Mode, Type, Name string
-	Instances                []struct {
+	Module, Mode, Type, Name, Provider string
+	Instances                          []struct {
+		Provider     string            `json:"provider"`
 		Index        any               `json:"index_key"`
 		Deposed      string            `json:"deposed"`
 		Status       string            `json:"status"`
@@ -87,7 +90,7 @@ func readState(ctx context.Context, src io.Reader, visit func(*object, []string)
 		}
 		for i := range r.Instances {
 			in := &r.Instances[i]
-			o := object{address: base, base: base, typ: r.Type, tainted: in.Status == "tainted", deposed: in.Deposed != ""}
+			o := object{address: base, base: base, typ: r.Type, provider: r.Provider + in.Provider, tainted: in.Status == "tainted", deposed: in.Deposed != ""}
 			switch k := in.Index.(type) {
 			case nil:
 			case float64:
@@ -122,6 +125,7 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 		raw = nil
 	}
 	texts := make(map[string]string, 8)
+	var filled []string
 	if raw != nil {
 		if raw.Kind() != jsontext.KindBeginObject || raw.Compact() != nil {
 			return errState
@@ -132,6 +136,9 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 			value, err := d.ReadValue()
 			if err != nil {
 				return err
+			}
+			if !empty(value) {
+				filled = append(filled, name)
 			}
 			switch name {
 			case "id", "arn", "region", "engine", "family":
@@ -157,9 +164,14 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 		for _, name := range []string{"id", "arn", "region", "engine", "family"} {
 			texts[name] = flat[name]
 		}
-		for path := range flat {
-			if name, key, ok := strings.Cut(path, "."); ok && key != "%" && watched(o.typ, name) != nil {
+		for path, value := range flat {
+			name, key, nested := strings.Cut(path, ".")
+			if nested && key != "%" && watched(o.typ, name) != nil {
 				o.hold(name, key)
+			}
+			size := strings.HasSuffix(key, "#") || strings.HasSuffix(key, "%")
+			if value != "" && (!size || value != "0") && !slices.Contains(filled, name) {
+				filled = append(filled, name)
 			}
 		}
 		if len(flat) != 0 {
@@ -170,6 +182,8 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 			o.attributes = digestOf(string(data))
 		}
 	}
+	slices.Sort(filled)
+	o.filled = strings.Join(filled, " ")
 	o.identity = identify(o.typ, texts["id"], texts["arn"], texts["region"])
 	o.foreign = otherEngine(o.typ, texts["engine"], texts["family"])
 	if rule := credentials.For(o.typ); rule.Applies() {
@@ -265,8 +279,15 @@ func (a *identity) compatible(b *identity) bool {
 	return a.key == b.key && !differ(a.scope, b.scope) && !differ(a.region, b.region)
 }
 
-// same reports proof that two resources stand for one object.
+// sameARN reports that two resources have one ARN, which no other object has.
+func (a *identity) sameARN(b *identity) bool {
+	return a.compatible(b) && a.arn != digest{} && a.arn == b.arn
+}
+
+// same reports proof that two resources of one side stand for one object.
+// Another folder or provider can be another account, where an object can have
+// the same attributes.
 func (o *object) same(other *object) bool {
-	return o.compatible(&other.identity) && (o.arn != digest{} && o.arn == other.arn ||
-		o.typ == other.typ && o.attributes != digest{} && o.attributes == other.attributes)
+	return o.sameARN(&other.identity) || o.compatible(&other.identity) && o.typ == other.typ && o.root == other.root &&
+		o.provider == other.provider && o.attributes != digest{} && o.attributes == other.attributes
 }

@@ -40,7 +40,9 @@ type Report struct {
 	Planned  *Section `json:"planned"`
 	Inferred Section  `json:"inferred"`
 	// Declared counts changes that moved and removed blocks already describe.
-	Declared int     `json:"declared"`
+	Declared int `json:"declared"`
+	// Unequal counts matched resources with other attributes in state.
+	Unequal  int     `json:"changed_state"`
 	Evidence []Gap   `json:"incomplete_evidence"`
 	Limits   []Limit `json:"limits"`
 
@@ -66,14 +68,16 @@ type Section struct {
 
 // A Finding describes one or more resources with the same problem.
 type Finding struct {
-	Number     int    `json:"number"`
-	Code       string `json:"code"`
-	Side       string `json:"side,omitempty"`
-	Effect     string `json:"effect"`
-	Type       string `json:"type,omitempty"`
-	NewType    string `json:"new_type,omitempty"`
-	Argument   string `json:"argument,omitempty"`
-	Rule       string `json:"rule,omitempty"`
+	Number   int    `json:"number"`
+	Code     string `json:"code"`
+	Side     string `json:"side,omitempty"`
+	Effect   string `json:"effect"`
+	Type     string `json:"type,omitempty"`
+	NewType  string `json:"new_type,omitempty"`
+	Argument string `json:"argument,omitempty"`
+	Rule     string `json:"rule,omitempty"`
+	// Possible is a reason that the outcome gives for the type, not the object.
+	Possible   string `json:"possible_reason,omitempty"`
 	Detail     string `json:"detail,omitempty"`
 	Resources  int    `json:"resources"`
 	References int    `json:"references"`
@@ -114,10 +118,10 @@ type Reference struct {
 
 const notice = "Offline evidence for a human reviewer. No finding does not mean that nothing changes. This report never approves an apply."
 
-func (r *review) report(in Input) *Report {
-	out := &Report{Version: 1, Notice: notice, Versions: []Version{}, Inferred: Section{[]Finding{}}, Declared: r.accepted,
+func (r *review) report() *Report {
+	out := &Report{Version: 1, Notice: notice, Versions: []Version{}, Inferred: Section{[]Finding{}}, Declared: r.accepted, Unequal: r.unequal,
 		Evidence: []Gap{}, Limits: slices.Clone(limits), private: Private{Version: 1, Findings: []PrivateFinding{}}}
-	if in.Plan != "" && r.new.gaps["unreadable-plan"] == 0 {
+	if len(r.plans) != 0 {
 		out.Planned = &Section{[]Finding{}}
 	} else {
 		out.Limits = append(out.Limits, Limit{"no-plan", "Without a plan, every effect is a guess from files."})
@@ -135,12 +139,12 @@ func (r *review) report(in Input) *Report {
 			}
 		}
 		return cmp.Or(first, slices.Index(effectOrder, a.effect)-slices.Index(effectOrder, b.effect), cmp.Compare(a.code, b.code), cmp.Compare(b.side, a.side),
-			cmp.Compare(a.typ, b.typ), cmp.Compare(a.newType, b.newType), cmp.Compare(a.argument, b.argument), cmp.Compare(a.rule, b.rule), cmp.Compare(a.detail, b.detail))
+			cmp.Compare(a.typ, b.typ), cmp.Compare(a.newType, b.newType), cmp.Compare(a.argument, b.argument), cmp.Compare(a.rule, b.rule), cmp.Compare(a.possible, b.possible), cmp.Compare(a.detail, b.detail))
 	})
 	for i, g := range groups {
 		c, about := r.groups[g], codes[g.code]
 		f := Finding{Number: i + 1, Code: g.code, Side: g.side, Effect: g.effect, Type: g.typ, NewType: g.newType, Argument: g.argument,
-			Rule: g.rule, Detail: g.detail, Resources: c.count, References: c.dependents, Meaning: about.text, Action: about.action}
+			Rule: g.rule, Possible: g.possible, Detail: g.detail, Resources: c.count, References: c.dependents, Meaning: about.text, Action: about.action}
 		if g.planned {
 			out.Planned.Findings = append(out.Planned.Findings, f)
 		} else {
@@ -255,6 +259,9 @@ func (r *Report) write(d *document.Document) {
 	if r.Declared != 0 {
 		d.Note(fmt.Sprintf("Changes that moved and removed blocks already describe: %d.", r.Declared))
 	}
+	if r.Unequal != 0 {
+		d.Note(fmt.Sprintf("Matched resources with other attributes in state: %d. Only a plan shows what that means.", r.Unequal))
+	}
 	document.Section(d, "Versions", r.versions(), func(v Version) string {
 		// Constraints can have "~>", which Token would hide.
 		return fmt.Sprintf("%s: %s %s", document.Token(v.Side), document.Token(v.Tool), v.Version)
@@ -289,6 +296,9 @@ func (s *Section) write(d *document.Document, none string) {
 			about += ", argument " + document.Token(f.Argument)
 		}
 		why := document.Token(f.Rule)
+		if f.Possible != "" {
+			why += ", possibly " + document.Token(f.Possible)
+		}
 		if f.Detail != "" {
 			if why != "" {
 				why += ": "

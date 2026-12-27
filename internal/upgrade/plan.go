@@ -35,22 +35,60 @@ type planChange struct {
 	} `json:"change"`
 }
 
+// A plan has what is needed to check which inputs it covers.
+type plan struct {
+	current map[string]bool   // addresses of the configuration, without index
+	prior   map[string]*prior // state before the plan, by address
+	used    bool              // it belongs to a new folder
+}
+
+type prior struct {
+	identity
+	blank   string // names of attributes without a value, joined by spaces
+	claimed bool
+}
+
+func (r *review) readPlans(ctx context.Context, in Input, news objectIndex) error {
+	var opened []os.FileInfo
+	for _, path := range in.Plans {
+		f, err := os.Open(path)
+		if err != nil {
+			return InputError{"--plan", err}
+		}
+		if info, err := f.Stat(); err == nil {
+			if slices.ContainsFunc(opened, func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
+				_ = f.Close()
+				return errors.New("the same plan is supplied twice")
+			}
+			opened = append(opened, info)
+		}
+		err = r.readPlan(ctx, f, &news)
+		_ = f.Close() // only read
+		if err != nil {
+			return err
+		}
+	}
+	if len(r.plans) != 0 {
+		if len(in.New)+len(in.NewStates) != 0 {
+			r.coverFolders()
+		}
+		r.coverStates()
+	}
+	return nil
+}
+
 // readPlan reports what a plan says. It streams the changes, because a plan
 // repeats every value several times.
-func (r *review) readPlan(ctx context.Context, path string, news objectIndex) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return InputError{"--plan", err}
-	}
-	defer f.Close()
+func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex) error {
 	var format, terraform string
-	complete, finished := true, true
-	d := jsontext.NewDecoder(bufio.NewReaderSize(f, 64<<10))
-	mismatched, unknown := 0, 0
+	complete, finished, planned, state := true, true, false, false
+	d := jsontext.NewDecoder(bufio.NewReaderSize(src, 64<<10))
+	unknown := 0
+	p := &plan{current: make(map[string]bool), prior: make(map[string]*prior)}
 	// Findings of a damaged plan would look complete. Keep none of them.
 	groups := r.groups
 	r.groups = make(map[group]*collected)
-	err = members(d, func(name string) error {
+	err := members(d, func(name string) error {
 		switch name {
 		case "format_version":
 			return json.UnmarshalDecode(d, &format)
@@ -68,6 +106,10 @@ func (r *review) readPlan(ctx context.Context, path string, news objectIndex) er
 			err := json.UnmarshalDecode(d, &deferred)
 			finished = finished && len(deferred) == 0
 			return err
+		case "planned_values":
+			planned = true
+		case "values":
+			state = true // state as JSON has the same versions, but no changes
 		case "resource_changes":
 			if t, err := d.ReadToken(); err != nil || t.Kind() != jsontext.KindBeginArray {
 				return errPlan
@@ -86,11 +128,8 @@ func (r *review) readPlan(ctx context.Context, path string, news objectIndex) er
 				if c.Mode == "data" {
 					continue
 				}
-				if !r.planned(&c, &news) {
+				if !r.planned(&c, p, news) {
 					unknown++
-				}
-				if r.mismatch(&c) {
-					mismatched++
 				}
 			}
 			_, err := d.ReadToken()
@@ -108,39 +147,161 @@ func (r *review) readPlan(ctx context.Context, path string, news objectIndex) er
 	}
 	found := r.groups
 	r.groups = groups
-	gaps := r.new.gaps
-	if err != nil || !strings.HasPrefix(format, "1.") || terraform == "" {
-		gaps["unreadable-plan"]++
+	if err != nil || !strings.HasPrefix(format, "1.") || terraform == "" || !planned || state {
+		r.new.gaps["unreadable-plan"]++
 		return nil
 	}
 	for g, c := range found {
-		groups[g] = c
+		if known := groups[g]; known != nil {
+			known.count += c.count
+			known.refs = append(known.refs, c.refs...)
+		} else {
+			groups[g] = c
+		}
 	}
+	r.plans = append(r.plans, p)
 	r.version("plan", "terraform", terraform)
 	if !finished || !complete {
-		gaps["incomplete-plan"]++
+		r.new.gaps["incomplete-plan"]++
 	}
 	r.new.count("unknown-plan-action", unknown)
-	r.new.count("plan-mismatch", mismatched)
 	return nil
 }
 
-// mismatch reports a planned resource that the supplied configuration lacks.
-func (r *review) mismatch(c *planChange) bool {
-	if r.new.files == 0 || slices.Contains(c.Change.Actions, "forget") || slices.Equal(c.Change.Actions, []string{"delete"}) {
-		return false
+// record keeps what the coverage checks need.
+func (p *plan) record(c *planChange, before string, id identity) {
+	if c.Deposed != "" {
+		return
 	}
-	_, ok := r.new.anywhere[c.Type+"."+c.Name]
-	return !ok || c.Module != ""
+	actions := c.Change.Actions
+	if !slices.Equal(actions, []string{"delete"}) && !slices.Equal(actions, []string{"forget"}) {
+		base := c.Type + "." + c.Name
+		if c.Module != "" {
+			base = c.Module + "." + base
+		}
+		p.current[base] = true
+	}
+	var values map[string]jsontext.Value
+	if json.Unmarshal(c.Change.Before, &values) != nil || values == nil {
+		return
+	}
+	var blank []string
+	for name, value := range values {
+		if empty(value) {
+			blank = append(blank, name)
+		}
+	}
+	slices.Sort(blank)
+	p.prior[before] = &prior{identity: id, blank: strings.Join(blank, " ")}
 }
 
-func (r *review) planned(c *planChange, news *objectIndex) bool {
+// coverFolders checks that each new folder has a plan with exactly its
+// resources. Two folders can have the same addresses, so a plan counts once.
+func (r *review) coverFolders() {
+	folders := make([][]string, len(r.new.roots))
+	for at := range r.new.blocks {
+		folders[at.root] = append(folders[at.root], at.address)
+	}
+	fits := func(p *plan, addresses []string) bool {
+		return len(p.current) == len(addresses) && !slices.ContainsFunc(addresses, func(a string) bool { return !p.current[a] })
+	}
+	for i, addresses := range folders {
+		if r.new.roots[i].file || len(addresses) == 0 {
+			continue
+		}
+		n := slices.IndexFunc(r.plans, func(p *plan) bool { return !p.used && fits(p, addresses) })
+		if n < 0 {
+			r.new.gaps["not-planned"] += len(addresses)
+			continue
+		}
+		r.plans[n].used = true
+	}
+	for _, p := range r.plans {
+		// Several old states can need a plan of the same new folder.
+		if !p.used && !slices.ContainsFunc(folders, func(addresses []string) bool { return fits(p, addresses) }) {
+			r.new.gaps["plan-mismatch"]++
+		}
+	}
+}
+
+// coverStates checks that the plans started from the old states: each old
+// object is in the state of one plan, and no plan knows others.
+func (r *review) coverStates() {
+	matched := make(map[digest]string) // attributes that the new state has
+	for i := range r.new.objects {
+		n := &r.new.objects[i]
+		matched[n.key] = n.filled
+	}
+	states := make([][]*object, len(r.old.roots))
+	for i := range r.old.objects {
+		if o := &r.old.objects[i]; !o.deposed {
+			states[o.root] = append(states[o.root], o)
+		}
+	}
+	covers := func(p *plan, o *object) *prior {
+		was := p.prior[o.address]
+		none := digest{}
+		if was == nil || was.claimed || o.key != none && was.key != none && !o.compatible(&was.identity) {
+			return nil
+		}
+		// If only the old state has a value, a plan without it did not see
+		// that state. The new one could have the same address and ID.
+		if filled, ok := matched[o.key]; ok && o.key != none {
+			has, blank := strings.Fields(filled), strings.Fields(was.blank)
+			for _, name := range strings.Fields(o.filled) {
+				if slices.Contains(blank, name) && !slices.Contains(has, name) {
+					return nil
+				}
+			}
+		}
+		return was
+	}
+	for _, complete := range []bool{true, false} {
+		for i, objects := range states {
+			best, most := -1, 0
+			for n, p := range r.plans {
+				found := 0
+				for _, o := range objects {
+					if covers(p, o) != nil {
+						found++
+					}
+				}
+				if found > most {
+					best, most = n, found
+				}
+			}
+			if complete && most != len(objects) {
+				continue
+			}
+			for _, o := range objects {
+				if best < 0 {
+					break
+				}
+				if was := covers(r.plans[best], o); was != nil {
+					was.claimed = true
+				}
+			}
+			r.old.count("plan-other-state", len(objects)-most)
+			states[i] = nil
+		}
+	}
+	for _, p := range r.plans {
+		for _, was := range p.prior {
+			if !was.claimed {
+				r.old.gaps["plan-other-state"]++
+			}
+		}
+	}
+}
+
+func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 	g := group{planned: true, typ: c.Type}
 	before := c.Previous
 	if before == "" {
 		before = c.Address
 	}
-	rule, dependents := "", 0
+	rule := ""
+	var id identity
 	if raw := c.Change.Before; len(raw) != 0 && raw.Kind() == jsontext.KindBeginObject {
 		var values struct{ ID, ARN, Region jsontext.Value }
 		if json.Unmarshal(raw, &values, json.MatchCaseInsensitiveNames(true)) == nil {
@@ -150,13 +311,14 @@ func (r *review) planned(c *planChange, news *objectIndex) bool {
 				}
 				return s
 			}
-			id := identify(c.Type, text(values.ID), text(values.ARN), text(values.Region))
+			id = identify(c.Type, text(values.ID), text(values.ARN), text(values.Region))
 			if slices.ContainsFunc(news.all(id.key), func(j int32) bool { return id.compatible(&r.new.objects[j].identity) }) {
 				rule = "still-imported"
 			}
 		}
 	}
-	found := func(g group, after string) { r.find(g, before, after, "", dependents) }
+	p.record(c, before, id)
+	found := func(g group, after string) { r.find(g, before, after, "", 0) }
 	if c.Previous != "" && c.Previous != c.Address {
 		move := g
 		move.code, move.effect = "planned-move", None

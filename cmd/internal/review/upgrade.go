@@ -74,7 +74,7 @@ means findings and 3 means that evidence is incomplete, with or without findings
 	f.StringArrayVar(&in.OldStates, "old-state", nil, "State file that is not in --old, for example from a bucket (repeatable)")
 	f.StringArrayVar(&in.NewStates, "new-state", nil, "State file that is not in --new (repeatable)")
 	f.StringArrayVar(&in.Outcomes, "outcome", nil, "Report of the new import, written with --report-format outcome (repeatable)")
-	f.StringVar(&in.Plan, "plan", "", "Output of terraform show -json or tofu show -json for a saved plan")
+	f.StringArrayVar(&in.Plans, "plan", nil, "Output of show -json PLANFILE of Terraform or OpenTofu, one for each new folder (repeatable)")
 	f.StringVar(&format, "format", "json", "json, markdown or html, all redacted")
 	f.StringVar(&private, "private-report", "", "New file with the addresses of each finding")
 	f.BoolVar(&detailed, "detailed-exitcode", false, "exit 0 without findings, 1 error, 2 findings, 3 incomplete evidence")
@@ -89,20 +89,18 @@ func checkUpgrade(cmd *cobra.Command, in *upgrade.Input, format, private string)
 	if err := document.CheckFormat(format); err != nil {
 		return err
 	}
-	for _, list := range [][]string{in.Old, in.New, in.OldStates, in.NewStates, in.Outcomes} {
+	for _, list := range [][]string{in.Old, in.New, in.OldStates, in.NewStates, in.Outcomes, in.Plans} {
 		if slices.Contains(list, "") {
 			return errors.New("empty file name in a flag")
 		}
 	}
-	for name, value := range map[string]string{"plan": in.Plan, "private-report": private} {
-		if cmd.Flags().Changed(name) && value == "" {
-			return errors.New("empty --" + name)
-		}
+	if cmd.Flags().Changed("private-report") && private == "" {
+		return errors.New("empty --private-report")
 	}
 	if len(in.Old)+len(in.OldStates) == 0 {
 		return errors.New("provide --old or --old-state with the output of the older Terraformer")
 	}
-	if len(in.New)+len(in.NewStates) == 0 && in.Plan == "" {
+	if len(in.New)+len(in.NewStates) == 0 && len(in.Plans) == 0 {
 		return errors.New("provide --new or --new-state with the output of the new import, or --plan")
 	}
 	for _, before := range slices.Concat(in.Old, in.OldStates) {

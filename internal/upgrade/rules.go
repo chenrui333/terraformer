@@ -50,6 +50,9 @@ const leaveState = "Do not apply the new configuration to the old state. Run ter
 
 // Finding codes. docs/upgrade-review.md explains each.
 var codes = map[string]meaning{
+	"new-object":          {"Only the new output has the object. With the old state, Terraform would try to create it.", "Import it into the old state, or leave its configuration out."},
+	"possible-move":       {"A resource with the same type and ID has another address or folder. IDs of this form can repeat under another parent, region or account.", "Compare both resources first. Only if they are the same object, add a moved block or run terraform state mv."},
+	"removed-block":       {"A removed block names the resource and does not say destroy = false. Terraform deletes the object by default, OpenTofu keeps it.", "Add a lifecycle block with destroy = false to keep the object."},
 	"planned-destroy":     {"Terraform plans to delete the object.", "Stop unless you want to delete it. To keep it, run terraform state rm for the address or restore its configuration."},
 	"planned-replace":     {"Terraform plans to delete the object and create it again.", "Stop and find the argument that forces it. A changed address needs a moved block or terraform state mv."},
 	"planned-update":      {"Terraform plans to change the object.", "Compare the change with the live object before you apply."},
@@ -63,7 +66,7 @@ var codes = map[string]meaning{
 	"removed-integration": {"Terraformer no longer imports this resource type.", leaveState},
 	"changed-address":     {"The object has another address in the new output.", "Add a moved block or run terraform state mv before you use the new configuration with the old state."},
 	"changed-type":        {"The object has another resource type in the new output.", "Terraform cannot move it between these types without provider support. Import it at the new address, then run terraform state rm for the old one."},
-	"changed-folder":      {"The object is now in another output folder, which has its own state.", "Move the resource between the two states, or start with the new state."},
+	"changed-folder":      {"The new output has another division into folders, so the object belongs to another state.", "Move the resource between the two states, or start with the new state."},
 	"address-collision":   {"The new output has another ID at this address. It is a different object, or the provider changed the form of the ID.", "Do not apply it to the old state before you know which. Move the old address away first."},
 	"duplicate-owner":     {"Several resources manage the same object. Deleting one of them deletes it for all.", "Keep one. Run terraform state rm for each of the others, then remove their configuration."},
 	"repeated-identity":   {"Several resources have the same type and ID. They can be the same object.", "Compare them. If they are the same object, keep one and run terraform state rm for the others."},
@@ -82,6 +85,8 @@ var gapCodes = map[string]meaning{
 	"unreadable-folder":        {"A folder cannot be read.", "Fix its permissions."},
 	"linked-file":              {"A link to a file was not followed.", "Copy the file."},
 	"interrupted-publication":  {"An import stopped while it wrote this output.", "Run terraformer recover first."},
+	"ignored-state":            {"A folder has a state file with another name, which was not read.", "Name it with --old-state or --new-state, or move it away."},
+	"address-only":             {"Objects could be compared only by their address, not by their ID.", "Supply the state of both sides."},
 	"unreadable-state":         {"State is damaged, encrypted, cut off or not version 4.", "Use the output of terraform state pull. Upgrade older formats with a copy and the Terraform version that wrote them."},
 	"state-missing":            {"Configuration has no state, so its objects cannot be identified.", "Supply the state, for example from terraform state pull if a bucket has it."},
 	"configuration-missing":    {"State has objects without configuration, so their arguments cannot be compared.", "Supply the folder with the configuration."},
@@ -96,18 +101,20 @@ var gapCodes = map[string]meaning{
 	"ambiguous-identity":       {"Several objects have the same ID, and nothing shows which is which.", "Compare them by hand."},
 	"unreadable-outcome":       {"An import outcome is damaged or of another version.", "Use the file that import --report-format outcome wrote."},
 	"incomplete-import":        {"The new import left something out or was not published.", "Read its outcome file, then import again."},
-	"unreadable-plan":          {"The plan is not JSON of a supported version.", "Use the output of terraform show -json PLANFILE."},
+	"unreadable-plan":          {"The file is not a plan as JSON. Without the name of a plan file, terraform show -json writes the state.", "Use the output of terraform show -json PLANFILE."},
 	"incomplete-plan":          {"Terraform could not finish the plan or deferred a part of it.", "Fix the cause and plan again."},
 	"unknown-plan-action":      {"The plan has an action that this version does not know.", "Read the plan itself."},
-	"plan-mismatch":            {"The plan has resources that the new configuration does not have.", "Plan the configuration that you supply."},
+	"not-planned":              {"No plan has the resources of a new folder.", "Make one plan for each new folder and supply all of them."},
+	"plan-other-state":         {"No plan started from this old state, or a plan has other resources in its state.", "Plan the new configuration with a copy of the old state, not with the new state."},
+	"plan-mismatch":            {"A plan does not have exactly the resources of one new folder.", "Make one complete plan for each new folder, without -target."},
 }
 
 // Limits are true for every review.
 var limits = []Limit{
-	{"values-not-compared", "Changed values are not compared. Only a plan shows them."},
+	{"values-not-compared", "Changed values, also of provider blocks, are not compared. Only a plan shows them."},
 	{"static-files", "Inferred findings come from files alone. No provider and no service was asked."},
 	{"requested-only", "The files show only what each import was asked to read."},
-	{"equal-ids", "Equal IDs in different folders count as one object only if the ARN or every attribute agrees."},
+	{"equal-ids", "Equal IDs in different folders count as one object only if the ARN agrees."},
 }
 
 var (

@@ -19,6 +19,7 @@ import (
 // A resourceBlock has the names in a resource, never its values.
 type resourceBlock struct {
 	typ, name string
+	root      int32
 	args      []string
 	ignored   []string // by lifecycle.ignore_changes
 	ignoreAll bool
@@ -32,12 +33,23 @@ type resourceBlock struct {
 type fragment struct {
 	resources  []resourceBlock
 	moved      [][2]string
-	removed    []string
+	removed    []removal
 	references []string
 	providers  [][2]string // source or name, version constraint
 	modules    int
 	unknown    int // declarations that this reader does not understand
 }
+
+// A removal is a removed block. Terraform destroys the object unless the block
+// says otherwise. OpenTofu keeps it by default.
+type removal struct {
+	from string
+	keep bool
+}
+
+// Terraform has no blocks this deep. Without a bound, a damaged file could
+// overflow the stack.
+const maxDepth = 100
 
 var errConfig = errors.New("configuration cannot be read")
 
@@ -83,8 +95,9 @@ func readConfig(src io.Reader, visit func(*fragment)) error {
 func startsLine(part []byte, n int) bool { return n == len(part) || part[len(part)-n-1] == '\n' }
 
 type tokens struct {
-	list []hclsyntax.Token
-	f    *fragment
+	list  []hclsyntax.Token
+	f     *fragment
+	depth int
 }
 
 func (f *fragment) parse(data []byte) error {
@@ -103,7 +116,7 @@ func (f *fragment) parse(data []byte) error {
 		}
 		kept = append(kept, t)
 	}
-	p := tokens{kept, f}
+	p := tokens{list: kept, f: f}
 	for {
 		p.skipNewlines()
 		if p.peek() == hclsyntax.TokenEOF {
@@ -200,7 +213,18 @@ func (p *tokens) topLevel() error {
 		return nil
 	case "moved", "removed":
 		var from, to string
+		keep := false
 		err := p.body(func(name string, _ []string, block bool) error {
+			if block && name == "lifecycle" {
+				return p.body(func(name string, _ []string, block bool) error {
+					if block {
+						return p.skipBody()
+					}
+					e, err := p.expression(false)
+					keep = keep || name == "destroy" && e.word == "false"
+					return err
+				})
+			}
 			if block {
 				return p.skipBody()
 			}
@@ -218,7 +242,7 @@ func (p *tokens) topLevel() error {
 		case kind == "moved" && from != "" && to != "":
 			p.f.moved = append(p.f.moved, [2]string{from, to})
 		case kind == "removed" && from != "":
-			p.f.removed = append(p.f.removed, from)
+			p.f.removed = append(p.f.removed, removal{from, keep})
 		default:
 			p.f.unknown++
 		}
@@ -251,6 +275,10 @@ func (p *tokens) topLevel() error {
 // body calls visit for each argument and nested block, up to the closing brace.
 // It rejects a repeated argument, like Terraform.
 func (p *tokens) body(visit func(name string, labels []string, block bool) error) error {
+	if p.depth++; p.depth > maxDepth {
+		return errConfig
+	}
+	defer func() { p.depth-- }()
 	seen := make(map[string]bool)
 	for {
 		p.skipNewlines()
@@ -464,8 +492,9 @@ type expression struct {
 	// open values can turn out to be null: variables, calls and conditions.
 	open    bool
 	list    bool
+	word    string   // the whole value is one name, such as true
 	address string   // the whole value is a.b, module.a.b.c or a.b["key"]
-	names   []string // names at the start of each list entry
+	names   []string // list entries that are only a name
 	keys    []string // of an object with literal keys only, not nil then
 }
 
@@ -564,7 +593,8 @@ func (e *expression) describe(value []hclsyntax.Token) {
 		e.open = e.open || mayBeNull(value[2:])
 	case first == hclsyntax.TokenIdent || first == hclsyntax.TokenOParen:
 		if len(value) == 1 {
-			switch string(value[0].Bytes) {
+			e.word = string(value[0].Bytes)
+			switch e.word {
 			case "null":
 				e.null = true
 				return
@@ -576,9 +606,11 @@ func (e *expression) describe(value []hclsyntax.Token) {
 		e.address = addressOf(value)
 	}
 	if e.list {
-		for i := 1; i < len(value); i++ {
-			before := value[i-1].Type
-			if value[i].Type == hclsyntax.TokenIdent && (before == hclsyntax.TokenOBrack || before == hclsyntax.TokenComma || before == hclsyntax.TokenNewline) {
+		ends := func(t hclsyntax.TokenType) bool {
+			return t == hclsyntax.TokenOBrack || t == hclsyntax.TokenCBrack || t == hclsyntax.TokenComma || t == hclsyntax.TokenNewline
+		}
+		for i := 1; i+1 < len(value); i++ {
+			if value[i].Type == hclsyntax.TokenIdent && ends(value[i-1].Type) && ends(value[i+1].Type) && value[i+1].Type != hclsyntax.TokenOBrack {
 				e.names = append(e.names, string(value[i].Bytes))
 			}
 		}

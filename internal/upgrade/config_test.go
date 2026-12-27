@@ -130,13 +130,13 @@ func TestReadConfig(t *testing.T) {
 		want := []string{
 			"aws_iam_policy.a [name path policy] open[] ignored[]false keysmap[]",
 			"heroku_app.b [acm buildpacks config_vars organization region stack] open[] ignored[]false keysmap[config_vars:[ONE TWO THREE]]",
-			"aws_instance.c [subnet_id] open[ami count ebs_block_device instance_type tags user_data] ignored[ami tags]false keysmap[]",
+			"aws_instance.c [subnet_id] open[ami count ebs_block_device instance_type tags user_data] ignored[ami]false keysmap[]",
 			"aws_vpc.d [] open[] ignored[]true keysmap[]",
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
-		if fmt.Sprint(f.moved, f.removed, f.providers, f.modules, f.unknown) != "[[aws_vpc.old aws_vpc.d]] [aws_vpc.gone] [[heroku/heroku ~> 5.4.2] [old 1.0]] 1 0" {
+		if fmt.Sprint(f.moved, f.removed, f.providers, f.modules, f.unknown) != "[[aws_vpc.old aws_vpc.d]] [{aws_vpc.gone true}] [[heroku/heroku ~> 5.4.2] [old 1.0]] 1 0" {
 			t.Error(f.moved, f.removed, f.providers, f.modules, f.unknown)
 		}
 		if n := len(slices.DeleteFunc(f.references, func(s string) bool { return s != "aws_iam_policy.a" })); n != 2 {

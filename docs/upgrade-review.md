@@ -27,12 +27,45 @@ terraformer upgrade-review --old generated --new generated-new --outcome outcome
 | `--old`, `--new` | An output folder with its subfolders: configuration, `terraform.tfstate` and the output manifest. |
 | `--old-state`, `--new-state` | A state file that is not in such a folder, for example from `terraform state pull`. Supply each state once. |
 | `--outcome` | The [outcome](import-outcome.md) of the new import. It says why something was left out, and has the Terraformer version. |
-| `--plan` | A plan as JSON: `terraform plan -out=plan.bin`, then `terraform show -json plan.bin`. OpenTofu works the same way. |
+| `--plan` | A plan as JSON, one for each new folder. See [Make the right plan](#make-the-right-plan). |
 | `--private-report` | A new file with the addresses of each finding. The report itself has only numbers. |
 | `--format` | `json`, `markdown` or `html`. |
 
-All flags for input except `--plan` can be repeated. One old input and one new input, or a
+All flags for input can be repeated. One old input and one new input, or a
 plan, are required.
+
+## Make the right plan
+
+A plan answers the question only if it has the **new configuration** and the **old state**.
+A plan inside of the new folder uses the new state and shows nothing. Do this once for
+**each folder** that has a state, in a copy:
+
+```sh
+umask 077
+cp -R generated-new plan-copy
+cp generated/aws/vpc/terraform.tfstate plan-copy/aws/vpc/terraform.tfstate
+cd plan-copy/aws/vpc
+terraform init
+terraform plan -out=plan.bin
+terraform show -json plan.bin > ../../../vpc-plan.json
+```
+
+* Repeat the last five steps for `aws/rds` and every other folder. Then pass all plans:
+  `--plan vpc-plan.json --plan rds-plan.json`.
+* If a bucket has the old state, save it with `terraform state pull` and use that copy.
+  Remove the `backend` block from the copied configuration, so that the plan does not use
+  the real state.
+* Name the plan file in `terraform show -json plan.bin`. Without it, the command writes the
+  state instead of the plan, and the review refuses the file.
+* Do not use `-target` or `-refresh-only`. Such a plan does not cover the folder.
+* OpenTofu works the same way with `tofu`. Use the program that you will apply with: the two
+  differ, for example in what a `removed` block does.
+* `terraform plan` needs credentials and reads from the provider. Plans contain secrets.
+  Delete the copy afterwards. Never run `apply` in it.
+
+The review checks each plan. It must have exactly the resources of one new folder, and start
+from the old state. Otherwise the report says `not-planned`, `plan-mismatch` or
+`plan-other-state`, and the evidence is incomplete.
 
 ## Read the report
 
@@ -70,12 +103,15 @@ The report has two lists that never mix:
 
 | Code | Meaning |
 |---|---|
-| `omitted` | The new output does not have an object of the old state. The rule says why, if it is known: `credential` means that current rules leave it out, and other codes come from `--outcome`. |
+| `new-object` | Only the new output has the object, for example because the older release missed it. With the old state, Terraform would try to create it a second time. Import it into the old state, or leave it out. |
+| `omitted` | The new output does not have an object of the old state. The rule `credential` means that current rules leave it out. `possible_reason` comes from `--outcome`, which has reasons for a type and not for each object. |
+| `removed-block` | A `removed` block in the new configuration does not say `destroy = false`. Terraform then deletes the object. OpenTofu keeps it. |
 | `address-missing` | The new configuration lacks the address, and without the new state nobody can tell if the object moved. |
 | `removed-integration` | Terraformer no longer imports the type, for example `aws_sagemaker_device_fleet`. |
 | `changed-address` | The object has another address. The rule `shared-name` means that several objects share a name and got a suffix. |
+| `possible-move` | A resource with the same type and ID has another address or folder. Names and rule numbers repeat under each parent, region or account, so it can be another object. Compare both first. |
 | `changed-type` | The object has another type, for example `cloudflare_dns_record` instead of `cloudflare_record`. |
-| `changed-folder` | The object moved to another output folder, which has its own state. |
+| `changed-folder` | The new output is divided into folders in another way, so the object belongs to another state. Merged folders count too. |
 | `address-collision` | The new output has another ID at an address of the old state. |
 | `duplicate-owner` | Several resources manage one object, for example [AWS Organizations](aws.md#recover-organization-state) from 0.20.0 and earlier. |
 | `repeated-identity` | Several resources have the same type and ID, but nothing proves that they are one object. |
@@ -85,8 +121,9 @@ The report has two lists that never mix:
 | `entries-removed` | Old state has [Heroku config vars](heroku.md#app-config-vars) that the new configuration does not list. The provider removes them from the live app. |
 | `tainted`, `deposed` | Leftovers in old state that Terraform replaces or deletes with the next apply. |
 
-A `moved` or `removed` block in the new configuration settles a change. The report only
-counts it under `declared`.
+A `moved` block, or a `removed` block with `destroy = false`, settles a change. The report only
+counts it under `declared`. `changed_state` counts matched resources with other attributes in
+state. It is not a finding, because most of them come from normal changes and new provider versions.
 
 ### Find the resources behind a finding
 
@@ -110,11 +147,12 @@ With `--detailed-exitcode`:
 
 Without the flag, a finished report exits 0. The JSON report follows
 [`upgrade-review-v1.schema.json`](schemas/upgrade-review-v1.schema.json). Later releases
-can add properties and codes. This stops a job only if a plan deletes or replaces something:
+can add properties and codes. This job passes only if all evidence is
+complete and no plan deletes or replaces something:
 
 ```sh
 terraformer-review upgrade-review --old before --new after --plan plan.json > review.json
-jq -e '.planned != null and all(.planned.findings[]; .effect != "destroy" and .effect != "replace")' review.json
+jq -e '.result != "incomplete" and .planned != null and all(.planned.findings[]; .effect != "destroy" and .effect != "replace")' review.json
 ```
 
 ## Incomplete evidence
@@ -126,6 +164,7 @@ result is `incomplete`.
 |---|---|
 | `not-supplied`, `empty-folder`, `unreadable-folder`, `linked-file` | There is nothing to read, or it cannot be read. Links to files are not followed. |
 | `interrupted-publication` | An import stopped while it wrote the folder. Run `terraformer recover` first. |
+| `ignored-state` | A folder has a state file with another name. Name it with `--old-state` or `--new-state`. |
 | `unreadable-state` | State is damaged, encrypted, cut off or not version 4. |
 | `state-missing` | Configuration has no state, for example because a bucket has it. |
 | `configuration-missing` | State has objects without configuration, so arguments cannot be compared. |
@@ -133,19 +172,21 @@ result is `incomplete`.
 | `undecided-configuration` | Variables, functions, conditions, dynamic blocks, `count`, `for_each`, override files or unknown blocks decide what exists. |
 | `modules-not-read` | The configuration calls modules. |
 | `repeated-address`, `ambiguous-address` | One address has two blocks, or fits several folders. |
-| `no-identity`, `ambiguous-identity` | Objects have no ID, or the same one, and nothing shows which is which. |
+| `no-identity`, `ambiguous-identity`, `address-only` | Objects have no ID, or the same one, or no state, so nothing proves which is which. |
 | `unreadable-manifest`, `missing-file` | The output manifest is damaged or lists a file that is gone. |
 | `unreadable-outcome`, `incomplete-import` | The outcome cannot be read, or says that the new import left something out. |
-| `unreadable-plan`, `incomplete-plan`, `unknown-plan-action`, `plan-mismatch` | The plan cannot be read, is not finished, has an unknown action, or belongs to another configuration. |
+| `unreadable-plan`, `incomplete-plan`, `unknown-plan-action` | The file is not a plan, the plan is not finished, or it has an unknown action. |
+| `not-planned`, `plan-mismatch` | A new folder has no plan, or a plan does not have exactly the resources of a new folder. |
+| `plan-other-state` | No plan started from an old state, or a plan has other resources in its state. |
 
 ## Limits
 
-* Changed values are not compared. Only a plan shows them.
+* Changed values, also of `provider` blocks, are not compared. Only a plan shows them.
 * The command does not know provider schemas. It cannot tell if a provider clears an argument
   that is missing, except for Heroku config vars, which a test with the real provider covers.
 * The Terraformer version is known only from `--outcome`. Otherwise it is reported as unknown.
-* Equal IDs in different folders count as one object only if the ARN or every attribute agrees.
+* Equal IDs in different folders count as one object only if the ARN agrees.
 * Types of providers that Terraformer does not support are counted without their name.
 
-100,000 resources on each side with a plan need about 300 MiB and four seconds on an Apple M-series
+100,000 resources on each side with a plan need about 340 MiB and four seconds on an Apple M-series
 machine.

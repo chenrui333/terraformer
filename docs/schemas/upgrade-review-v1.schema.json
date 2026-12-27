@@ -13,6 +13,7 @@
     "planned",
     "inferred",
     "declared",
+    "changed_state",
     "incomplete_evidence",
     "limits"
   ],
@@ -129,7 +130,11 @@
               "unreadable-plan",
               "incomplete-plan",
               "unknown-plan-action",
-              "plan-mismatch"
+              "plan-mismatch",
+              "ignored-state",
+              "address-only",
+              "not-planned",
+              "plan-other-state"
             ]
           },
           "count": {
@@ -172,6 +177,10 @@
           }
         }
       }
+    },
+    "changed_state": {
+      "$ref": "#/$defs/count",
+      "description": "Matched resources with other attributes in state. Values are not compared."
     }
   },
   "$defs": {
@@ -262,7 +271,10 @@
             "argument-added",
             "entries-removed",
             "tainted",
-            "deposed"
+            "deposed",
+            "new-object",
+            "possible-move",
+            "removed-block"
           ]
         },
         "side": {
@@ -295,33 +307,13 @@
         },
         "rule": {
           "enum": [
-            "authentication",
-            "cancelled",
-            "conversion",
             "credential",
-            "deleted",
             "deposed",
-            "duplicate",
-            "incomplete-discovery",
-            "internal",
-            "not-found",
-            "not-ready",
-            "operator-input",
-            "ownership",
-            "permission",
-            "provider-error",
-            "provider-managed",
-            "publication",
-            "rate-limit",
-            "several",
             "shared-name",
             "still-imported",
-            "unavailable",
-            "unexplained",
-            "unknown",
-            "unsupported"
+            "unknown"
           ],
-          "description": "Why, if it is known. Codes of the import outcome come from --outcome."
+          "description": "Why, if it is known for these resources."
         },
         "detail": {
           "type": "string",
@@ -342,6 +334,32 @@
         "action": {
           "type": "string",
           "minLength": 1
+        },
+        "possible_reason": {
+          "enum": [
+            "authentication",
+            "cancelled",
+            "conversion",
+            "credential",
+            "deleted",
+            "duplicate",
+            "incomplete-discovery",
+            "internal",
+            "not-found",
+            "not-ready",
+            "operator-input",
+            "ownership",
+            "permission",
+            "provider-error",
+            "provider-managed",
+            "publication",
+            "rate-limit",
+            "several",
+            "unavailable",
+            "unexplained",
+            "unsupported"
+          ],
+          "description": "A reason that --outcome gives for the resource type. It can belong to other objects of the type."
         }
       }
     }
