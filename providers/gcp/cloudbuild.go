@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 
 	cloudbuild "cloud.google.com/go/cloudbuild/apiv1/v2"
 	"cloud.google.com/go/cloudbuild/apiv1/v2/cloudbuildpb"
@@ -13,6 +15,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type CloudBuildGenerator struct {
@@ -68,5 +71,27 @@ func (g *CloudBuildGenerator) loadTriggers(ctx context.Context, client *cloudbui
 		))
 	}
 	g.Resources = resources
+	if region != "" {
+		g.reportGlobalTriggers(ctx, client, project, region)
+	}
 	return nil
+}
+
+// reportGlobalTriggers tells users who select only regions that the global
+// triggers are left out. Earlier releases imported them with any region.
+func (g *CloudBuildGenerator) reportGlobalTriggers(ctx context.Context, client *cloudbuild.Client, project, region string) {
+	regions, _ := g.GetArgs()["regions"].([]string)
+	if len(regions) > 0 && regions[0] != region || slices.Contains(regions, "global") || g.values("cloudbuild_trigger", "id") != nil {
+		return // The first region reports for the whole command.
+	}
+	_, err := client.ListBuildTriggers(ctx, &cloudbuildpb.ListBuildTriggersRequest{
+		ProjectId: project, Parent: "projects/" + project + "/locations/global", PageSize: 1,
+	}).Next()
+	if errors.Is(err, iterator.Done) {
+		return
+	}
+	log.Printf("cloudbuild: global triggers are not imported; add global to --regions to import them")
+	if err == nil && len(regions) > 0 {
+		g.CountUnread(importreport.ReasonOperatorInput, "google_cloudbuild_trigger")
+	}
 }

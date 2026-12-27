@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 
 	cloudbuild "cloud.google.com/go/cloudbuild/apiv1/v2"
@@ -35,10 +36,17 @@ func (triggerPages) ListBuildTriggers(_ context.Context, req *cloudbuildpb.ListB
 	case "projects/demo/locations/europe-west1 ":
 		return &cloudbuildpb.ListBuildTriggersResponse{NextPageToken: "denied", Triggers: []*cloudbuildpb.BuildTrigger{{Id: "r3", Name: "deploy"}}}, nil
 	}
+	if strings.HasPrefix(req.Parent, "projects/empty/") {
+		return &cloudbuildpb.ListBuildTriggersResponse{}, nil
+	}
+	if req.Parent == "projects/regional/locations/us-central1" {
+		return &cloudbuildpb.ListBuildTriggersResponse{Triggers: []*cloudbuildpb.BuildTrigger{{Id: "r1", Name: "deploy"}}}, nil
+	}
 	return nil, status.Error(codes.PermissionDenied, "denied")
 }
 
-func TestCloudBuildTriggersOfEachLocation(t *testing.T) {
+func triggerClient(t *testing.T) *cloudbuild.Client {
+	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
 	server := grpc.NewServer()
 	cloudbuildpb.RegisterCloudBuildServer(server, triggerPages{})
@@ -55,6 +63,11 @@ func TestCloudBuildTriggersOfEachLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+func TestCloudBuildTriggersOfEachLocation(t *testing.T) {
+	client := triggerClient(t)
 	for region, want := range map[string][]string{
 		"": {"g1  "},
 		"us-central1": {
@@ -72,6 +85,39 @@ func TestCloudBuildTriggersOfEachLocation(t *testing.T) {
 		}
 		if (err != nil) != (want == nil) || !slices.Equal(got, want) {
 			t.Errorf("region %q: got %q and %v, want %q", region, got, err, want)
+		}
+	}
+}
+
+func TestGlobalCloudBuildTriggersAreReported(t *testing.T) {
+	client := triggerClient(t)
+	unread := []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloudbuild_trigger", Lists: 1}}
+	for _, tc := range []struct {
+		name, project, region string
+		regions               []string
+		filter                string
+		want                  []importreport.Skip
+	}{
+		{"regions without global", "demo", "us-central1", []string{"us-central1", "us-east1"}, "", unread},
+		{"with global", "demo", "us-central1", []string{"us-central1", "global"}, "", nil},
+		{"not the first region", "demo", "us-central1", []string{"us-east1", "us-central1"}, "", nil},
+		{"unknown regions", "demo", "us-central1", nil, "", nil},
+		{"no global triggers", "empty", "us-central1", []string{"us-central1"}, "", nil},
+		{"global list denied", "regional", "us-central1", []string{"us-central1"}, "", nil},
+		{"selected by ID", "demo", "us-central1", []string{"us-central1"}, "cloudbuild_trigger=projects/demo/locations/us-central1/triggers/r1", nil},
+	} {
+		var skips importreport.Skips
+		g := &CloudBuildGenerator{}
+		globalArgs(g, tc.region)
+		g.GetArgs()["regions"] = tc.regions
+		g.CollectSkips(&skips)
+		if tc.filter != "" {
+			if err := g.ParseFilters([]string{tc.filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := g.loadTriggers(t.Context(), client, tc.project); err != nil || !slices.Equal(skips.All(), tc.want) {
+			t.Errorf("%s: got skips %v and %v, want %v", tc.name, skips.All(), err, tc.want)
 		}
 	}
 }
