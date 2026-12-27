@@ -3,6 +3,7 @@
 package cluster
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -202,5 +204,59 @@ func TestCoreReadsMatchClientGo(t *testing.T) {
 		if last := len(requests) - 1; requests[last] != requests[last-1] {
 			t.Errorf("got request %s, want %s", requests[last], requests[last-1])
 		}
+	}
+}
+
+// A proxy can answer 200 with an error, or with something else.
+func TestReadsRejectOtherObjects(t *testing.T) {
+	const timeout = `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"etcd timeout","reason":"Timeout","code":504}`
+	for _, body := range []string{timeout, `{"kind":"Foo","apiVersion":"v1"}`} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, body)
+		}))
+		defer server.Close()
+		config := &rest.Config{Host: server.URL}
+		client, err := NewClient(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, listErr := List[string](t.Context(), client, "", "nodes", metav1.ListOptions{})
+		_, getErr := client.namespace(t.Context(), "kube-system")
+		_, discoveryErr := PreferredResources(t.Context(), config, server.Client())
+		for name, err := range map[string]error{"list": listErr, "get": getErr, "discovery": discoveryErr} {
+			if err == nil || body == timeout && (err.Error() != "etcd timeout" || !apierrors.IsTimeout(err)) {
+				t.Errorf("%s of %s: %v", name, body, err)
+			}
+		}
+	}
+}
+
+// An API that accepts a connection but never answers must not hold up others.
+func TestDiscoveryTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api":
+			fmt.Fprint(w, `{"versions":["v1"]}`)
+		case "/api/v1":
+			fmt.Fprint(w, `{"groupVersion":"v1","resources":[{"name":"pods","kind":"Pod","verbs":["list"]}]}`)
+		case "/apis":
+			fmt.Fprint(w, `{"groups":[{"name":"silent.example.com","versions":[{"groupVersion":"silent.example.com/v1","version":"v1"}]}]}`)
+		default:
+			<-r.Context().Done()
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := server.Client()
+	lists, err := PreferredResources(ctx, &rest.Config{Host: server.URL, Timeout: 200 * time.Millisecond}, client)
+	failed, partial := errors.AsType[*GroupError](err)
+	if !partial || len(failed.Groups) != 1 || len(lists) != 1 {
+		t.Errorf("got %v and %v, want one silent group", lists, err)
+	}
+	if client.Timeout != 0 {
+		t.Error("changed the shared client")
 	}
 }

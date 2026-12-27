@@ -3,6 +3,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,7 +18,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
-	"sigs.k8s.io/json"
 )
 
 // Servers since Kubernetes 1.30 return all groups and resources at once. Older
@@ -52,13 +52,16 @@ func (e *GroupError) Error() string {
 func PreferredResources(ctx context.Context, config *rest.Config, httpClient *http.Client) ([]*metav1.APIResourceList, error) {
 	limited := *config
 	limited.APIPath, limited.GroupVersion = "", nil
-	if limited.Timeout == 0 {
-		limited.Timeout = 32 * time.Second
-	}
 	if limited.Burst == 0 {
 		limited.Burst = 300 // One short request for each group version.
 	}
-	client, err := newRESTClient(limited, httpClient)
+	// The client limits each request, not the configuration. The shared one has
+	// no limit by default: one API that never answers would block forever.
+	bounded := *httpClient
+	if bounded.Timeout == 0 {
+		bounded.Timeout = cmp.Or(limited.Timeout, 32*time.Second)
+	}
+	client, err := newRESTClient(limited, &bounded)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +120,8 @@ func (c *catalog) add(next catalog) {
 
 // The part of apidiscovery.k8s.io/v2 that preferred uses.
 type groupDiscoveryList struct {
-	Items []groupDiscovery `json:"items"`
+	metav1.TypeMeta `json:",inline"`
+	Items           []groupDiscovery `json:"items"`
 }
 
 type groupDiscovery struct {
@@ -156,18 +160,18 @@ func readCatalog(ctx context.Context, client rest.Interface, path string) (catal
 	base, params, err := mime.ParseMediaType(contentType)
 	if err == nil && base == "application/json" && params["g"] == "apidiscovery.k8s.io" && params["v"] == "v2" && params["as"] == "APIGroupDiscoveryList" {
 		var list groupDiscoveryList
-		if err := json.UnmarshalCaseSensitivePreserveInts(body, &list); err != nil {
+		if err := decode(body, &list, "APIGroupDiscoveryList"); err != nil {
 			return catalog{}, err
 		}
 		return list.catalog(), nil
 	}
 	if path == "/apis" {
 		var list metav1.APIGroupList
-		err := json.UnmarshalCaseSensitivePreserveInts(body, &list)
+		err := decode(body, &list, "APIGroupList")
 		return catalog{groups: list.Groups}, err
 	}
 	var core metav1.APIVersions
-	if err := json.UnmarshalCaseSensitivePreserveInts(body, &core); err != nil || len(core.Versions) == 0 {
+	if err := decode(body, &core, "APIVersions"); err != nil || len(core.Versions) == 0 {
 		return catalog{}, err
 	}
 	var group metav1.APIGroup
@@ -227,7 +231,7 @@ func (c *catalog) fetch(ctx context.Context, client rest.Interface) {
 					path = "/api/v1"
 				}
 				var list metav1.APIResourceList
-				err := read(ctx, client.Get().AbsPath(path), &list)
+				err := read(ctx, client.Get().AbsPath(path), &list, "APIResourceList")
 				if gv.String() == "v1" && apierrors.IsNotFound(err) {
 					err = nil // As client-go: no core resources.
 				}
