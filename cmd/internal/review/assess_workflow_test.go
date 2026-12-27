@@ -752,7 +752,7 @@ func TestDocumentedCommands(t *testing.T) {
 		cmd.Dir = c.storage
 		cmd.Env = []string{"PATH=" + c.tools + ":" + os.Getenv("PATH")}
 		out, err := cmd.CombinedOutput()
-		if err != nil || len(out) == 0 {
+		if redirected := strings.Contains(block[1], " > "); err != nil || (len(out) == 0) != redirected {
 			t.Errorf("%s: %v %s", block[1], err, out)
 		}
 		ran++

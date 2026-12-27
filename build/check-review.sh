@@ -129,7 +129,7 @@ jq -n --arg state "$work/owned.json" --arg previous "$work/empty-review.json" '{
   (.source, .destination).inventory |= "\(env.PWD)/\(.)" | .mapping |= "\(env.PWD)/\(.)" |
   .source.workspaces |= "\(env.PWD)/\(.)" | .source.states[] |= "\(env.PWD)/\(.)"' > "$work/manifest.json"
 check 7 '.version == 1 and .readiness == "incomplete" and .change == "changed" and
-  .recurring_blockers.count > 0 and .ownership_conflicts.count > 0 and
+  .recurring_blockers.count > 0 and .ownership_conflicts.count > 0 and (.plan.waves | length > 0) and
   .gates == [{"name": "ownership-conflicts", "result": "fail", "count": .ownership_conflicts.count}]' \
   assess --manifest "$work/manifest.json" --fail-on ownership-conflicts
 check 1 error assess --manifest "$work/manifest.json" --fail-on stale-evidence

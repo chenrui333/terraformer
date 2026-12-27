@@ -56,5 +56,5 @@ func (r *Report) decodable() bool {
 		return false
 	}
 	return r.Edges != nil && r.Changes != nil && (len(r.Impact) == 0 || r.Impact[0] >= 1) &&
-		!slices.ContainsFunc(r.Nodes, func(n Node) bool { return n.States == nil || n.Reasons == nil })
+		!slices.ContainsFunc(r.Nodes, func(n Node) bool { return n.States == nil || n.Reasons == nil || n.Item == 0 && n.Type != "" })
 }

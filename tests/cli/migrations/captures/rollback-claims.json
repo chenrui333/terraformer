@@ -19,14 +19,24 @@
                  "states": {"core": ["net", "notices"], "data": ["orders", "carts"]}},
       "destination": {"observed": ["net", "orders"], "states": {"core": ["net"], "data": ["orders"]}},
       "blocked": {"source.carts": "missing_destination", "source.notices": "missing_destination"},
-      "report": ["missing_destination"]
+      "report": ["missing_destination"],
+      "plan": {
+        "waves": ["carts notices"],
+        "destination_owned": "net orders",
+        "groups": ["carts", "orders", "notices", "net"],
+        "retirement_blockers": {"carts": "no_replacement", "notices": "no_replacement"}}
     },
     {
       "name": "partly-applied", "review": 2, "diff": 2,
       "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers drift"},
       "destination": {"observed": ["net", "orders", "carts"]},
       "blocked": {"destination.carts": "review_ownership", "source.notices": "missing_destination"},
-      "events": ["destination.carts:new_observation", "source.notices:recurring_blocker"]
+      "events": ["destination.carts:new_observation", "source.notices:recurring_blocker"],
+      "plan": {
+        "waves": ["carts notices"],
+        "destination_owned": "net orders",
+        "groups": ["carts", "orders", "notices", "net"],
+        "retirement_blockers": {"carts": "replacement_not_owned replacement_has_findings", "notices": "no_replacement"}}
     },
     {
       "name": "rolled-back", "review": 6, "diff": 2,
@@ -38,7 +48,14 @@
                   "source.notices": "missing_destination"},
       "report": ["duplicate_ownership", "missing_destination"],
       "events": ["source.orders:duplicate_ownership", "source.carts:duplicate_ownership",
-                 "destination.carts:missing_from_complete_scan"]
+                 "destination.carts:missing_from_complete_scan"],
+      "plan": {
+        "waves": ["carts notices"],
+        "destination_owned": "net orders",
+        "groups": ["carts", "orders", "notices", "net"],
+        "manual_coordination": {"carts": "unclear_owner"},
+        "retirement_blockers": {"orders": "unclear_owner", "carts": "unclear_owner no_replacement", "notices": "no_replacement"},
+        "ownership_changes": ["source.carts: source > several", "source.orders: source > several"]}
     },
     {
       "name": "one-claim-removed", "review": 6, "diff": 2,
@@ -48,7 +65,14 @@
                   "source.notices": "missing_destination"},
       "report": ["duplicate_ownership"],
       "events": ["source.orders:ownership_changed", "source.carts:recurring_blocker"],
-      "absent_events": ["source.orders:blocker_resolved", "source.carts:blocker_resolved"]
+      "absent_events": ["source.orders:blocker_resolved", "source.carts:blocker_resolved"],
+      "plan": {
+        "waves": ["carts notices"],
+        "destination_owned": "net orders",
+        "groups": ["carts", "orders", "notices", "net"],
+        "manual_coordination": {"carts": "unclear_owner"},
+        "retirement_blockers": {"carts": "unclear_owner no_replacement", "notices": "no_replacement"},
+        "ownership_changes": ["source.orders: several > source"]}
     },
     {
       "name": "single-owners", "review": 2, "diff": 2,
@@ -56,7 +80,13 @@
       "source": {"states": {"core": ["net", "notices"], "data": ["orders", "carts"]}},
       "blocked": {"source.carts": "missing_destination", "source.notices": "missing_destination"},
       "events": ["source.carts:ownership_changed", "source.carts:recurring_blocker"],
-      "absent_events": ["source.carts:blocker_resolved"]
+      "absent_events": ["source.carts:blocker_resolved"],
+      "plan": {
+        "waves": ["carts notices"],
+        "destination_owned": "net orders",
+        "groups": ["carts", "orders", "notices", "net"],
+        "retirement_blockers": {"carts": "no_replacement", "notices": "no_replacement"},
+        "ownership_changes": ["source.carts: several > source"]}
     }
   ]
 }
