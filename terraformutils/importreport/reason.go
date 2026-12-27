@@ -21,7 +21,9 @@ type Reason string
 
 const (
 	// Objects that an import leaves out by design. They do not make it
-	// incomplete.
+	// incomplete. Use these codes only for what the service says about the
+	// object. A name or a default flag that a user could also have chosen is
+	// a guess, and needs a code from the second group.
 	ReasonDeleted         Reason = "deleted"          // it is deleted, being deleted or retired
 	ReasonDuplicate       Reason = "duplicate"        // another resource in the output contains it
 	ReasonOwnership       Reason = "ownership"        // another account, project or tool owns it
@@ -57,7 +59,7 @@ var reasonActions = map[Reason]string{
 	ReasonIncompleteDiscovery: "Rerun the import. If it fails again, read stderr, or exclude the service.",
 	ReasonInternal:            "Report a bug with the redacted log.",
 	ReasonNotReady:            "Wait until the object is stable, then rerun the import.",
-	ReasonOperatorInput:       "Correct the filter or option named on stderr, or exclude the service.",
+	ReasonOperatorInput:       "Read stderr, then correct the filter or option, select the object by ID, or exclude the service.",
 	ReasonOwnership:           "None. Import the object from the account or tool that owns it.",
 	ReasonPermission:          "Grant read access, or exclude the service if you do not use it.",
 	ReasonProviderError:       "Read the error on stderr, then rerun the import or exclude the service.",

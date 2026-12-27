@@ -86,7 +86,7 @@ All other reasons do:
 | `incomplete-discovery` | A list failed or did not return everything. |
 | `internal` | Terraformer or a provider plugin crashed. |
 | `not-ready` | The object is changing or failed. |
-| `operator-input` | A filter or option is missing or wrong. |
+| `operator-input` | A filter or option is missing or wrong, or you must decide if an object is yours. Select it by ID to import it. |
 | `permission` | Access was denied. Some services give the same answer for a feature that you do not have. |
 | `provider-error` | The provider plugin could not read the object. |
 | `publication` | The output could not be checked or written. |
