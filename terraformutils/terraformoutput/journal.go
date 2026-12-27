@@ -37,37 +37,46 @@ type intent struct {
 	Remote *remoteState `json:"gcs,omitempty"`
 }
 
-// Resolve the existing prefix before MkdirAll: a symlink can lead into
+// ResolveDestination returns one name for a destination, whichever path leads to
+// it. Resolve the existing prefix before MkdirAll: a symlink can lead into
 // another generation's data or private journal even when the leaf is new.
+func ResolveDestination(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	prefix := absolute
+	for {
+		resolved, err := filepath.EvalSymlinks(prefix)
+		if err == nil {
+			suffix, err := filepath.Rel(prefix, absolute)
+			if err != nil {
+				return "", err
+			}
+			absolute = filepath.Join(resolved, suffix)
+			break
+		}
+		parent := filepath.Dir(prefix)
+		if !errors.Is(err, fs.ErrNotExist) || parent == prefix {
+			return "", err
+		}
+		prefix = parent
+	}
+	if err := checkDestination(absolute); err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		absolute = strings.ToLower(absolute)
+	}
+	return absolute, nil
+}
+
 func checkDestinations(paths []string) error {
 	destinations := make(map[string]string, len(paths))
 	for _, path := range paths {
-		absolute, err := filepath.Abs(path)
+		absolute, err := ResolveDestination(path)
 		if err != nil {
 			return err
-		}
-		prefix := absolute
-		for {
-			resolved, err := filepath.EvalSymlinks(prefix)
-			if err == nil {
-				suffix, err := filepath.Rel(prefix, absolute)
-				if err != nil {
-					return err
-				}
-				absolute = filepath.Join(resolved, suffix)
-				break
-			}
-			parent := filepath.Dir(prefix)
-			if !errors.Is(err, fs.ErrNotExist) || parent == prefix {
-				return err
-			}
-			prefix = parent
-		}
-		if err := checkDestination(absolute); err != nil {
-			return err
-		}
-		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-			absolute = strings.ToLower(absolute)
 		}
 		if other, ok := destinations[absolute]; ok {
 			return fmt.Errorf("duplicate output destinations %q and %q", path, other)

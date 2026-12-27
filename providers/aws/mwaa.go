@@ -50,6 +50,9 @@ func (g *MwaaGenerator) loadEnvironments(svc *mwaa.Client) error {
 			if err != nil {
 				return err
 			}
+			if environment != nil {
+				g.countUnready(mwaaEnvironmentStatusImportable(environment.Status), mwaaEnvironmentResourceType, mwaaEnvironmentImportID(StringValue(environment.Name)), awsStateReason(string(environment.Status)))
+			}
 			if resource, ok := newMwaaEnvironmentResource(environment); ok {
 				g.Resources = append(g.Resources, resource)
 			}

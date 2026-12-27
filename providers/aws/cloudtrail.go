@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var cloudtrailAllowEmptyValues = []string{"tags."}
@@ -85,6 +86,7 @@ func (g *CloudTrailGenerator) addEventDataStores(svc *cloudtrailSDKReader) error
 				continue
 			}
 			if detail.Status == types.EventDataStoreStatusPendingDeletion {
+				g.countUnready(false, "aws_cloudtrail_event_data_store", edsARN, importreport.ReasonDeleted)
 				continue
 			}
 			g.Resources = append(g.Resources, eventDataStoreToResource(edsARN, StringValue(detail.Name)))

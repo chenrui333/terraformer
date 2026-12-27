@@ -237,6 +237,7 @@ func (g *Wafv2Generator) loadWebACLLoggingConfiguration(svc *wafv2.Client) error
 		for _, config := range page.LoggingConfigurations {
 			resourceArn := StringValue(config.ResourceArn)
 			if resourceArn == "" || config.ManagedByFirewallManager {
+				g.countForeign("wafv2_web_acl_logging_configuration", resourceArn)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

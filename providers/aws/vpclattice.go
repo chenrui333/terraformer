@@ -113,6 +113,7 @@ func (g *VPCLatticeGenerator) InitResources() error {
 			return err
 		}
 		for _, service := range services {
+			g.countUnready(!loadServices || !vpclatticeResourceOwnedByAccount(StringValue(service.Arn), callerAccountID) || vpclatticeServiceStatusImportable(service.Status), vpclatticeServiceResourceType, StringValue(service.Id), awsStateReason(string(service.Status)))
 			if !vpclatticeServiceStatusImportable(service.Status) {
 				continue
 			}
@@ -203,6 +204,7 @@ func (g *VPCLatticeGenerator) loadVPCLatticeTargetGroups(svc *vpclattice.Client)
 			return err
 		}
 		for _, targetGroup := range output.Items {
+			g.countUnready(vpclatticeTargetGroupStatusImportable(targetGroup.Status), vpclatticeTargetGroupResourceType, StringValue(targetGroup.Id), awsStateReason(string(targetGroup.Status)))
 			if resource, ok := newVPCLatticeTargetGroupResource(targetGroup); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -287,6 +289,7 @@ func (g *VPCLatticeGenerator) loadVPCLatticeServiceNetworkServiceAssociations(sv
 			return err
 		}
 		for _, association := range output.Items {
+			g.countUnready(StringValue(association.CreatedBy) != accountID || vpclatticeServiceNetworkServiceAssociationStatusImportable(association.Status), vpclatticeServiceNetworkServiceAssociationResourceType, StringValue(association.Id), awsStateReason(string(association.Status)))
 			if resource, ok := newVPCLatticeServiceNetworkServiceAssociationResource(association, accountID); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -312,6 +315,7 @@ func (g *VPCLatticeGenerator) loadVPCLatticeServiceNetworkVpcAssociations(svc *v
 			return err
 		}
 		for _, association := range output.Items {
+			g.countUnready(StringValue(association.CreatedBy) != accountID || vpclatticeServiceNetworkVpcAssociationStatusImportable(association.Status), vpclatticeServiceNetworkVpcAssociationResourceType, StringValue(association.Id), awsStateReason(string(association.Status)))
 			if resource, ok := newVPCLatticeServiceNetworkVpcAssociationResource(association, accountID); ok {
 				g.Resources = append(g.Resources, resource)
 			}

@@ -61,11 +61,13 @@ func TestStandaloneGroupRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Rules of the default group and of other accounts' groups stay out. A rule
+	// The default group and other accounts' groups stay out with their rules. A rule
 	// of a group that the first list did not return shows a gap.
 	if got, want := skips.All(), []importreport.Skip{
 		{Reason: importreport.ReasonIncompleteDiscovery, Type: "aws_vpc_security_group_egress_rule", Objects: 1},
+		{Reason: importreport.ReasonOwnership, Type: "aws_security_group", Objects: 1},
 		{Reason: importreport.ReasonOwnership, Type: "aws_vpc_security_group_ingress_rule", Objects: 1},
+		{Reason: importreport.ReasonProviderManaged, Type: "aws_security_group", Objects: 1},
 		{Reason: importreport.ReasonProviderManaged, Type: "aws_vpc_security_group_ingress_rule", Objects: 1},
 	}; !slices.Equal(got, want) {
 		t.Errorf("counted %v, want %v", got, want)

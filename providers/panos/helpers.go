@@ -35,6 +35,9 @@ func connect() (interface{}, error) {
 	client, err := pango.Connect(pango.Client{
 		CheckEnvironment: true,
 	})
+	if refusal, ok := errors.AsType[panoserrors.Panos](err); ok && slices.Contains([]int{16, 403}, refusal.Code) {
+		return nil, importreport.WithReason(importreport.ReasonAuthentication, err)
+	}
 	if err != nil {
 		return nil, err
 	}

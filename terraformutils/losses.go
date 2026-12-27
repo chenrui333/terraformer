@@ -29,14 +29,15 @@ type lossRow struct {
 	provider string
 }
 
-// NewLossCheck remembers the resources of a service. Without a collector there
-// is nobody to tell, so it does nothing.
-func NewLossCheck(service ServiceGenerator, skips *importreport.Skips) *LossCheck {
+// NewLossCheck remembers the resources of a service. Pass its filters only if
+// the next step applies them: a later step can have changed what they read.
+// Without a collector there is nobody to tell, so it does nothing.
+func NewLossCheck(service ServiceGenerator, filters []ResourceFilter, skips *importreport.Skips) *LossCheck {
 	resources := service.GetResources()
 	if skips == nil || len(resources) == 0 {
 		return nil
 	}
-	check := &LossCheck{filters: service.GetFilters(), skips: skips, rows: make([]lossRow, len(resources)), recorded: skips.Explained()}
+	check := &LossCheck{filters: filters, skips: skips, rows: make([]lossRow, len(resources)), recorded: skips.Explained()}
 	for i := range resources {
 		r := &resources[i]
 		check.rows[i] = lossRow{r.InstanceInfo, r.InstanceState, r.Item, r.Provider}
@@ -54,7 +55,7 @@ func (c *LossCheck) Finish(remaining []Resource, others ...[]Resource) {
 	if len(lost) == 0 {
 		return
 	}
-	kept := make(map[resourceIdentity]bool)
+	kept := make(map[resourceIdentity][]*tfcompat.InstanceState)
 	states := make(map[*tfcompat.InstanceState]bool)
 	infos := make(map[*tfcompat.InstanceInfo]bool)
 	for _, resources := range slices.Concat(others, [][]Resource{remaining}) {
@@ -62,7 +63,7 @@ func (c *LossCheck) Finish(remaining []Resource, others ...[]Resource) {
 			r := &resources[i]
 			states[r.InstanceState], infos[r.InstanceInfo] = true, true
 			if key, ok := identityOf(r); ok {
-				kept[key] = true
+				kept[key] = append(kept[key], r.InstanceState)
 			}
 		}
 	}
@@ -70,7 +71,11 @@ func (c *LossCheck) Finish(remaining []Resource, others ...[]Resource) {
 	for _, row := range lost {
 		r := Resource{InstanceInfo: row.info, InstanceState: row.state, Item: row.item, Provider: row.provider}
 		key, ok := identityOf(&r)
-		if states[row.state] || infos[row.info] || ok && kept[key] || c.filtered(r) {
+		// Some IDs are unique only below a parent, which is another attribute.
+		duplicate := ok && slices.ContainsFunc(kept[key], func(state *tfcompat.InstanceState) bool {
+			return maps.Equal(state.Attributes, row.state.Attributes)
+		})
+		if states[row.state] || infos[row.info] || duplicate || c.filtered(r) {
 			continue
 		}
 		unexplained[row.info.Type]++

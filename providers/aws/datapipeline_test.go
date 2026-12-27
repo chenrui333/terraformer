@@ -253,7 +253,7 @@ func TestDataPipelinePostRefreshCleanupPrunesDefinitionsForTypedPipelineNameFilt
 
 	skips := &importreport.Skips{}
 	generator.CollectSkips(skips)
-	losses := terraformutils.NewLossCheck(generator, skips)
+	losses := terraformutils.NewLossCheck(generator, generator.Filter, skips)
 	generator.PostRefreshCleanup()
 	if losses.Finish(generator.Resources); len(skips.All()) != 0 {
 		t.Errorf("a filtered definition counts as lost: %v", skips.All())

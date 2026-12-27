@@ -5,7 +5,8 @@ that hold a secret, and objects that belong to someone else. Two options show
 this to scripts:
 
 - `--report FILE --report-format outcome` writes a summary without names or IDs.
-- `--strict` publishes nothing if the import is incomplete.
+- `--strict` publishes nothing if the import is incomplete. `--strict-accept`
+  names reasons that you accept.
 
 Both work with `terraformer import PROVIDER` and `terraformer plan PROVIDER`. The
 summary also works with `terraformer import plan`. Without these options, output,
@@ -29,15 +30,29 @@ Codes 2 to 7 belong to the [review commands](getting-started.md#automation).
 Both options need at least one service. If `--excludes` removes all of them, the
 command exits 1.
 
+`--report` writes its file for every failure, also if the command stops before
+the import starts, for example because it cannot connect to the target. Only an
+unknown or invalid option leaves no report.
+
 A strict command first discovers and checks every region and project, and then
-publishes. It keeps all of them in memory until then. If one of them is
-incomplete, existing files stay as they were. Without `--strict`, a command
-publishes each region or project as soon as it is ready.
+publishes. If one of them is incomplete, existing files stay as they were.
+Without `--strict`, a command publishes each region or project as soon as it is
+ready.
+
+Until it publishes, a strict command holds the results in one private temporary
+file. The file can contain secrets. Only your user can open it, and the system
+removes it when the command ends, also after a crash. It is about as large
+as the state files together. Set `TMPDIR` (`TMP` on Windows) to use another disk.
 
 Before it writes the first region or project, a strict command also checks the
-identity of the session and every output folder: another import scope, fewer
-resources than before, an unfinished publication, or a state file that
-Terraformer did not write. If one check fails, it exits 1 and writes nothing.
+identity of the session and every output folder. It exits 1 and writes nothing if
+a folder:
+
+- belongs to another import scope
+- would be written by two regions or projects of this command
+- would get fewer resources than it has
+- has an unfinished publication, or a state file that Terraformer did not write
+- has output files that someone edited, applied or deleted since the last import
 
 Some errors can only appear while it writes, for example a full disk, a refused
 upload to a bucket, a file of yours with the name of a new output file, or a
@@ -54,6 +69,9 @@ entry in `scopes` is one region, project or account, in the order of the command
 
 | Field | Meaning |
 |---|---|
+| `not_found` | IDs in `--filter` options that no region, project or service has. |
+| `unmatched_filters` | Other filters that matched nothing. This is not a failure. |
+| `accepted` | The codes that you passed to `--strict-accept`. |
 | `requested` | IDs that your `--filter` options name. 0 means that no filter names an ID. A service counts only the filters for its own name and the types that it found. |
 | `observed` | Objects that discovery found for the request, including the ones that it skipped. |
 | `imported` | Objects in the written output. |
@@ -102,6 +120,7 @@ All other reasons do:
 | `credential` | The output would contain a secret, or lose one in an update. |
 | `incomplete-discovery` | A list failed or did not return everything. |
 | `internal` | Terraformer or a provider plugin crashed. |
+| `not-found` | An ID filter matches nothing in any region, project or selected service, or another filter excludes the ID. |
 | `not-ready` | The object is changing or failed. |
 | `operator-input` | A filter or option is missing or wrong, or you must decide if an object is yours. Select it by ID to import it. |
 | `permission` | Access was denied. Some services give the same answer for a feature that you do not have. |
@@ -118,6 +137,41 @@ Manage the object by hand.
 A failed service always makes an import incomplete, whatever its reason. So does
 an object that you select by ID and that Terraformer leaves out. Its reason has
 `requested`.
+
+## Filters that match nothing
+
+An ID filter names an object that you expect. If no region, project or selected
+service has it, the import is incomplete, and the reason is `not-found`. This
+covers `--filter=vpc=vpc-123` and `--filter="Name=id;Value=vpc-123"`. An import
+that failed or stopped early does not claim that an ID is missing. With several
+ID filters for one type, only the IDs that all of them name count. Name each object
+once: a second form of its ID, such as a full name next to a short one, can count
+as missing.
+
+The summary counts missing IDs, but does not show them. With `--strict` and
+`--report-format events`, the private report names them.
+
+Filters on other fields may match nothing. `unmatched_filters` counts them.
+
+## Accept known skips
+
+`--strict-accept` lets a strict import continue with skips that you know:
+
+```sh
+terraformer import aws --resources=s3control --regions=us-east-1 \
+  --strict --strict-accept=operator-input,credential
+```
+
+It takes `credential`, `not-ready`, `operator-input` and `unsupported`. In these
+cases Terraformer knows what it left out. The scope still has `complete: false`,
+and the accepted reasons have `accepted`. The option never accepts a failure, a
+denied request, an object that you select by ID, or a list that Terraformer did
+not read. One kind of list is an exception: with `operator-input` you accept lists
+that need a filter from you.
+
+For example, S3 does not say if four equal public access settings of an account
+come from the account or from an Organizations policy. Terraformer skips them
+with `operator-input`. Check both, then accept the code.
 
 ## Objects with the same name
 
@@ -145,11 +199,10 @@ of an output from v0.21.0 or older were shared.
 The summary lists its own limits:
 
 - Terraformer checks only the services, regions and filters that you request.
-- It counts reported omissions. An object that Terraformer read and then dropped
-  always counts, but discovery can still leave objects out without reporting
-  them. `complete` is not proof that nothing is missing.
-- An ID filter that matches nothing is not a failure. Compare `requested` with
-  `observed`.
+- It counts reported omissions, and objects that Terraformer read and then
+  dropped. Discovery can still leave objects out without reporting them.
+  `complete` is not proof that nothing is missing.
+- Only ID filters must match something. `unmatched_filters` counts the others.
 - `terraformer import plan` does not know what discovery left out of the plan.
 - A command that stops at an error does not reach later regions and projects.
 
@@ -157,8 +210,8 @@ The summary lists its own limits:
 
 The outcome has no resource names, IDs, values, project names or error text. It
 does show service names, resource types, your Terraformer version, and AWS and
-Google Cloud regions that the provider accepted. Services of a Kubernetes import can
-be named after your custom resources.
+Google Cloud regions that the provider accepted. Services of a Kubernetes import
+can be named after your custom resources.
 
 The default format, `--report-format events`, lists every imported resource by its
 Terraform address and contains error messages. Keep it private. Only its owner

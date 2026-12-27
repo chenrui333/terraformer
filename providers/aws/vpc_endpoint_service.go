@@ -54,6 +54,7 @@ func (g *VpcEndpointServiceGenerator) loadEndpointServices(svc ec2.DescribeVpcEn
 	ids := awsTypedIDFilterValues(g.Filter, endpointServiceKind)
 	return ownEndpointServices(svc, ids, func(service *types.ServiceConfiguration) {
 		id := StringValue(service.ServiceId)
+		g.countUnready(aws.ToBool(service.ManagesVpcEndpoints) || service.ServiceState == types.ServiceStateAvailable, "aws_vpc_endpoint_service", id, awsStateReason(string(service.ServiceState)))
 		if id == "" || !awsIDFilterAllows(ids, id) || !vpcEndpointServiceImportable(*service) {
 			return
 		}

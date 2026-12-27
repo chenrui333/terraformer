@@ -280,6 +280,7 @@ func (g *SecurityhubGenerator) addOrganizationAdminAccounts(svc *securityhubSDKR
 			return err
 		}
 		for _, adminAccount := range page.AdminAccounts {
+			g.countUnready(adminAccount.Status == securityhubtypes.AdminStatusEnabled, securityHubOrganizationAdminAccountResourceType, StringValue(adminAccount.AccountId), importreport.ReasonDeleted)
 			if adminAccount.Status != securityhubtypes.AdminStatusEnabled {
 				continue
 			}
@@ -349,6 +350,7 @@ func (g *SecurityhubGenerator) addConfigurationPolicyAssociations(svc *securityh
 			return err
 		}
 		for _, association := range page.ConfigurationPolicyAssociationSummaries {
+			g.countUnready(association.AssociationType != securityhubtypes.AssociationTypeApplied || securityHubConfigurationPolicyAssociationImportable(association.AssociationStatus), securityHubConfigurationPolicyAssociationResourceType, StringValue(association.TargetId), importreport.ReasonNotReady)
 			resource, ok := newSecurityHubConfigurationPolicyAssociationResource(association, accountNumber)
 			if !ok {
 				continue

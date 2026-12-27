@@ -99,9 +99,12 @@ func (s *GCPService) ineligible(reason importreport.Reason, kind, name, detail s
 	err := refuse(reason, kind, name, detail, explicit)
 	if err == nil {
 		// IDs can be longer than the names that errors show.
-		s.CountNamed(reason, "google_"+kind, slices.ContainsFunc(s.values(kind, "id"), func(id string) bool {
-			return id == name || strings.HasSuffix(id, "/"+name)
-		}))
+		ids := s.values(kind, "id")
+		if i := slices.IndexFunc(ids, func(id string) bool { return id == name || strings.HasSuffix(id, "/"+name) }); i >= 0 {
+			s.CountNamed(reason, "google_"+kind, ids[i])
+		} else {
+			s.CountObjects(reason, "google_"+kind, 1)
+		}
 	}
 	return err
 }

@@ -46,6 +46,7 @@ func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTabl
 	for _, table := range tables {
 		// Participants in a shared VPC can see, but not manage, its owner's tables.
 		if StringValue(table.OwnerId) != accountID {
+			g.countForeign("route_table", StringValue(table.RouteTableId))
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(
@@ -62,6 +63,7 @@ func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTabl
 				continue
 			}
 			if state := assoc.AssociationState; state != nil && state.State != types.RouteTableAssociationStateCodeAssociated {
+				g.countUnready(false, "aws_route_table_association", StringValue(assoc.RouteTableAssociationId), awsStateReason(string(state.State)))
 				continue
 			}
 			if v := assoc.SubnetId; StringValue(v) != "" {

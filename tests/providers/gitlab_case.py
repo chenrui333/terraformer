@@ -25,6 +25,8 @@ def case(key):
             return 200, member
         if path in ('/api/v4/groups/demo', base):
             return 200, group
+        if path == '/api/v4/groups/demo/descendant_groups':
+            return 200, []
         if path == base + '/members':
             return 200, [member]
         if path == base + '/members/456':

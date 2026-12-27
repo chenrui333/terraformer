@@ -79,9 +79,17 @@ func TestHooksCannotDropResourcesSilently(t *testing.T) {
 			s.Resources = slices.Clone(s.Resources)
 		}},
 		{name: "duplicate", convert: func(s *Service) {
+			s.Resources[2].InstanceState.ID = "a" // like the first one, also in size
+			s.Resources = slices.Delete(s.Resources, 2, 3)
+		}},
+		{name: "same ID below another parent", convert: func(s *Service) {
 			s.Resources[1].InstanceState.ID = "a"
 			s.Resources = slices.Delete(s.Resources, 1, 2)
-		}},
+		}, want: []importreport.Skip{lost(1)}},
+		{name: "a filter reads too late", filter: "Type=disk;Name=size;Value=1", convert: func(s *Service) {
+			delete(s.Resources[0].InstanceState.Attributes, "size")
+			drop("a")(s)
+		}, want: []importreport.Skip{lost(1)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			service := &hookedService{cleanup: tc.cleanup, convert: tc.convert}

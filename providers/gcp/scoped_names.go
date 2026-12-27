@@ -49,10 +49,14 @@ func (s *GCPService) separateScopes(kind, scope, collection string) {
 		var ids []string
 		for j := range s.Resources {
 			r := &s.Resources[j]
-			if owned(r) && filter.IsApplicable(r.ServiceName()) &&
-				(slices.Contains(filter.AcceptableValues, r.InstanceState.Attributes["name"]) ||
-					slices.Contains(filter.AcceptableValues, fullName(r))) {
-				ids = append(ids, r.InstanceState.ID)
+			if !owned(r) || !filter.IsApplicable(r.ServiceName()) {
+				continue
+			}
+			for _, id := range []string{r.InstanceState.Attributes["name"], fullName(r)} {
+				if slices.Contains(filter.AcceptableValues, id) {
+					s.FoundID(id)
+					ids = append(ids, r.InstanceState.ID)
+				}
 			}
 		}
 		filter.AcceptableValues = append(filter.AcceptableValues, ids...)

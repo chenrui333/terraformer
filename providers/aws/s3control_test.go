@@ -4,6 +4,7 @@ package aws
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	s3controltypes "github.com/aws/aws-sdk-go-v2/service/s3control/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -221,9 +223,15 @@ func TestS3AccountPublicAccessReportsUnprovenOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			skips := &importreport.Skips{}
+			g.CollectSkips(skips)
 			err := g.InitResources()
 			if (err != nil) != (filter != "") || len(g.Resources) != 0 {
 				t.Fatalf("resources: %v, error: %v", g.Resources, err)
+			}
+			want := importreport.Skip{Reason: importreport.ReasonOperatorInput, Type: "aws_s3_account_public_access_block", Objects: 1}
+			if rows := skips.All(); err == nil && !slices.Equal(rows, []importreport.Skip{want}) || err != nil && importreport.ReasonFor(err, "") != want.Reason {
+				t.Errorf("counted %v, error %v", rows, err)
 			}
 			message := logs.String()
 			if err != nil {

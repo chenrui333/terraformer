@@ -11,6 +11,7 @@ import (
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestMonitorJSONCreateResource(t *testing.T) {
@@ -40,9 +41,13 @@ func TestMonitorJSONCreateResourcesSkipsSyntheticsAlerts(t *testing.T) {
 	}))
 	defer server.Close()
 
-	generator := &MonitorJSONGenerator{DatadogService: newDashboardingTestService(server, nil)}
+	generator, skips := &MonitorJSONGenerator{DatadogService: newDashboardingTestService(server, nil)}, &importreport.Skips{}
+	generator.CollectSkips(skips)
 	if err := generator.InitResources(); err != nil {
 		t.Fatal(err)
+	}
+	if rows := skips.All(); len(rows) != 1 || rows[0] != (importreport.Skip{Reason: importreport.ReasonProviderManaged, Type: "datadog_monitor_json", Objects: 1}) {
+		t.Errorf("skipped %v", rows)
 	}
 	resources := generator.Resources
 	if len(resources) != 1 {

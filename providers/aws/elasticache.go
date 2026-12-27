@@ -36,6 +36,7 @@ func (g *ElastiCacheGenerator) loadCacheClusters(svc *elasticacheSDKReader) erro
 		}
 		for _, cluster := range page.CacheClusters {
 			resourceName := StringValue(cluster.CacheClusterId)
+			g.countUnready(StringValue(cluster.ReplicationGroupId) != "" || elastiCacheStatusImportable(StringValue(cluster.CacheClusterStatus)), "aws_elasticache_cluster", resourceName, awsStateReason(StringValue(cluster.CacheClusterStatus)))
 			// The replication group creates, counts and configures its members.
 			if resourceName == "" || StringValue(cluster.ReplicationGroupId) != "" ||
 				!elastiCacheStatusImportable(StringValue(cluster.CacheClusterStatus)) {
@@ -118,6 +119,7 @@ func (g *ElastiCacheGenerator) loadReplicationGroups(svc *elasticacheSDKReader) 
 			return err
 		}
 		for _, replicationGroup := range page.ReplicationGroups {
+			g.countUnready(elastiCacheStatusImportable(StringValue(replicationGroup.Status)), "aws_elasticache_replication_group", StringValue(replicationGroup.ReplicationGroupId), awsStateReason(StringValue(replicationGroup.Status)))
 			if StringValue(replicationGroup.ReplicationGroupId) == "" || !elastiCacheStatusImportable(StringValue(replicationGroup.Status)) {
 				continue
 			}
@@ -246,6 +248,7 @@ func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) e
 		}
 		for _, serverlessCache := range page.ServerlessCaches {
 			resourceName := StringValue(serverlessCache.ServerlessCacheName)
+			g.countUnready(StringValue(serverlessCache.Status) == "available", "aws_elasticache_serverless_cache", resourceName, awsStateReason(StringValue(serverlessCache.Status)))
 			if resourceName == "" || StringValue(serverlessCache.Status) != "available" {
 				continue
 			}
@@ -273,7 +276,11 @@ func (g *ElastiCacheGenerator) loadUsers(svc *elasticacheSDKReader) error {
 			return err
 		}
 		for _, user := range page.Users {
+			g.countUnready(StringValue(user.UserId) == "default" || elastiCacheStatusImportable(StringValue(user.Status)), "aws_elasticache_user", StringValue(user.UserId), awsStateReason(StringValue(user.Status)))
 			if !elastiCacheUserImportable(user) {
+				if id := StringValue(user.UserId); id == "default" {
+					g.countKept(importreport.ReasonProviderManaged, "elasticache_user", id) // AWS reserves the ID
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, newElastiCacheUserResource(user))
@@ -295,6 +302,7 @@ func (g *ElastiCacheGenerator) loadUserGroups(svc *elasticacheSDKReader) error {
 		}
 		for _, userGroup := range page.UserGroups {
 			resourceName := StringValue(userGroup.UserGroupId)
+			g.countUnready(elastiCacheStatusImportable(StringValue(userGroup.Status)), "aws_elasticache_user_group", resourceName, awsStateReason(StringValue(userGroup.Status)))
 			if resourceName == "" || !elastiCacheStatusImportable(StringValue(userGroup.Status)) {
 				continue
 			}

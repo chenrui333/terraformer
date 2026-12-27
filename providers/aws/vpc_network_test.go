@@ -56,6 +56,43 @@ func TestNetworkFlowLogSkipReasons(t *testing.T) {
 	}
 }
 
+// IPAM writes the entries, but the user made the list and can want it.
+func TestNetworkPrefixListSkipReasons(t *testing.T) {
+	s := discoveryService(func(*http.Request) (*http.Response, error) {
+		list := func(id, owner, state, more string) string {
+			return "<item><prefixListId>" + id + "</prefixListId><ownerId>" + owner + "</ownerId><state>" + state + "</state>" + more + "</item>"
+		}
+		return discoveryXML(200, "<DescribeManagedPrefixListsResponse><prefixListSet>"+
+			list("pl-ok", networkTestAccount, "create-complete", "")+
+			list("pl-ipam", networkTestAccount, "create-complete", "<ipamPrefixListResolverTargetId>target</ipamPrefixListResolverTargetId>")+
+			list("pl-new", networkTestAccount, "create-in-progress", "")+
+			list("pl-foreign", "210987654321", "create-complete", "")+"</prefixListSet></DescribeManagedPrefixListsResponse>")
+	})
+	cfg, err := s.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, skips := &vpcNetworkGenerator{}, &importreport.Skips{}
+	g.CollectSkips(skips)
+	if err := g.ParseFilters([]string{"Type=ec2_managed_prefix_list;Name=name;Value=any"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discover((*ec2SDKReader)(ec2.NewFromConfig(cfg)), networkTestAccount, cfg.Region); err != nil {
+		t.Fatal(err)
+	}
+	if got := awsResourceIDs(g.Resources, prefixKind); !slices.Equal(got, []string{"pl-ok"}) {
+		t.Errorf("found %v", got)
+	}
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonNotReady, Type: prefixKind, Objects: 1},
+		{Reason: importreport.ReasonOwnership, Type: prefixKind, Objects: 1},
+		{Reason: importreport.ReasonUnsupported, Type: prefixKind, Objects: 1},
+	}
+	if got := skips.All(); !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
+	}
+}
+
 func TestNetworkDHCPAssociationScope(t *testing.T) {
 	s := discoveryService(func(req *http.Request) (*http.Response, error) {
 		if err := req.ParseForm(); err != nil {

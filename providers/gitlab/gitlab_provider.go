@@ -13,9 +13,10 @@ import (
 
 type GitLabProvider struct { //nolint
 	terraformutils.Provider
-	group   string
-	token   string
-	baseURL string
+	group     string
+	token     string
+	baseURL   string
+	subgroups string
 }
 
 func (p GitLabProvider) GetResourceConnections() map[string]map[string][]string {
@@ -66,6 +67,7 @@ func (p *GitLabProvider) Init(args []string) error {
 	p.group = ""
 	p.token = ""
 	p.baseURL = gitLabDefaultURL
+	p.subgroups = subgroupsUnset
 
 	if len(args) < 1 || args[0] == "" {
 		return errors.New("gitlab: group is required")
@@ -85,6 +87,14 @@ func (p *GitLabProvider) Init(args []string) error {
 	if len(args) > 2 && args[2] != "" {
 		baseURL = args[2]
 	}
+	if len(args) > 3 {
+		switch args[3] {
+		case subgroupsUnset, subgroupsInclude, subgroupsExclude:
+			p.subgroups = args[3]
+		default:
+			return errors.New("gitlab: --include-subgroups must be true or false")
+		}
+	}
 	p.group = group
 	p.token = token
 	p.baseURL = baseURL
@@ -100,9 +110,10 @@ func (p *GitLabProvider) InitService(serviceName string, verbose bool) error {
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 	}
 	p.Service.SetArgs(map[string]interface{}{
-		"group":    p.group,
-		"token":    p.token,
-		"base_url": p.baseURL,
+		"group":     p.group,
+		"token":     p.token,
+		"base_url":  p.baseURL,
+		"subgroups": p.subgroups,
 	})
 	return nil
 }

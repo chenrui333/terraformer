@@ -128,6 +128,7 @@ func (g *AthenaGenerator) loadDataCatalogs(svc *athenaSDKReader) error {
 		}
 		for _, summary := range page.DataCatalogsSummary {
 			catalogName := StringValue(summary.CatalogName)
+			g.countUnready(catalogName == athenaDefaultDataCatalogName || athenaDataCatalogSummaryImportable(summary), "aws_athena_data_catalog", catalogName, awsStateReason(string(summary.Status)))
 			if catalogName == "" || !athenaDataCatalogSummaryImportable(summary) {
 				continue
 			}
@@ -232,6 +233,7 @@ func (g *AthenaGenerator) loadCapacityReservations(svc *athenaSDKReader) error {
 			return err
 		}
 		for _, reservation := range page.CapacityReservations {
+			g.countUnready(reservation.Status == athenatypes.CapacityReservationStatusActive, athenaCapacityReservationResourceType, StringValue(reservation.Name), awsStateReason(string(reservation.Status)))
 			if resource, ok := newAthenaCapacityReservationResource(reservation); ok {
 				g.Resources = append(g.Resources, resource)
 			}

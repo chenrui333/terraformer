@@ -20,6 +20,18 @@ import (
 type ProvidersMapping struct {
 	baseProvider ProviderGenerator
 	services     map[string]ServiceGenerator
+	checks       map[string]*FilterCheck
+}
+
+// CheckFilters remembers which filters to compare with refreshed resources.
+func (p *ProvidersMapping) CheckFilters(name string, check *FilterCheck) {
+	if check == nil {
+		return
+	}
+	if p.checks == nil {
+		p.checks = make(map[string]*FilterCheck)
+	}
+	p.checks[name] = check
 }
 
 func NewProvidersMapping(base ProviderGenerator) *ProvidersMapping {
@@ -98,7 +110,7 @@ func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
 func (p *ProvidersMapping) CheckLosses(report *importreport.Report) func(map[string][]Resource) {
 	checks := make(map[string]*LossCheck, len(p.services))
 	for name, service := range p.services {
-		checks[name] = NewLossCheck(service, report.ServiceSkips(name))
+		checks[name] = NewLossCheck(service, nil, report.ServiceSkips(name))
 	}
 	return func(remaining map[string][]Resource) {
 		groups := slices.Collect(maps.Values(remaining))
@@ -188,9 +200,13 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 			return
 		}
 		service := p.services[name]
-		losses := NewLossCheck(service, report.ServiceSkips(name))
+		report.AttributeFilters(p.checks[name].Attributes(service))
+		skips := report.ServiceSkips(name)
+		losses := NewLossCheck(service, service.GetFilters(), skips)
 		err := CatchPanic(func() error {
 			service.PostRefreshCleanup()
+			losses.Finish(service.GetResources())
+			losses = NewLossCheck(service, nil, skips)
 			return service.ApplyCredentialRules()
 		})
 		if err == nil {

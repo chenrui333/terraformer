@@ -122,7 +122,7 @@ func TestCreateProjectsReturnsProjectListError(t *testing.T) {
 	ctx := context.Background()
 	client := newErrorGitLabClient(t)
 
-	_, err := createProjects(ctx, client, "test-group")
+	_, err := createProjects(ctx, client, "test-group", false)
 	if err == nil {
 		t.Fatal("expected gitlab project list error")
 	}

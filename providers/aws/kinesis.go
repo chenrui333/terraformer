@@ -256,6 +256,7 @@ func (g *KinesisGenerator) loadStreamConsumers(svc *kinesisSDKReader, streamName
 		for _, consumer := range page.Consumers {
 			consumerARN := StringValue(consumer.ConsumerARN)
 			consumerName := StringValue(consumer.ConsumerName)
+			g.countUnready(!appendConsumers || kinesisConsumerImportable(consumer), "aws_kinesis_stream_consumer", consumerARN, awsStateReason(string(consumer.ConsumerStatus)))
 			if consumerARN == "" || consumerName == "" || !kinesisConsumerImportable(consumer) {
 				continue
 			}

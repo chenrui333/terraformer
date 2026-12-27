@@ -211,6 +211,7 @@ func (g *RealmGenerator) InitResources() error {
 					return errors.New("keycloak: could not get mappers of ldap user federation " + customUserFederation.Name + " of realm " + realm.Realm + " in Keycloak")
 				}
 				g.Resources = append(g.Resources, g.createLdapMapperResources(realm.Realm, customUserFederation.Name, mappers)...)
+				g.countUnknownLDAPMappers(ctx, kck, realm.Realm, customUserFederation.Id)
 			}
 		}
 

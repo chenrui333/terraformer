@@ -54,11 +54,12 @@ func (g *EcsGenerator) addECSDaemons(svc *ecsSDKReader, cluster ecsClusterRefere
 			return err
 		}
 		for _, summary := range page.DaemonSummariesList {
-			if summary.Status != ecstypes.DaemonStatusActive {
-				continue
-			}
 			id := StringValue(summary.DaemonArn)
 			if len(names) != 0 && !names[arnLastSegment(id, "/")] {
+				continue
+			}
+			if summary.Status != ecstypes.DaemonStatusActive {
+				g.countUnready(false, "aws_ecs_daemon", id, awsStateReason(string(summary.Status)))
 				continue
 			}
 			if err := g.addECSDaemon(svc, cluster, id); err != nil {
@@ -93,15 +94,18 @@ func (g *EcsGenerator) addECSDaemon(svc *ecsSDKReader, cluster ecsClusterReferen
 	// During rollouts the provider reads only the first revision, which can
 	// omit capacity providers still running another revision.
 	if d.Status != ecstypes.DaemonStatusActive || len(d.CurrentRevisions) != 1 {
+		g.countUnready(false, "aws_ecs_daemon", id, awsStateReason(string(d.Status)))
 		return nil
 	}
 	current := d.CurrentRevisions[0]
 	revisionID := StringValue(current.Arn)
 	if revisionID == "" || len(current.CapacityProviders) == 0 {
+		g.countUnready(false, "aws_ecs_daemon", id, importreport.ReasonNotReady)
 		return nil
 	}
 	for _, cp := range current.CapacityProviders {
 		if StringValue(cp.Arn) == "" {
+			g.countUnready(false, "aws_ecs_daemon", id, importreport.ReasonNotReady)
 			return nil
 		}
 	}
@@ -113,6 +117,7 @@ func (g *EcsGenerator) addECSDaemon(svc *ecsSDKReader, cluster ecsClusterReferen
 		return err
 	}
 	if len(result.DaemonRevisions) == 0 && len(result.Failures) != 0 {
+		g.countUnready(false, "aws_ecs_daemon", id, importreport.ReasonNotReady)
 		return nil
 	}
 	if len(result.DaemonRevisions) != 1 || StringValue(result.DaemonRevisions[0].DaemonRevisionArn) != revisionID {
@@ -120,6 +125,7 @@ func (g *EcsGenerator) addECSDaemon(svc *ecsSDKReader, cluster ecsClusterReferen
 	}
 	revision := result.DaemonRevisions[0]
 	if StringValue(revision.DaemonTaskDefinitionArn) == "" {
+		g.countUnready(false, "aws_ecs_daemon", id, importreport.ReasonNotReady)
 		return nil
 	}
 	// The provider reads the task definition and capacity providers from the

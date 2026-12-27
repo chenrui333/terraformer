@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -107,6 +108,7 @@ func (g *EbsGenerator) InitResources() error {
 
 					if loadVolumeAttachments {
 						for _, attachment := range volume.Attachments {
+							g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), awsStateReason(string(attachment.State)))
 							if attachment.State == types.VolumeAttachmentStateAttached {
 								attachmentID := g.volumeAttachmentID(
 									StringValue(attachment.Device),
@@ -168,6 +170,7 @@ func (g *EbsGenerator) loadSnapshots(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, snapshot := range page.Snapshots {
+			g.countUnready(snapshot.State == types.SnapshotStateCompleted, ebsSnapshotResourceType, StringValue(snapshot.SnapshotId), awsStateReason(string(snapshot.State)))
 			if resource, ok := newEBSSnapshotResource(snapshot); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -184,6 +187,11 @@ func (g *EbsGenerator) loadFastSnapshotRestores(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, restore := range page.FastSnapshotRestores {
+			reason := importreport.ReasonNotReady
+			if restore.State == types.FastSnapshotRestoreStateCodeDisabling || restore.State == types.FastSnapshotRestoreStateCodeDisabled {
+				reason = importreport.ReasonDeleted
+			}
+			g.countUnready(restore.State == types.FastSnapshotRestoreStateCodeEnabled, ebsFastSnapshotRestoreResourceType, ebsFastSnapshotRestoreImportID(StringValue(restore.AvailabilityZone), StringValue(restore.SnapshotId)), reason)
 			if resource, ok := newEBSFastSnapshotRestoreResource(restore); ok {
 				g.Resources = append(g.Resources, resource)
 			}

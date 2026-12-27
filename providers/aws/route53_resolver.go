@@ -14,6 +14,7 @@ import (
 	route53resolvertypes "github.com/aws/aws-sdk-go-v2/service/route53resolver/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -87,6 +88,7 @@ func (g *Route53ResolverGenerator) loadResolverDNSSECConfigs(svc *route53resolve
 		return err
 	}
 	for i := range configs {
+		g.countUnready(configs[i].ValidationStatus != route53resolvertypes.ResolverDNSSECValidationStatusEnabling, route53ResolverDNSSECConfigResourceType, StringValue(configs[i].Id), importreport.ReasonNotReady)
 		if resource, ok := newRoute53ResolverDNSSECConfigResource(&configs[i]); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -120,6 +122,9 @@ func (g *Route53ResolverGenerator) loadResolverEndpoints(svc *route53resolver.Cl
 			if err != nil {
 				return err
 			}
+			if endpoint != nil {
+				g.countUnready(endpoint.Status == route53resolvertypes.ResolverEndpointStatusOperational, route53ResolverEndpointResourceType, StringValue(endpoint.Id), awsStateReason(string(endpoint.Status)))
+			}
 			if resource, ok := newRoute53ResolverEndpointResource(endpoint, ipAddresses); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -146,6 +151,9 @@ func (g *Route53ResolverGenerator) loadResolverRules(svc *route53resolver.Client
 			}
 			if err != nil {
 				return err
+			}
+			if rule != nil {
+				g.countUnready(rule.ShareStatus == route53resolvertypes.ShareStatusSharedWithMe || route53ResolverRuleSystemDefined(rule) || rule.Status == route53resolvertypes.ResolverRuleStatusComplete, route53ResolverRuleResourceType, StringValue(rule.Id), awsStateReason(string(rule.Status)))
 			}
 			if resource, ok := newRoute53ResolverRuleResource(rule); ok {
 				g.Resources = append(g.Resources, resource)
@@ -176,6 +184,9 @@ func (g *Route53ResolverGenerator) loadResolverRuleAssociations(svc *route53reso
 			if err != nil {
 				return err
 			}
+			if association != nil {
+				g.countUnready(route53ResolverRuleAssociationSystemDefined(association) || association.Status == route53resolvertypes.ResolverRuleAssociationStatusComplete, route53ResolverRuleAssociationResourceType, StringValue(association.Id), awsStateReason(string(association.Status)))
+			}
 			if resource, ok := newRoute53ResolverRuleAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -203,6 +214,9 @@ func (g *Route53ResolverGenerator) loadResolverQueryLogConfigs(svc *route53resol
 			if err != nil {
 				return err
 			}
+			if config != nil {
+				g.countUnready(config.ShareStatus == route53resolvertypes.ShareStatusSharedWithMe || config.Status == route53resolvertypes.ResolverQueryLogConfigStatusCreated, route53ResolverQueryLogConfigResourceType, StringValue(config.Id), awsStateReason(string(config.Status)))
+			}
 			if resource, ok := newRoute53ResolverQueryLogConfigResource(config); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -229,6 +243,9 @@ func (g *Route53ResolverGenerator) loadResolverQueryLogConfigAssociations(svc *r
 			}
 			if err != nil {
 				return err
+			}
+			if association != nil {
+				g.countUnready(association.Status == route53resolvertypes.ResolverQueryLogConfigAssociationStatusActive, route53ResolverQueryLogConfigAssociationResourceType, StringValue(association.Id), awsStateReason(string(association.Status)))
 			}
 			if resource, ok := newRoute53ResolverQueryLogConfigAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)
@@ -261,6 +278,7 @@ func (g *Route53ResolverGenerator) loadFirewallDomainLists(svc *route53resolver.
 		for _, domainListSummary := range page.FirewallDomainLists {
 			domainListID := StringValue(domainListSummary.Id)
 			if domainListID == "" || StringValue(domainListSummary.ManagedOwnerName) != "" {
+				g.countKept(importreport.ReasonProviderManaged, "route53_resolver_firewall_domain_list", domainListID)
 				continue
 			}
 			domainList, err := getRoute53ResolverFirewallDomainList(svc, domainListID)
@@ -276,6 +294,9 @@ func (g *Route53ResolverGenerator) loadFirewallDomainLists(svc *route53resolver.
 			}
 			if err != nil {
 				return err
+			}
+			if domainList != nil {
+				g.countUnready(StringValue(domainList.ManagedOwnerName) != "" || domainList.Status == route53resolvertypes.FirewallDomainListStatusComplete, route53ResolverFirewallDomainListResourceType, StringValue(domainList.Id), awsStateReason(string(domainList.Status)))
 			}
 			if resource, ok := newRoute53ResolverFirewallDomainListResource(domainList, domains); ok {
 				g.Resources = append(g.Resources, resource)
@@ -295,6 +316,7 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroups(svc *route53resolver.C
 		for _, ruleGroupSummary := range page.FirewallRuleGroups {
 			ruleGroupID := StringValue(ruleGroupSummary.Id)
 			if ruleGroupID == "" || ruleGroupSummary.ShareStatus == route53resolvertypes.ShareStatusSharedWithMe {
+				g.countForeign("route53_resolver_firewall_rule_group", ruleGroupID)
 				continue
 			}
 			ruleGroup, err := getRoute53ResolverFirewallRuleGroup(svc, ruleGroupID)
@@ -303,6 +325,9 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroups(svc *route53resolver.C
 			}
 			if err != nil {
 				return err
+			}
+			if ruleGroup != nil {
+				g.countUnready(ruleGroup.ShareStatus == route53resolvertypes.ShareStatusSharedWithMe || ruleGroup.Status == route53resolvertypes.FirewallRuleGroupStatusComplete, route53ResolverFirewallRuleGroupResourceType, StringValue(ruleGroup.Id), awsStateReason(string(ruleGroup.Status)))
 			}
 			if resource, ok := newRoute53ResolverFirewallRuleGroupResource(ruleGroup); ok {
 				g.Resources = append(g.Resources, resource)
@@ -346,6 +371,7 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroupAssociations(svc *route5
 		for _, associationSummary := range page.FirewallRuleGroupAssociations {
 			associationID := StringValue(associationSummary.Id)
 			if associationID == "" || StringValue(associationSummary.ManagedOwnerName) != "" {
+				g.countKept(importreport.ReasonProviderManaged, "route53_resolver_firewall_rule_group_association", associationID)
 				continue
 			}
 			association, err := getRoute53ResolverFirewallRuleGroupAssociation(svc, associationID)
@@ -354,6 +380,9 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroupAssociations(svc *route5
 			}
 			if err != nil {
 				return err
+			}
+			if association != nil {
+				g.countUnready(StringValue(association.ManagedOwnerName) != "" || association.Status == route53resolvertypes.FirewallRuleGroupAssociationStatusComplete, route53ResolverFirewallRuleGroupAssociationResourceType, StringValue(association.Id), awsStateReason(string(association.Status)))
 			}
 			if resource, ok := newRoute53ResolverFirewallRuleGroupAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)

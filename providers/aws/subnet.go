@@ -17,11 +17,12 @@ type SubnetGenerator struct {
 	AWSService
 }
 
-func (SubnetGenerator) createResources(subnets *ec2.DescribeSubnetsOutput, account string) []terraformutils.Resource {
+func (g SubnetGenerator) createResources(subnets *ec2.DescribeSubnetsOutput, account string) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, subnet := range subnets.Subnets {
 		// EC2 also lists subnets shared by other accounts, which only the owner can manage.
 		if StringValue(subnet.OwnerId) != account {
+			g.countForeign("subnet", StringValue(subnet.SubnetId))
 			continue
 		}
 		resource := terraformutils.NewSimpleResource(

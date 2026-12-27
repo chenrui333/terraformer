@@ -122,6 +122,7 @@ func (g *ConnectGenerator) loadInstances(svc *connectSDKReader) ([]connectInstan
 			return nil, err
 		}
 		for _, instance := range page.InstanceSummaryList {
+			g.countUnready(connectInstanceImportable(instance), connectInstanceResourceType, connectInstanceImportID(StringValue(instance.Id)), awsStateReason(string(instance.InstanceStatus)))
 			instanceReference, ok := newConnectInstanceReference(instance)
 			if !ok {
 				continue
@@ -388,6 +389,9 @@ func (g *ConnectGenerator) loadPhoneNumbersForInput(svc *connectSDKReader, input
 			}
 			if output == nil || output.ClaimedPhoneNumberSummary == nil {
 				continue
+			}
+			if status := output.ClaimedPhoneNumberSummary.PhoneNumberStatus; status != nil {
+				g.countUnready(connectPhoneNumberImportable(*output.ClaimedPhoneNumberSummary), connectPhoneNumberResourceType, connectPhoneNumberImportID(StringValue(output.ClaimedPhoneNumberSummary.PhoneNumberId)), awsStateReason(string(status.Status)))
 			}
 			if resource, ok := newConnectPhoneNumberResource(*output.ClaimedPhoneNumberSummary); ok {
 				g.Resources = append(g.Resources, resource)

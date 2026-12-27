@@ -82,6 +82,38 @@ func TestZonalNames(t *testing.T) {
 	}
 }
 
+// An instance answers only for its own zone, whichever form of ID selects it.
+func TestZonalNamesThatAreMissing(t *testing.T) {
+	const a, b = "projects/demo/zones/us-central1-a/instances/web", "projects/demo/zones/us-central1-b/instances/web"
+	for filter, want := range map[string][]string{
+		"compute_instance=" + b + ":" + a: {a},
+		"compute_instance=" + a + ":web":  {a, "web"},
+		"compute_instance=web:" + b:       {"web"},
+	} {
+		g, skips := &InstancesGenerator{}, &importreport.Skips{}
+		g.SetProviderName("google")
+		g.CollectSkips(skips)
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		check := terraformutils.NewFilterCheck([]string{filter}, g)
+		g.Resources = []terraformutils.Resource{terraformutils.NewResource("web", "web", "google_compute_instance", "google",
+			map[string]string{"name": "web", "project": "demo", "zone": "us-central1-a"}, nil, nil)}
+		check.Discovered(g, skips)
+		g.InitialCleanup()
+		check.Kept(g)
+		var found []string
+		for _, request := range check.Requests() {
+			if request.Found {
+				found = append(found, request.ID)
+			}
+		}
+		if !slices.Equal(found, want) {
+			t.Errorf("%s: found %v, want %v", filter, found, want)
+		}
+	}
+}
+
 // Runs every registered Compute service, so that a new zonal one cannot use the
 // name alone as its ID. The server puts one object of the same name anywhere.
 func TestEveryZonalServiceKeepsEqualNames(t *testing.T) {

@@ -74,6 +74,9 @@ type Report struct {
 	authFailed map[string]bool
 	scopes     []*scope
 	stopped    bool
+	requests   map[string]*Request // by key
+	emitted    map[string]bool     // short types that any scope returned
+	attributes map[string]bool     // whether a filter matched, by key
 }
 
 func New() *Report {
