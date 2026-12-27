@@ -1,0 +1,14 @@
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c11e07628d29da4ccd5bb88c82b14273cf5227b2",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
