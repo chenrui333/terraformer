@@ -57,7 +57,9 @@ a folder:
 Some errors can only appear while it writes, for example a full disk, a refused
 upload to a bucket, a file of yours with the name of a new output file, or a
 [changed address](#objects-with-the-same-name). The
-command then exits 1, and regions or projects that it already wrote stay.
+command then exits 1, and regions or projects that it already wrote stay. The
+error lists the status of each one. See
+[how an import writes its output](publication.md) for what to do next.
 
 `terraformer import plan` does not accept `--strict`, because it does not repeat
 the discovery. Use `--strict` with `terraformer plan`.
@@ -80,6 +82,7 @@ entry in `scopes` is one region, project or account, in the order of the command
 | `unread_lists` | Lists that Terraformer could not read. Nobody knows what they contain. |
 | `complete` | Discovery finished, and every reason is expected. |
 | `published` | The output was written. |
+| `output.status` | `published`, `withheld`, `failed` or `needs-recovery`. See [the table](publication.md#if-a-command-fails). |
 | `action` | What you have to do. |
 
 `observed` can be larger than the other counts together. Filters on attributes,
