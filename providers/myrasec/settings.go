@@ -8,7 +8,6 @@ import (
 
 	mgo "github.com/Myra-Security-GmbH/myrasec-go/v2"
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // SettingGenerator
@@ -57,10 +56,4 @@ func (g *SettingsGenerator) InitResourcesContext(ctx context.Context) error {
 	}
 
 	return createResourcesPerSubDomain(ctx, api, g.createSettingResources, true)
-}
-
-// PostConvertHook skips settings with a CSP nonce key. Myra returns the key,
-// and an update without it would remove it.
-func (g *SettingsGenerator) PostConvertHook() error {
-	return g.SkipRefreshed(importreport.ReasonCredential, "myrasec_settings", "its CSP nonce key would be written to configuration and state", terraformutils.HoldsAny("csp_nonce_psk"))
 }

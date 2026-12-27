@@ -189,7 +189,10 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 		}
 		service := p.services[name]
 		losses := NewLossCheck(service, report.ServiceSkips(name))
-		err := CatchPanic(func() error { service.PostRefreshCleanup(); return nil })
+		err := CatchPanic(func() error {
+			service.PostRefreshCleanup()
+			return service.ApplyCredentialRules()
+		})
 		if err == nil {
 			err = PostConvert(ctx, service)
 		}

@@ -4,7 +4,6 @@ package tencentcloud
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	cdn "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn/v20180606"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 )
@@ -60,21 +59,7 @@ func (g *CdnGenerator) InitResources() error {
 	return nil
 }
 
-// Tencent Cloud masks origin keys, for example as "cc****cc". A later change of
-// the same block would store the mask as the key.
-const cdnKeyReason = "its origin or signature keys are masked, or would be written to configuration and state"
-
 func (g *CdnGenerator) PostConvertHook() error {
-	var keys []string
-	for _, origin := range []string{"aws", "hw", "oss", "others", "qn"} {
-		keys = append(keys, origin+"_private_access.access_key", origin+"_private_access.secret_key")
-	}
-	for _, signature := range []string{"type_a", "type_b", "type_c", "type_d"} {
-		keys = append(keys, "authentication."+signature+".secret_key", "authentication."+signature+".backup_secret_key")
-	}
-	if err := g.SkipRefreshed(importreport.ReasonCredential, "tencentcloud_cdn_domain", cdnKeyReason, terraformutils.HoldsAny(keys...)); err != nil {
-		return err
-	}
 	for _, resource := range g.Resources {
 		if resource.InstanceInfo.Type == "tencentcloud_cdn_domain" {
 			httpsConfigs, _ := resource.Item["https_config"].([]any)

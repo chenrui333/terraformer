@@ -5,7 +5,6 @@ package okta
 import (
 	"errors"
 	"net/url"
-	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -46,19 +45,11 @@ func (g EventHookGenerator) createResources(eventHookList []okta.EventHook) []te
 }
 
 // Recheck the refreshed endpoint in case credentials were added after discovery.
+// The shared credential rules check the authentication and headers.
 func (g *EventHookGenerator) PostConvertHook() error {
 	for _, resource := range g.Resources {
-		attrs := resource.InstanceState.Attributes
-		if !safeEventHookURL(attrs["channel.uri"]) {
+		if !safeEventHookURL(resource.InstanceState.Attributes["channel.uri"]) {
 			return importreport.WithReason(importreport.ReasonCredential, errors.New("okta: cannot safely export refreshed event hook URL"))
-		}
-		for key, value := range attrs {
-			if (key == "auth.%" || key == "headers.#") && value == "0" {
-				continue
-			}
-			if strings.HasPrefix(key, "auth.") || strings.HasPrefix(key, "headers.") {
-				return importreport.WithReason(importreport.ReasonCredential, errors.New("okta: cannot export event hook authentication or headers after refresh"))
-			}
 		}
 	}
 	return nil

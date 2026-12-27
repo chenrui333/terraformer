@@ -69,6 +69,7 @@
       "aws_cloudwatch_log_resource_policy": "P",
       "aws_cloudwatch_log_subscription_filter": "P",
       "aws_cloudwatch_metric_alarm": "P",
+      "aws_cognito_user_pool_client": "P",
       "aws_customer_gateway": "P",
       "aws_db_cluster_snapshot": "P",
       "aws_db_event_subscription": "P",
@@ -366,6 +367,7 @@
       "cloudflare_r2_bucket": "P",
       "cloudflare_ruleset": "P",
       "cloudflare_spectrum_application": "P",
+      "cloudflare_turnstile_widget": "P",
       "cloudflare_web_analytics_site": "P",
       "cloudflare_worker": "P",
       "cloudflare_workers_cron_trigger": "P",
@@ -395,6 +397,7 @@
     "version": "4.33.0",
     "protocol": "6.0",
     "families": {
+      "datadog_api_key": "P",
       "datadog_dashboard": "P",
       "datadog_downtime_schedule": "P",
       "datadog_incident_notification_rule": "P",
@@ -418,6 +421,11 @@
     "version": "2.111.0",
     "protocol": "5.0",
     "families": {
+      "digitalocean_database_cluster": "P",
+      "digitalocean_database_connection_pool": "P",
+      "digitalocean_database_replica": "P",
+      "digitalocean_database_user": "P",
+      "digitalocean_kubernetes_cluster": "P",
       "digitalocean_loadbalancer": "P",
       "digitalocean_tag": "P",
       "digitalocean_vpc": "P"
@@ -509,6 +517,7 @@
       "google_project_iam_member": "P",
       "google_pubsub_subscription": "P",
       "google_pubsub_topic": "P",
+      "google_redis_instance": "P",
       "google_secret_manager_secret": "P",
       "google_sql_database": "P",
       "google_sql_database_instance": "P",
@@ -550,6 +559,8 @@
     "version": "5.4.2",
     "protocol": "5.0",
     "families": {
+      "heroku_addon": "P",
+      "heroku_app": "P",
       "heroku_pipeline": "P"
     }
   },
@@ -589,6 +600,7 @@
       "ionoscloud_application_loadbalancer_forwardingrule": "P",
       "ionoscloud_datacenter": "P",
       "ionoscloud_mongo_cluster": "I",
+      "ionoscloud_s3_key": "P",
       "ionoscloud_target_group": "P"
     },
     "lifecycle": "MongoDB v1 cluster only. No Data Platform or required-password users."
@@ -656,6 +668,8 @@
     "version": "3.4.0",
     "protocol": "6.0",
     "families": {
+      "launchdarkly_environment": "P",
+      "launchdarkly_project": "P",
       "launchdarkly_team": "P"
     }
   },
@@ -923,8 +937,10 @@
     "version": "2.34.0",
     "protocol": "5.0",
     "families": {
+      "vultr_bare_metal_server": "P",
       "vultr_firewall_group": "P",
       "vultr_firewall_rule": "P",
+      "vultr_instance": "P",
       "vultr_vpc": "P"
     }
   },

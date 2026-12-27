@@ -73,7 +73,11 @@ func generate(wrapper *providerwrapper.ProviderWrapper, provider, kind string, s
 	return output{config.Bytes(), terraformutils.NewTfState(rows[:1]).Resources[0].Instances[0]}, nil
 }
 
+// A plainService shows what the shared code writes for every value, so it leaves
+// credentials alone. The owning service applies the rules for them.
 type plainService struct{ terraformutils.Service }
+
+func (*plainService) ApplyCredentialRules() error { return nil }
 
 // checkSensitivePaths follows each sensitive path like Terraform, which refuses
 // a state with a path that its value does not have.
