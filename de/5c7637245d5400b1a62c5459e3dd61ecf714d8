@@ -1,0 +1,106 @@
+go.mod
+  h_9df9c32c3f321d 227,396,403,417,434,439,450,456
+go.sum
+  h_9df9c32c3f321d 43-44,603-604,671-672,750-751,906-907,928-929,951-952,989-990
+providers/azure/container.go
+  h_9df9c32c3f321d 13
+providers/github/actions.go
+  h_9df9c32c3f321d 13
+providers/github/branch_protection.go
+  h_9df9c32c3f321d 12
+providers/github/github_errors_test.go
+  h_9df9c32c3f321d 12,208
+providers/github/github_provider_test.go
+  h_9df9c32c3f321d 12,17,19,21,184,193-195,197-198,236-243
+providers/github/github_service.go
+  h_9df9c32c3f321d 12,16,40-59,65,74,76,79,81
+providers/github/graphql.go
+  h_9df9c32c3f321d 10
+providers/github/identity.go
+  h_9df9c32c3f321d 13
+providers/github/inventory_test.go
+  h_9df9c32c3f321d 13
+providers/github/members.go
+  h_9df9c32c3f321d 11
+providers/github/organizationWebhooks.go
+  h_9df9c32c3f321d 13
+providers/github/organization_block.go
+  h_9df9c32c3f321d 11
+providers/github/repositories.go
+  h_9df9c32c3f321d 14
+providers/github/repositories_test.go
+  h_9df9c32c3f321d 16
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 19
+providers/github/teams.go
+  h_9df9c32c3f321d 14
+providers/github/teams_test.go
+  h_9df9c32c3f321d 15
+providers/github/user_ssh_keys.go
+  h_9df9c32c3f321d 12
+providers/github/webhooks.go
+  h_9df9c32c3f321d 15
+providers/github/webhooks_test.go
+  h_9df9c32c3f321d 17
+providers/launchdarkly/access_token.go
+  h_9df9c32c3f321d 13
+providers/launchdarkly/access_token_test.go
+  h_9df9c32c3f321d 15
+providers/launchdarkly/ai_config.go
+  h_9df9c32c3f321d 12
+providers/launchdarkly/ai_config_test.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/ai_tool.go
+  h_9df9c32c3f321d 10
+providers/launchdarkly/audit_log_subscription.go
+  h_9df9c32c3f321d 14
+providers/launchdarkly/custom_role.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/destination.go
+  h_9df9c32c3f321d 12
+providers/launchdarkly/environment.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/feature_flags.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/flag_templates.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/flag_trigger.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/flag_trigger_test.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/launchdarkly_provider.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/metric.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/model_config.go
+  h_9df9c32c3f321d 10
+providers/launchdarkly/project.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/raw_api.go
+  h_9df9c32c3f321d 12
+providers/launchdarkly/relay_proxy_configuration.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/segment.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/team.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/team_member.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/view.go
+  h_9df9c32c3f321d 10
+providers/launchdarkly/view_test.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/webhook.go
+  h_9df9c32c3f321d 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de5c7637245d5400b1a62c5459e3dd61ecf714d8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
