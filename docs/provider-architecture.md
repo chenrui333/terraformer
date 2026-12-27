@@ -261,8 +261,8 @@ with an error.
 | `opsgenie` | [Shuts down 2027-12-15](https://www.atlassian.com/software/opsgenie/migration) | Remove after the shutdown |
 | `auth0_rule`, `auth0_rule_config` | [End 2028-01-31](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
 | `azurerm_redis_cache` | [Ends 2028-09-30](https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq) | Remove after the end date; add `azurerm_managed_redis` |
-| `ibm_cis_filter` | [API unsupported after 2025-07-30](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) | Add `ibm_cis_ruleset`, then remove |
-| `ibm_cis_waf_group`, `ibm_cis_waf_package` | [Deprecated by the provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.12.0/website/docs/r/cis_waf_package.html.markdown), no end date found | Add `ibm_cis_ruleset`, then remove |
+| `ibm_cis_filter` | [API unsupported after 2025-07-30](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) | Keep until CIS removes the API. Filters of a rule that a ruleset type imports are skipped |
+| `ibm_cis_waf_group`, `ibm_cis_waf_package` | [Deprecated by the provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.12.0/website/docs/r/cis_waf_package.html.markdown), no end date found | Keep for domains that do not use managed rules yet |
 | `vault_ad_secret_role` | [Engine support ended, removal planned for early 2025](https://developer.hashicorp.com/vault/docs/updates/deprecation) | Keep for older Vault servers |
 | `openstack_blockstorage_volume_v1`, `openstack_blockstorage_volume_v2` | [Block Storage v2 was removed in Xena](https://docs.openstack.org/releasenotes/cinder/xena.html) | Keep for older clouds, on provider 1.54.1 |
 | `pagerduty_ruleset`, `pagerduty_ruleset_rule` | [Ended in the web app on 2025-01-31, API still works](https://docs.pagerduty.com/ai-automation/aiops/rulesets) | Keep for export |
