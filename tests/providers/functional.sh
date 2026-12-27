@@ -38,7 +38,7 @@ for plugin in "${!plugins[@]}"; do
 done
 go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
 for name in "${!plugins[@]}"; do
-  python3 - "$name" "$work/mirror" "${cases[@]}" <<'PY'
+  python3 - "$name" "$work" "${cases[@]}" <<'PY'
 import json
 import shutil
 import sys
@@ -47,15 +47,18 @@ sys.path.insert(0, 'tests/providers')
 from qualify import exported_schema, version_for_case, PINS
 pin = json.loads(PINS.read_text())[sys.argv[1]]
 own = [case for case in sys.argv[3:] if case.split('_')[0] == sys.argv[1]]
-# One mirror cannot make a case choose between two versions of a plugin.
-versions = {version_for_case(pin, case) for case in own} or {pin['version']}
-if len(versions) != 1:
-    raise SystemExit(f'{sys.argv[1]} cases need separate runs for versions {sorted(versions)}')
-exported_schema(shutil.which('terraform'), pin['source'], versions.pop(), Path(sys.argv[2]))
+# Terraformer rejects two versions in one mirror, so opt-in cases have their own.
+for version in {version_for_case(pin, case) for case in own} or {pin['version']}:
+    mirror = 'mirror' if version == pin['version'] else 'mirror-opt-in'
+    exported_schema(shutil.which('terraform'), pin['source'], version, Path(sys.argv[2]) / mirror)
 PY
 done
 # OpenTofu's mirror walk requires a real registry directory, not a symlink.
-cp -al "$work/mirror/registry.terraform.io" "$work/mirror/registry.opentofu.org"
+for mirror in "$work"/mirror*; do
+  if [[ -d $mirror/registry.terraform.io ]]; then
+    cp -al "$mirror/registry.terraform.io" "$mirror/registry.opentofu.org"
+  fi
+done
 if $cluster; then go test -c -o "$work/kube.test" ./tests/kubernetes; fi
 if [[ -v plugins[yandex] ]]; then
   go build -mod=readonly -o "$work/yandex-api" ./tests/providers/yandex

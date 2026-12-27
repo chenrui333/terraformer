@@ -284,6 +284,8 @@
       "azurerm_container_registry_webhook": "P",
       "azurerm_cosmosdb_sql_container": "P",
       "azurerm_cosmosdb_sql_database": "P",
+      "azurerm_data_factory_linked_service_azure_blob_storage": "P",
+      "azurerm_data_factory_linked_service_sql_server": "P",
       "azurerm_data_factory_pipeline": "P",
       "azurerm_data_factory_trigger_schedule": "P",
       "azurerm_dns_a_record": "P",
@@ -345,6 +347,7 @@
       "cloudflare_list": "P",
       "cloudflare_r2_bucket": "P",
       "cloudflare_ruleset": "P",
+      "cloudflare_spectrum_application": "P",
       "cloudflare_web_analytics_site": "P",
       "cloudflare_worker": "P",
       "cloudflare_workers_cron_trigger": "P",
@@ -836,7 +839,9 @@
       }
     },
     "families": {
-      "panos_address": "P"
+      "panos_address": "P",
+      "panos_general_settings": "P",
+      "panos_telemetry": "P"
     }
   },
   "rabbitmq": {
