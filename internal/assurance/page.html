@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--policy-->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migration assessment</title>
+<style>
+* {box-sizing:border-box}
+[hidden] {display:none !important}
+:root {color-scheme:light dark; --paper:light-dark(#fff,#14181c); --ink:light-dark(#1b2429,#e8edf0);
+  --soft:light-dark(#f1f4f6,#20272d); --rule:light-dark(#c9d2d8,#3b4750); --line:light-dark(#65737d,#94a3ad);
+  --link:light-dark(#0b5a8a,#8fd0ff); --strong:light-dark(#8a1f3a,#ffb0c0)}
+body {margin:0 auto; max-width:80rem; padding:1.5rem clamp(1rem,3vw,2.5rem) 4rem; font:1rem/1.5 system-ui,sans-serif; color:var(--ink); background:var(--paper)}
+h1 {font-size:1.9rem; line-height:1.2; margin:0 0 .5rem}
+h2 {font-size:1.25rem; margin:2.2rem 0 .5rem}
+h3 {font-size:1rem; margin:1.2rem 0 .3rem}
+p,li {max-width:75ch; margin:.3rem 0}
+.verdict {font-size:1.15rem; font-weight:600}
+.skip {position:absolute; left:-999rem}
+.skip:focus {position:static}
+.scroll {overflow-x:auto}
+table {border-collapse:collapse; width:100%; text-align:left; font-variant-numeric:tabular-nums}
+caption {text-align:left; position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden}
+th,td {padding:.45rem .7rem .45rem 0; border-bottom:1px solid var(--rule); vertical-align:top; overflow-wrap:break-word}
+thead th {border-bottom:2px solid var(--line)}
+tbody th {font-weight:500}
+#rows td {font-size:.93rem}
+form {display:flex; flex-wrap:wrap; gap:.7rem 1rem; align-items:end; background:var(--soft); padding:.9rem; border-radius:.4rem}
+label {display:grid; gap:.15rem; font-size:.85rem}
+input,select,button {font:inherit; font-size:1rem; color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:.3rem; padding:.4rem .6rem; max-width:100%}
+select {max-width:17rem}
+input[type=number] {width:6rem}
+#search {width:17rem}
+button {cursor:pointer; color:var(--link)}
+button:disabled {cursor:default; color:var(--line)}
+#rows button,.links button {border:0; background:none; padding:.1rem 0; text-align:left; text-decoration:underline; overflow-wrap:break-word}
+:focus-visible {outline:3px solid var(--link); outline-offset:2px}
+.pager {display:flex; flex-wrap:wrap; gap:.7rem; align-items:center; margin:.8rem 0}
+.pager label {display:flex; align-items:center; font-size:1rem}
+#count {margin-right:auto}
+.blocked {color:var(--strong); font-weight:600}
+dialog {width:min(46rem,94vw); max-height:90vh; padding:1.2rem 1.5rem; color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:.4rem}
+dialog::backdrop {background:rgb(0 0 0/.5)}
+dialog h2 {margin-top:.8rem}
+.links {list-style:none; padding:0}
+@media print {
+  :root {color-scheme:light}
+  body {max-width:none; padding:0; font-size:9pt}
+  form,.skip,.pager button,.pager label,dialog {display:none}
+  h2 {break-after:avoid} tr,li {break-inside:avoid}
+  #rows button {color:inherit; text-decoration:none; font-size:inherit}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#resources">Skip to the resource table</a>
+<header>
+<h1>Migration assessment</h1>
+<!--verdict-->
+</header>
+<main>
+<!--overview-->
+<section aria-labelledby="resources">
+<h2 id="resources" tabindex="-1">Resources</h2>
+<p>Every resource of both sides, by number. Select one to see why it has its place and what it depends on.
+Numbers belong to one side of this run. The private report of the same run says which resource each one is.</p>
+<noscript><p>This table needs JavaScript. The rest of the page does not.</p></noscript>
+<form id="filters" role="search" aria-label="Filter resources" hidden>
+<label>Search <input id="search" type="search" placeholder="type, reason or #number" autocomplete="off" spellcheck="false"></label>
+<label>Side <select id="side"><option value="">Both</option><option value="0">Source</option><option value="1">Destination</option></select></label>
+<label>Status <select id="status"><option value="">Any</option></select></label>
+<label>Type <select id="type"><option value="">Any</option></select></label>
+<label>Owner <select id="owner"><option value="">Any</option></select></label>
+<label>Reason <select id="reason"><option value="">Any</option></select></label>
+<label>Since last time <select id="change"><option value="">Any</option><option value="2">New blocker</option><option value="4">Recurring blocker</option><option value="8">Resolved blocker</option><option value="16">Owner changed</option></select></label>
+<label>Wave <input id="wave" type="number" min="1"></label>
+<label>Group <input id="group" type="number" min="1"></label>
+<label>Order <select id="sort"><option value="0">Number</option><option value="4">Wave</option><option value="10">Most needed first</option></select></label>
+<button type="reset">Clear filters</button>
+</form>
+<div class="pager" id="pager" hidden>
+<span id="count" role="status"></span>
+<button type="button" id="previous">Previous page</button>
+<label>Page <input id="page" type="number" min="1" value="1"></label><span id="pages"></span>
+<button type="button" id="next">Next page</button>
+</div>
+<div class="scroll"><table id="table" hidden>
+<caption>Resources that match the filters</caption>
+<thead><tr><th scope="col">Resource</th><th scope="col">Status</th><th scope="col">Wave</th><th scope="col">Owner</th><th scope="col">Findings</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+</section>
+<!--details-->
+</main>
+<dialog id="dialog" aria-labelledby="title">
+<button type="button" id="close">Close</button> <button type="button" id="back">Back</button>
+<div id="detail"></div>
+</dialog>
+<script type="application/json" id="data"><!--data--></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {sides, words} = JSON.parse($('data').textContent);
+$('data').remove();
+// One row is WIDTH numbers. Rows of the destination follow those of the source.
+const [NUMBER, TYPE, STATUS, OWNER, WAVE, CONFIRMED, AFTER, GROUP, SET, PAIR, NEEDED, REASONS, COORDINATE, RETIRE, FLAGS, WIDTH] = Array(16).keys();
+const SHARED = 1, BLOCKED = 32, PAGE = 50, PRINTED = 2000;
+const names = ['Source', 'Destination'];
+const counts = sides.map(side => side.rows.length / WIDTH);
+const total = counts[0] + counts[1];
+const sideOf = row => row < counts[0] ? 0 : 1;
+const get = (row, column) => row < counts[0] ? sides[0].rows[row * WIDTH + column] : sides[1].rows[(row - counts[0]) * WIDTH + column];
+const rowOf = (side, number) => number - 1 + (side ? counts[0] : 0);
+const say = code => code.replaceAll('_', ' ');
+const statusText = {outside: 'outside this review', remaining: 'still to move', destination_owned: 'has a destination owner',
+  stays: 'kept by a decision', external: 'managed by another party', in_destination: 'in the destination'};
+const typeName = row => words.types[get(row, TYPE)] || 'unlisted type';
+const label = row => `${names[sideOf(row)]} #${get(row, NUMBER)} ${typeName(row)}`;
+const codesOf = mask => words.codes.filter((_, bit) => mask >> bit & 1);
+
+function add(parent, tag, text) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function link(parent, row, open) {
+  const button = add(parent, 'button', label(row));
+  button.type = 'button';
+  button.onclick = open;
+  return button;
+}
+
+// Match text against the vocabulary once, then compare numbers for each row.
+const filters = ['search', 'side', 'status', 'type', 'owner', 'reason', 'change', 'wave', 'group', 'sort'];
+let found = new Uint32Array(0), offset = 0;
+function filter() {
+  const value = Object.fromEntries(filters.map(id => [id, $(id).value.trim()]));
+  const query = value.search.toLowerCase();
+  const exact = /^#?\d+$/.test(query) ? Number(query.replace('#', '')) : 0;
+  const matches = text => text.includes(query) || say(text).includes(query);
+  const byType = words.types.map((type, i) => matches(type) || matches(words.services[i]));
+  const byReasons = words.reasons.map(matches);
+  const byCode = words.codes.reduce((mask, [code], bit) => matches(code) ? mask | 1 << bit : mask, 0);
+  const withReason = words.reasons.map(list => list.split(' ').includes(value.reason));
+  const codeOfReason = 1 << words.codes.findIndex(([code]) => code === value.reason);
+  const isCode = words.codes.some(([code]) => code === value.reason);
+  const tests = [['status', STATUS], ['type', TYPE], ['owner', OWNER], ['wave', WAVE], ['group', GROUP]]
+    .filter(([id]) => value[id] !== '').map(([id, column]) => [column, Number(value[id])]);
+  const change = Number(value.change), side = value.side;
+  const list = new Uint32Array(total);
+  let count = 0;
+  next: for (let row = 0; row < total; row++) {
+    if (side !== '' && sideOf(row) !== Number(side)) continue;
+    if (exact ? get(row, NUMBER) !== exact : query && !byType[get(row, TYPE)] && !byReasons[get(row, REASONS)] &&
+      !((get(row, COORDINATE) | get(row, RETIRE)) & byCode)) continue;
+    for (const [column, wanted] of tests) if (get(row, column) !== wanted) continue next;
+    if (change && !(get(row, FLAGS) & change)) continue;
+    if (value.reason && !(isCode ? (get(row, COORDINATE) | get(row, RETIRE)) & codeOfReason : withReason[get(row, REASONS)])) continue;
+    list[count++] = row;
+  }
+  found = list.subarray(0, count);
+  const column = Number(value.sort);
+  // Resources without a wave come last.
+  if (column === WAVE) found.sort((a, b) => (get(a, WAVE) || Infinity) - (get(b, WAVE) || Infinity) || a - b);
+  if (column === NEEDED) found.sort((a, b) => get(b, NEEDED) - get(a, NEEDED) || a - b);
+  offset = 0;
+  draw(PAGE);
+}
+
+function waveText(row) {
+  const wave = get(row, WAVE), confirmed = get(row, CONFIRMED);
+  if (!wave) return 'none';
+  return confirmed === wave ? String(wave) : `${wave}, or ${confirmed} if guesses are real`;
+}
+
+function draw(size) {
+  const body = document.createDocumentFragment();
+  for (const row of found.subarray(offset, offset + size)) {
+    const line = add(body, 'tr');
+    const head = add(line, 'th');
+    head.scope = 'row';
+    link(head, row, () => { trail.length = 0; inspect(row); });
+    add(line, 'td', statusText[words.statuses[get(row, STATUS)]]);
+    add(line, 'td', waveText(row));
+    add(line, 'td', say(words.owners[get(row, OWNER)]));
+    const cell = add(line, 'td');
+    if (get(row, FLAGS) & BLOCKED) { add(cell, 'span', 'Blocked').className = 'blocked'; cell.append(': '); }
+    cell.append(words.reasons[get(row, REASONS)].split(' ').map(say).join(', ') || 'none');
+  }
+  $('rows').replaceChildren(body);
+  const pages = Math.max(1, Math.ceil(found.length / PAGE));
+  $('count').textContent = found.length ? `${(offset + 1).toLocaleString('en')} to ${Math.min(found.length, offset + size).toLocaleString('en')} of ${found.length.toLocaleString('en')} resources`
+    : 'No resource matches the filters.';
+  $('page').max = pages;
+  $('page').value = offset / PAGE + 1;
+  $('pages').textContent = `of ${pages.toLocaleString('en')}`;
+  $('previous').disabled = offset === 0;
+  $('next').disabled = offset + PAGE >= found.length;
+}
+
+const trail = [];
+function inspect(row) {
+  trail.push(row);
+  const panel = $('detail'), side = sideOf(row);
+  const open = other => () => inspect(other);
+  panel.replaceChildren();
+  add(panel, 'h2', label(row)).id = 'title';
+  $('back').hidden = trail.length < 2;
+  const status = words.statuses[get(row, STATUS)], wave = get(row, WAVE);
+  add(panel, 'p', `Status: ${statusText[status]}. Owner in state: ${say(words.owners[get(row, OWNER)])}.`);
+  if (wave) {
+    const after = get(row, AFTER);
+    const text = add(panel, 'p', after ? `Wave ${wave}, because it waits for ` : `Wave ${wave}. It has no verified prerequisite that still has to move.`);
+    if (after) {
+      text.className = 'links';
+      link(text, rowOf(0, after), open(rowOf(0, after)));
+      text.append(` in wave ${wave - 1}, directly or through others.`);
+    }
+    if (get(row, CONFIRMED) !== wave) add(panel, 'p', `If every inferred dependency is real, it belongs to wave ${get(row, CONFIRMED)} instead.`);
+  }
+  if (get(row, GROUP)) add(panel, 'p', `It belongs to independent group ${get(row, GROUP)}.`);
+  if (get(row, FLAGS) & SHARED) add(panel, 'p', 'It is a shared prerequisite: more than one group needs it.');
+  if (get(row, SET)) add(panel, 'p', `It moves together with the other resources of set ${get(row, SET)}.`);
+  if (get(row, PAIR)) {
+    const text = add(panel, 'p', 'Mapped replacement: ');
+    text.className = 'links';
+    link(text, rowOf(1, get(row, PAIR)), open(rowOf(1, get(row, PAIR))));
+  }
+  add(panel, 'p', 'Findings: ' + (words.reasons[get(row, REASONS)].split(' ').map(say).join(', ') || 'none') + '.');
+  for (const [title, column] of [['Why it needs manual coordination', COORDINATE], ['What holds back its retirement', RETIRE]]) {
+    const codes = codesOf(get(row, column));
+    if (!codes.length) continue;
+    add(panel, 'h3', title);
+    const list = add(panel, 'ul');
+    for (const [, meaning, action] of codes) add(list, 'li', `${meaning} ${action}`);
+  }
+  const number = get(row, NUMBER);
+  for (const [kind, basis] of [['verified', 'verified'], ['inferred', 'inferred, to confirm']]) {
+    for (const [title, own] of [[`Needs (${basis})`, 0], [`Needed by (${basis})`, 1]]) {
+      const pairs = sides[side][kind], others = [];
+      for (let i = 0; i < pairs.length; i += 2) if (pairs[i + own] === number) others.push(rowOf(side, pairs[i + 1 - own]));
+      if (!others.length) continue;
+      add(panel, 'h3', `${title}: ${others.length.toLocaleString('en')}`);
+      const list = add(panel, 'ul');
+      list.className = 'links';
+      let shown = 0;
+      const more = add(panel, 'button', 'Show more');
+      more.type = 'button';
+      more.onclick = () => {
+        const first = shown;
+        for (const other of others.slice(shown, shown += PAGE)) {
+          const item = add(list, 'li');
+          link(item, other, open(other));
+          item.append(`, ${statusText[words.statuses[get(other, STATUS)]]}`);
+        }
+        if (first) list.children[first].firstChild.focus();
+        more.hidden = shown >= others.length;
+      };
+      more.onclick();
+    }
+  }
+  if (!$('dialog').open) $('dialog').showModal();
+  $('dialog').scrollTop = 0;
+  $('close').focus();
+}
+$('close').onclick = () => $('dialog').close();
+$('back').onclick = () => { trail.pop(); inspect(trail.pop()); };
+
+const option = (id, text, value) => $(id).add(new Option(text, value));
+const used = column => {
+  const seen = new Set();
+  for (let row = 0; row < total; row++) seen.add(get(row, column));
+  return [...seen];
+};
+for (const i of used(STATUS).sort((a, b) => a - b)) option('status', statusText[words.statuses[i]], i);
+for (const i of used(OWNER).sort((a, b) => a - b)) option('owner', say(words.owners[i]), i);
+for (const i of [...words.types.keys()].sort((a, b) => words.types[a] < words.types[b] ? -1 : 1)) option('type', words.types[i] || 'unlisted type', i);
+const mask = [COORDINATE, RETIRE].flatMap(used).reduce((all, codes) => all | codes, 0);
+for (const reason of [...new Set([...words.reasons.flatMap(list => list.split(' ')), ...codesOf(mask).map(([code]) => code)])].filter(Boolean).sort())
+  option('reason', say(reason), reason);
+$('change').parentElement.hidden = !words.compared;
+$('filters').oninput = filter;
+$('filters').onsubmit = event => event.preventDefault();
+$('filters').onreset = () => setTimeout(filter);
+$('previous').onclick = () => { offset -= PAGE; draw(PAGE); };
+$('next').onclick = () => { offset += PAGE; draw(PAGE); };
+$('page').onchange = () => {
+  const page = Math.min(Math.max(1, Math.trunc($('page').valueAsNumber) || 1), Number($('page').max));
+  offset = (page - 1) * PAGE;
+  draw(PAGE);
+};
+// Paper has no pages to turn: print what the filters select, within reason.
+let screen = 0;
+addEventListener('beforeprint', () => { screen = offset; offset = 0; draw(PRINTED); });
+addEventListener('afterprint', () => { offset = screen; draw(PAGE); });
+for (const id of ['filters', 'pager', 'table']) $(id).hidden = false;
+filter();
+</script>
+</body>
+</html>

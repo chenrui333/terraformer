@@ -33,11 +33,22 @@ type Input struct {
 	Current     migration.Report
 	Previous    *migration.Report  // nil when no earlier review was supplied
 	Progress    migration.Progress // previous to current, with identities
+	Sequence    migration.Sequence // of the current review
+	Before      migration.Sequence // of the previous review, if any
 	Inventories []Inventory
 	NotSupplied []string // manifest keys
 	AsOf        time.Time
 	MaxAge      time.Duration // zero skips freshness
 	Gates       []string
+}
+
+// Order proposes the order of both reviews. Assess needs it for its plan.
+func (in *Input) Order() (err error) {
+	if in.Sequence, err = in.Current.Sequence(); err != nil || in.Previous == nil {
+		return err
+	}
+	in.Before, err = in.Previous.Sequence()
+	return err
 }
 
 type Inventory struct {
@@ -74,9 +85,11 @@ type Report struct {
 	NotSupplied []string `json:"not_supplied"`
 	// Plain words for missing evidence, its age and decisions that lapse.
 	Explanations []Explanation `json:"explanations"`
+	Plan         Plan          `json:"plan"`
 
 	outdated   int  // inventories from the wrong time, which support no conclusion
 	comparable bool // a comparison could have shown any new finding
+	current    *migration.Report
 }
 
 type Bucket struct {
@@ -312,7 +325,9 @@ func Assess(in Input) Report {
 	}
 	r.Limits = ordered(limits)
 	r.explain(in)
+	r.sequence(&in)
 	r.evaluate(in, current)
+	r.current = &in.Current
 	return r
 }
 

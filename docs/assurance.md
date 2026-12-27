@@ -79,13 +79,16 @@ shell. If `--manifest` names a link to a file, that is the link's directory.
 that does not exist. An error names the key and the fix, but never the path.
 
 JSON is the default format and contains every item. Markdown shows at most 20
-items per list.
+items per list, HTML 100.
 
 An editor or CI job can check a manifest against
 [`assess-manifest-v1.schema.json`](schemas/assess-manifest-v1.schema.json).
 [`assess-report-v1.schema.json`](schemas/assess-report-v1.schema.json) describes the
 JSON report. Later releases can add properties and codes to the report. Ignore
 those that you do not know.
+
+`--format html` writes one page that needs no network. See
+[Read it in a browser](#read-it-in-a-browser).
 
 ## Read the verdict
 
@@ -194,6 +197,21 @@ drift in another field, another owner or another missing dependency. That
 resource then appears under both new and recurring blockers. An owner is one
 state address, so renaming the address of a duplicate owner also counts as new.
 
+### At a glance
+
+Markdown and HTML start with short answers. In JSON they are here:
+
+| Question | JSON |
+|---|---|
+| What does the source still manage? | `plan.now.source_managed` |
+| What already has a destination owner? | `plan.now.destination_owned` |
+| What is shared? | `plan.now.shared`, and `shared` on each resource |
+| What blocks retirement of the source? | `plan.retirement_blockers`, and the same field on each resource |
+| Which evidence is missing or old? | `explanations` |
+| What changed since the previous assessment? | `new_blockers`, `recurring_blockers`, `resolved_blockers`, `unconfirmed_resolutions`, `plan.before` and `plan.ownership_changes` |
+| Which decisions expire soon? | `decisions` with `expires_soon` |
+| Which dependencies cross the boundary? | `plan.verified_boundary_dependencies` and `plan.inferred_boundary_dependencies` |
+
 ### Limits
 
 "Limits" (`limits` in JSON) lists why finding nothing would prove nothing:
@@ -215,6 +233,70 @@ confirmed as resolved either. The limits
 `state_only_without_coverage` and `unresolved_state_claims` affect only
 `ownership-conflicts`. Any other limit stops `new-blockers` and `unreviewed-changes` from passing. Evidence
 gaps that were already in the previous review do not limit `new-blockers`.
+
+## Plan the order
+
+The report proposes an order for reviewing what still has to move (`plan` in JSON). It
+reads the same evidence as the rest of the verdict. It is not an execution plan, and it
+never says that applying or deleting anything is harmless.
+
+* **Waves.** Prerequisites come first. A resource waits for the wave of everything that
+  it needs. Resources whose replacement has an owner need no wave. Neither do resources
+  that an active decision keeps (any classification except `dual_running` and `manual`)
+  or that another party manages.
+* **Groups.** No verified dependency leads from one group to another, so different people
+  can review them. A prerequisite that several groups need is `shared` and belongs to none.
+* **Sets.** Resources that need each other have no order. They move together.
+
+A dependency is **verified** if AWS reported it with enough detail to identify the other
+resource, and **inferred** if it was guessed from an incomplete reference. Only verified
+dependencies decide waves, groups and sets. Inferred ones have their own lists, which
+say what would change if the guess were right: nothing, a later wave, or that both
+resources move together. Confirm them before you rely on the order.
+
+A **boundary** dependency leads to something that does not move along: a resource on the
+other side, one that a decision keeps, one of another owner or from a `context`
+inventory, or one that no inventory contains.
+
+The `stage` numbers in a private report are different. They also count inferred
+dependencies and resources that have already moved.
+
+These reasons explain why a resource needs manual coordination or cannot be retired:
+
+| Reason | Meaning |
+|---|---|
+| `moves_together` | It needs a resource that also needs it. |
+| `inferred_prerequisite`, `possibly_needed` | It may need another resource, or be needed by one. |
+| `unresolved_prerequisite` | It needs something that no inventory contains. |
+| `outside_prerequisite`, `outside_consumer`, `needed_outside` | It depends on something that does not move along, or the reverse. |
+| `unclear_owner` | The evidence does not show exactly one source owner. |
+| `recorded_decision` | An active decision covers it. |
+| `replacement_not_observed` | A scan is incomplete, so the replacement may already exist. Do not create it twice. |
+| `no_replacement`, `replacement_not_owned`, `replacement_has_findings` | It has no mapped replacement, or that one lacks a single owner or has blockers. |
+| `owned_by_destination` | A destination state claims this very resource. |
+| `needed_by_source`, `needed_by_destination` | A source resource that is itself held back needs it, or a destination resource does. |
+
+A resource without such a reason still needs a person to check traffic, data and users.
+If `evidence_complete` is `false`, missing evidence can hide more dependencies.
+
+The [walkthroughs](migration-walkthroughs.md) contain tested examples: a move between
+accounts, an EKS replacement, a database, a DNS cutover, a shared network, an interrupted
+move and a rollback.
+
+## Read it in a browser
+
+```sh
+terraformer assess --manifest review.json --max-age 24h --format html > review.html
+```
+
+Open the file. It loads nothing from the network and its own policy forbids it. The page
+has the same sections as Markdown and a table of all resources, which you can search and
+filter. Select a resource to see why it is in its wave, what it needs and what needs it.
+Everything works with the keyboard. Printing includes the first 2,000 resources that
+match the filters.
+
+The page contains no identities. Unlike the JSON report, it shows which numbered
+resources depend on each other. Treat it as internal if your topology is sensitive.
 
 ## Fail a build
 

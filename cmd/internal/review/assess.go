@@ -40,9 +40,13 @@ The manifest lists your files. The smallest one names two inventories:
 
 Paths are relative to the directory of the manifest. Create each inventory with
 "terraformer inventory aws --snapshot-version 2". Exit 0 means that the assessment
-completed and every gate in --fail-on passed, 7 that a gate did not pass, and 1 an error.`,
+completed and every gate in --fail-on passed, 7 that a gate did not pass, and 1 an error.
+
+The report also proposes an order for reviewing what still has to move, and lists what
+holds back the retirement of the source. Neither is permission to apply or delete.`,
 		Example: `  terraformer assess --manifest review.json --format markdown
-  terraformer assess --manifest review.json --max-age 24h --fail-on blockers,stale-evidence`,
+  terraformer assess --manifest review.json --max-age 24h --fail-on blockers,stale-evidence
+  terraformer assess --manifest review.json --format html > review.html`,
 		// Cobra would echo the argument, which may be a private path.
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -54,7 +58,7 @@ completed and every gate in --fail-on passed, 7 that a gate did not pass, and 1 
 	cmd.SetFlagErrorFunc(flagError)
 	f := cmd.Flags()
 	f.StringVar(&o.manifest, "manifest", "", "Version 1 JSON file listing the evidence, relative to its own directory")
-	f.StringVar(&o.format, "format", "json", "json or markdown, both redacted")
+	f.StringVar(&o.format, "format", "json", "json, markdown or html, all redacted")
 	f.StringVar(&o.asOf, "as-of", "", "RFC 3339 time for evidence age and decision expiry (default now)")
 	f.DurationVar(&o.maxAge, "max-age", 0, "Check inventory completion times against this age, such as 24h")
 	f.StringVar(&o.private, "private-report", "", "New file for the identity-bearing review; becomes the next previous review")
@@ -114,6 +118,9 @@ func (o *assessOptions) run(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	in.NotSupplied, in.AsOf, in.MaxAge, in.Gates = missing, now, o.maxAge, o.gates
+	if err := in.Order(); err != nil {
+		return err
+	}
 	report := assurance.Assess(in)
 	if err := o.publish(cmd, &report, &in.Current); err != nil {
 		return err
