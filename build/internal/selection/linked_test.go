@@ -13,14 +13,14 @@ import (
 // One import of these packages, at any depth, adds megabytes to every binary
 // that has it. The providers read the few fields that they need instead.
 var unlinked = map[string]string{
-	"k8s.io/api/":   "all types of all Kubernetes API versions, 15 MiB; use providers/kubernetes/cluster",
-	"helm.sh/helm/": "Helm's SDK imports every Kubernetes client; use decodeReleaseMetadata in providers/helm",
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/": "5 MiB of activity and connector types; use listItems in providers/azure/data_factory.go",
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob":               "Apache Arrow and a second JSON library, 2 MiB; use blobClient in providers/azure",
-	"github.com/aws/aws-sdk-go-v2/service/neptune":                       "1 MiB with the other two; its API is the one of RDS",
-	"github.com/aws/aws-sdk-go-v2/service/docdb":                         "1 MiB with the other two; its API is the one of RDS",
-	"github.com/aws/aws-sdk-go-v2/service/elasticsearchservice":          "1 MiB with the other two; the OpenSearch client lists its domains",
-	"github.com/hashicorp/hcl/v2/json":                                   "0.15 MiB in every binary; use jsonBlocks in terraformutils/terraformoutput",
+	"k8s.io/api":   "all types of all Kubernetes API versions, 15 MiB; use providers/kubernetes/cluster",
+	"helm.sh/helm": "Helm's SDK imports every Kubernetes client; use decodeReleaseMetadata in providers/helm",
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory": "5 MiB of activity and connector types; use listItems in providers/azure/data_factory.go",
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob":              "Apache Arrow and a second JSON library, 2 MiB; use blobClient in providers/azure",
+	"github.com/aws/aws-sdk-go-v2/service/neptune":                      "1 MiB with the other two; its API is the one of RDS",
+	"github.com/aws/aws-sdk-go-v2/service/docdb":                        "1 MiB with the other two; its API is the one of RDS",
+	"github.com/aws/aws-sdk-go-v2/service/elasticsearchservice":         "1 MiB with the other two; the OpenSearch client lists its domains",
+	"github.com/hashicorp/hcl/v2/json":                                  "0.15 MiB in every binary; use jsonBlocks in terraformutils/terraformoutput",
 }
 
 func TestLargePackagesStayUnlinked(t *testing.T) {
@@ -48,12 +48,32 @@ func checkUnlinked(t *testing.T, platform ...string) {
 	if len(packages) < 1000 {
 		t.Fatalf("the binary with all providers has only %d packages", len(packages))
 	}
-	for prefix, reason := range unlinked {
+	for tree, reason := range unlinked {
 		for _, name := range packages {
-			if strings.HasPrefix(name, prefix) {
+			if within(name, tree) {
 				t.Errorf("%s is linked again: %s. Find the importer with go list -deps -f '{{.ImportPath}}: {{.Imports}}' .", name, reason)
 				break
 			}
+		}
+	}
+}
+
+// within reports a package, or one in a directory below it.
+func within(name, tree string) bool { return name == tree || strings.HasPrefix(name, tree+"/") }
+
+func TestUnlinkedPackagesMatchWholeNames(t *testing.T) {
+	const services = "github.com/aws/aws-sdk-go-v2/service/"
+	for name, want := range map[string]bool{
+		services + "neptune": true, services + "neptune/types": true, services + "docdb/internal/endpoints": true,
+		services + "neptunegraph": false, services + "neptunedata/types": false, services + "docdbelastic": false,
+		"k8s.io/api/core/v1": true, "k8s.io/apimachinery/pkg/api/errors": false, "helm.sh/helm/v4/pkg/release/v1": true,
+	} {
+		found := false
+		for tree := range unlinked {
+			found = found || within(name, tree)
+		}
+		if found != want {
+			t.Errorf("%s: rejected = %t, want %t", name, found, want)
 		}
 	}
 }
