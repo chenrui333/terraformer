@@ -22,6 +22,7 @@ import (
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestVPNPolicyConfiguration(t *testing.T) {
@@ -76,7 +77,7 @@ func TestRoutingTableDiscovery(t *testing.T) {
 			case "":
 				jsonResponse(`{"routing_tables":[{"id":"default","is_default":true,"lifecycle_state":"stable"}],"next":{"href":"https://example.com/?start=two"}}`)(w, r)
 			case "two":
-				jsonResponse(`{"routing_tables":[{"id":"t2","is_default":false,"lifecycle_state":"stable"},{"id":"t3","lifecycle_state":"deleting"}]}`)(w, r)
+				jsonResponse(`{"routing_tables":[{"id":"t2","is_default":false,"lifecycle_state":"stable"},{"id":"t3","is_default":false,"lifecycle_state":"deleting"}]}`)(w, r)
 			default:
 				w.WriteHeader(http.StatusBadRequest)
 			}
@@ -91,8 +92,16 @@ func TestRoutingTableDiscovery(t *testing.T) {
 		},
 	})
 	var g VPCRoutingTableGenerator
+	var skips importreport.Skips
+	g.CollectSkips(&skips)
 	if err := g.discoverRoutingTables(client, &vpcv1.ListVpcsOptions{}); err != nil {
 		t.Fatal(err)
+	}
+	if want := []importreport.Skip{
+		{Reason: importreport.ReasonDeleted, Type: "ibm_is_vpc_routing_table", Objects: 1},
+		{Reason: importreport.ReasonDeleted, Type: "ibm_is_vpc_routing_table_route", Objects: 1, Lists: 1},
+	}; !slices.Equal(skips.All(), want) {
+		t.Fatalf("got skips %v, want %v", skips.All(), want)
 	}
 	if len(g.Resources) != 3 {
 		t.Fatalf("want two user routes and one custom table, got %d resources", len(g.Resources))
@@ -254,9 +263,23 @@ func databaseInstances() []models.ServiceInstanceV2 {
 	}
 }
 
+// skippedInstances counts the instances of databaseInstances in eu-de that are
+// not active.
+func skippedInstances(resourceType string) []importreport.Skip {
+	return []importreport.Skip{
+		{Reason: importreport.ReasonDeleted, Type: resourceType, Objects: 1},
+		{Reason: importreport.ReasonNotReady, Type: resourceType, Objects: 2},
+	}
+}
+
 func TestCloudantActiveInstances(t *testing.T) {
 	var g CloudantGenerator
+	var skips importreport.Skips
+	g.CollectSkips(&skips)
 	g.addCloudantInstances(databaseInstances(), "eu-de")
+	if want := skippedInstances("ibm_cloudant"); !slices.Equal(skips.All(), want) {
+		t.Fatalf("got skips %v, want %v", skips.All(), want)
+	}
 	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "crn:a" || g.Resources[1].InstanceState.ID != "crn:b" ||
 		g.Resources[0].ResourceName == g.Resources[1].ResourceName {
 		t.Fatalf("want distinct active instances in eu-de, got %+v", g.Resources)
@@ -266,6 +289,8 @@ func TestCloudantActiveInstances(t *testing.T) {
 func TestDatabasePlanSelection(t *testing.T) {
 	instances := databaseInstances()
 	var g DatabaseElasticSearchGenerator
+	var skips importreport.Skips
+	g.CollectSkips(&skips)
 	calls := 0
 	err := g.addDatabases(instances, "eu-de", func(id string) (string, error) {
 		calls++
@@ -276,6 +301,9 @@ func TestDatabasePlanSelection(t *testing.T) {
 	})
 	if err != nil || calls != 1 || len(g.Resources) != 2 {
 		t.Fatalf("inventory: %v, plan calls: %d, error: %v", g.Resources, calls, err)
+	}
+	if want := skippedInstances("ibm_database"); !slices.Equal(skips.All(), want) {
+		t.Fatalf("got skips %v, want %v", skips.All(), want)
 	}
 	a, b := g.Resources[0], g.Resources[1]
 	if a.ResourceName == b.ResourceName || a.InstanceState.ID != "crn:a" || b.InstanceState.ID != "crn:b" || b.InstanceState.Attributes["plan"] != "standard-gen2" {

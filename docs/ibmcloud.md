@@ -19,7 +19,7 @@ Set `IBM_CD_TOOLCHAIN_TARGET` to a toolchain GUID to narrow toolchain discovery.
 
 Cloudant and the `ibm_database_*` selectors include only instances in the
 selected region whose Resource Controller state is `active`. Disabled
-(`inactive`), provisioning and pending-reclamation instances are excluded.
+(`inactive`), provisioning and pending-reclamation instances are excluded and counted as skipped.
 
 #### Changes for existing imports
 
