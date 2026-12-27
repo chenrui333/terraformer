@@ -1,0 +1,16 @@
+providers/datadog/monitor.go
+  h_9df9c32c3f321d 16,54,56-58,60
+providers/datadog/monitor_json_test.go
+  h_9df9c32c3f321d 14,44-45,49-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8bb805156564bcd699e66221bf0f48335105edc8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
