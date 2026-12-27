@@ -1,5 +1,106 @@
 # Changelog
 
+## Unreleased
+
+Generated files no longer contain many credentials that earlier releases wrote
+to them, and imports from more than a dozen providers no longer leave
+resources out silently. Read the upgrade steps before you import again.
+
+### Credentials stay out of generated files
+
+* **AWS:** `SecureString` parameters, CloudFront distributions with origin
+  header values, Cognito providers with a client secret and AppSync API keys
+  are skipped. VPN pre-shared keys and Direct Connect BGP keys are removed.
+* **Other providers:** objects whose API returns a real or masked credential
+  are skipped, for example in LaunchDarkly, Datadog, Auth0, Mackerel, Logz.io,
+  New Relic, Tencent Cloud, Azure Data Factory and IBM Cloud toolchains.
+* Selecting a skipped object by exact ID stops the import and shows the reason.
+* Generated state marks sensitive attributes. An import warns when a
+  credential still reaches configuration.
+
+### Imports are complete, or they fail
+
+* **AWS Organizations** imports one organization. Earlier releases wrote one
+  for every account, and removing any of them could delete the organization.
+* **Every page** is now read for AWS SES, IoT, StackSets, Budgets and Direct
+  Connect, and for Okta, Heroku, PagerDuty, IONOS Cloud, commercetools and
+  LaunchDarkly. Datadog imports every selected Slack account.
+* **Google Cloud** imports GKE clusters of the selected regions only, and stops
+  while a selected location is unreachable.
+* **Objects that share a name** in different zones, clusters or jurisdictions
+  are all kept, in Google Cloud, DigitalOcean, Azure DevOps and Cloudflare R2.
+* **Objects you do not manage** are skipped, such as network interfaces of AWS
+  services and public Linode images.
+* **Okta TOTP factors** no longer plan a replacement.
+
+### Generated configuration that Terraform accepts
+
+* Settings without a value are no longer written as `0` where the provider
+  rejects it, for example in Datadog Synthetics, Mackerel, New Relic, IONOS
+  Cloud, Google Cloud and Azure. An explicit zero stays.
+* Azure Cosmos DB SQL databases and containers import again.
+* Terraform can read the imported state of Cloudflare zone settings, CAA records
+  and Spectrum applications, and of Kubernetes manifests.
+* VPN connections on a virtual private gateway, Azure web apps, storage
+  accounts and Redis no longer get conflicting or rejected arguments.
+
+### Review and assess
+
+* [`assess`](docs/assurance.md) names the key, line and fix for a manifest
+  error, explains each evidence gap and marks decisions that expire soon. The
+  manifest and the report have [JSON Schemas](docs/schemas/).
+* The guide has six tested GitHub Actions workflows.
+* AWS inventory covers 136 types, up from 121. New types include Lambda event
+  sources, CloudFront distributions, cache and option groups and DHCP options.
+  Comparison covers 480 settings, up from 418.
+* 238 importable AWS types have a provider test that plans no change in
+  Terraform and OpenTofu, up from 233.
+
+### Smaller and lighter
+
+* The Linux binary with all providers is about 197 MiB instead of 332 MiB.
+* Replaying 100,000 resources peaks at about 340 MiB instead of 445 MiB. This
+  does not change the generated files.
+* Assessing 100,000 resources uses 16 to 40% less memory.
+
+### Removed
+
+* `cloudflare_filter`, `cloudflare_firewall_rule` and `cloudflare_rate_limit`.
+  Cloudflare ended these APIs on June 15, 2025. Use `cloudflare_ruleset`.
+
+### Upgrading from 0.20.0
+
+1. **Rotate exposed credentials.** Treat output, state and saved plans of
+   earlier imports as sensitive.
+2. **Recover AWS Organizations state** with the [steps in the AWS
+   guide](docs/aws.md#recover-organization-state) if it has more than one
+   `aws_organizations_organization`. Apply nothing before that.
+3. **Do not apply a plan that destroys objects missing from a new import.**
+   They may be skipped now. Remove them from state, or manage them by hand.
+4. Expect more resources from providers whose lists were cut off.
+5. Okta policies, authenticators and factors get new, stable addresses once.
+   Objects that share a name can also get new addresses. Use
+   `terraform state mv` when you merge into existing state.
+6. Grant the new AWS permissions: `organizations:DescribeOrganization`,
+   `workspaces:DescribeWorkspaceDirectories` and, for unfiltered
+   `vpc_endpoint_service` imports,
+   `ec2:DescribeVpcEndpointConnectionNotifications`.
+7. Collect both AWS inventories again before you compare them, and regenerate
+   saved plans.
+8. Import Cloudflare zone settings, CAA records, Spectrum applications and
+   Kubernetes manifests again if an earlier release generated their state.
+
+### Known limits
+
+* Inventories of Lambda aliases and function URLs are always `incomplete`,
+  because reading every function would also return environment variables.
+* Some credentials cannot be told apart from ordinary settings, for example
+  Lambda environment variables. Review generated files before you share them.
+* The review-only binary is not part of the downloads. [Build it from
+  source](docs/review-binary.md).
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.20.0...main
+
 ## 0.20.0 — 2026-12-26
 
 Check a planned migration in CI with one offline command, and get usable
@@ -96,6 +197,28 @@ binary does not undo changes already made to infrastructure or state.
   from source](docs/review-binary.md).
 * A clean assessment covers only the evidence you supply. It never authorizes
   an apply or a deletion.
+
+### Known issues
+
+These also affect 0.19.0 and earlier. Fixes are planned for the next release.
+
+* **Secrets in generated files:** AWS imports write some secrets in plain text
+  to configuration, state and saved plans: decrypted `SecureString` values
+  (`ssm`), origin custom header values (`cloudfront`) and tunnel pre-shared
+  keys (`vpn_connection`). Exclude these services if they hold secrets. Other
+  providers can also return credentials, so treat all generated output as
+  sensitive. If you shared affected output, rotate the values.
+* **AWS Organizations:** `organization` writes one
+  `aws_organizations_organization` for each member account. Do not apply a plan
+  that removes one of them, because it can delete the organization.
+* **Incomplete lists:** these imports can miss resources without a warning:
+  * AWS SES, IoT, CloudFormation stack sets, Budgets and Direct Connect
+    connections after the first page
+  * Okta app sign-on policies, their rules and authorization server scopes
+    after the first page
+  * Heroku teams, pipelines and apps beyond the API's page limit
+  * Google Cloud Functions, Redis and GKE while a location is unreachable
+* **Okta TOTP factors:** the first plan after an import can replace the factor.
 
 **Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.19.0...v0.20.0
 
