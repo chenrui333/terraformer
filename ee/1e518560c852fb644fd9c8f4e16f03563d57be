@@ -1,0 +1,14 @@
+probe/watch.go.txt
+  h_9df9c32c3f321d 38-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee1e518560c852fb644fd9c8f4e16f03563d57be",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
