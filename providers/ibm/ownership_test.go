@@ -5,9 +5,11 @@ package ibm
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestPolicyOwnershipAcrossSelectors(t *testing.T) {
@@ -27,6 +29,10 @@ func TestPolicyOwnershipAcrossSelectors(t *testing.T) {
 			"ibm_iam":          iam.Resources,
 			"ibm_cd_toolchain": {tools.loadToolchain("example-id", "example"), tools.loadAuthPolicies("shared", ref)},
 		})
+		want := []importreport.Skip{{Reason: importreport.ReasonDuplicate, Type: "ibm_iam_authorization_policy", Objects: 1}}
+		if dropped := provider.DroppedDuplicates(); len(dropped) != 1 || !slices.Equal(dropped["ibm_iam"], want) {
+			t.Errorf("reported %v, want %v", dropped, want)
+		}
 		if policies, ok := got["ibm_iam"]; !ok || !other && len(policies) != 0 || other && (len(policies) != 1 || policies[0].InstanceState.ID != "unrelated") {
 			t.Fatalf("duplicate policy ownership: IAM retained %v", resourceIDs(policies))
 		}
