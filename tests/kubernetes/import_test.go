@@ -180,9 +180,10 @@ current-context: local
 			})
 			if tc.service == "namespaces" || tc.typ == "kubernetes_manifest" || tc.service == "release" {
 				t.Run("cluster-isolation", func(t *testing.T) {
-					planArgs := []string{"plan", tc.provider, "--resources=" + tc.service, "--connect=false", "--path-output=replay"}
+					output := filepath.Join("replay", strings.ReplaceAll(tc.service, "/", "_"))
+					planArgs := []string{"plan", tc.provider, "--resources=" + tc.service, "--connect=false", "--path-output=" + output}
 					run(t, root, "terraformer", planArgs...)
-					planPath := filepath.Join(root, "replay", tc.provider, "terraformer", "plan.json")
+					planPath := filepath.Join(root, output, tc.provider, "terraformer", "plan.json")
 					original := api.readSafe(t, planPath)
 					var saved struct {
 						VerifiedScope string
@@ -206,12 +207,12 @@ current-context: local
 						t.Error("offline replay contacted the API")
 						return false
 					})
-					replay := filepath.Join(root, "replay", tc.provider, tc.service)
+					replay := filepath.Join(root, output, tc.provider, tc.service)
 					api.checkInventory(t, replay, tc)
-					if !bytes.Equal(before, api.readSafe(t, filepath.Join(replay, "terraform.tfstate"))) {
+					if !bytes.Equal(planned(t, before), planned(t, api.readSafe(t, filepath.Join(replay, "terraform.tfstate")))) {
 						t.Fatal("replay wrote another state than the direct import")
 					}
-					runCommand(t, root, "terraformer", "different import scope", "import", tc.provider, "--resources="+tc.service, "--connect=false", "--path-output=replay")
+					runCommand(t, root, "terraformer", "different import scope", "import", tc.provider, "--resources="+tc.service, "--connect=false", "--path-output="+output)
 				})
 			}
 			for _, engine := range []string{"terraform", "tofu"} {
@@ -234,6 +235,30 @@ current-context: local
 			}
 		})
 	}
+}
+
+// planned removes the private data and identity of the provider, which a saved
+// plan never contains.
+func planned(t *testing.T, data []byte) []byte {
+	t.Helper()
+	var state map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&state); err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range state["resources"].([]any) {
+		for _, instance := range resource.(map[string]any)["instances"].([]any) {
+			for _, key := range []string{"private", "identity", "identity_schema_version"} {
+				delete(instance.(map[string]any), key)
+			}
+		}
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func writeFile(t *testing.T, path, data string) {
