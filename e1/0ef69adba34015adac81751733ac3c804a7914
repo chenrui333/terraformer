@@ -1,0 +1,60 @@
+.github/scripts/release-prebuilt-assets.sh
+  h_9df9c32c3f321d 8
+.github/scripts/test-release-assets.sh
+  h_9df9c32c3f321d 47,57-61
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 26,28,45-46,77-82
+CHANGELOG.md
+  h_9df9c32c3f321d 3,5-6,9,20-22,50-58,77-78,108-130,133-134,136
+RELEASE.md
+  h_9df9c32c3f321d 45-48,69-71,89-91
+cmd/plan_migration.go
+  h_9df9c32c3f321d 171,177-178,191-192
+cmd/plan_retired_test.go
+  h_9df9c32c3f321d 17,24,83
+docs/auth0.md
+  h_9df9c32c3f321d 42-49
+docs/aws.md
+  h_9df9c32c3f321d 902
+docs/azure.md
+  h_9df9c32c3f321d 166,192
+docs/ibmcloud.md
+  h_9df9c32c3f321d 102
+docs/migration-review.md
+  h_9df9c32c3f321d 117,121,125-126
+docs/mikrotik.md
+  h_9df9c32c3f321d 5-8
+docs/opsgenie.md
+  h_9df9c32c3f321d 3-8
+docs/pagerduty.md
+  h_9df9c32c3f321d 13-16
+docs/provider-architecture.md
+  h_9df9c32c3f321d 244,250-253,257,259-260,263-272,274-275,277-342
+docs/relic.md
+  h_9df9c32c3f321d 38-39,49-51
+docs/review-binary.md
+  h_9df9c32c3f321d 20-22,24-48,106,125-136
+providers/aws/ai_bi_lex_unsupported_test.go
+  h_9df9c32c3f321d 86-87
+providers/aws/codepipeline.go
+  h_9df9c32c3f321d 82-86
+providers/aws/secret_values.go
+  h_9df9c32c3f321d 13-25,50-52
+providers/aws/secret_values_test.go
+  h_9df9c32c3f321d 82-86,100-105
+providers/aws/unsupported_resources.json
+  h_9df9c32c3f321d 2775-2789,2792-2793
+tests/providers/pins.json
+  h_9df9c32c3f321d 6,748
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e10ef69adba34015adac81751733ac3c804a7914",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
