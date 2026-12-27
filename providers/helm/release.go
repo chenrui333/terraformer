@@ -275,7 +275,12 @@ func (g *ReleaseGenerator) selectLatestImportableReleases(releases []*helmreleas
 			continue
 		}
 		if !isImportableReleaseStatus(releaseStatus(release)) {
-			g.CountSkipped(importreport.ReasonNotReady, "helm_release", id)
+			reason := importreport.ReasonNotReady
+			switch releaseStatus(release) {
+			case helmreleasecommon.StatusUninstalled, helmreleasecommon.StatusUninstalling:
+				reason = importreport.ReasonDeleted // helm uninstall --keep-history
+			}
+			g.CountSkipped(reason, "helm_release", id)
 			continue
 		}
 		selected = append(selected, release)
