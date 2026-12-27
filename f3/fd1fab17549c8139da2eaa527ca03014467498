@@ -1,0 +1,258 @@
+.github/scripts/build-metrics.py
+  h_9df9c32c3f321d 56-80,84,157-159
+.github/scripts/check-release-tag.sh
+  h_9df9c32c3f321d 1-16
+.github/scripts/pr-core-packages.txt
+  h_9df9c32c3f321d 1-10
+.github/scripts/pr-core-test.sh
+  h_9df9c32c3f321d 53-56
+.github/scripts/provider-dependency-preflight.sh
+  h_9df9c32c3f321d 11-12,336-337,339-341,346,349,352,354,357-360,362-369,372,388,404,411-414,445-449,458,650-652
+.github/scripts/rerun-unstarted.sh
+  h_9df9c32c3f321d 1-72
+.github/scripts/test-build-metrics.sh
+  h_9df9c32c3f321d 88,90,92,97-129
+.github/scripts/test-release-assets.sh
+  h_9df9c32c3f321d 8,156-202
+.github/scripts/test-rerun-unstarted.sh
+  h_9df9c32c3f321d 1-90
+.github/workflows/cli-regression.yml
+  h_9df9c32c3f321d 8,18-19,57-60
+.github/workflows/compare-builds.yml
+  h_9df9c32c3f321d 7
+.github/workflows/inventory-capabilities.yml
+  h_9df9c32c3f321d 17,23
+.github/workflows/linter.yml
+  h_9df9c32c3f321d 7-8,18-19,53,92
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 4-5,7,14,38-41,44,63,67-68,87,95,108,114,129,139,144
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 18,22,49-73,76,148,255,367,396,497-501
+.github/workflows/test.yml
+  h_9df9c32c3f321d 7,17-20,49-50,117,131-132,173,179,181,184,200,207,209,214,218-219,225-226,253-255,276-277,280,359
+README.md
+  h_9df9c32c3f321d 196
+RELEASE.md
+  h_9df9c32c3f321d 51-53,55-56,70-71
+cmd/canary_test.go
+  h_9df9c32c3f321d 1-631
+cmd/import.go
+  h_9df9c32c3f321d 291-296,631-633,651-661,780-785
+cmd/plan.go
+  h_9df9c32c3f321d 311-313
+cmd/plan_retired.go
+  h_9df9c32c3f321d 9-10,78-98
+cmd/plan_retired_test.go
+  h_9df9c32c3f321d 6-7,11,41-83
+cmd/provider_qualification_test.go
+  h_9df9c32c3f321d 11,18-19,120-126,128-139
+docs/auth0.md
+  h_9df9c32c3f321d 22
+docs/aws.md
+  h_9df9c32c3f321d 382,723,1038
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 14-55,57-69,74-77,79-80,84,97,101,104,120-121,144,146-152,252-254,290-291,307-309,311-312,316,364-367,378,397,400,403-408,418,437-461
+docs/cloudflare.md
+  h_9df9c32c3f321d 80-83
+docs/credentials.md
+  h_9df9c32c3f321d 1-55
+docs/digitalocean.md
+  h_9df9c32c3f321d 51-56
+docs/gcp.md
+  h_9df9c32c3f321d 116,160
+docs/heroku.md
+  h_9df9c32c3f321d 17
+docs/kubernetes.md
+  h_9df9c32c3f321d 156
+docs/launchdarkly.md
+  h_9df9c32c3f321d 44
+docs/logz.md
+  h_9df9c32c3f321d 25
+docs/okta.md
+  h_9df9c32c3f321d 56-57
+docs/provider-architecture.md
+  h_9df9c32c3f321d 149-152,154-158,162-165,167-192
+docs/vault.md
+  h_9df9c32c3f321d 32
+internal/credentials/conditions.go
+  h_9df9c32c3f321d 1-497
+internal/credentials/conditions_test.go
+  h_9df9c32c3f321d 1-208
+internal/credentials/rules.go
+  h_9df9c32c3f321d 1-238
+internal/credentials/sensitive.json
+  h_9df9c32c3f321d 47,50,62-63,92,101,119,150-151,154,313-314,357,363-367,371-375,467,471,577,580-581,584,587-590,593,596,600,603,606,609,612,615,618,621,675-676,708,856,859,877,879-880,919-1214,1218-1219,1226-1228,1250-1253,1258,1261,1264-1280,1285-1304,1309,1314,1317,1320,1325,1331,1333,1337,1358-1362
+internal/credentials/values.go
+  h_9df9c32c3f321d 3,6-7,9,11-12,15-24,26-245,249-264,269-275,277-283,285,289-290,292,296,299-310
+internal/credentials/values_test.go
+  h_9df9c32c3f321d 3,6,11-26,28,34-39,41,43-44
+internal/credentialtest/cases.go
+  h_9df9c32c3f321d 1-417
+internal/credentialtest/credentialtest.go
+  h_9df9c32c3f321d 59-67,88
+internal/lazyregexp/lazyregexp.go
+  h_9df9c32c3f321d 37-40
+internal/statecompat/generate.go
+  h_9df9c32c3f321d 76-77,80-81
+providers/auth0/client.go
+  h_9df9c32c3f321d 66
+providers/auth0/credentials_test.go
+  h_9df9c32c3f321d 61
+providers/aws/api_gateway.go
+  h_9df9c32c3f321d 114
+providers/aws/athena.go
+  h_9df9c32c3f321d 16,346
+providers/aws/aws_facade.go
+  h_9df9c32c3f321d 89-92
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 17,166
+providers/aws/cloudwatch.go
+  h_9df9c32c3f321d 17,291,296,350
+providers/aws/cognito.go
+  h_9df9c32c3f321d 16,349
+providers/aws/dx_test.go
+  h_9df9c32c3f321d 11,34
+providers/aws/glue.go
+  h_9df9c32c3f321d 15,667
+providers/aws/inventory_lambda.go
+  h_9df9c32c3f321d 267
+providers/aws/pipes_test.go
+  h_9df9c32c3f321d 5-9,40,48-50
+providers/aws/secret_values_test.go
+  h_9df9c32c3f321d 76,79,96-97,108
+providers/aws/sns.go
+  h_9df9c32c3f321d 18,139
+providers/aws/ssm.go
+  h_9df9c32c3f321d 14,101
+providers/aws/vpn_connection_test.go
+  h_9df9c32c3f321d 14,77
+providers/azure/app_service.go
+  h_9df9c32c3f321d 127
+providers/azure/compatibility_test.go
+  h_9df9c32c3f321d 18,77
+providers/azure/credentials_test.go
+  h_9df9c32c3f321d 13-17
+providers/azure/data_factory.go
+  h_9df9c32c3f321d 387
+providers/azure/literals.go
+  h_9df9c32c3f321d 5
+providers/azure/ownership_test.go
+  h_9df9c32c3f321d 17,237
+providers/cloudflare/cloudflare_provider_test.go
+  h_9df9c32c3f321d 114
+providers/cloudflare/cloudflare_service.go
+  h_9df9c32c3f321d 44,57,60
+providers/datadog/synthetics_test_.go
+  h_9df9c32c3f321d 101
+providers/digitalocean/kubernetes_cluster.go
+  h_9df9c32c3f321d 31-33,38-42
+providers/fastly/discovery_test.go
+  h_9df9c32c3f321d 15,239,252
+providers/gcp/gcp_facade.go
+  h_9df9c32c3f321d 74-77
+providers/github/webhooks.go
+  h_9df9c32c3f321d 8,23
+providers/gitlab/discovery_test.go
+  h_9df9c32c3f321d 15,91
+providers/gitlab/gitlab_service.go
+  h_9df9c32c3f321d 27
+providers/helm/release.go
+  h_9df9c32c3f321d 180-181,184-190
+providers/helm/release_test.go
+  h_9df9c32c3f321d 13,16,551,555-560
+providers/heroku/app.go
+  h_9df9c32c3f321d 19-21,24,26,67
+providers/ibm/credentials_test.go
+  h_9df9c32c3f321d 54,72,139
+providers/ibm/ibm_cd_toolchain.go
+  h_9df9c32c3f321d 500-502,516
+providers/keycloak/inventory_test.go
+  h_9df9c32c3f321d 15,159
+providers/launchdarkly/webhook.go
+  h_9df9c32c3f321d 8,22
+providers/launchdarkly/webhook_test.go
+  h_9df9c32c3f321d 13,106
+providers/mackerel/channel.go
+  h_9df9c32c3f321d 8,26
+providers/mackerel/monitor.go
+  h_9df9c32c3f321d 57
+providers/newrelic/alert.go
+  h_9df9c32c3f321d 125
+providers/okta/event_hook.go
+  h_9df9c32c3f321d 48,51
+providers/okta/okta_discovery_test.go
+  h_9df9c32c3f321d 8,159-162,164
+providers/panos/credentials_test.go
+  h_9df9c32c3f321d 29
+providers/vault/vault_provider_test.go
+  h_9df9c32c3f321d 8,113,153-154,156-157
+providers/vultr/server.go
+  h_9df9c32c3f321d 9,29-36,42
+providers/vultr/vultr_discovery_test.go
+  h_9df9c32c3f321d 213-215
+terraformutils/credentials.go
+  h_9df9c32c3f321d 3,7-8,11-12,15-44,47-53,57-59,61-63,65-108,115-122,125-150
+terraformutils/credentials_test.go
+  h_9df9c32c3f321d 1-221
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 192-195
+terraformutils/remove_attribute.go
+  h_9df9c32c3f321d 8-9,12,16-35,38,50-52,83-84,86-89,92-97,106,108-110
+terraformutils/remove_attribute_test.go
+  h_9df9c32c3f321d 54-72
+terraformutils/sensitive.go
+  h_9df9c32c3f321d 6,14,33-35,62-68,70,73-76,108-110,114,119,127,129,133-135,166-171,174-180,185-200
+terraformutils/sensitive_test.go
+  h_9df9c32c3f321d 352,356,368-389,391-399,401-404,406-426
+terraformutils/service.go
+  h_9df9c32c3f321d 31-33
+terraformutils/skip.go
+  h_9df9c32c3f321d 59
+terraformutils/skip_test.go
+  h_9df9c32c3f321d 85
+terraformutils/tfcompat/providertest/serve.go
+  h_9df9c32c3f321d 1-150
+tests/providers/affected.py
+  h_9df9c32c3f321d 10
+tests/providers/aws_cognito_client_case.py
+  h_9df9c32c3f321d 1-30
+tests/providers/cloudflare_turnstile_case.py
+  h_9df9c32c3f321d 1-22
+tests/providers/datadog_apikey_case.py
+  h_9df9c32c3f321d 1-21
+tests/providers/digitalocean_database_case.py
+  h_9df9c32c3f321d 1-47
+tests/providers/digitalocean_kubernetes_case.py
+  h_9df9c32c3f321d 1-41
+tests/providers/google_gke_case.py
+  h_9df9c32c3f321d 3-4,17,38-39,51,64-65
+tests/providers/google_redis_case.py
+  h_9df9c32c3f321d 1-23
+tests/providers/heroku_app_case.py
+  h_9df9c32c3f321d 1-40
+tests/providers/ionoscloud_s3key_case.py
+  h_9df9c32c3f321d 1-29
+tests/providers/launchdarkly_project_case.py
+  h_9df9c32c3f321d 1-37
+tests/providers/pins.json
+  h_9df9c32c3f321d 72,370,400,424-428,520,562-563,603,671-672,940,943
+tests/providers/qualify.py
+  h_9df9c32c3f321d 15-16,151-155,159-160,162,164,169-203,205-227,245,262,271-272,280-281
+tests/providers/test_affected.py
+  h_9df9c32c3f321d 31-32
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 9,70,72,74-76,78-86,88-89,91-117,123-124,131-146
+tests/providers/vultr_servers_case.py
+  h_9df9c32c3f321d 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f3fd1fab17549c8139da2eaa527ca03014467498",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
