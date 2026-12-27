@@ -1,0 +1,614 @@
+CLAUDE.md
+  h_9df9c32c3f321d 806
+build/check-review.sh
+  h_9df9c32c3f321d 132
+cmd/discovery_diagnostics_test.go
+  h_9df9c32c3f321d 35
+cmd/import.go
+  h_9df9c32c3f321d 10,33,115-120,123-130,138-160,175,211-216,222,227,232-233,235-241,247,252,257-262,271,387,417,424,434,450-454,463,465-477,497-546,548-549,552,554-555,557,562-572,580,604,609,612,615,630,636,638,842-853,864,872,874-892,895-903,905,909,911,913,915
+cmd/internal/review/assess.go
+  h_9df9c32c3f321d 27,44-47,49-50,62-63,122-125,148-150,191,195-200
+cmd/internal/review/assess_history_test.go
+  h_9df9c32c3f321d 31,87-94,795-799
+cmd/internal/review/assess_plan_test.go
+  h_9df9c32c3f321d 1-594
+cmd/internal/review/assess_schema_test.go
+  h_9df9c32c3f321d 19,25,27,34,36,39-45,48-52,54,61-62,65,77-81,83,85,94,138,146,158,177,217,220,225,234-238
+cmd/internal/review/assess_test.go
+  h_9df9c32c3f321d 449,796,887,980,1007
+cmd/internal/review/assess_workflow_test.go
+  h_9df9c32c3f321d 41,456,745,755
+cmd/outcome.go
+  h_9df9c32c3f321d 1-230
+cmd/outcome_test.go
+  h_9df9c32c3f321d 1-642
+cmd/plan.go
+  h_9df9c32c3f321d 11,65,79-84,92-103,106-111,113,116,129,133-134,140-141,144,147-148,151,153,155,343-345,347,352-357,360-361,363-364,366-367,371-391,393-410,413-419,421-425,469-470,481
+cmd/provider_cmd_aws_test.go
+  h_9df9c32c3f321d 68-98
+cmd/provider_cmd_panos.go
+  h_9df9c32c3f321d 97-103
+cmd/root.go
+  h_9df9c32c3f321d 36-38,46-51,98,101-116,118-120
+docs/assurance.md
+  h_9df9c32c3f321d 82,90-92,138,200-280,293,304-379,507-508
+docs/gcp.md
+  h_9df9c32c3f321d 217-222
+docs/getting-started.md
+  h_9df9c32c3f321d 133
+docs/gitlab.md
+  h_9df9c32c3f321d 25-27
+docs/ibmcloud.md
+  h_9df9c32c3f321d 22
+docs/import-outcome.md
+  h_9df9c32c3f321d 1-136
+docs/keycloak.md
+  h_9df9c32c3f321d 65,84
+docs/linode.md
+  h_9df9c32c3f321d 30
+docs/mackerel.md
+  h_9df9c32c3f321d 21
+docs/migration-html.md
+  h_9df9c32c3f321d 3-4
+docs/migration-review.md
+  h_9df9c32c3f321d 106-107
+docs/migration-walkthroughs.md
+  h_9df9c32c3f321d 62-100,109-114,194-199
+docs/ns1.md
+  h_9df9c32c3f321d 18
+docs/provider-architecture.md
+  h_9df9c32c3f321d 206-223
+docs/relic.md
+  h_9df9c32c3f321d 74
+docs/schemas/assess-report-v1.schema.json
+  h_9df9c32c3f321d 134-140,156-387
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 1-141
+docs/vultr.md
+  h_9df9c32c3f321d 22
+internal/assurance/assess.go
+  h_9df9c32c3f321d 36-39,45-58,95,99-101,276-280,323-332,341,352,354
+internal/assurance/assess_test.go
+  h_9df9c32c3f321d 113
+internal/assurance/document.go
+  h_9df9c32c3f321d 1-120
+internal/assurance/explain.go
+  h_9df9c32c3f321d 30-35
+internal/assurance/gates.go
+  h_9df9c32c3f321d 64
+internal/assurance/history.go
+  h_9df9c32c3f321d 397,435
+internal/assurance/page.go
+  h_9df9c32c3f321d 1-237
+internal/assurance/page.html
+  h_9df9c32c3f321d 1-302
+internal/assurance/plan.go
+  h_9df9c32c3f321d 1-558
+internal/assurance/render.go
+  h_9df9c32c3f321d 7,17-19,30-31,45-51,74-82,84-132,134-161,163-189,205,214-345,347-350,358,360-370,375,378,381,384,387,390-391,393-416,421,432,446-447
+internal/listcheck/errors.go
+  h_9df9c32c3f321d 1-952
+internal/listcheck/listcheck.go
+  h_9df9c32c3f321d 4-21,83,86,95,112,409-413,421
+internal/listcheck/listcheck_test.go
+  h_9df9c32c3f321d 8-9,13,17-36,39-54,56-65,68-80
+internal/listcheck/testdata/fixture/errors/errors.go
+  h_9df9c32c3f321d 1-382
+internal/listcheck/testdata/fixture/sdk/sdk.go
+  h_9df9c32c3f321d 4-7,69-85
+internal/migration/lost.go
+  h_9df9c32c3f321d 1-255
+internal/migration/progress.go
+  h_9df9c32c3f321d 308-310
+internal/migration/sequence.go
+  h_9df9c32c3f321d 1-833
+internal/migration/sequence_test.go
+  h_9df9c32c3f321d 1-476
+internal/migration/writable.go
+  h_9df9c32c3f321d 59
+internal/schematest/schema.go
+  h_9df9c32c3f321d 1-236
+providers/aws/acm.go
+  h_9df9c32c3f321d 14,43
+providers/aws/alb.go
+  h_9df9c32c3f321d 34-42,91,104,181,288,360
+providers/aws/api_gateway.go
+  h_9df9c32c3f321d 20,254
+providers/aws/appsync.go
+  h_9df9c32c3f321d 212,219
+providers/aws/aws_facade.go
+  h_9df9c32c3f321d 27-28,45,83
+providers/aws/aws_optional.go
+  h_9df9c32c3f321d 84-85,189,209,212-214,227-246,250-258
+providers/aws/aws_optional_test.go
+  h_9df9c32c3f321d 296
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 104-109,143-147,153
+providers/aws/cloudwatch.go
+  h_9df9c32c3f321d 19,199,238,262,352
+providers/aws/datapipeline.go
+  h_9df9c32c3f321d 77-81
+providers/aws/datapipeline_test.go
+  h_9df9c32c3f321d 14,254-256,258-260
+providers/aws/detective.go
+  h_9df9c32c3f321d 14,46,67
+providers/aws/dx.go
+  h_9df9c32c3f321d 11,111
+providers/aws/dynamodb.go
+  h_9df9c32c3f321d 71-75
+providers/aws/ecr.go
+  h_9df9c32c3f321d 170
+providers/aws/ecs.go
+  h_9df9c32c3f321d 454
+providers/aws/ecs_daemon.go
+  h_9df9c32c3f321d 45,48-50
+providers/aws/efs.go
+  h_9df9c32c3f321d 140
+providers/aws/eks.go
+  h_9df9c32c3f321d 17,295,472-473,475-492,495-496,498-506,509-510
+providers/aws/eks_workloads_test.go
+  h_9df9c32c3f321d 12,223,240-244,254-262
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 8,194,207-211,242,270,291
+providers/aws/glue.go
+  h_9df9c32c3f321d 434
+providers/aws/guardduty.go
+  h_9df9c32c3f321d 62,65,130,137,139-140,260,262-263,295-297,344,346-348
+providers/aws/inventory.go
+  h_9df9c32c3f321d 114,117
+providers/aws/logs.go
+  h_9df9c32c3f321d 18,165
+providers/aws/media_convert.go
+  h_9df9c32c3f321d 36
+providers/aws/msk.go
+  h_9df9c32c3f321d 233
+providers/aws/opensearch.go
+  h_9df9c32c3f321d 159,208,232,252
+providers/aws/outcome_test.go
+  h_9df9c32c3f321d 1-133
+providers/aws/quicksight.go
+  h_9df9c32c3f321d 16,100,121,141
+providers/aws/rds.go
+  h_9df9c32c3f321d 80,112,216,259,309,595,600,699-716,734
+providers/aws/refused_lists_test.go
+  h_9df9c32c3f321d 1-229
+providers/aws/s3.go
+  h_9df9c32c3f321d 599-600
+providers/aws/s3_metadata.go
+  h_9df9c32c3f321d 92
+providers/aws/s3control.go
+  h_9df9c32c3f321d 140,143,365,728
+providers/aws/securityhub.go
+  h_9df9c32c3f321d 15,58,81,83,92-95,106-110,138,140-141
+providers/aws/sns.go
+  h_9df9c32c3f321d 20,105-108,110,116-118,122-125,130,135,141,156,182
+providers/aws/transit_gateway.go
+  h_9df9c32c3f321d 16,124
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 16,33-34,47-50
+providers/aws/vpc_endpoint.go
+  h_9df9c32c3f321d 11,30-34,39-44,46
+providers/aws/vpc_network.go
+  h_9df9c32c3f321d 92,120-125,160-172,179-180
+providers/aws/vpc_network_test.go
+  h_9df9c32c3f321d 13,16-58
+providers/aws/vpclattice.go
+  h_9df9c32c3f321d 335,351,369-370,647-662
+providers/aws/wafv2.go
+  h_9df9c32c3f321d 16,132,155
+providers/azure/aks.go
+  h_9df9c32c3f321d 5-9,41,43-44,51,53,55-56,59,67-70,73,75,77
+providers/azure/arm_inventory.go
+  h_9df9c32c3f321d 18,215,269-293,295,297,304
+providers/azure/arm_inventory_test.go
+  h_9df9c32c3f321d 253-263
+providers/azure/azure_provider.go
+  h_9df9c32c3f321d 385
+providers/azure/data_factory.go
+  h_9df9c32c3f321d 13,55,98
+providers/azure/data_factory_test.go
+  h_9df9c32c3f321d 1-61
+providers/azure/log_analytics.go
+  h_9df9c32c3f321d 8-9,34
+providers/azure/managed_group.go
+  h_9df9c32c3f321d 65,109-113
+providers/azure/managed_identity.go
+  h_9df9c32c3f321d 50,61,90
+providers/azure/postgresql_flexible.go
+  h_9df9c32c3f321d 10,60,67,70,82,88
+providers/azure/resource_group.go
+  h_9df9c32c3f321d 11,48
+providers/azure/role_assignment.go
+  h_9df9c32c3f321d 13,81,88,104
+providers/azure/security_center_contact.go
+  h_9df9c32c3f321d 12,27-28
+providers/azure/security_center_subscription_pricing.go
+  h_9df9c32c3f321d 12,27-28
+providers/azuread/app_role_assignment.go
+  h_9df9c32c3f321d 10,64
+providers/azuread/graph_list_test.go
+  h_9df9c32c3f321d 11,16,99,102-106,130-138
+providers/cloudflare/access.go
+  h_9df9c32c3f321d 371,416,434,473
+providers/cloudflare/certificates.go
+  h_9df9c32c3f321d 116,126-127,130-131,158,182,532-535,577
+providers/cloudflare/certificates_test.go
+  h_9df9c32c3f321d 253,278
+providers/cloudflare/connectivity.go
+  h_9df9c32c3f321d 59
+providers/cloudflare/email_routing.go
+  h_9df9c32c3f321d 39,132,158
+providers/cloudflare/feature.go
+  h_9df9c32c3f321d 7,10-11,18-26,69-70,72
+providers/cloudflare/incomplete_test.go
+  h_9df9c32c3f321d 1-182
+providers/cloudflare/internal/cloudflarev7/cloudflarev7.go
+  h_9df9c32c3f321d 982,984-985,1002,1004-1005,1018,1020-1021,1094,1096-1097
+providers/cloudflare/lists.go
+  h_9df9c32c3f321d 116
+providers/cloudflare/load_balancing.go
+  h_9df9c32c3f321d 253-255,259,270,277,355,376
+providers/cloudflare/load_balancing_test.go
+  h_9df9c32c3f321d 34-36,45,54-55,57-58,60-61
+providers/cloudflare/logpush.go
+  h_9df9c32c3f321d 52
+providers/cloudflare/media_platform.go
+  h_9df9c32c3f321d 54,64-65,68-69,96,375
+providers/cloudflare/media_platform_test.go
+  h_9df9c32c3f321d 144,165,189
+providers/cloudflare/network_edge.go
+  h_9df9c32c3f321d 39,49-50,53-54,81,410,443,472
+providers/cloudflare/network_edge_test.go
+  h_9df9c32c3f321d 153,174,198
+providers/cloudflare/ruleset.go
+  h_9df9c32c3f321d 54
+providers/cloudflare/security.go
+  h_9df9c32c3f321d 59,66,95,567,649
+providers/cloudflare/security_test.go
+  h_9df9c32c3f321d 436,464
+providers/cloudflare/settings.go
+  h_9df9c32c3f321d 16,149-160,166-191,198-209,635
+providers/cloudflare/storage.go
+  h_9df9c32c3f321d 92,101,107,124,170,184,212,513,700,706,775
+providers/cloudflare/storage_test.go
+  h_9df9c32c3f321d 15,38-40,48-51,57,113,143
+providers/cloudflare/tunnel.go
+  h_9df9c32c3f321d 82,166,181
+providers/cloudflare/waiting_room.go
+  h_9df9c32c3f321d 99,125
+providers/cloudflare/workers.go
+  h_9df9c32c3f321d 112,138,182,208,238
+providers/cloudflare/zero_trust_device_dlp.go
+  h_9df9c32c3f321d 79,92-93,96-97,168,583
+providers/cloudflare/zero_trust_gateway.go
+  h_9df9c32c3f321d 76-78,92,98-101,138,156,373
+providers/cloudflare/zero_trust_gateway_test.go
+  h_9df9c32c3f321d 132,154
+providers/datadog/cloud_inventory_sync_config.go
+  h_9df9c32c3f321d 17,107
+providers/datadog/integration_aws_account.go
+  h_9df9c32c3f321d 16,80-84,100
+providers/datadog/integration_slack_channel.go
+  h_9df9c32c3f321d 14,78
+providers/datadog/metric_metadata.go
+  h_9df9c32c3f321d 10,54
+providers/datadog/org_connection.go
+  h_9df9c32c3f321d 87,90
+providers/datadog/org_connection_test.go
+  h_9df9c32c3f321d 12,45-48,51-56
+providers/datadog/service_account_application_key.go
+  h_9df9c32c3f321d 15,112
+providers/datadog/synthetics_global_variable.go
+  h_9df9c32c3f321d 14,73
+providers/datadog/webhook.go
+  h_9df9c32c3f321d 14,81
+providers/datadog/workflow_automation.go
+  h_9df9c32c3f321d 14,105
+providers/fastly/fastly_service.go
+  h_9df9c32c3f321d 14,63-65,82,118,123,126,130,134,138,142,146,150,155,158
+providers/gcp/artifactRegistry.go
+  h_9df9c32c3f321d 12,27
+providers/gcp/cloudbuild.go
+  h_9df9c32c3f321d 1-2,7-10,12-15,18,28,32-34,36-46,48-50,53,55-59,62-63,66,73-78,80-96
+providers/gcp/cloudbuild_test.go
+  h_9df9c32c3f321d 1-143
+providers/gcp/cloudrun.go
+  h_9df9c32c3f321d 9,13,28-31,55-56,104,108,110,112,114,116,120,123,127,132,137,139
+providers/gcp/cloudsql.go
+  h_9df9c32c3f321d 13,86,91,106,109,192
+providers/gcp/gcp_facade.go
+  h_9df9c32c3f321d 23-24
+providers/gcp/gke.go
+  h_9df9c32c3f321d 181-182,207
+providers/gcp/iam.go
+  h_9df9c32c3f321d 19,74,135,193
+providers/gcp/instances.go
+  h_9df9c32c3f321d 11,48,50-55
+providers/gcp/kms.go
+  h_9df9c32c3f321d 16,59
+providers/gcp/kms_test.go
+  h_9df9c32c3f321d 14,112-133
+providers/gcp/outcome_test.go
+  h_9df9c32c3f321d 1-52
+providers/gcp/pubsub.go
+  h_9df9c32c3f321d 13,58,61,63,65,67,69-70
+providers/gcp/regionSslCertificates.go
+  h_9df9c32c3f321d 9,29,31,33
+providers/gcp/secretManager.go
+  h_9df9c32c3f321d 13,36
+providers/gcp/selection.go
+  h_9df9c32c3f321d 95-118,120,122,129
+providers/gcp/sslCertificates.go
+  h_9df9c32c3f321d 11,28
+providers/gcp/zonal_names_test.go
+  h_9df9c32c3f321d 16,149,158-159,170-177
+providers/github/organizationWebhooks.go
+  h_9df9c32c3f321d 11,39
+providers/github/repositories.go
+  h_9df9c32c3f321d 13,115
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 17,71,195,204,219,242
+providers/github/webhooks_test.go
+  h_9df9c32c3f321d 14-15,63-97
+providers/helm/release.go
+  h_9df9c32c3f321d 14,105,238,263,266-273,275
+providers/helm/release_test.go
+  h_9df9c32c3f321d 18,372,381-397
+providers/helm/storage_test.go
+  h_9df9c32c3f321d 95
+providers/honeycombio/board.go
+  h_9df9c32c3f321d 8,37-44,65-67,69,77,79,82,86,89,92
+providers/honeycombio/board_test.go
+  h_9df9c32c3f321d 13,18,97-181
+providers/honeycombio/honeycomb_service.go
+  h_9df9c32c3f321d 46,65,88-101
+providers/honeycombio/query.go
+  h_9df9c32c3f321d 53
+providers/honeycombio/query_annotation.go
+  h_9df9c32c3f321d 32
+providers/ibm/cis.go
+  h_9df9c32c3f321d 37,176-180
+providers/ibm/cis_test.go
+  h_9df9c32c3f321d 8,13,24,26-32,34-35,40-46
+providers/ibm/database.go
+  h_9df9c32c3f321d 73-77
+providers/ibm/discovery_test.go
+  h_9df9c32c3f321d 25,80,95-96,100-105,266-274,277-278,280-282,292-293,305-307
+providers/ibm/ibm_cloudant.go
+  h_9df9c32c3f321d 22-23,25-30
+providers/ibm/ibm_is_vpc_routing_table.go
+  h_9df9c32c3f321d 73-76,105-109
+providers/ibm/ibm_service.go
+  h_9df9c32c3f321d 7,13-21
+providers/ionoscloud/application_load_balancer.go
+  h_9df9c32c3f321d 9,21,26,37
+providers/ionoscloud/application_load_balancer_forwarding_rule.go
+  h_9df9c32c3f321d 9,21,26,37,46,53
+providers/ionoscloud/backup_unit.go
+  h_9df9c32c3f321d 9,27
+providers/ionoscloud/certificate.go
+  h_9df9c32c3f321d 9,22,29
+providers/ionoscloud/container_registry.go
+  h_9df9c32c3f321d 8,20,27
+providers/ionoscloud/container_registry_token.go
+  h_9df9c32c3f321d 9,22,27,34
+providers/ionoscloud/datacenter.go
+  h_9df9c32c3f321d 8,21,39
+providers/ionoscloud/dbaas_mongo_cluster.go
+  h_9df9c32c3f321d 18,154
+providers/ionoscloud/dbaas_pgsql_cluster.go
+  h_9df9c32c3f321d 9,27,45
+providers/ionoscloud/dbaas_pgsql_database.go
+  h_9df9c32c3f321d 9,22,27,34
+providers/ionoscloud/dbaas_pgsql_user.go
+  h_9df9c32c3f321d 9,22,27,34
+providers/ionoscloud/dns_record.go
+  h_9df9c32c3f321d 9,22,37,45
+providers/ionoscloud/dns_zone.go
+  h_9df9c32c3f321d 9,22,29
+providers/ionoscloud/firewall.go
+  h_9df9c32c3f321d 9,22,27,32,38,57
+providers/ionoscloud/group.go
+  h_9df9c32c3f321d 9,27
+providers/ionoscloud/helpers/helper_dependencies_list.go
+  h_9df9c32c3f321d 12-13,17,28-29
+providers/ionoscloud/helpers/pages.go
+  h_9df9c32c3f321d 25,38
+providers/ionoscloud/ionoscloud_service.go
+  h_9df9c32c3f321d 18,48-51
+providers/ionoscloud/ip_block.go
+  h_9df9c32c3f321d 21
+providers/ionoscloud/ipfailover.go
+  h_9df9c32c3f321d 8,22,28,39
+providers/ionoscloud/kubernetes_cluster.go
+  h_9df9c32c3f321d 9,27
+providers/ionoscloud/kubernetes_node_pool.go
+  h_9df9c32c3f321d 9,27
+providers/ionoscloud/lan.go
+  h_9df9c32c3f321d 9,20,25,36
+providers/ionoscloud/load_balancer.go
+  h_9df9c32c3f321d 21,26
+providers/ionoscloud/logging_pipeline.go
+  h_9df9c32c3f321d 9,22,29
+providers/ionoscloud/nat_gateway.go
+  h_9df9c32c3f321d 9,20,43
+providers/ionoscloud/nat_gateway_rule.go
+  h_9df9c32c3f321d 20
+providers/ionoscloud/network_load_balancer.go
+  h_9df9c32c3f321d 9,21,26,37
+providers/ionoscloud/network_load_balancer_forwarding_rule.go
+  h_9df9c32c3f321d 21,26
+providers/ionoscloud/nic.go
+  h_9df9c32c3f321d 9,20,25,30,47
+providers/ionoscloud/pages_test.go
+  h_9df9c32c3f321d 14-15,92-120
+providers/ionoscloud/private_crossconnect.go
+  h_9df9c32c3f321d 9,27,34
+providers/ionoscloud/s3_key.go
+  h_9df9c32c3f321d 21,33
+providers/ionoscloud/server.go
+  h_9df9c32c3f321d 9,20,26,32,43,50
+providers/ionoscloud/share.go
+  h_9df9c32c3f321d 9,27,37
+providers/ionoscloud/target_group.go
+  h_9df9c32c3f321d 21
+providers/ionoscloud/user.go
+  h_9df9c32c3f321d 20
+providers/ionoscloud/volume.go
+  h_9df9c32c3f321d 9,20,25,30,42
+providers/kafka/acl.go
+  h_9df9c32c3f321d 16,180,208,213,231,236
+providers/keycloak/generator.go
+  h_9df9c32c3f321d 553,596
+providers/keycloak/inventory.go
+  h_9df9c32c3f321d 14,42-48
+providers/keycloak/mapper_test.go
+  h_9df9c32c3f321d 6,10,19,23-29,39-67,69-72,74
+providers/keycloak/openid_client.go
+  h_9df9c32c3f321d 7,72-77
+providers/keycloak/realm.go
+  h_9df9c32c3f321d 11,142-146,148
+providers/kubernetes/env.go
+  h_9df9c32c3f321d 50,54-55
+providers/kubernetes/kind_test.go
+  h_9df9c32c3f321d 13,293-320
+providers/kubernetes/kubernetes_provider.go
+  h_9df9c32c3f321d 19,38-39,53,164-174,190,208,212,232,434-437,443-451,455-466
+providers/kubernetes/kubernetes_provider_test.go
+  h_9df9c32c3f321d 6,10,303-306
+providers/kubernetes/kubernetes_service.go
+  h_9df9c32c3f321d 44-50,84,112,114,116,118-119,126-141,199,212
+providers/kubernetes/metadata_patch.go
+  h_9df9c32c3f321d 6,9-10,48,52-53,56-57,59,61-63,66,68
+providers/kubernetes/metadata_patch_test.go
+  h_9df9c32c3f321d 10,159-210,239-240,252-254
+providers/launchdarkly/access_token.go
+  h_9df9c32c3f321d 24
+providers/linode/linode_discovery_test.go
+  h_9df9c32c3f321d 129,133,135-138
+providers/linode/stackscript.go
+  h_9df9c32c3f321d 20-21
+providers/mackerel/channel.go
+  h_9df9c32c3f321d 22-25,29-32
+providers/mackerel/credentials_test.go
+  h_9df9c32c3f321d 20-21,26
+providers/newrelic/newrelic_provider.go
+  h_9df9c32c3f321d 118
+providers/newrelic/newrelic_service.go
+  h_9df9c32c3f321d 9,21,35
+providers/newrelic/newrelic_service_test.go
+  h_9df9c32c3f321d 14,148-212
+providers/newrelic/tags.go
+  h_9df9c32c3f321d 6,8-9,12,19-60,67,84-88,93-94
+providers/ns1/zone.go
+  h_9df9c32c3f321d 96-99,102,105,108-123,126-130
+providers/ns1/zone_test.go
+  h_9df9c32c3f321d 1-42
+providers/octopusdeploy/generic_resources.go
+  h_9df9c32c3f321d 21,71-75,99,127,151
+providers/okta/app.go
+  h_9df9c32c3f321d 8,22-23,29,31-36,38,55-56,63-74
+providers/okta/app_auto_login.go
+  h_9df9c32c3f321d 39,48,50
+providers/okta/app_basic_auth.go
+  h_9df9c32c3f321d 39,48,50
+providers/okta/app_secure_password_store.go
+  h_9df9c32c3f321d 39,48,50
+providers/okta/app_three_field.go
+  h_9df9c32c3f321d 39,48,50
+providers/okta/authenticator.go
+  h_9df9c32c3f321d 7,44
+providers/okta/event_hook.go
+  h_9df9c32c3f321d 10,29-34,52
+providers/okta/network_zone.go
+  h_9df9c32c3f321d 9,39
+providers/okta/okta_discovery_test.go
+  h_9df9c32c3f321d 18,114-115,120-123
+providers/openstack/compute.go
+  h_9df9c32c3f321d 7-8,10,16,28-40,55-57,60-64,66-69,73,95,100,106,154-158,164-165,168-169,182
+providers/openstack/compute_test.go
+  h_9df9c32c3f321d 1-99
+providers/panos/address_v2.go
+  h_9df9c32c3f321d 282-293,348-353
+providers/panos/config_v2.go
+  h_9df9c32c3f321d 18,209,308
+providers/panos/panorama_plugins.go
+  h_9df9c32c3f321d 13,85
+providers/panos/panos_service.go
+  h_9df9c32c3f321d 115
+providers/panos/zone_v2_test.go
+  h_9df9c32c3f321d 12,16,72-73,77-79
+providers/vault/vault_service_generator.go
+  h_9df9c32c3f321d 15,197
+providers/vultr/firewall_group.go
+  h_9df9c32c3f321d 48-51,59-61,67-83,89-92
+providers/vultr/vultr_discovery_test.go
+  h_9df9c32c3f321d 10,386-434
+providers/xenorchestra/acls.go
+  h_9df9c32c3f321d 8,22,29
+providers/xenorchestra/resource_sets.go
+  h_9df9c32c3f321d 8,21,28
+providers/yandex/yandex_service.go
+  h_9df9c32c3f321d 101
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 1-489
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 1-246
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 24-26,28,47,58-59,62,70,80,134-136,141-143,148,160,169-200,212-215
+terraformutils/importreport/reason_test.go
+  h_9df9c32c3f321d 48
+terraformutils/importreport/report.go
+  h_9df9c32c3f321d 48-53,75-76,269,271-279,286
+terraformutils/losses.go
+  h_9df9c32c3f321d 1-113
+terraformutils/losses_test.go
+  h_9df9c32c3f321d 1-138
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 93-107,130,167,176,180
+terraformutils/service.go
+  h_9df9c32c3f321d 19-20,244-245
+terraformutils/skip.go
+  h_9df9c32c3f321d 19-20,22-23,27-32,46-49,78-86
+terraformutils/skip_test.go
+  h_9df9c32c3f321d 126
+terraformutils/terraformoutput/journal.go
+  h_9df9c32c3f321d 106,118-128,191-202,222,226
+terraformutils/terraformoutput/preflight.go
+  h_9df9c32c3f321d 1-85
+terraformutils/terraformoutput/preflight_test.go
+  h_9df9c32c3f321d 1-113
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 330,392,418,425-441
+terraformutils/utils.go
+  h_9df9c32c3f321d 421,426,430,434,447
+tests/cli/migrations/captures/account-move.json
+  h_9df9c32c3f321d 1-122
+tests/cli/migrations/captures/aurora.json
+  h_9df9c32c3f321d 47-56,71-82,95-104,117-126,142-152
+tests/cli/migrations/captures/builder.py
+  h_9df9c32c3f321d 25-27,43,72-74,134-135,246-247
+tests/cli/migrations/captures/dns.json
+  h_9df9c32c3f321d 28-36,50-58,74-81,96-105,118-122
+tests/cli/migrations/captures/eks.json
+  h_9df9c32c3f321d 1-97
+tests/cli/migrations/captures/interrupted.json
+  h_9df9c32c3f321d 30-36,45-50,65-73,84-90,97-102,109-113
+tests/cli/migrations/captures/network.json
+  h_9df9c32c3f321d 46-58,77-89,107-121,139-147,162-166
+tests/cli/migrations/captures/rollback-claims.json
+  h_9df9c32c3f321d 22-27,34-39,51-58,68-75,83-89
+tests/cli/migrations/captures/run.py
+  h_9df9c32c3f321d 17,179-229,254-261,265-266,271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e1ca4dedd6241275a71b60493fb1938e4628569",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
