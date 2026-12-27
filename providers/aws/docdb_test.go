@@ -65,7 +65,7 @@ func TestDocDBLoadOptionalResourcesContinuesAfterError(t *testing.T) {
 	called := false
 
 	err := g.loadOptionalResources([]docDBOptionalResourceLoader{
-		{name: "event subscriptions", load: func() error { return g.getEventSubscriptions(client) }},
+		{name: "event subscriptions", load: func() error { return g.getEventSubscriptions(client, docDBTestOwner()) }},
 		{name: "next", load: func() error {
 			called = true
 			return nil
@@ -101,6 +101,10 @@ func TestDocDBLoadOptionalResourcesPropagatesUnexpectedError(t *testing.T) {
 	}
 }
 
+func docDBTestOwner() *engineOwner {
+	return newEngineOwner(rdstypes.DBCluster{DBClusterIdentifier: aws.String("documents"), Engine: aws.String(docDBEngine)})
+}
+
 func TestDocDBLoadEventSubscriptionsPaginates(t *testing.T) {
 	g := &DocDBGenerator{}
 	client := &fakeDocDBDescribeEventSubscriptionsClient{
@@ -108,20 +112,20 @@ func TestDocDBLoadEventSubscriptionsPaginates(t *testing.T) {
 		pages: []*rds.DescribeEventSubscriptionsOutput{
 			{
 				EventSubscriptionsList: []rdstypes.EventSubscription{
-					{CustSubscriptionId: aws.String("events-a"), Status: aws.String("active")},
+					{CustSubscriptionId: aws.String("events-a"), SourceType: aws.String("db-cluster"), SourceIdsList: []string{"documents"}, Status: aws.String("active")},
 				},
 				Marker: aws.String("page-2"),
 			},
 			{
 				EventSubscriptionsList: []rdstypes.EventSubscription{
-					{CustSubscriptionId: aws.String("events-b"), Status: aws.String("active")},
-					{CustSubscriptionId: aws.String("events-c"), Status: aws.String("creating")},
+					{CustSubscriptionId: aws.String("events-b"), SourceType: aws.String("db-cluster"), SourceIdsList: []string{"documents"}, Status: aws.String("active")},
+					{CustSubscriptionId: aws.String("events-c"), SourceType: aws.String("db-cluster"), SourceIdsList: []string{"documents"}, Status: aws.String("creating")},
 				},
 			},
 		},
 	}
 
-	if err := g.getEventSubscriptions(client); err != nil {
+	if err := g.getEventSubscriptions(client, docDBTestOwner()); err != nil {
 		t.Fatalf("getEventSubscriptions() error = %v", err)
 	}
 	if got, want := client.calls, 2; got != want {
@@ -143,7 +147,7 @@ func TestDocDBLoadEventSubscriptionsPropagatesError(t *testing.T) {
 		err: boom,
 	}
 
-	if err := g.getEventSubscriptions(client); !errors.Is(err, boom) {
+	if err := g.getEventSubscriptions(client, docDBTestOwner()); !errors.Is(err, boom) {
 		t.Fatalf("getEventSubscriptions() error = %v, want boom", err)
 	}
 	if len(g.Resources) != 0 {

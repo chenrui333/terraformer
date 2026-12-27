@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -43,7 +44,7 @@ func (g *NeptuneGenerator) InitResources() error {
 	}
 	svc := (*rdsSDKReader)(rds.NewFromConfig(config))
 
-	// Endpoints and subnet groups do not say which engine they belong to.
+	// Endpoints, subnet groups and event subscriptions do not say which engine they belong to.
 	clusters := sync.OnceValues(func() ([]rdstypes.DBCluster, error) { return engineClusters(svc, neptuneEngine) })
 	withClusters := func(load func([]rdstypes.DBCluster) error) func() error {
 		return func() error {
@@ -65,9 +66,11 @@ func (g *NeptuneGenerator) InitResources() error {
 		{serviceName: "neptune_cluster_parameter_group", load: func() error { return g.loadClusterParameterGroups(svc) }},
 		{serviceName: "neptune_parameter_group", load: func() error { return g.loadParameterGroups(svc) }},
 		{serviceName: "neptune_subnet_group", load: withClusters(func(owned []rdstypes.DBCluster) error {
-			return g.loadSubnetGroups(svc, clusterSubnetGroups(owned))
+			return g.loadSubnetGroups(svc, newEngineOwner(owned...))
 		})},
-		{serviceName: "neptune_event_subscription", load: func() error { return g.loadEventSubscriptions(svc) }},
+		{serviceName: "neptune_event_subscription", load: withClusters(func(owned []rdstypes.DBCluster) error {
+			return g.loadEventSubscriptions(svc, newEngineOwner(owned...))
+		})},
 	}
 	for _, loader := range loaders {
 		if !g.shouldLoadNeptuneResource(loader.serviceName) {
@@ -171,7 +174,7 @@ func (g *NeptuneGenerator) loadParameterGroups(svc rds.DescribeDBParameterGroups
 	return nil
 }
 
-func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPIClient, used map[string]bool) error {
+func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPIClient, owner *engineOwner) error {
 	p := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -179,8 +182,9 @@ func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPICli
 			return err
 		}
 		for _, subnetGroup := range page.DBSubnetGroups {
-			if !used[StringValue(subnetGroup.DBSubnetGroupName)] {
-				continue // The rds or docdb service owns it.
+			if name := StringValue(subnetGroup.DBSubnetGroupName); !owner.subnets[name] {
+				g.CountSkipped(importreport.ReasonOwnership, neptuneSubnetGroupResourceType, name)
+				continue
 			}
 			if resource, ok := newNeptuneSubnetGroupResource(subnetGroup); ok {
 				g.Resources = append(g.Resources, resource)
@@ -190,7 +194,7 @@ func (g *NeptuneGenerator) loadSubnetGroups(svc rds.DescribeDBSubnetGroupsAPICli
 	return nil
 }
 
-func (g *NeptuneGenerator) loadEventSubscriptions(svc rds.DescribeEventSubscriptionsAPIClient) error {
+func (g *NeptuneGenerator) loadEventSubscriptions(svc rds.DescribeEventSubscriptionsAPIClient, owner *engineOwner) error {
 	p := rds.NewDescribeEventSubscriptionsPaginator(svc, &rds.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -198,6 +202,10 @@ func (g *NeptuneGenerator) loadEventSubscriptions(svc rds.DescribeEventSubscript
 			return err
 		}
 		for _, subscription := range page.EventSubscriptionsList {
+			if !owner.ownsSubscription(subscription) {
+				g.CountSkipped(importreport.ReasonOwnership, neptuneEventSubscriptionResourceType, StringValue(subscription.CustSubscriptionId))
+				continue
+			}
 			g.countUnready(neptuneEventSubscriptionStatusImportable(StringValue(subscription.Status)), neptuneEventSubscriptionResourceType, StringValue(subscription.CustSubscriptionId), awsStateReason(StringValue(subscription.Status)))
 			if resource, ok := newNeptuneEventSubscriptionResource(subscription); ok {
 				g.Resources = append(g.Resources, resource)
