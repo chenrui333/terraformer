@@ -5,6 +5,7 @@ verifier="$PWD/.github/scripts/release-prebuilt-assets.sh"
 sizes="$PWD/.github/scripts/release-sizes.sh"
 budgets="$PWD/.github/scripts/check-release-sizes.py"
 smoke="$PWD/.github/scripts/smoke-review.py"
+check_tag="$PWD/.github/scripts/check-release-tag.sh"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
@@ -159,6 +160,45 @@ chmod +x bin/gh
 MODE=release RELEASE_REF=development-1 PATH="$fixture/bin:$PATH" \
   assert_rejected 'a release from a branch' 'requires a v-prefixed tag'
 [[ ! -e gh-calls ]]
+
+# A snapshot is never named after its branch, such as valid-config or 1-fix.
+snapshot_ref="        RELEASE_REF: \${{ inputs.release_tag || (github.event_name == 'push' && github.ref_name) || 'snapshot' }}"
+[[ "$(grep -Fxc "$snapshot_ref" "$workflow")" -eq 2 ]]
+
+# Only a vMAJOR.MINOR.PATCH tag of a commit on main may be published.
+(
+  git init -q -b main tags
+  cd tags
+  git config user.name test
+  git config user.email test@example.com
+  save() { git -c commit.gpgsign=false commit -q --allow-empty -m "$1"; }
+  save one
+  git tag v1.2.3
+  git -c tag.gpgsign=false tag -a -m annotated v1.2.4
+  git branch v7.0.0
+  save two
+  git update-ref refs/remotes/origin/main HEAD
+  git checkout -q -b side
+  save side
+  git tag v2.0.0
+  for tag in v1x.2.3-foo v1.2 v1.2.3-rc.1 v1.2.3.4 v01.2.3 1.2.3; do git tag "$tag" main; done
+  reject_tag() {
+    if bash "$check_tag" "$1" > ../log 2>&1; then
+      echo "unexpectedly accepted release tag $1" >&2
+      exit 1
+    fi
+    grep -Fq "$2" ../log || { cat ../log >&2; exit 1; }
+  }
+  bash "$check_tag" v1.2.3
+  bash "$check_tag" v1.2.4
+  for tag in v1x.2.3-foo v1.2 v1.2.3-rc.1 v1.2.3.4 v01.2.3 1.2.3 '' $'v1.2.3\nx'; do
+    reject_tag "$tag" 'vMAJOR.MINOR.PATCH'
+  done
+  reject_tag v2.0.0 'not on main'
+  reject_tag v7.0.0 'does not exist'
+  git update-ref -d refs/remotes/origin/main
+  reject_tag v1.2.3 'not on main'
+)
 
 # build/check-review.sh runs the accepting path with a real binary.
 mkdir smoke

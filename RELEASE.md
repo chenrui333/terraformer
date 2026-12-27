@@ -67,7 +67,8 @@ Use this checklist when cutting a new Terraformer release.
    git push origin "$VERSION"
    ```
    The tag push runs the release fanout/fanin workflow and creates a draft
-   GitHub release from prebuilt assets.
+   GitHub release from prebuilt assets. The workflow stops before it builds
+   unless the tag is `vMAJOR.MINOR.PATCH` and its commit is on `main`.
 7. Review the draft release, then publish it once the notes and assets are
    final. It must list one file per provider command and target, four
    `terraformer-all`, six `terraformer-review` and one checksum manifest: 269

@@ -46,11 +46,12 @@ env:
   REVIEW_BINARIES: ${{ github.event_name == 'push' || inputs.review_binaries || false }}
 
 jobs:
-  provider-preflight:
-    name: Provider Preflight
+  # Nothing is scanned or built until the request is valid.
+  release-request:
+    name: Release Request
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 10
 
     steps:
     - name: Reject incompatible options
@@ -58,6 +59,26 @@ jobs:
       run: |
         echo "::error::Publishing a release_tag requires main without native_smoke. For a snapshot, leave release_tag empty."
         exit 1
+    # Recovery uses the workflow's copy of the check, not the tag's.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      if: github.event_name == 'push' || inputs.release_tag != ''
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Require a version tag of a commit on main
+      if: github.event_name == 'push' || inputs.release_tag != ''
+      run: bash .github/scripts/check-release-tag.sh "$RELEASE_TAG"
+      env:
+        RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
+  provider-preflight:
+    name: Provider Preflight
+    needs: release-request
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
     # Allow room for a cold build or two copies of the unpacked matrix
     # when staging cannot hardlink. Keep cleanup for smaller runner images.
     - &prepare-release-disk
@@ -124,6 +145,7 @@ jobs:
 
   source-scan:
     name: Source Vulnerability Scan
+    needs: release-request
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -230,7 +252,7 @@ jobs:
         restore-keys: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
     - name: Build target binaries
       env:
-        RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        RELEASE_REF: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_name) || 'snapshot' }}
         TERRAFORMER_BUILD_GOOS: ${{ matrix.goos }}
         TERRAFORMER_BUILD_GOARCH: ${{ matrix.goarch }}
         TERRAFORMER_BUILD_OUTPUT_DIR: .goreleaser-extra/provider-binaries
@@ -342,7 +364,7 @@ jobs:
       run: MODE=snapshot bash "$VERIFIER_ROOT/.github/scripts/release-prebuilt-assets.sh"
       env:
         VERIFIER_ROOT: ${{ inputs.release_tag != '' && '.goreleaser-extra/workflow' || '.' }}
-        RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        RELEASE_REF: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_name) || 'snapshot' }}
     - name: Compare installed bytes and compressed artifact transfer
       shell: bash
       env:
