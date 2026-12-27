@@ -356,6 +356,10 @@ and checksum gates without applying today's ceilings retroactively.
 | windows/amd64 | — | 81.55 / 88 | 22.46 / 24 |
 | windows/arm64 | — | 75.45 / 81 | 20.67 / 22 |
 
+Pull requests check two of them early: `bash .github/scripts/check-provider-size.sh`
+links the DigitalOcean and AWS binaries for Linux/amd64. DigitalOcean is close
+to the median, so it shows growth of the code that every binary shares.
+
 To replay downloaded artifacts without rebuilding, set `BENCHMARK_DIR`
 to the extracted `linux-benchmarks-<attempt>` directory containing
 `benchmarks.txt`. Run from the repository root:

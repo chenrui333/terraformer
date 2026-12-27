@@ -299,7 +299,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/detective v1.49.3
 	github.com/aws/aws-sdk-go-v2/service/devicefarm v1.56.3
 	github.com/aws/aws-sdk-go-v2/service/directconnect v1.58.3
-	github.com/aws/aws-sdk-go-v2/service/docdb v1.61.3
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.3
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.3
@@ -311,7 +310,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk v1.47.3
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing v1.44.3
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.68.3
-	github.com/aws/aws-sdk-go-v2/service/elasticsearchservice v1.55.3
 	github.com/aws/aws-sdk-go-v2/service/emr v1.74.3
 	github.com/aws/aws-sdk-go-v2/service/firehose v1.54.3
 	github.com/aws/aws-sdk-go-v2/service/globalaccelerator v1.47.3
@@ -336,7 +334,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.3
 	github.com/aws/aws-sdk-go-v2/service/mq v1.47.3
 	github.com/aws/aws-sdk-go-v2/service/mwaa v1.52.3
-	github.com/aws/aws-sdk-go-v2/service/neptune v1.57.3
 	github.com/aws/aws-sdk-go-v2/service/networkfirewall v1.84.3
 	github.com/aws/aws-sdk-go-v2/service/networkmanager v1.57.3
 	github.com/aws/aws-sdk-go-v2/service/notifications v1.19.3
