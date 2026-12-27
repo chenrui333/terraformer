@@ -36,6 +36,10 @@ func (s *Service) CountNamed(reason importreport.Reason, resourceType, id string
 	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: true})
 }
 
+// FoundID says that an object answers to this value of an ID filter, which is
+// not the ID that the object has here.
+func (s *Service) FoundID(id string) { s.skips.Name(id) }
+
 // CountObjects is CountSkipped for objects that match the filters or have no
 // known ID.
 func (s *Service) CountObjects(reason importreport.Reason, resourceType string, n int) {
