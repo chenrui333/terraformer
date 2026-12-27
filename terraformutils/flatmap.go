@@ -206,7 +206,6 @@ func (p *FlatmapParser) fromFlatmapMap(prefix string, ty cty.Type, rules *argume
 
 	values := make(map[string]interface{})
 	for _, fullKey := range p.nested(prefix) {
-
 		// The flatmap format doesn't allow us to distinguish between keys
 		// that contain periods and nested objects, so by convention a
 		// map is only ever of primitive type in flatmap, and we just assume
