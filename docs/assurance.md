@@ -232,24 +232,29 @@ the same evidence. Otherwise it says "not comparable" for every row (`plan.compa
 
 For the scan of one type in one account and region:
 
-| Previous review | This review | Main inventories | Context |
-|---|---|---|---|
-| read | read | compared | compared |
-| read | empty | compared | compared |
-| read | denied | incomplete | incomplete |
-| read | not listed | lost | lost |
-| empty | read | compared | new |
-| empty | empty | compared | compared |
-| empty | denied | incomplete | incomplete |
-| empty | not listed | lost | compared |
-| denied | read | new | new |
-| denied | empty | new | new |
-| denied | denied | incomplete | incomplete |
-| denied | not listed | lost | lost |
-| not listed | read | new | new |
-| not listed | empty | new | compared |
-| not listed | denied | incomplete | incomplete |
-| not listed | not listed | compared | compared |
+| Previous review | This review | Main inventories | Context | Context, only shared resources |
+|---|---|---|---|---|
+| read | read | compared | compared | compared |
+| read | empty | compared | compared | lost |
+| read | denied | incomplete | incomplete | lost |
+| read | not listed | lost | lost | lost |
+| empty | read | compared | new | new |
+| empty | empty | compared | compared | compared |
+| empty | denied | incomplete | incomplete | incomplete |
+| empty | not listed | lost | compared | compared |
+| denied | read | new | new | new |
+| denied | empty | new | new | new |
+| denied | denied | incomplete | incomplete | incomplete |
+| denied | not listed | lost | lost | lost |
+| not listed | read | new | new | new |
+| not listed | empty | new | compared | compared |
+| not listed | denied | incomplete | incomplete | incomplete |
+| not listed | not listed | compared | compared | compared |
+
+The last column is for a `context` scan that shows only resources that other accounts share
+with the scanned one. A private report names the owner of such a resource, not the account
+that saw it. If the last one disappears, the review cannot tell that from a missing file.
+Check that the resource is no longer shared, then use the new private report as `previous`.
 
 "Denied" includes scans that were read only in part. A private report does not record an
 empty `context` scan, so it looks like one that was not listed. A type can move from

@@ -217,6 +217,11 @@ func evidenceRules(t *testing.T, header string) [][]string {
 // checkEvidence holds an assessment to one of the documented meanings.
 func checkEvidence(t *testing.T, old, now *world, meaning, code string) {
 	t.Helper()
+	// Nothing about these contexts changes. Each shows a network of another account.
+	for _, w := range []*world{old, now} {
+		w.leftContext = append(w.leftContext, w.shared("ap-south-1", "vpc-77777777"))
+		w.rightContext = append(w.rightContext, w.shared("ap-south-1", "vpc-77777777"))
+	}
 	path := now.manifest(old.private())
 	r := plan(t, path)
 	meaning, incomplete := strings.CutSuffix(meaning, ", but incomplete")
@@ -256,6 +261,15 @@ func checkEvidence(t *testing.T, old, now *world, meaning, code string) {
 	}
 }
 
+// shared is a scan that shows only resources of a third account.
+func (w *world) shared(region string, ids ...string) object {
+	s := w.region(region, ids...)
+	for _, r := range resources(s) {
+		r["ownership"], r["owner_account"], r["evidence"] = "external", "333333333333", []string{"foreign-account"}
+	}
+	return s
+}
+
 func TestLostScans(t *testing.T) {
 	// scan adds one more type or context in the given condition.
 	scan := func(w *world, where, condition string) {
@@ -284,18 +298,22 @@ func TestLostScans(t *testing.T) {
 			w.leftContext = []object{set(w.region("eu-west-1", "vpc-44444444"))}
 		case "destination context":
 			w.rightContext = []object{set(w.region("eu-west-1", "vpc-44444444"))}
+		case "shared source context":
+			w.leftContext = []object{set(w.shared("eu-west-1", "vpc-44444444"))}
+		case "shared destination context":
+			w.rightContext = []object{set(w.shared("eu-west-1", "vpc-44444444"))}
 		}
 	}
-	rows := evidenceRules(t, "| Previous review | This review | Main inventories | Context |")
+	rows := evidenceRules(t, "| Previous review | This review | Main inventories | Context | Context, only shared resources |")
 	covered := make(map[string]bool)
 	for _, row := range rows {
 		covered[row[0]+" to "+row[1]] = true
-		for i, where := range []string{"main", "source context", "destination context"} {
+		for i, where := range []string{"main", "source context", "destination context", "shared source context", "shared destination context"} {
 			t.Run(where+"/"+row[0]+" to "+row[1], func(t *testing.T) {
 				old, now := newWorld(t, "2027-03-09"), newWorld(t, "2027-03-10")
 				scan(old, where, row[0])
 				scan(now, where, row[1])
-				checkEvidence(t, old, now, row[2+min(i, 1)], "scan_no_longer_supplied")
+				checkEvidence(t, old, now, row[2+(i+1)/2], "scan_no_longer_supplied")
 			})
 		}
 	}

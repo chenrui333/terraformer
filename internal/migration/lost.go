@@ -73,9 +73,10 @@ func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bo
 		}
 		return set
 	}
-	earlier := contexts(before)
+	// A shared resource counts under its owner, not under the scanned account.
+	earlier, shown := contexts(before), contexts(after)
 	for scope := range earlier {
-		if !supplied[scope] {
+		if !supplied[scope] && !shown[scope] {
 			l.Scans[side]++
 		}
 	}
@@ -96,7 +97,7 @@ func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bo
 			}
 		}
 	}
-	for scope := range contexts(after) {
+	for scope := range shown {
 		l.Added = l.Added || !earlier[scope]
 	}
 }
