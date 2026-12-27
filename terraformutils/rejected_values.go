@@ -54,7 +54,7 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 				for range maxWorkers {
 					wg.Go(func() {
 						for r := range jobs {
-							validator.dropRejected(r)
+							validator.dropRejected(ctx, r)
 						}
 					})
 				}
@@ -85,12 +85,34 @@ type configValidator struct {
 	specs  sync.Map // resource type -> hcldec.Spec
 }
 
-// dropRejected keeps as many of the values as the provider accepts. It starts
-// without any, because a provider can object to two of them for one reason.
-func (v *configValidator) dropRejected(r *Resource) {
+// A resource with hundreds of blocks takes long to validate. Without a limit,
+// one with many rejected values would hold up the import.
+const maxValidations = 300
+
+// A valueSearch looks for the values of one resource that a provider accepts.
+type valueSearch struct {
+	*configValidator
+	ctx   context.Context
+	r     *Resource
+	block *configschema.Block
+	left  int // objections to the current configuration
+	calls int
+}
+
+func (s *valueSearch) stopped() bool { return s.calls >= maxValidations || s.ctx.Err() != nil }
+
+func (s *valueSearch) objections() (int, map[string]bool) {
+	s.calls++
+	return s.configValidator.objections(s.r, s.block)
+}
+
+// dropRejected keeps as many of the values as the provider accepts, and returns
+// the others. It starts without any, because a provider can object to two of
+// them for one reason.
+func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argument {
 	block := v.schema.ResourceTypes[r.InstanceInfo.Type].Block
 	if block == nil {
-		return
+		return nil
 	}
 	unset := func(attr *configschema.Attribute, value any) bool {
 		return (attr == nil || !attr.Required) && holdsNothing(value)
@@ -99,16 +121,17 @@ func (v *configValidator) dropRejected(r *Resource) {
 	candidates := findArguments(nil, nil, r.Item, block.Attributes, block.BlockTypes, unset)
 	kept := findArguments(nil, nil, r.Item, block.Attributes, block.BlockTypes, computed)
 	if len(candidates) == 0 && len(kept) == 0 {
-		return
+		return nil
 	}
-	before, names := v.objections(r, block)
+	s := &valueSearch{configValidator: v, ctx: ctx, r: r, block: block}
+	before, names := s.objections()
 	if before == 0 {
-		return
+		return nil
 	}
 	kept, _ = named(kept, names)
-	left, rest := before, candidates
+	rest := candidates
 	candidates = nil
-	for left != 0 { // An argument can need another one that is gone by then.
+	for s.left = before; s.left != 0; { // An argument can need another one that is gone by then.
 		var found []argument
 		if found, rest = named(rest, names); len(found) == 0 && candidates == nil {
 			found, rest = rest, nil // No message has to name the cause.
@@ -120,8 +143,45 @@ func (v *configValidator) dropRejected(r *Resource) {
 			delete(c.parent, c.name)
 		}
 		candidates = append(candidates, found...)
-		left, names = v.objections(r, block)
+		s.left, names = s.objections()
 	}
+	var dropped []argument
+	if s.left >= before {
+		restoreAll(candidates)
+	} else {
+		dropped = s.restoreAccepted(candidates)
+	}
+	// Terraform keeps the state of a computed argument that is not configured,
+	// unless it has a default. Providers read both of two exclusive ones, such
+	// as a name and its prefix.
+	sorting.StableFunc(kept, func(a, b argument) int { return strings.Compare(b.path, a.path) })
+	for _, c := range kept {
+		if _, ok := c.parent[c.name]; s.left == 0 || s.stopped() || !ok {
+			continue
+		}
+		delete(c.parent, c.name)
+		if now, _ := s.objections(); now < s.left {
+			s.left = now
+			dropped = append(dropped, c)
+		} else {
+			c.parent[c.name] = c.value
+		}
+	}
+	if s.left != 0 && ctx.Err() == nil {
+		// Diagnostics can quote values, so leave them to Terraform.
+		log.Printf("[WARN] %s.%s: the provider does not accept the generated configuration; run terraform validate", r.InstanceInfo.Type, r.ResourceName)
+	}
+	return dropped
+}
+
+func restoreAll(arguments []argument) {
+	for _, c := range arguments {
+		c.parent[c.name] = c.value
+	}
+}
+
+// restoreAccepted puts back what the provider accepts and returns the rest.
+func (s *valueSearch) restoreAccepted(candidates []argument) (dropped []argument) {
 	// A rule usually applies to an argument in each of its blocks. Try them
 	// together, blocks before their arguments.
 	slices.Reverse(candidates)
@@ -135,59 +195,36 @@ func (v *configValidator) dropRejected(r *Resource) {
 	}
 	for _, allowed := range []int{0, 1} { // First those that the provider requires.
 		for _, path := range order {
-			groups[path] = v.restore(r, block, groups[path], &left, allowed)
+			groups[path] = s.restore(groups[path], allowed)
 		}
 	}
-	if left >= before {
-		for _, c := range candidates {
-			c.parent[c.name] = c.value
-		}
+	for _, path := range order {
+		dropped = append(dropped, groups[path]...)
 	}
-	// Terraform keeps the state of a computed argument that is not configured.
-	// Providers read both of two exclusive ones, such as a name and its prefix.
-	sorting.StableFunc(kept, func(a, b argument) int { return strings.Compare(b.path, a.path) })
-	for _, c := range kept {
-		value, ok := c.parent[c.name]
-		if left == 0 || !ok {
-			continue
-		}
-		delete(c.parent, c.name)
-		if now, _ := v.objections(r, block); now < left {
-			left = now
-			log.Printf("[WARN] %s.%s: left out %s, which the provider does not accept here", r.InstanceInfo.Type, r.ResourceName, c.path)
-		} else {
-			c.parent[c.name] = value
-		}
-	}
-	if left != 0 {
-		// Diagnostics can quote values, so leave them to Terraform.
-		log.Printf("[WARN] %s.%s: the provider does not accept the generated configuration; run terraform validate", r.InstanceInfo.Type, r.ResourceName)
-	}
+	return dropped
 }
 
-// restore returns the arguments that the provider does not accept.
-func (v *configValidator) restore(r *Resource, block *configschema.Block, group []argument, left *int, allowed int) []argument {
-	if len(group) == 0 {
-		return nil
+// restore returns the arguments that the provider does not accept. It halves a
+// group with one of them, so that a single one among many is found quickly.
+func (s *valueSearch) restore(group []argument, allowed int) []argument {
+	if len(group) == 0 || s.stopped() {
+		return group
 	}
-	for _, c := range group {
-		c.parent[c.name] = c.value
-	}
-	if now, _ := v.objections(r, block); now < *left+allowed {
-		*left = now
+	restoreAll(group)
+	now, _ := s.objections()
+	if now < s.left+allowed {
+		s.left = now
 		return nil
 	}
 	for _, c := range group {
 		delete(c.parent, c.name)
 	}
-	if len(group) == 1 {
+	// Values that change nothing now are not what the provider requires.
+	if len(group) == 1 || now == s.left {
 		return group
 	}
-	var refused []argument
-	for i := range group {
-		refused = append(refused, v.restore(r, block, group[i:i+1], left, allowed)...)
-	}
-	return refused
+	half := len(group) / 2
+	return append(s.restore(group[:half:half], allowed), s.restore(group[half:], allowed)...)
 }
 
 // Terraform does not call the provider for a configuration that it cannot

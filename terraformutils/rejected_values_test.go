@@ -3,7 +3,9 @@
 package terraformutils
 
 import (
+	"context"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -48,7 +50,7 @@ func TestDropDependentValues(t *testing.T) {
 	}
 	r := NewSimpleResource("id", "example", "test_rule", "test", nil)
 	r.Item = map[string]any{"registered": "false", "managed": "false", "strict": "false"}
-	validator.dropRejected(&r)
+	validator.dropRejected(t.Context(), &r)
 	if want := map[string]any{"strict": "false"}; !reflect.DeepEqual(r.Item, want) {
 		t.Errorf("got %#v, want %#v", r.Item, want)
 	}
@@ -87,7 +89,7 @@ func TestDropRejectedValues(t *testing.T) {
 	}
 	calls := 0
 	validator := &configValidator{schema: schema, provider: validateFunc(func(config cty.Value) int { calls++; return accepts(config) })}
-	validator.dropRejected(&r)
+	validator.dropRejected(t.Context(), &r)
 	want := map[string]any{
 		"name": "", "retries": "0", "parent": "${test_parent.tfer--a.id}", "depends_on": []string{"test_parent.tfer--a"},
 		"rule": []any{map[string]any{}, map[string]any{"port": "1", "strict": "false"}},
@@ -99,15 +101,60 @@ func TestDropRejectedValues(t *testing.T) {
 	// Nothing to remove needs no validation, and a hopeless case changes nothing.
 	calls = 0
 	r.Item = map[string]any{"name": "a", "size": "1"}
-	validator.dropRejected(&r)
+	validator.dropRejected(t.Context(), &r)
 	if calls != 0 {
 		t.Errorf("validated %d times without an empty value", calls)
 	}
 	validator.provider = validateFunc(func(cty.Value) int { return 1 })
 	r.Item = map[string]any{"name": "a", "size": "0"}
-	validator.dropRejected(&r)
+	validator.dropRejected(t.Context(), &r)
 	if !reflect.DeepEqual(r.Item, map[string]any{"name": "a", "size": "0"}) {
 		t.Errorf("removed an accepted value: %#v", r.Item)
+	}
+}
+
+func TestSearchForRejectedValuesIsBounded(t *testing.T) {
+	number := &configschema.Attribute{Type: cty.Number, Optional: true}
+	block := &configschema.Block{BlockTypes: map[string]*configschema.NestedBlock{"rule": {Nesting: configschema.NestingList, Block: configschema.Block{
+		Attributes: map[string]*configschema.Attribute{"id": number, "port": number}}}}}
+	calls := 0
+	rejects := func(id int64) bool { return id == 137 }
+	validator := &configValidator{
+		schema: &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_thing": {Block: block}}},
+		provider: validateFunc(func(config cty.Value) (problems int) {
+			calls++
+			for _, rule := range config.GetAttr("rule").AsValueSlice() {
+				id, _ := rule.GetAttr("id").AsBigFloat().Int64()
+				if rejects(id) && !rule.GetAttr("port").IsNull() {
+					problems++
+				}
+			}
+			return problems
+		}),
+	}
+	resource := func() *Resource {
+		rules := make([]any, 200)
+		for i := range rules {
+			rules[i] = map[string]any{"id": strconv.Itoa(i + 1), "port": "0"}
+		}
+		r := NewSimpleResource("id", "example", "test_thing", "test", nil)
+		r.Item = map[string]any{"rule": rules}
+		return &r
+	}
+	r := resource()
+	if dropped := validator.dropRejected(t.Context(), r); len(dropped) != 1 || r.Item["rule"].([]any)[136].(map[string]any)["port"] != nil || calls > 40 {
+		t.Errorf("left out %d arguments after %d validations", len(dropped), calls)
+	}
+	// What the limit leaves untested stays out, so the result is valid.
+	calls, rejects = 0, func(id int64) bool { return id%2 == 0 }
+	if dropped := validator.dropRejected(t.Context(), resource()); len(dropped) < 100 || calls > maxValidations {
+		t.Errorf("left out %d arguments after %d validations", len(dropped), calls)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	calls = 0
+	if validator.dropRejected(ctx, resource()); calls > 2 {
+		t.Errorf("validated %d times after the import was cancelled", calls)
 	}
 }
 
@@ -129,7 +176,7 @@ func TestDropExclusiveComputedArgument(t *testing.T) {
 	}
 	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
 	r.Item = map[string]any{"name": "web-1", "name_prefix": "web-", "zone": "a", "size": "0"}
-	validator.dropRejected(&r)
+	validator.dropRejected(t.Context(), &r)
 	if want := map[string]any{"name": "web-1", "zone": "a", "size": "0"}; !reflect.DeepEqual(r.Item, want) {
 		t.Errorf("got %#v, want %#v", r.Item, want)
 	}
