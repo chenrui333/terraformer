@@ -20,8 +20,15 @@ import (
 var (
 	builtinClients = []string{"account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console"}
 	builtinScopes  = []string{
-		"acr", "address", "basic", "email", "microprofile-jwt", "offline_access", "organization",
-		"phone", "profile", "role_list", "roles", "service_account", "web-origins",
+		"acr", "address", "email", "microprofile-jwt", "offline_access",
+		"phone", "profile", "role_list", "roles", "web-origins",
+	}
+	// Only some versions create these, with a fixed description. See
+	// OIDCLoginProtocolFactory in Keycloak.
+	versionedScopes = map[string]string{
+		"basic":           "OpenID Connect scope for add all basic claims to the token",
+		"organization":    "Additional claims about the organization a subject belongs to",
+		"service_account": "Specific scope for a client enabled for service accounts",
 	}
 	builtinRoles = []string{"offline_access", "uma_authorization"}
 )
@@ -36,13 +43,35 @@ func builtinRealmRole(realm, name string) bool {
 		(realm == "master" && (name == "admin" || name == "create-realm"))
 }
 
-// withoutBuiltins drops realm furniture unless a filter names its exact ID.
-func withoutBuiltins[T any](g *RealmGenerator, realm, typ string, objects []T, id func(T) string, builtin func(T) bool) []T {
+// builtinScope returns why a scope is left out. If a version-dependent one has
+// another description, a user can have created or changed it.
+func builtinScope(scope *keycloak.OpenidClientScope) importreport.Reason {
+	description, versioned := versionedScopes[scope.Name]
+	if versioned && scope.Description != description {
+		return importreport.ReasonOperatorInput
+	}
+	return providerManaged(versioned || slices.Contains(builtinScopes, scope.Name))
+}
+
+func providerManaged(builtin bool) importreport.Reason {
+	if builtin {
+		return importreport.ReasonProviderManaged
+	}
+	return ""
+}
+
+// withoutBuiltins drops objects that have a reason to be left out, unless a
+// filter names their exact ID.
+func withoutBuiltins[T any](g *RealmGenerator, realm, typ string, objects []T, id func(T) string, builtin func(T) importreport.Reason) []T {
 	before := len(objects)
 	objects = slices.DeleteFunc(objects, func(object T) bool {
-		skip := builtin(object) && !g.selectedID(typ, id(object))
+		reason := builtin(object)
+		skip := reason != "" && !g.selectedID(typ, id(object))
 		if skip {
-			g.CountSkipped(importreport.ReasonProviderManaged, "keycloak_"+typ, id(object))
+			g.CountSkipped(reason, "keycloak_"+typ, id(object))
+			if reason == importreport.ReasonOperatorInput {
+				log.Printf("keycloak: %s %s in realm %s has a built-in name, but can be yours", typ, id(object), realm)
+			}
 		}
 		return skip
 	})
