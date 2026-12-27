@@ -219,3 +219,28 @@ func TestFiltersCannotHoldCredentials(t *testing.T) {
 		}
 	}
 }
+
+// A resource that the rules leave out has a reason, so it is not lost.
+func TestCredentialSkipsAreNotLosses(t *testing.T) {
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(io.Discard)
+	for _, tc := range credentialtest.RuleCases(t) {
+		if !tc.Skipped {
+			continue
+		}
+		for form, r := range tc.Resources(t) {
+			service := &terraformutils.Service{ProviderName: r.Provider, Resources: []terraformutils.Resource{r}}
+			report := importreport.New()
+			report.BeginScope(r.Provider, 0, importreport.Output{})
+			skips := report.RecognizeService("svc")
+			service.CollectSkips(skips)
+			mapping := terraformutils.NewProvidersMapping(nil)
+			mapping.AddService("svc", service)
+			mapping.CleanupProviders(t.Context(), report, 0)
+			want := []importreport.Skip{{Reason: importreport.ReasonCredential, Type: tc.Type, Objects: 1}}
+			if got := skips.All(); !slices.Equal(got, want) {
+				t.Errorf("%s in %s: got %v, want %v", tc.Name, form, got, want)
+			}
+		}
+	}
+}
