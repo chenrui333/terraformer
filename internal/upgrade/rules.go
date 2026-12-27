@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package upgrade
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/chenrui333/terraformer/internal/credentials"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
+	"github.com/chenrui333/terraformer/internal/provideraddr"
+	"github.com/chenrui333/terraformer/internal/retired"
+)
+
+// A mapRule says what a provider does with a map argument that old state has.
+// Add one only with a test of the pinned provider.
+type mapRule struct{ guide string }
+
+// watched returns the rule of an argument, or nil.
+//
+// heroku_app.config_vars is optional and computed. Without it in the
+// configuration, provider 5.4.2 keeps what state has. With a part of it, the
+// provider removes the rest from the app. The functional case of Heroku plans
+// both.
+func watched(typ, argument string) *mapRule {
+	if typ == "heroku_app" && argument == "config_vars" {
+		return &mapRule{"docs/heroku.md"}
+	}
+	return nil
+}
+
+var watchedMaps = map[string][]string{"heroku_app": {"config_vars"}}
+
+// The effect of a finding if someone applies the new configuration to the old
+// state. A plan shows the real one.
+const (
+	Destroy = "destroy" // the object is deleted
+	Replace = "replace" // deleted and created again, or another object changed
+	Update  = "update"  // changed in place
+	Create  = "create"
+	Unknown = "unknown" // only the provider or a plan can tell
+	None    = "none"    // the remote object stays as it is
+)
+
+var effectOrder = []string{Destroy, Replace, Update, Create, Unknown, None}
+
+type meaning struct{ text, action string }
+
+const leaveState = "Do not apply the new configuration to the old state. Run terraform state rm for the address, or keep its old configuration."
+
+// Finding codes. docs/upgrade-review.md explains each.
+var codes = map[string]meaning{
+	"planned-destroy":     {"Terraform plans to delete the object.", "Stop unless you want to delete it. To keep it, run terraform state rm for the address or restore its configuration."},
+	"planned-replace":     {"Terraform plans to delete the object and create it again.", "Stop and find the argument that forces it. A changed address needs a moved block or terraform state mv."},
+	"planned-update":      {"Terraform plans to change the object.", "Compare the change with the live object before you apply."},
+	"planned-argument":    {"Terraform plans to clear an argument that state has.", "Add the argument to the configuration if you want to keep it."},
+	"planned-entries":     {"Terraform plans to remove entries from a map and keeps others.", "List every entry that you want to keep."},
+	"planned-create":      {"Terraform plans to create an object.", "If the object exists already, import it or move its old address instead."},
+	"planned-forget":      {"Terraform plans to stop managing the object without deleting it.", "Check that something else manages it."},
+	"planned-move":        {"Terraform plans to move the state to another address.", "Check that both addresses mean the same object."},
+	"omitted":             {"The old state manages an object that the new output does not have.", leaveState},
+	"address-missing":     {"The new configuration does not have this address. Without the new state, nobody can tell if the object has another address.", "Supply the new state, then review again."},
+	"removed-integration": {"Terraformer no longer imports this resource type.", leaveState},
+	"changed-address":     {"The object has another address in the new output.", "Add a moved block or run terraform state mv before you use the new configuration with the old state."},
+	"changed-type":        {"The object has another resource type in the new output.", "Terraform cannot move it between these types without provider support. Import it at the new address, then run terraform state rm for the old one."},
+	"changed-folder":      {"The object is now in another output folder, which has its own state.", "Move the resource between the two states, or start with the new state."},
+	"address-collision":   {"The new output has another ID at this address. It is a different object, or the provider changed the form of the ID.", "Do not apply it to the old state before you know which. Move the old address away first."},
+	"duplicate-owner":     {"Several resources manage the same object. Deleting one of them deletes it for all.", "Keep one. Run terraform state rm for each of the others, then remove their configuration."},
+	"repeated-identity":   {"Several resources have the same type and ID. They can be the same object.", "Compare them. If they are the same object, keep one and run terraform state rm for the others."},
+	"wrong-service":       {"The object belongs to another service, which has its own resource type.", "Run terraform state rm for the address, then remove its configuration. Never destroy it: it is the real object."},
+	"argument-removed":    {"The old configuration set an argument that the new one does not have.", "Check a plan. Add the argument if you want Terraform to keep managing it."},
+	"argument-added":      {"The new configuration sets an argument that the old one did not. The new provider version can require it.", "Compare its value with the live object in a plan."},
+	"entries-removed":     {"Old state has map entries that the new configuration does not list. The provider removes them from the live object.", "List every entry, or remove the resource from state and import it again."},
+	"tainted":             {"The old state marks the object as tainted. Terraform replaces it with the next apply.", "Run terraform untaint if the object is healthy."},
+	"deposed":             {"The old state has a leftover of an unfinished replacement. Terraform deletes it with the next apply.", "Check the leftover object before you apply anything."},
+}
+
+// Gap codes: evidence that is missing. Finding nothing proves nothing then.
+var gapCodes = map[string]meaning{
+	"not-supplied":             {"Nothing was supplied for this side.", "Supply an output folder or a state file."},
+	"empty-folder":             {"The folder has no configuration and no state.", "Check the path."},
+	"unreadable-folder":        {"A folder cannot be read.", "Fix its permissions."},
+	"linked-file":              {"A link to a file was not followed.", "Copy the file."},
+	"interrupted-publication":  {"An import stopped while it wrote this output.", "Run terraformer recover first."},
+	"unreadable-state":         {"State is damaged, encrypted, cut off or not version 4.", "Use the output of terraform state pull. Upgrade older formats with a copy and the Terraform version that wrote them."},
+	"state-missing":            {"Configuration has no state, so its objects cannot be identified.", "Supply the state, for example from terraform state pull if a bucket has it."},
+	"configuration-missing":    {"State has objects without configuration, so their arguments cannot be compared.", "Supply the folder with the configuration."},
+	"unreadable-configuration": {"A configuration file is damaged, cut off or uses a form that this command does not read.", "Run terraform validate in the folder."},
+	"undecided-configuration":  {"Variables, functions, conditions, dynamic blocks, count or for_each decide if an argument or a resource exists.", "Check these resources in a plan."},
+	"modules-not-read":         {"The configuration calls modules, which this command does not read.", "Check a plan."},
+	"repeated-address":         {"Two blocks of one folder have the same address. Terraform refuses them.", "Rename one of them."},
+	"ambiguous-address":        {"Several folders have the address of an object in a separate state file.", "Supply each folder with its own state."},
+	"unreadable-manifest":      {"An output manifest is damaged.", "Import again into an empty folder."},
+	"missing-file":             {"The output manifest lists a file that does not exist.", "Restore the file or import again."},
+	"no-identity":              {"State has objects without an ID.", "Refresh the state."},
+	"ambiguous-identity":       {"Several objects have the same ID, and nothing shows which is which.", "Compare them by hand."},
+	"unreadable-outcome":       {"An import outcome is damaged or of another version.", "Use the file that import --report-format outcome wrote."},
+	"incomplete-import":        {"The new import left something out or was not published.", "Read its outcome file, then import again."},
+	"unreadable-plan":          {"The plan is not JSON of a supported version.", "Use the output of terraform show -json PLANFILE."},
+	"incomplete-plan":          {"Terraform could not finish the plan or deferred a part of it.", "Fix the cause and plan again."},
+	"unknown-plan-action":      {"The plan has an action that this version does not know.", "Read the plan itself."},
+	"plan-mismatch":            {"The plan has resources that the new configuration does not have.", "Plan the configuration that you supply."},
+}
+
+// Limits are true for every review.
+var limits = []Limit{
+	{"values-not-compared", "Changed values are not compared. Only a plan shows them."},
+	{"static-files", "Inferred findings come from files alone. No provider and no service was asked."},
+	{"requested-only", "The files show only what each import was asked to read."},
+	{"equal-ids", "Equal IDs in different folders count as one object only if the ARN or every attribute agrees."},
+}
+
+var (
+	typeName     = lazyregexp.New(`^[a-z][a-z0-9]*(_[a-z0-9]+)+$`)
+	argumentName = lazyregexp.New(`^[a-z][a-z0-9_]{0,63}$`)
+	version      = lazyregexp.New(`^(dev|((~>|>=|<=|!=|=|>|<) ?)?v?[0-9]{1,5}(\.[0-9]{1,5}){0,2}(-(alpha|beta|rc|pre|dev)\.?[0-9]{0,4})?(, ?((~>|>=|<=|!=|=|>|<) ?)?[0-9]{1,5}(\.[0-9]{1,5}){0,2})*)$`)
+)
+
+// publicType leaves out types of providers that Terraformer does not know: they
+// can name something private.
+func publicType(typ string) string {
+	if provideraddr.Known(typ) && len(typ) <= 128 && typeName.MatchString(typ) {
+		return typ
+	}
+	return ""
+}
+
+func publicArgument(name string) string {
+	if argumentName.MatchString(name) {
+		return name
+	}
+	return ""
+}
+
+func publicVersion(text string) string {
+	if len(text) <= 64 && version.MatchString(text) {
+		return text
+	}
+	return ""
+}
+
+// retirement explains why Terraformer dropped a type, without the advice for
+// saved plans after the semicolon.
+func retirement(typ string) string {
+	if publicType(typ) == "" {
+		return ""
+	}
+	err := retired.Resource(typ)
+	if err == nil {
+		return ""
+	}
+	text, _, _ := strings.Cut(err.Error(), ";")
+	return text
+}
+
+// clearedArgument reports that imports leave out an argument, because it holds
+// a credential.
+func clearedArgument(typ, argument string) bool {
+	rule := credentials.For(typ)
+	return rule != nil && slices.ContainsFunc(rule.Cleared(), func(path string) bool {
+		first, _, _ := strings.Cut(path, ".")
+		return first == argument
+	})
+}
+
+// Reasons that an import outcome can give. Other text in the file is not printed.
+var outcomeReasons = []string{
+	"authentication", "cancelled", "conversion", "credential", "deleted", "duplicate", "incomplete-discovery", "internal", "not-found",
+	"not-ready", "operator-input", "ownership", "permission", "provider-error", "provider-managed", "publication", "rate-limit", "unavailable",
+	"unexplained", "unsupported",
+}
+
+// publicProvider shortens a provider source to a name that Terraformer knows.
+func publicProvider(source string) string {
+	name := source[strings.LastIndexByte(source, '/')+1:]
+	if provideraddr.Known(name + "_") {
+		return name
+	}
+	return ""
+}

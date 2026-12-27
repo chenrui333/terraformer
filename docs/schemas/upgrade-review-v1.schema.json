@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "terraformer upgrade-review report, version 1",
+  "description": "What can change between the output of two Terraformer versions, without addresses, IDs, values or paths. Later releases can add properties and codes, so ignore the ones that you do not know.",
+  "type": "object",
+  "required": [
+    "version",
+    "result",
+    "notice",
+    "versions",
+    "old",
+    "new",
+    "planned",
+    "inferred",
+    "declared",
+    "incomplete_evidence",
+    "limits"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "result": {
+      "enum": [
+        "findings",
+        "incomplete",
+        "no_findings"
+      ],
+      "description": "incomplete means that evidence is missing, with or without findings. no_findings is not a promise that nothing changes."
+    },
+    "notice": {
+      "type": "string",
+      "minLength": 1
+    },
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "side",
+          "tool",
+          "version"
+        ],
+        "properties": {
+          "side": {
+            "enum": [
+              "old",
+              "new",
+              "plan"
+            ]
+          },
+          "tool": {
+            "type": "string",
+            "description": "terraformer, terraform (also for an OpenTofu plan) or the name of a provider.",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "description": "A version or a constraint.",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "old": {
+      "$ref": "#/$defs/counts"
+    },
+    "new": {
+      "$ref": "#/$defs/counts"
+    },
+    "planned": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/section"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Only what the plan says. null without a readable plan."
+    },
+    "inferred": {
+      "$ref": "#/$defs/section",
+      "description": "Only what state, configuration and manifests show."
+    },
+    "declared": {
+      "$ref": "#/$defs/count",
+      "description": "Changes that moved and removed blocks of the new configuration describe."
+    },
+    "incomplete_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "side",
+          "code",
+          "count",
+          "meaning",
+          "action"
+        ],
+        "properties": {
+          "side": {
+            "enum": [
+              "old",
+              "new"
+            ]
+          },
+          "code": {
+            "enum": [
+              "not-supplied",
+              "empty-folder",
+              "unreadable-folder",
+              "linked-file",
+              "interrupted-publication",
+              "unreadable-state",
+              "state-missing",
+              "configuration-missing",
+              "unreadable-configuration",
+              "undecided-configuration",
+              "modules-not-read",
+              "repeated-address",
+              "ambiguous-address",
+              "unreadable-manifest",
+              "missing-file",
+              "no-identity",
+              "ambiguous-identity",
+              "unreadable-outcome",
+              "incomplete-import",
+              "unreadable-plan",
+              "incomplete-plan",
+              "unknown-plan-action",
+              "plan-mismatch"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "meaning": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "text"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "values-not-compared",
+              "static-files",
+              "requested-only",
+              "equal-ids",
+              "no-plan"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "type": {
+      "type": "string",
+      "description": "A Terraform resource type. Types of other providers are left out.",
+      "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)+$"
+    },
+    "counts": {
+      "type": "object",
+      "required": [
+        "resources",
+        "states",
+        "configuration_files",
+        "manifests"
+      ],
+      "properties": {
+        "resources": {
+          "$ref": "#/$defs/count"
+        },
+        "states": {
+          "$ref": "#/$defs/count"
+        },
+        "configuration_files": {
+          "$ref": "#/$defs/count"
+        },
+        "manifests": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "section": {
+      "type": "object",
+      "required": [
+        "findings"
+      ],
+      "properties": {
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "number",
+        "code",
+        "effect",
+        "resources",
+        "references",
+        "meaning",
+        "action"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The private report of the same run has the addresses for this number."
+        },
+        "code": {
+          "enum": [
+            "planned-destroy",
+            "planned-replace",
+            "planned-update",
+            "planned-argument",
+            "planned-entries",
+            "planned-create",
+            "planned-forget",
+            "planned-move",
+            "omitted",
+            "address-missing",
+            "removed-integration",
+            "changed-address",
+            "changed-type",
+            "changed-folder",
+            "address-collision",
+            "duplicate-owner",
+            "repeated-identity",
+            "wrong-service",
+            "argument-removed",
+            "argument-added",
+            "entries-removed",
+            "tainted",
+            "deposed"
+          ]
+        },
+        "side": {
+          "enum": [
+            "old",
+            "new"
+          ],
+          "description": "The output that has the resource. Planned findings have none."
+        },
+        "effect": {
+          "enum": [
+            "destroy",
+            "replace",
+            "update",
+            "create",
+            "unknown",
+            "none"
+          ],
+          "description": "In planned findings, what the plan does. In inferred ones, what applying the new configuration to the old state can do to the object."
+        },
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "new_type": {
+          "$ref": "#/$defs/type"
+        },
+        "argument": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "rule": {
+          "enum": [
+            "authentication",
+            "cancelled",
+            "conversion",
+            "credential",
+            "deleted",
+            "deposed",
+            "duplicate",
+            "incomplete-discovery",
+            "internal",
+            "not-found",
+            "not-ready",
+            "operator-input",
+            "ownership",
+            "permission",
+            "provider-error",
+            "provider-managed",
+            "publication",
+            "rate-limit",
+            "several",
+            "shared-name",
+            "still-imported",
+            "unavailable",
+            "unexplained",
+            "unknown",
+            "unsupported"
+          ],
+          "description": "Why, if it is known. Codes of the import outcome come from --outcome."
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resources": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "references": {
+          "$ref": "#/$defs/count",
+          "description": "References to these resources in the same folder."
+        },
+        "meaning": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

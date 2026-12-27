@@ -15,7 +15,9 @@ import (
 type Index struct {
 	Expected int // A size hint for Outputs.
 	Version  int
-	Outputs  map[string]struct{}
+	// Resources reports a list of resources, which can be empty.
+	Resources bool
+	Outputs   map[string]struct{}
 }
 
 // Walk streams the resources array for both staged validation and prior-state
@@ -39,6 +41,9 @@ func Walk(ctx context.Context, src io.Reader, index *Index, resource func(*json.
 				return invalid
 			}
 			seenResources = true
+			if index != nil {
+				index.Resources = true
+			}
 			if token, err := dec.Token(); err != nil || token != json.Delim('[') {
 				return invalid
 			}

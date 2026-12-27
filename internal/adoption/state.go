@@ -133,6 +133,9 @@ func originalType(typ string) bool {
 	return false
 }
 
+// Canonical returns the type that stands for all types of one remote object.
+func Canonical(typ string) string { return canonical(typ) }
+
 // Several state types own the same remote objects, but are not
 // interchangeable Terraform types for purposes of a move.
 func canonical(typ string) string {

@@ -10,6 +10,32 @@ import (
 	"strings"
 )
 
+// Resource refuses a managed resource type of any provider.
+func Resource(typ string) error {
+	provider, _, _ := strings.Cut(typ, "_")
+	switch provider {
+	case "aws":
+		return AWSResource(typ)
+	case "azurerm":
+		return Azure(typ)
+	case "datadog":
+		return Datadog(typ)
+	case "fastly":
+		return Fastly(typ)
+	case "google":
+		return Google(typ)
+	case "honeycombio":
+		return Honeycombio(typ)
+	case "ionoscloud":
+		return IonosCloud(typ)
+	case "logzio":
+		return Logzio(typ)
+	case "octopusdeploy":
+		return OctopusDeploy(typ)
+	}
+	return Name(provider, typ)
+}
+
 // Name refuses selectors and types that are no longer safe in saved inventories.
 // Check the group and each row separately: editable plans can regroup old objects.
 func Name(provider, name string) error {
@@ -70,4 +96,27 @@ func Name(provider, name string) error {
 		return nil
 	}
 	return fmt.Errorf("%s: retired %s: %s; regenerate without this selection in a new output directory", provider, name, reason)
+}
+
+// Fastly accepts resource types only. service_v1 is still a valid selector.
+func Fastly(name string) error {
+	if strings.HasSuffix(name, "_v1") {
+		return fmt.Errorf("obsolete Fastly resource %q; regenerate the plan with the current Fastly provider", name)
+	}
+	return nil
+}
+
+// Honeycombio accepts resource types. The old name still selects the new type.
+func Honeycombio(name string) error {
+	return replaced(name, "honeycombio_board", "honeycombio_flexible_board")
+}
+
+// Logzio accepts resource types. The old name still selects the new type.
+func Logzio(name string) error { return replaced(name, "logzio_alert", "logzio_alert_v2") }
+
+func replaced(name, old, replacement string) error {
+	if name == old {
+		return fmt.Errorf("%s was retired; regenerate the plan in a new directory for %s and reconcile state instead of renaming the old type", name, replacement)
+	}
+	return nil
 }

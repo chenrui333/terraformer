@@ -71,7 +71,7 @@ holds back the retirement of the source. Neither is permission to apply or delet
 
 // flagError drops the text that pflag quotes from the command line. It may be
 // a private path, or contain line breaks that a CI log would interpret.
-func flagError(_ *cobra.Command, err error) error {
+func flagError(cmd *cobra.Command, err error) error {
 	var invalid *pflag.InvalidValueError
 	var missing *pflag.ValueRequiredError
 	switch {
@@ -84,7 +84,7 @@ func flagError(_ *cobra.Command, err error) error {
 	case errors.As(err, &missing):
 		return errors.New("missing value for --" + missing.GetFlag().Name)
 	}
-	return errors.New("unknown or malformed flag; see assess --help")
+	return errors.New("unknown or malformed flag; see " + cmd.Name() + " --help")
 }
 
 // gateList splits on commas only and keeps every element for CheckGates. A
@@ -243,11 +243,7 @@ func prepare(report migration.Report, keep bool) (migration.PrivateReview, error
 
 // publish keeps the private file only if the redacted report was delivered.
 func (o *assessOptions) publish(cmd *cobra.Command, report *assurance.Report, private *migration.Report) error {
-	// Turn a closed pipe into an error, so that it cannot end the process
-	// before the private file is removed.
-	pipe := make(chan os.Signal, 1)
-	signal.Notify(pipe, syscall.SIGPIPE)
-	defer signal.Stop(pipe)
+	defer catchBrokenPipe()()
 	save := func(w io.Writer) error { return private.Render(w, "json") }
 	return withPrivate(cmd.Context(), o.private, save, createPrivate, func(context.Context) error {
 		if err := report.Render(Output{cmd.OutOrStdout()}, o.format); err != nil {
@@ -255,6 +251,14 @@ func (o *assessOptions) publish(cmd *cobra.Command, report *assurance.Report, pr
 		}
 		return nil
 	})
+}
+
+// catchBrokenPipe turns a closed pipe into an error, so that it cannot end the
+// process before the private file is removed. Call the result to undo it.
+func catchBrokenPipe() func() {
+	pipe := make(chan os.Signal, 1)
+	signal.Notify(pipe, syscall.SIGPIPE)
+	return func() { signal.Stop(pipe) }
 }
 
 type privateFile interface {

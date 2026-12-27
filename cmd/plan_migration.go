@@ -64,28 +64,15 @@ func (plan *ImportPlan) checkSelectors() error {
 		service, resource = retired.OctopusDeploy, retired.OctopusDeploy
 	case "ionoscloud":
 		service, resource = retired.IonosCloud, retired.IonosCloud
-	case "honeycombio", "logzio":
+	case "honeycombio":
 		// Legacy names still select the new resources in discovery filters.
 		// Only a stored resource of the retired type needs migration.
-		filterAlias = "honeycombio_board"
-		replacement := "honeycombio_flexible_board"
-		if plan.Provider == "logzio" {
-			filterAlias, replacement = "logzio_alert", "logzio_alert_v2"
-		}
-		resource = func(name string) error {
-			if name == filterAlias {
-				return fmt.Errorf("%s was retired; regenerate the plan in a new directory for %s and reconcile state instead of renaming the old type", name, replacement)
-			}
-			return nil
-		}
+		filterAlias, resource = "honeycombio_board", retired.Honeycombio
+	case "logzio":
+		filterAlias, resource = "logzio_alert", retired.Logzio
 	case "fastly":
 		// service_v1 is still a valid CLI group, but not a resource type.
-		resource = func(name string) error {
-			if strings.HasSuffix(name, "_v1") {
-				return fmt.Errorf("obsolete Fastly resource %q; regenerate the plan with the current Fastly provider", name)
-			}
-			return nil
-		}
+		resource = retired.Fastly
 	default:
 		return nil
 	}
