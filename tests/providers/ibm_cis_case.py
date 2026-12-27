@@ -110,7 +110,7 @@ def case(key):
         if path == waf:  # The domain has moved to managed rules.
             return 400, {'success': False, 'errors': [{'code': 1002, 'message': 'the zone uses managed rules'}], 'messages': [], 'result': None}
         if path == f'{domain}/routing/smart_routing':
-            return 403, {'success': False, 'errors': [{'code': 10000, 'message': 'not in the plan'}], 'messages': [], 'result': None}
+            return 404, {'success': False, 'errors': [{'code': 10000, 'message': 'not in the plan'}], 'messages': [], 'result': None}
         if path == f'{domain}/filters':
             return listed(filters)
         if path == filter_path:
