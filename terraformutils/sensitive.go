@@ -15,13 +15,15 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
 // sensitiveField is a sensitive attribute, or a parent on the way to one.
 type sensitiveField struct {
 	name     string
 	nesting  configschema.NestingMode
-	dynamic  bool             // the state keeps the type of the blocks next to them
+	dynamic  bool             // the schema gives the blocks no type
 	children []sensitiveField // empty for the sensitive attribute itself
 }
 
@@ -273,13 +275,14 @@ func appendStatePaths(paths []json.RawMessage, parent string, fields []sensitive
 		}
 		child := values[f.name]
 		if f.dynamic && len(child) != 0 {
-			var wrapped struct {
-				Value json.RawMessage `json:"value"`
-			}
-			if err := json.Unmarshal(child, &wrapped); err != nil {
+			value, err := ctyjson.Unmarshal(child, cty.DynamicPseudoType)
+			if err != nil {
 				return nil, err
 			}
-			child = wrapped.Value
+			if paths, err = appendDynamicPaths(paths, step, f, value); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if len(child) == 0 {
 			continue
@@ -323,6 +326,62 @@ func appendStatePaths(paths []json.RawMessage, parent string, fields []sensitive
 			if paths, err = appendStatePaths(paths, step, f.children, child); err != nil {
 				return nil, err
 			}
+		}
+	}
+	return paths, nil
+}
+
+// appendDynamicPaths continues in a dynamic value. Its own type decides the
+// steps: a map of blocks is an object there, unless all blocks have one type.
+func appendDynamicPaths(paths []json.RawMessage, step string, f sensitiveField, value cty.Value) ([]json.RawMessage, error) {
+	if len(f.children) == 0 {
+		return append(paths, statePath(step)), nil
+	}
+	if value.IsNull() {
+		return paths, nil
+	}
+	if f.nesting == configschema.NestingSingle || f.nesting == configschema.NestingGroup {
+		return appendDynamicBlock(paths, step, f, value)
+	}
+	typ := value.Type()
+	for it := value.ElementIterator(); it.Next(); {
+		key, block := it.Element()
+		if typ.IsSetType() {
+			inner, err := appendDynamicBlock(nil, "", f, block)
+			if err != nil {
+				return nil, err
+			}
+			if len(inner) != 0 {
+				return append(paths, statePath(step)), nil
+			}
+			continue
+		}
+		encoded, err := ctyjson.Marshal(key, key.Type())
+		if err != nil {
+			return nil, err
+		}
+		next := step + `{"type":"get_attr","value":` + string(encoded) + `},`
+		if !typ.IsObjectType() {
+			next = indexStep(step, string(encoded), key.Type().FriendlyName())
+		}
+		if paths, err = appendDynamicBlock(paths, next, f, block); err != nil {
+			return nil, err
+		}
+	}
+	return paths, nil
+}
+
+func appendDynamicBlock(paths []json.RawMessage, step string, f sensitiveField, block cty.Value) ([]json.RawMessage, error) {
+	if block.IsNull() {
+		return paths, nil
+	}
+	var err error
+	for _, child := range f.children {
+		if !block.Type().HasAttribute(child.name) {
+			continue
+		}
+		if paths, err = appendDynamicPaths(paths, attributeStep(step, child.name), child, block.GetAttr(child.name)); err != nil {
+			return nil, err
 		}
 	}
 	return paths, nil
