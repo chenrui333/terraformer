@@ -1,0 +1,30 @@
+docs/ibmcloud.md
+  h_9df9c32c3f321d 105-107
+providers/aws/ecs.go
+  h_9df9c32c3f321d 373-378,384
+providers/aws/unready.go
+  h_9df9c32c3f321d 22,26,28
+providers/aws/unready_test.go
+  h_9df9c32c3f321d 29-31,144-161
+providers/gitlab/discovery_test.go
+  h_9df9c32c3f321d 134,140-141,154
+providers/gitlab/project.go
+  h_9df9c32c3f321d 9,39-41,52-60
+providers/ibm/cis.go
+  h_9df9c32c3f321d 610,1055-1075,1094,1103
+providers/ibm/cis_rulesets.go
+  h_9df9c32c3f321d 23,119,328-335,340,361-366,371,414-424,465-471
+providers/ibm/cis_rulesets_test.go
+  h_9df9c32c3f321d 228-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "916fb3a3166b993953efca876924a097c3d1e607",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
