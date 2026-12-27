@@ -1,0 +1,14 @@
+cmd/provider_cmd_panos.go
+  h_9df9c32c3f321d 100-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "226f0a7dd7734da526498c9de8ade0e1ff3e552b",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
