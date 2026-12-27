@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -82,5 +83,17 @@ func (g *RedisGenerator) InitResources() error {
 		g.Resources = append(g.Resources, resources...)
 	}
 
+	return nil
+}
+
+// PostConvertHook leaves out numbers that only some tiers have. Azure returns a
+// full version such as 6.0, but AzureRM accepts only the major one.
+func (g *RedisGenerator) PostConvertHook() error {
+	g.OmitZero("azurerm_redis_cache", "redis_configuration.rdb_backup_frequency", "replicas_per_master", "replicas_per_primary")
+	for _, r := range g.Resources {
+		if version, _ := r.Item["redis_version"].(string); version != "" {
+			r.Item["redis_version"], _, _ = strings.Cut(version, ".")
+		}
+	}
 	return nil
 }

@@ -20,6 +20,10 @@ def case(key):
                       "httpEndpoint": "https://logs.example.test/events"}}
     keyed = {"id": "lst_0000000000000002", "name": "metrics", "type": "datadog", "status": "active", "isPriority": False,
              "sink": {"datadogApiKey": sink, "datadogRegion": "us"}}
+    header = "synthetic-auth0-header-key"
+    signed = {**plain, "id": "lst_0000000000000003", "name": "partner", "sink": {
+        **plain["sink"], "httpCustomHeaders": [{"header": "X-Api-Key", "value": header}]}}
+    private = {f"{streams}/{stream['id']}": stream for stream in (keyed, signed)}
     details = {f"{apis}/{api['id']}": api, f"{streams}/{plain['id']}": plain}
 
     def route(method, host, path, query, headers, body):
@@ -36,9 +40,9 @@ def case(key):
             found = [api] if query.get("page", ["0"]) == ["0"] else []
             return 200, {"resource_servers": found, "start": 1 - len(found), "limit": 1, "total": 1}
         if path == streams:
-            return 200, [plain, keyed]
-        if path == f"{streams}/{keyed['id']}":
-            return 200, keyed
+            return 200, [plain, keyed, signed]
+        if path in private:
+            return 200, private[path]
         if path in details:
             return 200, details[path]
         return None
@@ -47,7 +51,7 @@ def case(key):
         "args": [key, "--resources=auth0_resource_server,auth0_log_stream"],
         "env": {"AUTH0_DOMAIN": hostname, "AUTH0_CLIENT_ID": "fixture-inventory", "AUTH0_CLIENT_SECRET": secret},
         "hosts": [hostname],
-        "sensitive": [secret, token, signing, sink],
+        "sensitive": [secret, token, signing, sink, header],
         "expected": {"auth0_log_stream": [plain["id"]], "auth0_resource_server": [api["id"]]},
         "discovery": [apis, streams],
         "reads": list(details),

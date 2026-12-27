@@ -44,3 +44,9 @@ func (g *AlertGroupSettingGenerator) InitResources() error {
 	g.Resources = append(g.Resources, g.createResources(alertGroupSettings)...)
 	return nil
 }
+
+// PostConvertHook leaves out the interval of a group that does not repeat.
+func (g *AlertGroupSettingGenerator) PostConvertHook() error {
+	g.OmitZero("mackerel_alert_group_setting", "notification_interval")
+	return nil
+}

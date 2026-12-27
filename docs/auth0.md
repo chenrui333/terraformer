@@ -19,7 +19,7 @@ List of supported Auth0 services:
 * `auth0_custom_domain`
 * `auth0_hook`
 * `auth0_log_stream`
-  * Streams with a Datadog key, Segment key, Splunk token or HTTP authorization value are skipped, or rejected if selected by exact ID. Sumo Logic source addresses are written, and can be credentials.
+  * Streams with a Datadog key, Segment key, Splunk token, HTTP authorization value or custom HTTP headers such as `X-Api-Key` are skipped, or rejected if selected by exact ID. Sumo Logic source addresses are written, and can be credentials.
 * `auth0_prompt`
 * `auth0_resource_server`
   * The HS256 signing secret is left out, which does not change it. A later Terraform refresh still reads it into state, so protect it.

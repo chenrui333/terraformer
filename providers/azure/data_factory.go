@@ -398,9 +398,13 @@ var (
 // needsUnreadPassword selects a linked service that signs in with a password
 // outside Key Vault. Data Factory returns the connection string without its
 // password. An update sends the whole linked service, so it would remove the
-// password that is stored there.
+// password that is stored there. A SecureString hides the whole string, and
+// AzureRM reads it as empty. Only SQL Server can keep the string in Key Vault.
 func needsUnreadPassword(r *terraformutils.Resource) bool {
 	text, _ := r.Item["connection_string"].(string)
+	if text == "" && !terraformutils.HoldsAny("key_vault_connection_string.secret_name")(r) {
+		return true
+	}
 	if connectionSecret.MatchString(text) {
 		return true
 	}
@@ -411,12 +415,30 @@ func needsUnreadPassword(r *terraformutils.Resource) bool {
 // PostConvertHook skips linked services that depend on a password, and formats
 // the pipeline activities as a heredoc.
 func (az *DataFactoryGenerator) PostConvertHook() error {
+	az.OmitZero("azurerm_data_factory_pipeline", "concurrency")
+	az.OmitZero("azurerm_data_factory_trigger_schedule", "schedule.monthly.week")
+	az.OmitZero("azurerm_data_factory_linked_service_azure_databricks",
+		"instance_pool.max_number_of_workers",
+		"new_cluster_config.max_number_of_workers",
+	)
+	az.OmitZero("azurerm_data_factory_integration_runtime_azure_ssis",
+		"copy_compute_scale.data_integration_unit",
+		"copy_compute_scale.time_to_live",
+		"pipeline_external_compute_scale.number_of_external_nodes",
+		"pipeline_external_compute_scale.number_of_pipeline_nodes",
+		"pipeline_external_compute_scale.time_to_live",
+	)
 	for _, kind := range connectionStringServices {
 		if err := az.SkipRefreshed(kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
 			return err
 		}
 	}
 	for i, resource := range az.Resources {
+		// AzureRM also reads the first pipeline into the older arguments.
+		if resource.InstanceInfo.Type == "azurerm_data_factory_trigger_schedule" && resource.Item["pipeline"] != nil {
+			delete(resource.Item, "pipeline_name")
+			delete(resource.Item, "pipeline_parameters")
+		}
 		if resource.InstanceInfo.Type == "azurerm_data_factory_pipeline" {
 			if val, ok := az.Resources[i].Item["activities_json"]; ok {
 				if val != nil {

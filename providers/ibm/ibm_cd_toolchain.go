@@ -512,17 +512,18 @@ func secretReference(value string) bool {
 }
 
 // skipToolCredentials drops tools with a credential that is not a reference.
-// The API returns a hash of it, which Terraform could store as the credential.
+// The API returns a hash of it. An update sends only changed arguments, but
+// Terraform would store the hash as the credential when it recreates the tool.
+// The provider accepts the credential in place of its hash without a change,
+// so a tool that is requested by its ID is imported for the user to complete.
 func (g *ToolchainGenerator) skipToolCredentials() error {
 	for _, tool := range slices.Sorted(maps.Keys(toolCredentials)) {
-		fields := toolCredentials[tool]
-		err := g.SkipRefreshed("ibm_cd_toolchain_tool_"+tool, "IBM Cloud returns only a hash of its credential, and Terraform could overwrite the credential; use a secret reference", func(r *terraformutils.Resource) bool {
-			return slices.ContainsFunc(fields, func(field string) bool {
-				return slices.ContainsFunc(terraformutils.WalkAndGet("parameters."+field, r.Item), func(value any) bool {
-					text := fmt.Sprint(value)
-					return text != "" && !secretReference(text)
-				})
-			})
+		fields, kind := toolCredentials[tool], "ibm_cd_toolchain_tool_"+tool
+		if g.RequestedByID(kind) {
+			continue
+		}
+		err := g.SkipRefreshed(kind, hashedCredential, func(r *terraformutils.Resource) bool {
+			return slices.ContainsFunc(fields, func(field string) bool { return holdsHash(r, "parameters."+field) })
 		})
 		if err != nil {
 			return err
@@ -531,8 +532,49 @@ func (g *ToolchainGenerator) skipToolCredentials() error {
 	return nil
 }
 
+const (
+	hashedCredential = "IBM Cloud returns only a hash of its credential, which Terraform would store when it recreates the resource; use a secret reference, or select it by ID and replace the hash"
+	hashedSecret     = "IBM Cloud returns only a hash of its secret, which an update could store; use a secret reference"
+)
+
+func holdsHash(r *terraformutils.Resource, path string) bool {
+	return slices.ContainsFunc(terraformutils.WalkAndGet(path, r.Item), func(value any) bool {
+		text := fmt.Sprint(value)
+		return text != "" && !secretReference(text)
+	})
+}
+
+// skipTektonSecrets drops secure properties and webhook triggers in the same
+// case, even if they are requested: an update sends the whole property or
+// secret. A trigger property refers to its trigger, so it cannot be imported
+// without it.
+func (g *ToolchainGenerator) skipTektonSecrets() error {
+	const trigger, triggerProperty = "ibm_cd_tekton_pipeline_trigger", "ibm_cd_tekton_pipeline_trigger_property"
+	secure := func(r *terraformutils.Resource) bool { return r.Item["type"] == "secure" && holdsHash(r, "value") }
+	for _, kind := range []string{"ibm_cd_tekton_pipeline_property", triggerProperty} {
+		if err := g.SkipRefreshed(kind, hashedSecret, secure); err != nil {
+			return err
+		}
+	}
+	if err := g.SkipRefreshed(trigger, hashedSecret, func(r *terraformutils.Resource) bool { return holdsHash(r, "secret.value") }); err != nil {
+		return err
+	}
+	imported := map[string]bool{}
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == trigger {
+			imported[r.InstanceState.Attributes["trigger_id"]] = true
+		}
+	}
+	return g.SkipRefreshed(triggerProperty, "its trigger is not imported", func(r *terraformutils.Resource) bool {
+		return !imported[r.InstanceState.Attributes["trigger_id"]]
+	})
+}
+
 func (g *ToolchainGenerator) PostConvertHook() error {
 	if err := g.skipToolCredentials(); err != nil {
+		return err
+	}
+	if err := g.skipTektonSecrets(); err != nil {
 		return err
 	}
 	workerIDs := map[string]string{}
@@ -690,6 +732,9 @@ func (g *ToolchainGenerator) GitRepositoryPostProcess(i int, res terraformutils.
 	case "ibm_cd_toolchain_tool_gitlab":
 		initMap["blind_connection"] = paramsMap["blind_connection"]
 	}
+
+	// The parser drops empty arguments.
+	maps.DeleteFunc(initMap, func(_ string, value interface{}) bool { return value == nil })
 
 	// add to initialization accordingly
 	g.Resources[i].Item["initialization"] = initMap

@@ -49,6 +49,15 @@ func HoldsAny(paths ...string) func(*Resource) bool {
 	}
 }
 
+// RequestedByID reports whether an ID filter selected the refreshed resources
+// of a type.
+func (s *Service) RequestedByID(resourceType string) bool {
+	kind := strings.TrimPrefix(resourceType, s.ProviderName+"_")
+	return slices.ContainsFunc(s.Filter, func(filter ResourceFilter) bool {
+		return filter.FieldPath == "id" && filter.AcceptableValues != nil && filter.IsApplicable(kind)
+	})
+}
+
 func (s *Service) skipResource(resourceType, id, reason string, selected bool) error {
 	kind := strings.TrimPrefix(resourceType, s.ProviderName+"_")
 	exact := false

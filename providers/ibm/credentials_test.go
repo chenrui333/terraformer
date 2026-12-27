@@ -4,6 +4,7 @@ package ibm
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestToolsWithCredentialsAreNotImported(t *testing.T) {
 	} {
 		kind := "ibm_cd_toolchain_tool_" + tool[0]
 		for _, field := range tool[1:] {
-			cases = append(cases, credentialtest.Case{Name: tool[0] + " " + field, Type: kind, Skipped: true, Item: parameters(field, hash)})
+			cases = append(cases, credentialtest.Case{Name: tool[0] + " " + field, Type: kind, Skipped: true, OnRequest: true, Item: parameters(field, hash)})
 		}
 	}
 	for _, reference := range []string{
@@ -77,5 +78,73 @@ func TestJenkinsWebhookURLIsNotExported(t *testing.T) {
 	}
 	if strings.Contains(string(output), credentialtest.Canary) || !strings.Contains(string(output), `"ci"`) {
 		t.Fatalf("exported %s", output)
+	}
+}
+
+func TestTektonSecretsAreNotImported(t *testing.T) {
+	const hash = "hash:SHA3-512:0123456789abcdef"
+	property := func(kind, value string) map[string]any {
+		return map[string]any{"name": "key", "type": kind, "value": value}
+	}
+	trigger := func(secret map[string]any) map[string]any {
+		return map[string]any{"name": "hook", "type": "generic", "secret": []map[string]any{secret}}
+	}
+	cases := []credentialtest.Case{
+		{Name: "webhook hash", Type: "ibm_cd_tekton_pipeline_trigger", Skipped: true, Item: trigger(map[string]any{"type": "token_matches", "value": hash})},
+		{Name: "webhook reference", Type: "ibm_cd_tekton_pipeline_trigger", Item: trigger(map[string]any{"type": "token_matches", "value": "{vault::secrets.group.name}"})},
+		{Name: "webhook without value", Type: "ibm_cd_tekton_pipeline_trigger", Item: trigger(map[string]any{"type": "internal_validation"})},
+		{Name: "git trigger", Type: "ibm_cd_tekton_pipeline_trigger", Item: map[string]any{"name": "push", "type": "scm"}},
+	}
+	const pipeline = "ibm_cd_tekton_pipeline_property"
+	cases = append(cases,
+		credentialtest.Case{Name: "property hash", Type: pipeline, Skipped: true, Item: property("secure", hash)},
+		credentialtest.Case{Name: "property reference", Type: pipeline, Item: property("secure", "ref://secrets-manager.eu-de.Default.main/default/name")},
+		credentialtest.Case{Name: "property text", Type: pipeline, Item: property("text", "hash:value")},
+		credentialtest.Case{Name: "trigger property hash", Type: "ibm_cd_tekton_pipeline_trigger_property", Skipped: true, Item: property("secure", hash)})
+	credentialtest.Run(t, "ibm", func() terraformutils.ServiceGenerator { return &ToolchainGenerator{} }, cases)
+}
+
+// A property refers to its trigger, which must be in the output.
+func TestTriggerPropertiesNeedTheirTrigger(t *testing.T) {
+	const trigger, property = "ibm_cd_tekton_pipeline_trigger", "ibm_cd_tekton_pipeline_trigger_property"
+	resource := func(kind, id, trigger string, item map[string]any) terraformutils.Resource {
+		r := terraformutils.NewSimpleResource(id, id, kind, "ibm", nil)
+		r.InstanceState.Attributes["trigger_id"] = trigger
+		r.Item = item
+		return r
+	}
+	hashed := resource(trigger, "pipe/one", "one", map[string]any{"secret": []any{map[string]any{"value": "hash:SHA3-512:01"}}})
+	git := resource(trigger, "pipe/two", "two", map[string]any{"type": "scm"})
+	properties := []terraformutils.Resource{
+		resource(property, "pipe/one/env", "one", map[string]any{"type": "text", "value": "prod"}),
+		resource(property, "pipe/two/env", "two", map[string]any{"type": "text", "value": "prod"}),
+		resource(property, "pipe/two/key", "two", map[string]any{"type": "secure", "value": "{vault::secrets.group.name}"}),
+	}
+	for _, tc := range []struct {
+		name, filter, want string
+		triggers           []terraformutils.Resource
+	}{
+		{"hashed secret", "", "pipe/two pipe/two/env pipe/two/key", []terraformutils.Resource{hashed, git}},
+		// The filter has already removed the other trigger.
+		{"selected trigger", "cd_tekton_pipeline_trigger=pipe/two", "pipe/two pipe/two/env pipe/two/key", []terraformutils.Resource{git}},
+	} {
+		var g ToolchainGenerator
+		g.ProviderName = "ibm"
+		if tc.filter != "" {
+			if err := g.ParseFilters([]string{tc.filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		g.Resources = append(slices.Clone(tc.triggers), properties...)
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range g.Resources {
+			ids = append(ids, r.InstanceState.ID)
+		}
+		if got := strings.Join(ids, " "); got != tc.want {
+			t.Errorf("%s: kept %s, want %s", tc.name, got, tc.want)
+		}
 	}
 }

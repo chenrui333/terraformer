@@ -77,6 +77,7 @@ func (g *VirtualNetworkGenerator) InitResources() error {
 // resource. At this time you cannot use a Virtual Network with in-line Subnets in conjunction with any Subnet resources.
 // Doing so will cause a conflict of Subnet configurations and will overwrite Subnet's.
 func (g *VirtualNetworkGenerator) PostConvertHook() error {
+	g.OmitZero("azurerm_virtual_network", "flow_timeout_in_minutes")
 	for _, resource := range g.Resources {
 		if resource.InstanceInfo.Type != "azurerm_virtual_network" {
 			continue

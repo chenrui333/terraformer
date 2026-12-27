@@ -44,3 +44,12 @@ func (g *TenantGenerator) InitResources() error {
 	g.Resources = g.createResources(Tenant)
 	return nil
 }
+
+// PostConvertHook leaves out token quotas without a limit for the day or hour.
+func (g *TenantGenerator) PostConvertHook() error {
+	for _, quota := range []string{"clients", "organizations"} {
+		block := "default_token_quota." + quota + ".client_credentials."
+		g.OmitZero("auth0_tenant", block+"per_day", block+"per_hour")
+	}
+	return nil
+}

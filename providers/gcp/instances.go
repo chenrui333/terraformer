@@ -75,15 +75,7 @@ func (g InstancesGenerator) createResources(ctx context.Context, instancesList *
 // Google reads an untagged NIC as VLAN 0, but only accepts explicit tags
 // from 2 to 255. Omit the sentinel from configuration, not refreshed state.
 func (g *InstancesGenerator) PostConvertHook() error {
-	for _, resource := range g.Resources {
-		interfaces, _ := resource.Item["network_interface"].([]interface{})
-		for _, raw := range interfaces {
-			nic, _ := raw.(map[string]interface{})
-			if nic["vlan"] == "0" {
-				delete(nic, "vlan")
-			}
-		}
-	}
+	g.OmitZero("google_compute_instance", "network_interface.vlan")
 	return nil
 }
 

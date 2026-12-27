@@ -125,8 +125,15 @@ func isWebApp(kind *string) bool {
 // Provider reads include publishing credentials, application settings and SAS
 // URLs. Omit whole optional blocks when their required fields carry secrets.
 func (g *AppServiceGenerator) PostConvertHook() error {
+	for _, kind := range []string{"azurerm_linux_web_app", "azurerm_windows_web_app"} {
+		g.OmitZero(kind, "site_config.health_check_eviction_time_in_min")
+	}
 	for i := range g.Resources {
 		r := &g.Resources[i]
+		// Azure returns this name for the default, but AzureRM accepts only an ID.
+		if r.Item["key_vault_reference_identity_id"] == "SystemAssigned" {
+			delete(r.Item, "key_vault_reference_identity_id")
+		}
 		state := r.InstanceState
 		for key := range state.Attributes {
 			field, _, _ := strings.Cut(key, ".")
