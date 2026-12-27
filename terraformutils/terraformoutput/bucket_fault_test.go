@@ -190,3 +190,32 @@ func TestBucketPublicationKilled(t *testing.T) {
 		})
 	}
 }
+
+// A foreign or changed object must show before another scope is written.
+func TestPreflightReadsBucket(t *testing.T) {
+	remote, paths, bucket := startBucket(t), stagedPaths(t, 2, false), &BucketState{Name: "example"}
+	key := bucket.stateKey(paths[1])
+	check := func(want string) {
+		t.Helper()
+		uploads := remote.uploads
+		err := Preflight(t.Context(), batch(paths, "after"), bucket)
+		if (err == nil) != (want == "") || err != nil && (!strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), key)) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+		if remote.uploads != uploads {
+			t.Error("a check wrote to the bucket")
+		}
+	}
+	check("")
+	remote.objects[key] = storedObject{generation: 7, data: "{}"}
+	check("unmanaged state")
+	delete(remote.objects, key)
+	if err := Publish(t.Context(), batch(paths, "before"), bucket); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	remote.objects[key] = storedObject{generation: 99, data: "{}"}
+	check("modified remote state")
+	delete(remote.objects, key)
+	check("doesn't exist")
+}

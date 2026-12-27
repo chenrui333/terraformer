@@ -26,6 +26,8 @@ import (
 
 const bucketEnabled = true
 
+var errModifiedRemote = errors.New("refusing to overwrite modified remote state")
+
 const publicationKey = "terraformer-publication"
 
 // An empty Attempt means no upload started. Once saved, an Attempt without
@@ -85,6 +87,53 @@ func (b BucketState) prepare(ctx context.Context, transactions []*transaction) (
 	return client, nil
 }
 
+// check compares each state with the digest of the earlier output, or requires
+// that there is none. Only a write can prove the permission to write.
+func (b BucketState) check(ctx context.Context, paths, states []string) (err error) {
+	client, err := newBucketClient(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, client.Close()) }()
+	for i, dir := range paths {
+		remote := &remoteState{Bucket: b.BucketName(), Key: b.stateKey(dir)}
+		remote.object = client.Bucket(remote.Bucket).Object(remote.Key)
+		if err := remote.check(ctx, states[i]); err != nil {
+			return fmt.Errorf("checking %s: %w", remote.url(), err)
+		}
+	}
+	return nil
+}
+
+func (remote *remoteState) check(ctx context.Context, expected string) error {
+	if expected == "" {
+		_, err := remote.object.Attrs(ctx)
+		var denied *googleapi.Error
+		switch {
+		case err == nil:
+			return errors.New("refusing to overwrite unmanaged state; use a separate destination")
+		case errors.Is(err, storage.ErrObjectNotExist):
+			return nil
+		case errors.As(err, &denied) && denied.Code == http.StatusForbidden:
+			return nil // Creating an object needs no permission to read it.
+		}
+		return err
+	}
+	reader, err := remote.object.NewReader(ctx)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, reader)
+	if err := errors.Join(err, reader.Close()); err != nil {
+		return err
+	}
+	if fmt.Sprintf("%x", h.Sum(nil)) != expected {
+		return errModifiedRemote
+	}
+	return nil
+}
+
 func (remote *remoteState) backup(ctx context.Context, root outputRoot, expected string) error {
 	reader, err := remote.object.NewReader(ctx)
 	if err != nil {
@@ -100,7 +149,7 @@ func (remote *remoteState) backup(ctx context.Context, root outputRoot, expected
 		return err
 	}
 	if fmt.Sprintf("%x", h.Sum(nil)) != expected {
-		return errors.New("refusing to overwrite modified remote state")
+		return errModifiedRemote
 	}
 	remote.Prior = reader.Attrs.Generation
 	remote.priorMeta = reader.Attrs.Metageneration

@@ -34,7 +34,11 @@ func TestUnfinishedCommand(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.crash(t)
 			next := batch(tc.next, "after")
-			for name, err := range map[string]error{"preflight": Preflight(next, false), "publish": Publish(t.Context(), next, nil)} {
+			for name, err := range map[string]error{
+				"inspect":   inspected(tc.next),
+				"preflight": Preflight(t.Context(), next, nil),
+				"publish":   Publish(t.Context(), next, nil),
+			} {
 				e, ok := errors.AsType[*UnfinishedError](err)
 				if !ok || e.Live || e.Command() != tc.command || !strings.Contains(err.Error(), tc.command) || !strings.Contains(err.Error(), tc.files) {
 					t.Errorf("%s: %v", name, err)
@@ -56,4 +60,9 @@ func crashWriting(t *testing.T, paths ...string) {
 	t.Helper()
 	_, closeWriter := interruptPublication(t, nil, batch(paths, "after")...)
 	closeWriter()
+}
+
+func inspected(paths []string) error {
+	_, err := Inspect(paths, nil)
+	return err
 }

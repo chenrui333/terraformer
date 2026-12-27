@@ -111,7 +111,7 @@ func TestPreflight(t *testing.T) {
 				tc.prepare(t, dir, &g)
 			}
 			before := directory(t, dir)
-			err := Preflight([]Generation{{Path: g.Path, Owner: g.Owner, Counts: g.Counts}}, false)
+			err := Preflight(t.Context(), []Generation{{Path: g.Path, Owner: g.Owner, Counts: g.Counts}}, nil)
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}
@@ -128,13 +128,13 @@ func TestPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(t.TempDir(), "missing")
-	if err := Preflight([]Generation{testGeneration(missing, "one")}, false); err != nil {
+	if err := Preflight(t.Context(), []Generation{testGeneration(missing, "one")}, nil); err != nil {
 		t.Errorf("new destination: %v", err)
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
 		t.Error("created the destination")
 	}
-	if err := Preflight([]Generation{testGeneration(file, "one")}, false); err == nil {
+	if err := Preflight(t.Context(), []Generation{testGeneration(file, "one")}, nil); err == nil {
 		t.Error("accepted a file as the destination")
 	}
 }

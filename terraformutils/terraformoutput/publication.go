@@ -40,6 +40,9 @@ type Generation struct {
 	Path   string
 	Owner  string
 	Counts map[string]int
+	// Since refuses to replace output that changed after Inspect returned this
+	// Folder, except with the same output.
+	Since  *Folder
 	Replay bool // Editable plans cannot reproduce provider-private data or identity.
 	Render func(stage string) ([]byte, error)
 	// RenderResources writes configuration and returns the inventory for
@@ -216,6 +219,11 @@ func PublishBatch(ctx context.Context, generations []Generation, bucket *BucketS
 	}
 	if same, err := unchanged(ctx, transactions); err != nil || same {
 		return false, err
+	}
+	for i, tx := range transactions {
+		if since := generations[i].Since; since != nil && since.manifest != tx.Old.Files[manifestName] {
+			return false, fmt.Errorf("another import changed the output at %s after this one started. Nothing was replaced; run the command again", tx.Path)
+		}
 	}
 	// The first destination owns the only commit decision for the whole batch.
 	// Its intent is installed last, before even the first live file changes.
