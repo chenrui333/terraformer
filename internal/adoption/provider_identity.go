@@ -442,23 +442,39 @@ func (c *comparison) scansGroupRules() bool {
 	return false
 }
 
-// groupRule reads the type and ID of the one rule that an
-// aws_security_group_rule manages. The provider records no ID if the resource
-// has several sources, each of which is a separate rule.
-func (i *instance) groupRule(raw []byte) string {
+// groupRule reads the types that an aws_security_group_rule can mean and the
+// ID of its one rule. The provider records no ID if the resource has several
+// sources, each of which is a separate rule.
+func (i *instance) groupRule(raw []byte) (types []string, id string) {
 	var projection struct {
 		Attributes struct {
 			Type string `json:"type"`
 			Rule string `json:"security_group_rule_id"`
 		} `json:"attributes"`
 	}
-	if json.Unmarshal(raw, &projection) != nil {
-		return ""
+	if json.Unmarshal(raw, &projection) != nil || groupRuleTypes[projection.Attributes.Type] == "" {
+		return []string{groupRuleTypes["ingress"], groupRuleTypes["egress"]}, ""
 	}
-	typ := groupRuleTypes[projection.Attributes.Type]
-	if typ == "" || !validID(typ, projection.Attributes.Rule) {
-		return ""
+	return []string{groupRuleTypes[projection.Attributes.Type]}, projection.Attributes.Rule
+}
+
+// observes reports whether the snapshot has a row, in a scan of any status.
+func (c *comparison) observes(k key) bool {
+	for n := range c.snapshot.Collections {
+		if col := &c.snapshot.Collections[n]; col.Type == k.typ {
+			_, count := observedVariants(col, []string{k.id})
+			return count != 0
+		}
 	}
-	i.Attributes.ID = projection.Attributes.Rule
-	return typ
+	return false
+}
+
+// unresolve records what an object could mean but does not prove.
+func (c *comparison) unresolve(at slot, claims ...partial) {
+	if c.report.unresolved == nil {
+		c.report.unresolved = make(map[partial][]slot)
+	}
+	for _, p := range claims {
+		c.report.unresolved[p] = append(c.report.unresolved[p], at)
+	}
 }

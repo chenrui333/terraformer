@@ -3,6 +3,8 @@
 package adoption
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -19,6 +21,10 @@ func TestScalingStateIdentities(t *testing.T) {
 		policy   = "aws_appautoscaling_policy"
 		table    = "dynamodb/table/events/dynamodb:table:"
 		reads    = `"service_namespace":"dynamodb","resource_id":"table/events","scalable_dimension":"dynamodb:table:ReadCapacityUnits"`
+		stream   = "arn:aws:kafka:us-east-1:" + testAccount + ":cluster/demo/0a1b"
+		storage  = `"service_namespace":"kafka","resource_id":"` + stream + `","scalable_dimension":"kafka:broker-storage:VolumeSize"`
+		streamed = "kafka/" + stream + "/kafka:broker-storage:VolumeSize"
+		scalable = ":scalable-target/0a1b"
 		policyID = "arn:aws:autoscaling:us-east-1:" + testAccount + ":scalingPolicy:0a1b:resource/dynamodb/table/events:policyName/"
 	)
 	for _, tc := range []struct{ name, kind, observed, instance, want string }{
@@ -28,6 +34,9 @@ func TestScalingStateIdentities(t *testing.T) {
 		{"resource ID only", target, table + "ReadCapacityUnits", `"attributes":{"id":"table/events"}`, "unsupported"},
 		{"contradictory resource", target, table + "ReadCapacityUnits", `"attributes":{"id":"table/orders",` + reads + `}`, "error"},
 		{"contradictory identity", target, table + "ReadCapacityUnits", `"attributes":{"id":"table/events",` + reads + `},"identity":{"scalable_dimension":"dynamodb:table:WriteCapacityUnits"}`, "error"},
+
+		{"target whose resource ID is an ARN", target, streamed, `"attributes":{"id":"` + stream + `","arn":"arn:aws:application-autoscaling:us-east-1:` + testAccount + scalable + `",` + storage + `}`, "managed"},
+		{"target ARN of another region", target, streamed, `"attributes":{"id":"` + stream + `","arn":"arn:aws:application-autoscaling:us-west-2:` + testAccount + scalable + `",` + storage + `}`, "error"},
 
 		{"policy", policy, table + "ReadCapacityUnits/team/cpu", `"attributes":{"id":"team/cpu","name":"team/cpu","arn":"` + policyID + `team/cpu",` + reads + `}`, "managed"},
 		{"same name on another dimension", policy, table + "WriteCapacityUnits/cpu", `"attributes":{"id":"cpu","name":"cpu",` + reads + `}`, "absent"},
@@ -183,6 +192,115 @@ func TestLegacyGroupRules(t *testing.T) {
 	// Without a scan of either direction the older resource is not comparable.
 	r, err := reviewState(t, "us-east-1", identityRows("aws_vpc"), rule("ingress", `"`+id+`"`))
 	if err != nil || r.Unsupported != 1 || len(r.Findings) != 0 {
+		t.Errorf("%+v, %v", r, err)
+	}
+}
+
+// The provider can record the ingress rule's ID for an egress resource, so an
+// ID that no scan observed says nothing about whether the rule is gone.
+func TestLegacyGroupRulesWithoutProof(t *testing.T) {
+	const (
+		legacy, in, out = "aws_security_group_rule", "aws_vpc_security_group_ingress_rule", "aws_vpc_security_group_egress_rule"
+		one, two        = "sgr-0123456789abcdef0", "sgr-0123456789abcdef1"
+	)
+	rule := func(direction, id string) string {
+		return legacy + ` "attributes":{"id":"sgrule-1","type":"` + direction + `","security_group_rule_id":` + id + `}`
+	}
+	mapping := filepath.Join(t.TempDir(), "mapping.json")
+	const provider = `provider[\"registry.terraform.io/hashicorp/aws\"]`
+	if err := os.WriteFile(mapping, []byte(`{"version":1,"workspaces":[{"state":1,"workspace":"main","lineage":"fixture","providers":[
+{"provider":"`+provider+`","account":"`+testAccount+`","region":"us-east-1"},{"provider":"`+provider+`.away","account":"`+testAccount+`","region":"us-west-2"}]}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	standalone := in + ` "attributes":{"id":"` + one + `","security_group_rule_id":"` + one + `"}`
+	for _, tc := range []struct {
+		name, kind, row string
+		instances       []string
+		status          string // of the row
+		unresolved      bool
+		claims          int
+	}{
+		{"ID of the ingress rule", out, two, []string{rule("egress", `"`+one+`"`)}, "unsupported", true, 1},
+		{"several sources next to an owner", in, one, []string{standalone, rule("ingress", "null")}, "managed", true, 1},
+		{"no direction", in, one, []string{standalone, rule("", "null")}, "managed", true, 1},
+		{"other direction", in, one, []string{standalone, rule("egress", "null")}, "managed", false, 0},
+		{"observed rule", in, one, []string{rule("ingress", `"`+one+`"`)}, "managed", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := identitySnapshot(t, "us-east-1", identityRows(tc.kind, tc.row))
+			state := identityState(t, "", tc.instances...)
+			r, err := CompareSnapshot(s, []string{state}, []string{"1:aws:" + testAccount + ":us-east-1"}, nil, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f := r.Findings[0]; f.Status != tc.status || f.Unresolved != tc.unresolved || r.UnresolvedClaims(s) != tc.claims {
+				t.Errorf("%+v, %d claims", r, r.UnresolvedClaims(s))
+			}
+			for _, f := range r.Findings {
+				if f.Status == "absent" {
+					t.Errorf("inferred absence: %+v", f)
+				}
+			}
+			// A review of another region passes the same doubt to this side.
+			away := identitySnapshot(t, "us-west-2", identityRows(tc.kind))
+			r, err = CompareSnapshot(away, []string{state}, nil, nil, mapping)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ambiguous := r.OutsideClaims(&s.Collections[0])(testAccount, "us-east-1", tc.row); ambiguous != tc.unresolved || r.UnresolvedClaims(away, s) != tc.claims {
+				t.Errorf("opposite side: ambiguous %t, %d claims", ambiguous, r.UnresolvedClaims(away, s))
+			}
+		})
+	}
+}
+
+// Keys outside the reviewed address grammar cannot be printed as an owner. The
+// object still counts, and its row is not reported as unowned.
+func TestUnprintableInstanceKeys(t *testing.T) {
+	const schedule, rule, id = "aws_scheduler_schedule", "aws_vpc_security_group_ingress_rule", "sgr-0123456789abcdef0"
+	keyed := schedule + ` "index_key":"a,b","attributes":{"id":"jobs/nightly"}`
+	legacy := `aws_security_group_rule "index_key":"10.0.0.0/8,443","attributes":{"id":"sgrule-1","type":"ingress","security_group_rule_id":"` + id + `"}`
+	for _, tc := range []struct {
+		name     string
+		rows     inventory.Collection
+		instance string
+		marked   []bool
+	}{
+		{"unscanned type", identityRows("aws_vpc", "vpc-12345678"), keyed, []bool{false}},
+		{"scanned type", identityRows(schedule, "jobs/nightly", "jobs/weekly"), keyed, []bool{true, false}},
+		{"group rule", identityRows(rule, id, id[:len(id)-1]+"1"), legacy, []bool{true, false}},
+	} {
+		r, err := reviewState(t, "us-east-1", tc.rows, tc.instance)
+		if err != nil || r.Unsupported != 1 || len(r.Findings) != len(tc.marked) {
+			t.Errorf("%s: %+v, %v", tc.name, r, err)
+			continue
+		}
+		for i, marked := range tc.marked {
+			if f := r.Findings[i]; f.Unresolved != marked || len(f.Owners) != 0 || (f.Status == "unmanaged") == marked {
+				t.Errorf("%s: %+v", tc.name, f)
+			}
+		}
+	}
+
+	// A module key can be the unprintable part.
+	path := filepath.Join(t.TempDir(), "state.json")
+	data := `{"version":4,"lineage":"fixture","resources":[{"module":"module.jobs[\"a,b\"]","mode":"managed","type":"` + schedule + `","name":"x",
+"provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"jobs/nightly"}}]}]}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", identityRows(schedule, "jobs/nightly")), []string{path}, []string{"1:aws:" + testAccount + ":us-east-1"}, nil, "")
+	if err != nil || r.Unsupported != 1 || !r.Findings[0].Unresolved || r.Findings[0].Status != "unsupported" {
+		t.Errorf("module key: %+v, %v", r, err)
+	}
+}
+
+// Types that a review does not scan must not stop it.
+func TestScalingTargetOutsideTheScan(t *testing.T) {
+	const cluster = "arn:aws:kafka:us-east-1:" + testAccount + ":cluster/demo/0a1b"
+	r, err := reviewState(t, "us-east-1", identityRows("aws_vpc", "vpc-12345678"), `aws_appautoscaling_target "attributes":{"id":"`+cluster+`","resource_id":"`+cluster+
+		`","arn":"arn:aws:application-autoscaling:us-east-1:`+testAccount+`:scalable-target/0a1b","service_namespace":"kafka","scalable_dimension":"kafka:broker-storage:VolumeSize"}`)
+	if err != nil || r.Findings[0].Status != "unmanaged" {
 		t.Errorf("%+v, %v", r, err)
 	}
 }
