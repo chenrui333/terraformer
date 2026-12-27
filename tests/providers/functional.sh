@@ -81,7 +81,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 
 # No credentials, Docker socket, home directory or external network interface.
 run=(docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only
   --user "$(id -u):$(id -g)" --tmpfs "/tmp:rw,exec,nosuid,size=512m"
-  -v "$work:/tools:ro" -v "$PWD/tests/providers:/cases:ro" "${hosts[@]}"
+  -v "$work:/tools:ro" -v "$PWD/tests/providers:/src/tests/providers:ro" "${hosts[@]}"
   -e TFM_BINARY=/tools/terraformer -e TFM_PROVIDER_MIRROR=/tools/mirror
   -e TF_BINARY=/tools/terraform -e TOFU_BINARY=/tools/tofu
   python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3)
@@ -90,6 +90,6 @@ if $cluster; then
   "${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' || status=1
 fi
 if ((${#cases[@]})); then
-  "${run[@]}" python3 -B /cases/functional.py "${cases[@]}" || status=1
+  "${run[@]}" python3 -B /src/tests/providers/functional.py "${cases[@]}" || status=1
 fi
 exit "$status"
