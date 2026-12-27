@@ -318,8 +318,16 @@ filter. Select a resource to see why it is in its wave, what it needs and what n
 Everything works with the keyboard. Printing includes the first 2,000 resources that
 match the filters.
 
-The page contains no identities. Unlike the JSON report, it shows which numbered
-resources depend on each other. Treat it as internal if your topology is sensitive.
+No format contains identities, but each one shows part of your topology between numbered
+resources:
+
+* **Markdown** names inferred dependencies that would change the order, sets that move
+  together, and counts and types of what crosses the boundary.
+* **JSON** has the same without a limit on list length. `--resources` adds what each
+  resource waits for and which destination resource replaces it.
+* **HTML** also has every dependency.
+
+Treat all three as internal if your topology is sensitive. That includes job summaries.
 
 ## Fail a build
 
@@ -448,8 +456,8 @@ These rules apply to all workflows:
   manifest, and no workflow notices. In the on-demand and scheduled workflows they can
   also replace the mapping, the decisions and the previous review. Limit who can.
 * Only the redacted Markdown leaves the runner, in the job summary. It still shows
-  resource types, counts and findings. Use a private repository if those are
-  sensitive.
+  resource types, counts, findings and some dependencies between numbered resources. Use
+  a private repository if those are sensitive.
 * Never pass the evidence directory to `actions/upload-artifact` or `actions/cache`,
   post the private report as a comment, or enable shell tracing (`set -x`). Anyone
   who can read a public repository can download its artifacts.
