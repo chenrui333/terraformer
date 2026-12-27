@@ -56,6 +56,27 @@ func TestDropDependentValues(t *testing.T) {
 	}
 }
 
+// Both objects are empty, and the provider needs exactly one of them.
+func TestKeepOneOfTwoEmptyObjects(t *testing.T) {
+	object := &configschema.NestedBlock{Nesting: configschema.NestingSingle, Block: configschema.Block{Attributes: map[string]*configschema.Attribute{
+		"name": {Type: cty.String, Optional: true}}}}
+	block := &configschema.Block{BlockTypes: map[string]*configschema.NestedBlock{"shared": object, "group": object}}
+	validator := &configValidator{
+		schema: &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_thing": {Block: block}}},
+		provider: messageFunc(func(config cty.Value) string {
+			if config.GetAttr("shared").IsNull() == config.GetAttr("group").IsNull() {
+				return "exactly one of shared and group is required"
+			}
+			return ""
+		}),
+	}
+	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
+	r.Item = map[string]any{"shared": map[string]any{}, "group": map[string]any{}}
+	if dropped := validator.dropRejected(t.Context(), &r); len(r.Item) != 1 || len(dropped) != 1 {
+		t.Errorf("got %v after leaving out %d arguments", r.Item, len(dropped))
+	}
+}
+
 func TestDropRejectedValues(t *testing.T) {
 	optional := func(typ cty.Type) *configschema.Attribute { return &configschema.Attribute{Type: typ, Optional: true} }
 	block := &configschema.Block{
@@ -84,7 +105,7 @@ func TestDropRejectedValues(t *testing.T) {
 	}
 	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
 	r.Item = map[string]any{
-		"name": "", "size": "0", "retries": "0", "parent": "${test_parent.tfer--a.id}", "depends_on": []string{"test_parent.tfer--a"},
+		"name": "", "size": float64(0), "retries": "0", "parent": "${test_parent.tfer--a.id}", "depends_on": []string{"test_parent.tfer--a"},
 		"rule": []any{map[string]any{"port": "0", "strict": "false"}, map[string]any{"port": "1", "strict": "false"}},
 	}
 	calls := 0

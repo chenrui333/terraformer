@@ -154,11 +154,10 @@ func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argum
 		candidates = append(candidates, found...)
 		s.left, names = s.objections()
 	}
-	var dropped []argument
-	if s.left >= before {
-		restoreAll(candidates)
-	} else {
-		dropped = s.restoreAccepted(candidates)
+	dropped := s.restoreAccepted(candidates)
+	if s.left >= before { // Nothing helped.
+		restoreAll(dropped)
+		dropped = nil
 	}
 	// Terraform keeps the state of a computed argument that is not configured,
 	// unless it has a default. Providers read both of two exclusive ones, such
@@ -349,6 +348,10 @@ func holdsNothing(value any) bool {
 		return value == "" || value == "0" || value == "false"
 	case bool:
 		return !value
+	case float64: // Some hooks rebuild the configuration from typed state.
+		return value == 0
+	case []string:
+		return !slices.ContainsFunc(value, func(text string) bool { return text != "" })
 	case map[string]any:
 		for _, item := range value {
 			if !holdsNothing(item) {
