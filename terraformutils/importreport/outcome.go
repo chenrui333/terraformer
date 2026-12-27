@@ -576,6 +576,9 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 		}
 		if !s.discovered {
 			row.Counts.Observed = row.Counts.Skipped
+			for i := range row.Reasons {
+				row.Reasons[i].Accepted = false // nobody knows what the service has
+			}
 		}
 		if in.cancelled && row.Status != ServiceFailed {
 			row.Reasons = addReason(row.Reasons, newReasonCount(ReasonCancelled, effectFailed, "", 0, 0))
