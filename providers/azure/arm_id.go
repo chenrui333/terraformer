@@ -111,8 +111,7 @@ func (az *AzureService) separateNames() {
 	for i := range az.Resources {
 		r := &az.Resources[i]
 		if len(owners[address{r.InstanceInfo.Type, r.ResourceName}]) > 1 {
-			r.ResourceName += fmt.Sprintf("_%.6x", sha256.Sum256([]byte(strings.ToLower(r.InstanceState.ID))))
-			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+			r.Separate(fmt.Sprintf("%s_%.6x", r.ResourceName, sha256.Sum256([]byte(strings.ToLower(r.InstanceState.ID)))))
 		}
 	}
 }

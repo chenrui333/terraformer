@@ -39,8 +39,7 @@ func (g *IBMService) finishInventory() error {
 				address := info.Type + "." + label
 				if addresses[address] == 0 {
 					addresses[address] = 1
-					r.ResourceName = label
-					info.Id = address
+					r.Separate(label)
 					break
 				}
 				suffix += "_" + id
@@ -121,8 +120,7 @@ func (p *IBMProvider) PostProcessImportResources(services map[string][]terraform
 			addr := r.InstanceInfo.Id
 			if owner, exists := owners[addr]; exists && owner == "" {
 				// Normalized IBM display names cannot contain a double hyphen.
-				r.ResourceName += "--" + service
-				r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+				r.Separate(r.ResourceName + "--" + service)
 			}
 			if r.InstanceInfo.Type == "ibm_resource_instance" {
 				instances[addr] = r.InstanceInfo.Id

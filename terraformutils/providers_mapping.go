@@ -194,6 +194,7 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 			return service.ApplyCredentialRules()
 		})
 		if err == nil {
+			SeparateAddresses(service.GetResources())
 			err = PostConvert(ctx, service)
 		}
 		if err != nil {

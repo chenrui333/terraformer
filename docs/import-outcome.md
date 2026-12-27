@@ -69,8 +69,9 @@ duplicates and an output that was not published also leave objects out.
 
 `notes` appears on a service if an imported object lacks arguments. The code
 `rejected-values` counts values that the provider returns but does not accept in
-a configuration, for example a zero for a setting that is off. The log on stderr
-names each argument. Notes do not make an import incomplete, but check the first
+a configuration, for example a zero for a setting that is off. The search for
+them has a limit, and values that it did not reach are left out and counted, too.
+The log on stderr names each argument and says which ones were not tested. Notes do not make an import incomplete, but check the first
 plan of these objects.
 
 `status` says how far a service got: `published`, `withheld` (discovery finished,
@@ -120,9 +121,10 @@ an object that you select by ID and that Terraformer leaves out. Its reason has
 
 ## Objects with the same name
 
-If several objects of a type have the same name, Terraformer adds 16 characters to
-each of their addresses, for example `tfer--web-6b86b273ff34fce1`. They depend
-only on the ID. The log shows each old and new address.
+If several objects of a type in the output have the same name, Terraformer adds a
+part of the ID or location, or 16 characters that depend only on the ID, to each
+of their addresses, for example `tfer--web-6b86b273ff34fce1`. The log shows each
+old and new address. The output manifest lists them under `shared_names`.
 
 An address can therefore change when a second object gets the same name, or when
 it disappears. If the output folder already holds an import with the old address,
@@ -135,7 +137,8 @@ then keep the old state in one of these ways:
 Terraformer sees only the state in its output folder or bucket. If you copied a
 state elsewhere, compare its addresses with the new import yourself, and read the
 plan. A changed address without a move shows as destroy and create. It also
-cannot compare types whose state has no `id`.
+cannot compare types whose state has no `id`, and it does not know which names
+of an output from v0.21.0 or older were shared.
 
 ## Limits
 

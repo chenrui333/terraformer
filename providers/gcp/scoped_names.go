@@ -74,8 +74,7 @@ func (s *GCPService) separateAddresses(label func(attributes map[string]string) 
 	}
 	for i := range s.Resources {
 		if r := &s.Resources[i]; shared[r.InstanceInfo.Id] {
-			r.ResourceName = terraformutils.TfSanitize(label(r.InstanceState.Attributes))
-			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+			r.Separate(terraformutils.TfSanitize(label(r.InstanceState.Attributes)))
 		}
 	}
 }
