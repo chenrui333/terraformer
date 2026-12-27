@@ -181,6 +181,22 @@ func TestUnreadListsAreNotAccepted(t *testing.T) {
 	}
 }
 
+// A service that never started is not a known skip. The refusal must name it.
+func TestUnstartedServicesAreNotAccepted(t *testing.T) {
+	for _, started := range []bool{true, false} {
+		r := New()
+		r.BeginScope("sample", 0, sampleOutput)
+		r.RecognizeService("disks").Add(Skip{Reason: ReasonOperatorInput, Lists: 1})
+		if started {
+			r.ServiceDiscovered("disks", 0, 0)
+		}
+		o := r.Outcome(Options{Command: CommandImport, Strict: true, Accept: []Reason{ReasonOperatorInput}})
+		if row := o.Scopes[0].Services[0].Reasons[0]; row.Accepted != started || o.Blocked() == started {
+			t.Errorf("started %v: accepted %v, blocked %v", started, row.Accepted, o.Blocked())
+		}
+	}
+}
+
 // A filter that names an object by ID asks for it.
 func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 	for _, reason := range Reasons() {
