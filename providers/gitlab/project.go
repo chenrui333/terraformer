@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -35,6 +36,9 @@ func (g *ProjectGenerator) InitResources() error {
 	if g.Args["subgroups"] == subgroupsInclude {
 		return nil // the list of projects contains those of subgroups
 	}
+	if g.foundRequested() {
+		return nil // the filters exclude the projects of subgroups
+	}
 	subgroups, err := g.selectSubgroups(ctx, client, group, "gitlab_project")
 	if err != nil {
 		return err
@@ -43,6 +47,15 @@ func (g *ProjectGenerator) InitResources() error {
 		g.CountUnread(importreport.ReasonOperatorInput, "gitlab_project")
 	}
 	return nil
+}
+
+// foundRequested reports whether ID filters name only projects of the group.
+func (g *ProjectGenerator) foundRequested() bool {
+	return g.RequestedByID("gitlab_project") && !slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
+		return filter.FieldPath == "id" && filter.IsApplicable("project") && slices.ContainsFunc(filter.AcceptableValues, func(id string) bool {
+			return !slices.ContainsFunc(g.Resources, func(r terraformutils.Resource) bool { return r.InstanceState.ID == id })
+		})
+	})
 }
 
 func createProjects(ctx context.Context, client *gitlab.Client, group string, subgroups bool) ([]terraformutils.Resource, error) {
