@@ -1,0 +1,14 @@
+providers/aws/vpc_network_test.go
+  h_9df9c32c3f321d 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "77739de0fc3d22cac45e301be394bc636eba8fa8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
