@@ -425,26 +425,27 @@ func TestNoCredentialLeavesThroughAnyPath(t *testing.T) {
 
 	t.Run("outcome report", func(t *testing.T) {
 		run := newCanaryRun(t)
-		outcome := []string{"--report=outcome.json", "--report-format=outcome"}
-		report := func(want string) {
-			data := savedFile(t, filepath.Join(run.dir, "outcome.json"))
+		// An outcome report never replaces a file, so each command has its own.
+		outcome := func(file, name string, succeeds bool, mode, want string, extra ...string) {
+			args := command(name, append(extra, "--report="+file, "--report-format=outcome")...)
+			if mode == "kept" {
+				args[slices.Index(args, "--resources=kept,skipped")], mode = "--resources=kept", ""
+			}
+			run.exec(mode, succeeds, args...)
+			data := savedFile(t, filepath.Join(run.dir, file))
 			if !bytes.Contains(data, []byte(want)) || bytes.Contains(data, []byte("row")) {
-				t.Errorf("wanted an outcome with %q and without names: %s", want, data)
+				t.Errorf("%s: wanted an outcome with %s and without names: %s", file, want, data)
 			}
 		}
-		run.exec("", true, command("import", append(outcome, "--path-output=all")...)...)
-		report(`"credential"`)
+		outcome("import.json", "import", true, "", `"credential"`, "--path-output=all")
 		for _, name := range []string{"import", "plan"} {
-			run.exec("", false, command(name, append(outcome, "--strict")...)...)
-			report(`"credential"`)
-			run.exec("discovery", false, command(name, append(outcome, "--strict")...)...)
+			outcome("refused-"+name+".json", name, false, "", `"credential"`, "--strict")
+			outcome("failed-"+name+".json", name, false, "discovery", `"reasons"`, "--strict")
 			if _, err := os.Stat(filepath.Join(run.dir, "generated")); !os.IsNotExist(err) {
 				t.Errorf("a refused strict %s left output: %v", name, err)
 			}
 			// Values that are only cleared leave the import complete.
-			args := command(name, append(outcome, "--strict", "--path-output=strict-"+name)...)
-			args[slices.Index(args, "--resources=kept,skipped")] = "--resources=kept"
-			run.exec("", true, args...)
+			outcome("complete-"+name+".json", name, true, "kept", `"complete": true`, "--strict", "--path-output=strict-"+name)
 		}
 	})
 
