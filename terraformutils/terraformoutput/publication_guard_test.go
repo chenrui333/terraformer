@@ -157,8 +157,9 @@ func TestPublicationKeepsAddressesOfNamesakes(t *testing.T) {
 		g := testGeneration(dir, "main")
 		g.Counts = map[string]int{"items": len(rows)}
 		g.Render = nil
+		var resources []terraformutils.Resource
+		g.Staged = func() { clear(resources) } // As an import does.
 		g.RenderResources = func(stage string) ([]terraformutils.Resource, error) {
-			var resources []terraformutils.Resource
 			var config []string
 			for _, row := range rows {
 				r := terraformutils.NewResource(row.id, row.name, "test_item", "test", map[string]string{"id": row.id}, nil, nil)

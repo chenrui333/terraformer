@@ -300,6 +300,23 @@ func (tx *transaction) checkAddresses(ctx context.Context) error {
 
 type object struct{ kind, id string }
 
+// firstNames maps the address of each separated resource to its first name.
+func firstNames(resources []terraformutils.Resource) map[string]string {
+	var names map[string]string
+	for i := range resources {
+		r := &resources[i]
+		address := r.InstanceInfo.Type + "." + r.ResourceName
+		if r.SharedName == "" || r.InstanceInfo.Id != address { // Renamed in a saved plan.
+			continue
+		}
+		if names == nil {
+			names = make(map[string]string)
+		}
+		names[address] = r.SharedName
+	}
+	return names
+}
+
 // addresses returns the names of each namesake in a state, with the name that it
 // had before Terraformer made it unique. IDs of a type need not be unique.
 func (tx *transaction) addresses(ctx context.Context, file string, shared map[string]string, namesakes map[string]bool) (map[object]map[string]string, error) {
@@ -479,6 +496,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	sharedNames := firstNames(resources)
 	var stateDigest string
 	if g.RenderResources != nil {
 		stateDigest, err = stageState(ctx, files, resources)
@@ -498,15 +516,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	if err != nil {
 		return err
 	}
-	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string)}
-	for i := range resources {
-		if r := &resources[i]; r.SharedName != "" && r.InstanceInfo.Id == r.InstanceInfo.Type+"."+r.ResourceName { // Not renamed in a plan.
-			if tx.Next.Shared == nil {
-				tx.Next.Shared = make(map[string]string)
-			}
-			tx.Next.Shared[r.InstanceInfo.Type+"."+r.ResourceName] = r.SharedName
-		}
-	}
+	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string), Shared: sharedNames}
 	if err := tx.Next.validate(ctx, files.FS(), &index); err != nil {
 		return err
 	}
