@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -25,12 +26,20 @@ type vultrInstanceAttachments struct {
 func (g ServerGenerator) createResources(serverList []govultr.Instance, attachments map[string]vultrInstanceAttachments) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, server := range serverList {
+		attributes := vultrInstanceAttachmentAttributes(attachments[server.ID])
+		// The provider reads networks only if state has some, so a server without
+		// one needs an empty set for a plan without changes.
+		if _, ok := attributes["vpc_ids.#"]; !ok {
+			attributes["vpc_ids.#"] = "0"
+		}
+		// The provider does not read this argument. The API lists it as a feature.
+		attributes["ddos_protection"] = strconv.FormatBool(slices.Contains(server.Features, "ddos_protection"))
 		resources = append(resources, terraformutils.NewResource(
 			server.ID,
 			server.ID,
 			"vultr_instance",
 			"vultr",
-			vultrInstanceAttachmentAttributes(attachments[server.ID]),
+			attributes,
 			[]string{},
 			map[string]interface{}{}))
 	}
