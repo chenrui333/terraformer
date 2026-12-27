@@ -210,6 +210,9 @@ func hcl2ValueFromFlatmapObject(m map[string]string, prefix string, atys map[str
 		var err error
 		if priorID != "" && name == "id" && aty.IsPrimitiveType() {
 			val, err = hcl2ValueFromFlatmapPrimitive(priorID, name, aty)
+		} else if aty.IsObjectType() && !hcl2ValueFromFlatmapValueExists(m, prefix+name, aty) {
+			// Providers tell an unset object from one without values.
+			val = cty.NullVal(aty)
 		} else {
 			val, err = hcl2ValueFromFlatmapValue(m, prefix+name, aty)
 		}

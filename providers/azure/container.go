@@ -162,11 +162,6 @@ func (g *ContainerGenerator) listAndAddForContainerRegistry() ([]terraformutils.
 // Webhook headers and callback URLs often carry credentials, and AzureRM does
 // not mark either as sensitive. Only a refresh returns them.
 func (g *ContainerGenerator) PostConvertHook() error {
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type == "azurerm_container_registry" {
-			completeObjects(r.Item["network_rule_set"], map[string]any{"ip_rule": []any{}})
-		}
-	}
 	var err error
 	g.Resources = slices.DeleteFunc(g.Resources, func(r terraformutils.Resource) bool {
 		if r.InstanceInfo.Type != "azurerm_container_registry_webhook" || !credentialWebhook(r.InstanceState.Attributes) {

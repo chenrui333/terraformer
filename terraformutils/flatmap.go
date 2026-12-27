@@ -25,6 +25,8 @@ type FlatmapParser struct {
 	attributes       map[string]string
 	ignoreKeys       []*regexp.Regexp
 	allowEmptyValues []*regexp.Regexp
+	rules            *argumentRules
+	keys             []string // sorted, once a prefix is looked up
 }
 
 func NewFlatmapParser(attributes map[string]string, ignoreKeys []*regexp.Regexp, allowEmptyValues []*regexp.Regexp) *FlatmapParser {
@@ -55,23 +57,23 @@ func (p *FlatmapParser) Parse(ty cty.Type) (map[string]interface{}, error) {
 	if !ty.IsObjectType() {
 		return nil, fmt.Errorf("FlatmapParser#Parse called on %#v", ty)
 	}
-	return p.fromFlatmapObject("", ty.AttributeTypes())
+	return p.fromFlatmapObject("", ty.AttributeTypes(), p.rules)
 }
 
-func (p *FlatmapParser) fromFlatmapValue(key string, ty cty.Type) (interface{}, error) {
+func (p *FlatmapParser) fromFlatmapValue(key string, ty cty.Type, rules *argumentRules) (interface{}, error) {
 	switch {
 	case ty.IsPrimitiveType():
 		return p.fromFlatmapPrimitive(key)
 	case ty.IsObjectType():
-		return p.fromFlatmapObject(key+".", ty.AttributeTypes())
+		return p.fromFlatmapObject(key+".", ty.AttributeTypes(), rules)
 	case ty.IsTupleType():
 		return p.fromFlatmapTuple(key+".", ty.TupleElementTypes())
 	case ty.IsMapType():
-		return p.fromFlatmapMap(key+".", ty.ElementType())
+		return p.fromFlatmapMap(key+".", ty.ElementType(), rules)
 	case ty.IsListType():
-		return p.fromFlatmapList(key+".", ty.ElementType())
+		return p.fromFlatmapList(key+".", ty.ElementType(), rules)
 	case ty.IsSetType():
-		return p.fromFlatmapSet(key+".", ty.ElementType())
+		return p.fromFlatmapSet(key+".", ty.ElementType(), rules)
 	default:
 		return nil, fmt.Errorf("cannot decode %s from flatmap", ty.FriendlyName())
 	}
@@ -85,7 +87,7 @@ func (p *FlatmapParser) fromFlatmapPrimitive(key string) (interface{}, error) {
 	return value, nil
 }
 
-func (p *FlatmapParser) fromFlatmapObject(prefix string, tys map[string]cty.Type) (map[string]interface{}, error) {
+func (p *FlatmapParser) fromFlatmapObject(prefix string, tys map[string]cty.Type, rules *argumentRules) (map[string]interface{}, error) {
 	values := make(map[string]interface{})
 	for name, ty := range tys {
 		key := prefix + name
@@ -93,33 +95,52 @@ func (p *FlatmapParser) fromFlatmapObject(prefix string, tys map[string]cty.Type
 			if _, ok := p.attributes[key]; !ok && !p.hasNestedKey(key+".") {
 				continue
 			}
-		} else if !ty.IsObjectType() && !p.flatmapValueExists(key, ty) {
+		} else if !p.flatmapValueExists(key, ty) {
 			continue
 		}
 		if p.isAttributeIgnored(key) {
 			continue
 		}
-		value, err := p.fromFlatmapValue(key, ty)
+		rule := rules.argument(name)
+		value, err := p.fromFlatmapValue(key, ty, rule.nested())
 		if err != nil {
 			return nil, err
 		}
-		if p.isValueAllowed(value, key) {
+		if rule.keepsEmpty() {
+			if value = emptyValue(value, ty); value != nil {
+				values[name] = value
+			}
+		} else if p.isValueAllowed(value, key) {
 			values[name] = value
 		}
 	}
 	if len(values) == 0 {
 		return nil, nil
 	}
+	rules.addNulls(values, func(name string) bool { return p.isAttributeIgnored(prefix + name) })
 	return values, nil
 }
 
-func (p *FlatmapParser) hasNestedKey(prefix string) bool {
-	for key := range p.attributes {
-		if strings.HasPrefix(key, prefix) {
-			return true
-		}
+// nested returns the keys below a prefix. Large schemas look up each of their
+// objects, so do not scan all attributes for one.
+func (p *FlatmapParser) nested(prefix string) []string {
+	if p.keys == nil {
+		p.keys = slices.Sorted(maps.Keys(p.attributes))
 	}
-	return false
+	start, _ := slices.BinarySearch(p.keys, prefix)
+	end := start
+	for end < len(p.keys) && strings.HasPrefix(p.keys[end], prefix) {
+		end++
+	}
+	return p.keys[start:end]
+}
+
+func (p *FlatmapParser) hasNestedKey(prefix string) bool {
+	if p.keys == nil {
+		p.nested(prefix)
+	}
+	i, _ := slices.BinarySearch(p.keys, prefix)
+	return i < len(p.keys) && strings.HasPrefix(p.keys[i], prefix)
 }
 
 func (p *FlatmapParser) fromFlatmapTuple(prefix string, tys []cty.Type) ([]interface{}, error) {
@@ -151,7 +172,7 @@ func (p *FlatmapParser) fromFlatmapTuple(prefix string, tys []cty.Type) ([]inter
 		if p.isAttributeIgnored(key) {
 			continue
 		}
-		value, err := p.fromFlatmapValue(key, ty)
+		value, err := p.fromFlatmapValue(key, ty, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -165,7 +186,7 @@ func (p *FlatmapParser) fromFlatmapTuple(prefix string, tys []cty.Type) ([]inter
 	return values, nil
 }
 
-func (p *FlatmapParser) fromFlatmapMap(prefix string, ty cty.Type) (map[string]interface{}, error) {
+func (p *FlatmapParser) fromFlatmapMap(prefix string, ty cty.Type, rules *argumentRules) (map[string]interface{}, error) {
 	// if the container is unknown, there is no count string
 	listName := strings.TrimRight(prefix, ".")
 	if p.attributes[listName] == tfcompat.UnknownVariableValue {
@@ -184,10 +205,7 @@ func (p *FlatmapParser) fromFlatmapMap(prefix string, ty cty.Type) (map[string]i
 	}
 
 	values := make(map[string]interface{})
-	for fullKey := range p.attributes {
-		if !strings.HasPrefix(fullKey, prefix) {
-			continue
-		}
+	for _, fullKey := range p.nested(prefix) {
 
 		// The flatmap format doesn't allow us to distinguish between keys
 		// that contain periods and nested objects, so by convention a
@@ -211,13 +229,11 @@ func (p *FlatmapParser) fromFlatmapMap(prefix string, ty cty.Type) (map[string]i
 			continue
 		}
 
-		value, err := p.fromFlatmapValue(valueKey, ty)
+		value, err := p.fromFlatmapValue(valueKey, ty, rules)
 		if err != nil {
 			return nil, err
 		}
-		if p.isValueAllowed(value, prefix) {
-			values[key] = value
-		}
+		values[key] = p.element(value, ty, rules) // A key means something alone.
 	}
 	if len(values) == 0 {
 		return nil, nil
@@ -379,7 +395,7 @@ func (p *FlatmapParser) flatmapValueExists(key string, ty cty.Type) bool {
 		_, exists := p.attributes[key]
 		return exists
 	case ty.IsObjectType():
-		return p.flatmapObjectValueExists(key+".", ty.AttributeTypes())
+		return p.hasNestedKey(key + ".")
 	case ty.IsTupleType(), ty.IsListType(), ty.IsSetType():
 		if p.attributes[key] == tfcompat.UnknownVariableValue {
 			return true
@@ -397,20 +413,7 @@ func (p *FlatmapParser) flatmapValueExists(key string, ty cty.Type) bool {
 	}
 }
 
-func (p *FlatmapParser) flatmapObjectValueExists(prefix string, tys map[string]cty.Type) bool {
-	for name, ty := range tys {
-		key := prefix + name
-		if p.flatmapValueExists(key, ty) {
-			return true
-		}
-		if p.hasNestedKey(key + ".") {
-			return true
-		}
-	}
-	return false
-}
-
-func (p *FlatmapParser) fromFlatmapList(prefix string, ty cty.Type) ([]interface{}, error) {
+func (p *FlatmapParser) fromFlatmapList(prefix string, ty cty.Type, rules *argumentRules) ([]interface{}, error) {
 	// if the container is unknown, there is no count string
 	listName := strings.TrimRight(prefix, ".")
 	if p.attributes[listName] == tfcompat.UnknownVariableValue {
@@ -442,19 +445,17 @@ func (p *FlatmapParser) fromFlatmapList(prefix string, ty cty.Type) ([]interface
 			continue
 		}
 
-		value, err := p.fromFlatmapValue(key, ty)
+		value, err := p.fromFlatmapValue(key, ty, rules)
 		if err != nil {
 			return nil, err
 		}
-		// Primitive nulls and empty strings occupy real list positions.
-		if ty.IsPrimitiveType() || p.isValueAllowed(value, prefix) {
-			values = append(values, value)
-		}
+		// Nulls, empty strings and empty blocks occupy real list positions.
+		values = append(values, p.element(value, ty, rules))
 	}
 	return values, nil
 }
 
-func (p *FlatmapParser) fromFlatmapSet(prefix string, ty cty.Type) ([]interface{}, error) {
+func (p *FlatmapParser) fromFlatmapSet(prefix string, ty cty.Type, rules *argumentRules) ([]interface{}, error) {
 	// if the container is unknown, there is no count string
 	listName := strings.TrimRight(prefix, ".")
 	if p.attributes[listName] == tfcompat.UnknownVariableValue {
@@ -483,16 +484,14 @@ func (p *FlatmapParser) fromFlatmapSet(prefix string, ty cty.Type) ([]interface{
 		if p.isAttributeIgnored(key) {
 			continue
 		}
-		value, err := p.fromFlatmapValue(key, ty)
+		value, err := p.fromFlatmapValue(key, ty, rules)
 		if err != nil {
 			return nil, err
 		}
-		if ty.IsPrimitiveType() || p.isValueAllowed(value, prefix) {
-			values = append(values, value)
-		}
+		values = append(values, p.element(value, ty, rules))
 	}
-	if missing && ty.IsPrimitiveType() {
-		values = append(values, nil)
+	if missing {
+		values = append(values, p.element(nil, ty, rules))
 	}
 	return values, nil
 }
