@@ -117,8 +117,10 @@ type importRun struct {
 	command string
 	strict  bool
 	accept  []string
-	// A strict command publishes nothing until every scope is complete.
+	// A strict command publishes nothing until every scope is complete. Until
+	// then it holds the plans on disk.
 	pending []pendingScope
+	held    heldPlans
 }
 
 // pendingScope is a complete scope of a strict command.
@@ -512,16 +514,7 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	if err := plan.validateForPublication(provider); err != nil {
 		return plan.publicationFailed(report, scope, err)
 	}
-	options.run.pending = append(options.run.pending, pendingScope{
-		check: func() error {
-			if err := plan.preflight(provider); err != nil {
-				return plan.publicationFailed(report, scope, err)
-			}
-			return nil
-		},
-		publish: func() error { return plan.publish(provider, report, scope) },
-	})
-	return nil
+	return options.run.hold(plan, provider, report, scope)
 }
 
 // preflight checks the identity and the destination of a scope. It writes

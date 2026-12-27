@@ -109,7 +109,7 @@ func (run *importRun) end(err error) error {
 	if refused && reportErr != nil {
 		err = errors.New(err.Error())
 	}
-	return errors.Join(err, reportErr)
+	return errors.Join(err, reportErr, run.held.close())
 }
 
 // ExitStatus distinguishes completed reviews and refused strict imports from

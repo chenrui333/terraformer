@@ -153,6 +153,38 @@ func withFullTypes(requests []importreport.Request, provider string, wrapper *pr
 	return requests
 }
 
+// hold moves the resources of a scope to disk until every scope is checked.
+func (run *importRun) hold(plan *ImportPlan, provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
+	part, err := run.held.store(plan.ImportedResource)
+	if err != nil {
+		return fmt.Errorf("cannot hold the import on disk; check the free space or set TMPDIR: %w", err)
+	}
+	plan.ImportedResource = nil
+	if last := provider.GetService(); last != nil {
+		last.SetResources(nil) // the provider keeps its last service
+	}
+	// Each step loads the resources again, so that only one scope is in memory.
+	with := func(step func() error) func() error {
+		return func() (err error) {
+			if plan.ImportedResource, err = run.held.load(part); err != nil {
+				return fmt.Errorf("cannot read the held import: %w", err)
+			}
+			defer func() { plan.ImportedResource = nil }()
+			return step()
+		}
+	}
+	run.pending = append(run.pending, pendingScope{
+		check: with(func() error {
+			if err := plan.preflight(provider); err != nil {
+				return plan.publicationFailed(report, scope, err)
+			}
+			return nil
+		}),
+		publish: with(func() error { return plan.publish(provider, report, scope) }),
+	})
+	return nil
+}
+
 func (options ImportOptions) beginScope(report *importreport.Report, provider terraformutils.ProviderGenerator) {
 	output := importreport.Output{Kind: "configuration", State: "local", Location: publicLocation(options.PathPattern)}
 	command := importreport.CommandImport

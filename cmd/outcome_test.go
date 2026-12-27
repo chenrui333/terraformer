@@ -3,18 +3,25 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/chenrui333/terraformer/internal/schematest"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -76,7 +83,7 @@ func samplePlugin(t *testing.T) *providerwrapper.ProviderWrapper {
 				number, _, n := protowire.ConsumeField(rest)
 				if number == 2 {
 					value, _ := protowire.ConsumeBytes(rest[protowire.SizeTag(number):n])
-					reply = field(1, value)
+					reply = slices.Concat(field(1, value), field(3, []byte("provider-private")))
 				}
 				rest = rest[n:]
 			}
@@ -571,6 +578,136 @@ func TestStrictAcceptsKnownSkips(t *testing.T) {
 		if code, _ := ExitStatus(err); code != tc.code || (files(t, dir) != 0) != (code == 0) || o.Complete || len(o.Accepted) != len(tc.accept) {
 			t.Errorf("accept %v: exit %d, want %d; %+v", tc.accept, code, tc.code, o)
 		}
+	}
+}
+
+// Strict plans wait on disk. They must publish the same files, with the data
+// that saved plans leave out.
+func TestHeldPlansPublishTheSameOutput(t *testing.T) {
+	quietLog(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	var want map[string]string
+	for _, strict := range []bool{false, true} {
+		run, dir := &importRun{ctx: t.Context(), strict: strict}, t.TempDir()
+		for _, region := range []string{"one", "two"} {
+			if err := importSample(t, run, dir, region, map[string]*outcomeService{"disks": disks("a", "b"), "empty": disks()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if strict && runtime.GOOS != "windows" {
+			if entries, err := os.ReadDir(os.Getenv("TMPDIR")); err != nil || len(entries) != 0 {
+				t.Errorf("the held plan has a name: %v, %v", entries, err)
+			}
+		}
+		if err := run.end(run.publishPending()); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() && !strings.Contains(path, ".lock") {
+				name, _ := filepath.Rel(dir, path)
+				got[name] = strings.ReplaceAll(string(savedFile(t, path)), dir, "")
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if want == nil {
+			want = got
+			state := got[filepath.Join("sample", "disks", "one", "terraform.tfstate")]
+			if !strings.Contains(state, base64.StdEncoding.EncodeToString([]byte("provider-private"))) {
+				t.Fatalf("the fixture has no private data: %s", state)
+			}
+			continue
+		}
+		for name := range want {
+			if strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".tfstate") {
+				if got[name] != want[name] {
+					t.Errorf("%s differs:\n%s\n%s", name, got[name], want[name])
+				}
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("wrote %d files, want %d", len(got), len(want))
+		}
+	}
+}
+
+// No exit path can leave a held plan behind.
+func TestHeldPlansVanishWithTheProcess(t *testing.T) {
+	if os.Getenv("TERRAFORMER_HOLD") != "" {
+		held := &heldPlans{}
+		if _, err := held.store(map[string][]terraformutils.Resource{"disks": {replayResource("1", "one", "sample_disk")}}); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("held")
+		time.Sleep(time.Minute)
+		return
+	}
+	signals := []os.Signal{os.Kill}
+	if runtime.GOOS != "windows" {
+		signals = append(signals, os.Interrupt, syscall.SIGTERM)
+	}
+	for _, signal := range signals {
+		dir := t.TempDir()
+		child := exec.Command(os.Args[0], "-test.run=^TestHeldPlansVanishWithTheProcess$", "-test.v") // #nosec G204 -- this test binary
+		child.Env = append(os.Environ(), "TERRAFORMER_HOLD=1", "TMPDIR="+dir, "TMP="+dir, "TEMP="+dir)
+		out, err := child.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ready := false
+		for lines := bufio.NewScanner(out); !ready && lines.Scan(); {
+			ready = lines.Text() == "held"
+		}
+		err = child.Process.Signal(signal)
+		_ = child.Wait()
+		if entries, readErr := os.ReadDir(dir); !ready || err != nil || readErr != nil || len(entries) != 0 {
+			t.Errorf("%v: ready %v, left %v, %v, %v", signal, ready, entries, err, readErr)
+		}
+	}
+}
+
+// A strict command must not collect the resources of every scope in memory.
+func TestStrictMemoryDoesNotGrowWithScopes(t *testing.T) {
+	quietLog(t)
+	run, dir := &importRun{ctx: t.Context(), strict: true}, t.TempDir()
+	live := func() uint64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	padding := strings.Repeat("x", 4096)
+	big := func() *outcomeService {
+		return &outcomeService{discover: func(s *terraformutils.Service) error {
+			names := make([]string, 500)
+			for i := range names {
+				names[i] = fmt.Sprint(i, padding)
+			}
+			addDisks(s, names...)
+			return nil
+		}}
+	}
+	if err := importSample(t, run, dir, "warm-up", map[string]*outcomeService{"disks": disks("a")}); err != nil {
+		t.Fatal(err)
+	}
+	before := live()
+	for i := range 8 {
+		if err := importSample(t, run, dir, fmt.Sprint("region", i), map[string]*outcomeService{"disks": big()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One region holds at least 6 MiB of names, IDs and values.
+	if after := live(); after > before+6<<20 {
+		t.Errorf("live memory grew from %d to %d bytes", before, after)
+	}
+	if err := run.held.close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

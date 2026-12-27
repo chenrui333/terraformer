@@ -31,9 +31,14 @@ Both options need at least one service. If `--excludes` removes all of them, the
 command exits 1.
 
 A strict command first discovers and checks every region and project, and then
-publishes. It keeps all of them in memory until then. If one of them is
-incomplete, existing files stay as they were. Without `--strict`, a command
-publishes each region or project as soon as it is ready.
+publishes. If one of them is incomplete, existing files stay as they were.
+Without `--strict`, a command publishes each region or project as soon as it is
+ready.
+
+Until it publishes, a strict command holds the results in one private temporary
+file. The file can contain secrets. Only your user can open it, and the system
+removes it when the command ends, also after a crash. It is about as large
+as the state files together. Set `TMPDIR` (`TMP` on Windows) to use another disk.
 
 Before it writes the first region or project, a strict command also checks the
 identity of the session and every output folder: another import scope, fewer
