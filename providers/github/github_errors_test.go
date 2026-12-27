@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 func TestCreateMembershipsResourcesReturnsListError(t *testing.T) {
@@ -205,7 +205,7 @@ func newTestGitHubClient(t *testing.T, server *httptest.Server) *githubAPI.Clien
 
 	baseURL := server.URL + "/"
 	client, err := githubAPI.NewClient(
-		githubAPI.WithHTTPClient(server.Client()),
+		githubAPI.WithTransport(server.Client().Transport),
 		githubAPI.WithURLs(&baseURL, &baseURL),
 	)
 	if err != nil {

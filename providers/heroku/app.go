@@ -16,27 +16,14 @@ type AppGenerator struct {
 	HerokuService
 }
 
-func (g AppGenerator) createResources(appList []heroku.App) ([]terraformutils.Resource, error) {
+// The config vars of an app often hold secrets, and Heroku does not tell which.
+// Terraform changes only the ones in its configuration, so they are left out.
+func (g AppGenerator) createResources(appList []heroku.App) []terraformutils.Resource {
 	var resources []terraformutils.Resource
-	var resourcesEmpty []terraformutils.Resource
-
 	for _, app := range appList {
-		configVars, err := g.getSettableConfigVars(app.ID)
-		if err != nil {
-			return resourcesEmpty, fmt.Errorf("Error in getSettableConfigVars for '%s': %w", app.ID, err)
-		}
-		resources = append(resources, terraformutils.NewResource(
-			app.ID,
-			app.Name,
-			"heroku_app",
-			"heroku",
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{
-				"config_vars": configVars,
-			}))
+		resources = append(resources, terraformutils.NewSimpleResource(app.ID, app.Name, "heroku_app", "heroku", []string{}))
 	}
-	return resources, nil
+	return resources
 }
 
 func (g *AppGenerator) InitResources() error {
@@ -77,11 +64,7 @@ func (g *AppGenerator) InitResources() error {
 		return fmt.Errorf("Heroku Apps must be scoped by team or filtered by app: --team=<name> or --filter=app=<ID>")
 	}
 
-	resources, err := g.createResources(output)
-	if err != nil {
-		return fmt.Errorf("Error creating app resources: %w", err)
-	}
-	g.Resources = resources
+	g.Resources = g.createResources(output)
 
 	for _, app := range output {
 		appFeatures, err := g.createAppFeatureResources(ctx, svc, app)
@@ -134,36 +117,6 @@ func (g *AppGenerator) InitResources() error {
 	}
 
 	return nil
-}
-
-func (g AppGenerator) getSettableConfigVars(appID string) (map[string]string, error) {
-	svc := g.generateService()
-	ctx := context.Background()
-	output := map[string]string{}
-	emptyOutput := map[string]string{}
-
-	vars, err := svc.ConfigVarInfoForApp(ctx, appID)
-	if err != nil {
-		return emptyOutput, fmt.Errorf("Error querying ConfigVarInfoForApp '%s': %w", appID, err)
-	}
-
-	for k, v := range vars {
-		if v != nil {
-			output[k] = *v
-		}
-	}
-
-	appAddons, err := svc.AddOnListByApp(ctx, appID, &heroku.ListRange{Field: "id", Max: 1000})
-	if err != nil {
-		return emptyOutput, fmt.Errorf("Error querying AddOnListByApp '%s': %w", appID, err)
-	}
-	for _, addOn := range appAddons {
-		for _, addOnConfigVar := range addOn.ConfigVars {
-			delete(output, addOnConfigVar)
-		}
-	}
-
-	return output, nil
 }
 
 func (g AppGenerator) createAppFeatureResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {

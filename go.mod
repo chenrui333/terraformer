@@ -219,7 +219,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/analysisservices/armanalysisservices v1.2.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appservice/armappservice/v6 v6.1.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v9 v9.0.1
-	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerinstance/armcontainerinstance/v3 v3.0.0
+	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerinstance/armcontainerinstance/v4 v4.0.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerregistry/armcontainerregistry/v3 v3.1.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v4 v4.1.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks v1.1.0
@@ -387,14 +387,14 @@ require (
 	github.com/gofrs/flock v0.13.2
 	github.com/gofrs/uuid/v3 v3.1.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/google/go-github/v93 v93.0.0
+	github.com/google/go-github/v94 v94.0.0
 	github.com/google/uuid v1.6.0
 	github.com/gophercloud/gophercloud/v2 v2.16.0
 	github.com/hashicorp/go-azure-sdk/sdk v0.20261120.1084759
 	github.com/hashicorp/go-cleanhttp v0.5.2
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
-	github.com/hashicorp/hcl/v2 v2.25.0
+	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/heimweh/go-pagerduty v0.0.0-20261203180707-a75062e83a4e
 	github.com/heroku/heroku-go/v6 v6.1.0
@@ -408,7 +408,7 @@ require (
 	github.com/ionos-cloud/sdk-go/v6 v6.3.11
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261223141220-a1d3538af35d
 	github.com/labd/commercetools-go-sdk v1.11.0
-	github.com/launchdarkly/api-client-go/v26 v26.2.0
+	github.com/launchdarkly/api-client-go/v27 v27.0.0
 	github.com/lib/pq v1.12.3
 	github.com/linode/linodego/v3 v3.1.0
 	github.com/logzio/logzio_terraform_client v1.33.0
@@ -425,12 +425,12 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/as v1.3.173
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cbs v1.3.179
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cbs v1.3.239
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.234
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.237
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.234
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.238
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.239
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/dnspod v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/gaap v1.3.34
@@ -441,13 +441,13 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/ses v1.3.136
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/ssl v1.3.206
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tat v1.3.219
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.238
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.239
 	github.com/tencentyun/cos-go-sdk-v5 v0.7.77
 	github.com/vultr/govultr/v3 v3.32.0
 	github.com/xdg-go/scram v1.4.1
 	github.com/yandex-cloud/go-genproto v0.157.0
 	github.com/yandex-cloud/go-sdk/v2 v2.205.0
-	github.com/zclconf/go-cty v1.20.0
+	github.com/zclconf/go-cty v1.20.1
 	gitlab.com/gitlab-org/api/client-go/v3 v3.72.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0

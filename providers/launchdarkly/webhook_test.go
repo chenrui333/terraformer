@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -102,7 +103,7 @@ func TestRefreshedWebhookSecretIsNotExported(t *testing.T) {
 			}
 			g.Resources = append(g.Resources, r)
 		}
-		err := g.PostConvertHook()
+		err := credentialtest.Convert(&g)
 		if exact {
 			if err == nil || strings.Contains(err.Error(), "canary-secret") {
 				t.Fatalf("error = %v, want a refusal without the secret", err)

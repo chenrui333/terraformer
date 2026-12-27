@@ -15,7 +15,6 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -548,16 +547,7 @@ func (g *AccessGenerator) InitResources() error {
 // PostConvertHook restores selectors without arguments. Rules such as
 // everyone = {} have no values, so the flatmap conversion drops them and
 // leaves a rule that matches nobody.
-//
-// It first skips applications that provision users over SCIM. Every scheme needs
-// a credential, and an update replaces the whole application, so Cloudflare
-// would lose it.
 func (g *AccessGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed(importreport.ReasonCredential, "cloudflare_zero_trust_access_application",
-		"its SCIM credential would be written to configuration and state, or lost in an update",
-		terraformutils.HoldsAny("scim_config.authentication.scheme")); err != nil {
-		return err
-	}
 	for _, r := range g.Resources {
 		switch r.InstanceInfo.Type {
 		case "cloudflare_zero_trust_access_group", "cloudflare_zero_trust_access_policy":

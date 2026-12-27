@@ -7,7 +7,6 @@ import (
 
 	"github.com/auth0/go-auth0/v3/management"
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -88,18 +87,4 @@ func (g *LogStreamGenerator) InitResources() error {
 	}
 	g.Resources = resources
 	return nil
-}
-
-// Auth0 returns the credential of the destination in plain text. The provider
-// sends all destination settings in an update, so it cannot be left out.
-func (g *LogStreamGenerator) PostConvertHook() error {
-	credential := terraformutils.HoldsAny(
-		"sink.datadog_api_key",
-		"sink.http_authorization",
-		"sink.segment_write_key",
-		"sink.splunk_token",
-	)
-	return g.SkipRefreshed(importreport.ReasonCredential, "auth0_log_stream", "the credential of its destination would be written to configuration and state", func(r *terraformutils.Resource) bool {
-		return credential(r) || len(terraformutils.PrivateHeaders(r, "sink.http_custom_headers")) != 0
-	})
 }

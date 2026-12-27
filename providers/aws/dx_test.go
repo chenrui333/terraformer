@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/zclconf/go-cty/cty"
@@ -30,7 +31,7 @@ func TestDirectConnectInterfaceKeysAreNotWritten(t *testing.T) {
 			}
 			var g DirectConnectGenerator
 			g.Resources = []terraformutils.Resource{r}
-			if err := g.PostConvertHook(); err != nil {
+			if err := credentialtest.Convert(&g); err != nil {
 				t.Fatal(err)
 			}
 			saved, err := json.Marshal(g.Resources)

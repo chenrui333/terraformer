@@ -48,6 +48,12 @@ List of supported DigitalOcean resources:
 *   `vpc`
     * `digitalocean_vpc`
 
+#### Passwords and kubeconfigs
+
+Terraformer leaves database passwords, connection URIs with a password and the
+kubeconfig of a cluster out of its output. Nothing changes in DigitalOcean. The
+next Terraform refresh reads them into state again, so protect your state.
+
 #### Names shared across clusters
 
 Databases, replicas, users and connection pools that share a name across

@@ -10,6 +10,11 @@ import (
 )
 
 func TestLinkedServicesWithLoginsAreNotImported(t *testing.T) {
+	connectionStringServices := []string{
+		"azurerm_data_factory_linked_service_snowflake",
+		"azurerm_data_factory_linked_service_sql_server",
+		"azurerm_data_factory_linked_service_synapse",
+	}
 	vault := []map[string]any{{"linked_service_name": "vault", "secret_name": "password"}}
 	for _, kind := range connectionStringServices {
 		credentialtest.Run(t, "azurerm", func() terraformutils.ServiceGenerator { return &DataFactoryGenerator{} }, []credentialtest.Case{

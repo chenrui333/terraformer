@@ -53,7 +53,8 @@ hooks separately with the original configuration and a secure credential source.
 
 `okta_event_hook` skips hooks with authentication, custom headers, subscription
 filters, or endpoints other than HTTPS URLs without user info, query strings
-or fragments. Check endpoint paths for embedded secrets before importing.
+or fragments. Replay of a saved plan checks authentication and headers again.
+Check endpoint paths for embedded secrets before importing.
 
 Discard old import plans and regenerate in a clean directory. Back up state
 securely and compare event hook IDs across both old selectors before adopting

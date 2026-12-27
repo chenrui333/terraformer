@@ -4,6 +4,8 @@ on:
   push:
     branches:
     - main
+    # Pull requests into a development branch restore the facts saved here.
+    - development-*
   pull_request:
   workflow_dispatch:
 
@@ -13,8 +15,8 @@ permissions:
   checks: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 jobs:
   linter:
@@ -48,7 +50,7 @@ jobs:
     - name: Reuse the native main preflight cache
       if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
       uses: ./.github/actions/setup-preflight-go
-    - name: Reuse analysis facts from main
+    - name: Reuse analysis facts from the base branch
       if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -87,7 +89,7 @@ jobs:
       if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
       run: bash .github/scripts/lint-gate.sh "$RUNNER_TEMP/lint.json"
     - name: Save verified analysis facts
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: github.event_name == 'push'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/golangci-lint

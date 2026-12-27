@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v9"
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 )
 
 const (
@@ -73,7 +74,7 @@ func TestWebAppPlanDiscovery(t *testing.T) {
 		r.InstanceState.Attributes["site_credential.0.password"] = "unsafe"
 		r.InstanceState.SetTypedAttributes([]byte(`{"name":"first","app_settings":{"secret":"unsafe"},"site_config":[{"application_stack":[{"docker_registry_password":"unsafe","docker_image_name":"keep"}]}]}`))
 		r.Item = map[string]any{"connection_string": "unsafe", "site_config": []map[string]any{{"application_stack": []map[string]any{{"docker_registry_password": "unsafe"}}}}}
-		if err := p.Service.PostConvertHook(); err != nil {
+		if err := credentialtest.Convert(p.Service); err != nil {
 			t.Fatal(err)
 		}
 		raw, err := json.Marshal(r)

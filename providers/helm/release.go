@@ -5,7 +5,6 @@ package helm
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"log"
 	"sort"
@@ -21,24 +20,6 @@ const (
 	helmReleaseResourceType = "helm_release"
 	helmProviderName        = "helm"
 )
-
-var helmReleaseUnsafeStateFields = map[string]struct{}{
-	"manifest":            {},
-	"resources":           {},
-	"set":                 {},
-	"set_list":            {},
-	"set_sensitive":       {},
-	"set_wo":              {},
-	"set_wo_revision":     {},
-	"values":              {},
-	"repository_password": {},
-	"repository_username": {},
-}
-
-var helmReleaseUnsafeMetadataFields = map[string]struct{}{
-	"notes":  {},
-	"values": {},
-}
 
 type ReleaseGenerator struct {
 	terraformutils.Service
@@ -209,9 +190,17 @@ func releaseResourceStringAttribute(resource terraformutils.Resource, key string
 	return ""
 }
 
+// PostConvertHook drops a description that can quote a secret. The rules for
+// credentials have already removed values, manifests and notes.
 func (g *ReleaseGenerator) PostConvertHook() error {
 	for i := range g.Resources {
-		scrubHelmReleaseUnsafeState(&g.Resources[i])
+		r := &g.Resources[i]
+		if description := r.InstanceState.Attributes["description"]; description == "" || isSafeReleaseDescription(description) {
+			continue
+		}
+		if err := r.RemoveAttribute("description"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -327,115 +316,4 @@ func isSafeReleaseDescription(description string) bool {
 		}
 	}
 	return true
-}
-
-func scrubHelmReleaseUnsafeState(resource *terraformutils.Resource) {
-	if resource == nil || resource.InstanceInfo == nil || resource.InstanceInfo.Type != helmReleaseResourceType {
-		return
-	}
-	if resource.InstanceState != nil {
-		scrubHelmReleaseUnsafeFlatAttributes(resource.InstanceState.Attributes)
-		scrubHelmReleaseUnsafeTypedAttributes(resource)
-	}
-	scrubHelmReleaseUnsafeItem(resource.Item)
-}
-
-func scrubHelmReleaseUnsafeFlatAttributes(attributes map[string]string) {
-	for key := range attributes {
-		if isHelmReleaseUnsafeFlatAttribute(key) || (key == "description" && !isSafeReleaseDescription(attributes[key])) {
-			delete(attributes, key)
-		}
-	}
-}
-
-func scrubHelmReleaseUnsafeTypedAttributes(resource *terraformutils.Resource) {
-	if resource.InstanceState == nil || len(resource.InstanceState.TypedAttributes) == 0 {
-		return
-	}
-
-	var attributes map[string]interface{}
-	if err := json.Unmarshal(resource.InstanceState.TypedAttributes, &attributes); err != nil {
-		resource.InstanceState.TypedAttributes = nil
-		return
-	}
-	if attributes == nil {
-		resource.InstanceState.TypedAttributes = nil
-		return
-	}
-	scrubHelmReleaseUnsafeItem(attributes)
-	rawAttributes, err := json.Marshal(attributes)
-	if err != nil {
-		resource.InstanceState.TypedAttributes = nil
-		return
-	}
-	resource.InstanceState.SetTypedAttributes(rawAttributes)
-}
-
-func scrubHelmReleaseUnsafeItem(item map[string]interface{}) {
-	for key, value := range item {
-		if key == "description" {
-			description, _ := value.(string)
-			if !isSafeReleaseDescription(description) {
-				delete(item, key)
-			}
-			continue
-		}
-		if isHelmReleaseUnsafeStateField(key) {
-			delete(item, key)
-			continue
-		}
-		if key == "metadata" {
-			scrubHelmReleaseUnsafeMetadata(value)
-		}
-	}
-}
-
-func scrubHelmReleaseUnsafeMetadata(value interface{}) {
-	switch value := value.(type) {
-	case []interface{}:
-		for _, element := range value {
-			scrubHelmReleaseUnsafeMetadata(element)
-		}
-	case map[string]interface{}:
-		for key, nestedValue := range value {
-			if isHelmReleaseUnsafeMetadataField(key) {
-				delete(value, key)
-				continue
-			}
-			scrubHelmReleaseUnsafeMetadata(nestedValue)
-		}
-	}
-}
-
-func isHelmReleaseUnsafeFlatAttribute(key string) bool {
-	if isHelmReleaseUnsafeStateFieldPath(key) {
-		return true
-	}
-	parts := strings.Split(key, ".")
-	if len(parts) < 2 || parts[0] != "metadata" {
-		return false
-	}
-	if isHelmReleaseUnsafeMetadataField(parts[1]) {
-		return true
-	}
-	return len(parts) > 2 && isHelmReleaseUnsafeMetadataField(parts[2])
-}
-
-func isHelmReleaseUnsafeStateFieldPath(key string) bool {
-	for field := range helmReleaseUnsafeStateFields {
-		if key == field || strings.HasPrefix(key, field+".") {
-			return true
-		}
-	}
-	return false
-}
-
-func isHelmReleaseUnsafeStateField(key string) bool {
-	_, ok := helmReleaseUnsafeStateFields[key]
-	return ok
-}
-
-func isHelmReleaseUnsafeMetadataField(key string) bool {
-	_, ok := helmReleaseUnsafeMetadataFields[key]
-	return ok
 }

@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -246,37 +245,7 @@ func (az *DataFactoryGenerator) addByType(item *factoryItem) {
 	az.Resources = az.appendResourceFrom(az.Resources, item.ID, item.Name, item.Properties.Type)
 }
 
-// The provider reads the connection string of these linked services.
-var connectionStringServices = []string{
-	"azurerm_data_factory_linked_service_snowflake",
-	"azurerm_data_factory_linked_service_sql_server",
-	"azurerm_data_factory_linked_service_synapse",
-}
-
-var (
-	connectionSecret = regexp.MustCompile(`(?i)(?:^|[;?&])\s*[^=;?&]*(?:password|pwd|passcode|token|secret|private_?key|account_?key)\s*=`)
-	connectionUser   = regexp.MustCompile(`(?i)(?:^|[;?&])\s*(?:user|user ?id|user ?name|uid)\s*=`)
-)
-
-// needsUnreadPassword selects a linked service that signs in with a password
-// outside Key Vault. Data Factory returns the connection string without its
-// password. An update sends the whole linked service, so it would remove the
-// password that is stored there. A SecureString hides the whole string, and
-// AzureRM reads it as empty. Only SQL Server can keep the string in Key Vault.
-func needsUnreadPassword(r *terraformutils.Resource) bool {
-	text, _ := r.Item["connection_string"].(string)
-	if text == "" && !terraformutils.HoldsAny("key_vault_connection_string.secret_name")(r) {
-		return true
-	}
-	if connectionSecret.MatchString(text) {
-		return true
-	}
-	user, _ := r.Item["user_name"].(string)
-	return r.Item["key_vault_password"] == nil && (user != "" || connectionUser.MatchString(text))
-}
-
-// PostConvertHook skips linked services that depend on a password, and formats
-// the pipeline activities as a heredoc.
+// PostConvertHook formats the pipeline activities as a heredoc.
 func (az *DataFactoryGenerator) PostConvertHook() error {
 	az.OmitZero("azurerm_data_factory_pipeline", "concurrency")
 	az.OmitZero("azurerm_data_factory_trigger_schedule", "schedule.monthly.week")
@@ -291,16 +260,6 @@ func (az *DataFactoryGenerator) PostConvertHook() error {
 		"pipeline_external_compute_scale.number_of_pipeline_nodes",
 		"pipeline_external_compute_scale.time_to_live",
 	)
-	for _, kind := range connectionStringServices {
-		if err := az.SkipRefreshed(importreport.ReasonCredential, kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
-			return err
-		}
-	}
-	// A readable connection string needs an account key or a shared access
-	// signature. Every other login of Blob storage uses another argument.
-	if err := az.SkipRefreshed(importreport.ReasonCredential, "azurerm_data_factory_linked_service_azure_blob_storage", "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal", terraformutils.HoldsAny("connection_string_insecure")); err != nil {
-		return err
-	}
 	for i, resource := range az.Resources {
 		// AzureRM also reads the first pipeline into the older arguments.
 		if resource.InstanceInfo.Type == "azurerm_data_factory_trigger_schedule" && resource.Item["pipeline"] != nil {

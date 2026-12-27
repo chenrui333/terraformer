@@ -379,7 +379,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_dms_s3_endpoint`
     * DMS instances, endpoints and tasks use their identifiers, not their ARNs, as import IDs. Tasks retain references to the instance and endpoint ARNs. DMS-managed read-only endpoints and subnet groups are skipped. Prefer Secrets Manager references or IAM roles: DMS does not return connection passwords. Kafka endpoints with a client key password are skipped, or rejected if selected by exact ID.
     * Use `--filter=dms_endpoint=orders` to discover one endpoint without listing tasks, instances or other DMS resource types. Combine it with `--filter=dms_s3_endpoint=archive` to select both endpoint kinds.
-    * Certificates are written as AWS returns them, including Oracle wallets. Terraformer warns about them.
+    * Certificates with an Oracle wallet or a private key are skipped, or rejected if selected by exact ID.
 *   `docdb`
     * `aws_docdb_cluster`
     * `aws_docdb_cluster_instance`
@@ -720,7 +720,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_msk_vpc_connection`
 *   `mwaa`
     * `aws_mwaa_environment`
-    * `airflow_configuration_options` is written in plain text, including any credentials in it. Terraformer warns about it.
+    * Environments with a credential in `airflow_configuration_options`, such as an SMTP password or a connection URL with one, are skipped, or rejected if selected by exact ID. Other options are written in plain text, and Terraformer warns about them.
 *   `nacl`
     * `aws_default_network_acl`
     * `aws_network_acl`
@@ -1035,7 +1035,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_ssm_resource_data_sync`
     * `aws_ssm_service_setting`
     * `SecureString` parameters are skipped with a message, or rejected if selected by exact ID, because the provider decrypts them. Terraform also stores the decrypted value in state if you import or refresh one yourself. To manage one without that, create it with `value_wo` instead of `value`.
-    * `String` and `StringList` values are written to configuration and state as they are. Review them for secrets before sharing output.
+    * `String` and `StringList` values are written to configuration and state as they are, with a warning. Review them for secrets before sharing output. Parameters are skipped if the value has a private key or a URL with a password.
     * Lambda payloads and Step Functions input of maintenance window tasks are written in plain text. Terraformer warns about them.
 *   `subnet`
     * `aws_subnet`

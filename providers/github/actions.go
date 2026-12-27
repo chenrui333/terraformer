@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 const (

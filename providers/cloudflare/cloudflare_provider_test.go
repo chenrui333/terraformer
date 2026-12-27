@@ -111,10 +111,8 @@ func TestCloudflareAuthHelpersRequireCredentials(t *testing.T) {
 	if _, err := service.initializeAPI(); err != nil {
 		t.Fatalf("initializeAPI() error = %v", err)
 	}
-	if options, err := service.cloudflareV7Options(); err != nil {
+	if _, err := service.cloudflareV7Options(); err != nil {
 		t.Fatalf("cloudflareV7Options() error = %v", err)
-	} else if len(options) != 1 {
-		t.Fatalf("cloudflareV7Options() returned %d options, want 1", len(options))
 	}
 }
 

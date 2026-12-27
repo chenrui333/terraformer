@@ -122,5 +122,5 @@ func (g *AlertGenerator) InitResources() error {
 
 func (g *AlertGenerator) PostConvertHook() error {
 	g.omitUnsetNumbers()
-	return g.skipChannelCredentials()
+	return nil
 }
