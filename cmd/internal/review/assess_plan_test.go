@@ -489,3 +489,30 @@ func TestStateHandoverWithinOneAccount(t *testing.T) {
 		})
 	}
 }
+
+// Role names ignore case, and a link may not use the case of the scan.
+func TestConsumerWithAnotherSpelling(t *testing.T) {
+	roles := func(account, id string) object {
+		s := snapshot(account, "2027-03-10")
+		s["region"] = "global"
+		s["provenance"].(object)["selected_types"] = []string{"aws_iam_role"}
+		s["provenance"].(object)["read_permissions"] = object{"aws_iam_role": "iam:ListRoles"}
+		s["collections"] = []object{{"type": "aws_iam_role", "status": "complete", "permission": "iam:ListRoles", "resources": []object{
+			{"id": id, "ownership": "account", "evidence": []string{"caller-account"}, "config": object{"path": "/", "max_session_seconds": "3600"}}}}}
+		return s
+	}
+	for _, side := range []string{"source", "destination"} {
+		e := evidence{t, t.TempDir()}
+		context := snapshot(leftAccount, "2027-03-10", leftVPC)
+		resources(context)[0]["links"] = []object{{"relation": "role", "type": "aws_iam_role", "id": "canary-app", "account": leftAccount, "region": "global"}}
+		e.write("canary-left.json", roles(leftAccount, "canary-App"))
+		e.write("canary-right.json", roles(rightAccount, "canary-New"))
+		e.write("canary-context.json", context)
+		m := object{"version": 1, "source": object{"inventory": "canary-left.json"}, "destination": object{"inventory": "canary-right.json"}}
+		m[side].(object)["context"] = []string{"canary-context.json"}
+		p := plan(t, e.write("canary-manifest.json", m)).Plan
+		if len(p.Resources) != 1 || !slices.Contains(p.Resources[0].Retirement, "needed_outside") {
+			t.Errorf("%s context: %+v", side, p.Resources)
+		}
+	}
+}

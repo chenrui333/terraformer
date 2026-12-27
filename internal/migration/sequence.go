@@ -135,7 +135,7 @@ func link(nodes int, edges []Edge, at func(int) (int32, bool), keep func(Edge) b
 			}
 			from, ok := at(e.From)
 			to, found := at(e.To)
-			if ok && found {
+			if ok && found && from != to {
 				visit(from, to)
 			}
 		}
@@ -298,12 +298,30 @@ func sameScope(a, b *Report) bool {
 // of them can, because links may spell one identifier in different ways.
 func sameObjects(a, b *Report, choose func(*Node) bool) map[int32]int32 {
 	overlap := sameScope(a, b)
+	return match(a, b, func(n *Node) bool { return overlap || !n.home() }, choose)
+}
+
+// spellings finds unresolved nodes that name an observed one of the same side.
+func (r *Report) spellings(at func(int) (int32, bool)) func(int) (int32, bool) {
+	observed := match(r, r, func(n *Node) bool { return n.Item == 0 && n.Stage == 0 }, func(n *Node) bool { return n.Item != 0 || n.Stage > 0 })
+	if len(observed) == 0 {
+		return at
+	}
+	return func(number int) (int32, bool) {
+		i, ok := at(number)
+		if node, found := observed[i]; ok && found {
+			return node, true
+		}
+		return i, ok
+	}
+}
+
+func match(a, b *Report, from, choose func(*Node) bool) map[int32]int32 {
 	keys := make(map[int32]string)
 	scopes := make(map[string]bool)
 	scope := func(key string) string { return key[:strings.LastIndexByte(key, '/')+1] }
 	for i := range a.Nodes {
-		n := &a.Nodes[i]
-		if (overlap || !n.home()) && n.Key != "" {
+		if n := &a.Nodes[i]; n.Key != "" && from(n) {
 			key := physicalKey(n.Key, typeOf(n))
 			keys[int32(i)] = key
 			scopes[scope(key)] = true
@@ -336,6 +354,8 @@ func (r *Report) Sequence() (Sequence, error) {
 	if err != nil {
 		return Sequence{}, err
 	}
+	// From here on, a dependency leads to the observed resource that it names.
+	at, opposite = r.spellings(at), r.Destination.spellings(opposite)
 	s := Sequence{Steps: make([]Step, len(r.Nodes)), Crossings: map[Crossing]int{}}
 	verified := link(len(r.Nodes), r.Edges, at, func(e Edge) bool { return !e.Inferred })
 	inferred := link(len(r.Nodes), r.Edges, at, func(e Edge) bool { return e.Inferred })
