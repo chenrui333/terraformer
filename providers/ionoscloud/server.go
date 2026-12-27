@@ -17,13 +17,13 @@ type ServerGenerator struct {
 func (g *ServerGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 
 	for _, datacenter := range datacenters {
-		serversToAdd, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(4), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
+		serversToAdd, err := helpers.AllItems(g.unreadList, cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(4), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}

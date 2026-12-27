@@ -18,12 +18,12 @@ func (g *ApplicationLoadBalancerGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_application_loadbalancer"
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		applicationLoadBalancers, err := helpers.AllItems(cloudAPIClient.ApplicationLoadBalancersApi.DatacentersApplicationloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.ApplicationLoadBalancers).GetItems, (*ionoscloud.ApplicationLoadBalancers).GetLinks)
+		applicationLoadBalancers, err := helpers.AllItems(g.unreadList, cloudAPIClient.ApplicationLoadBalancersApi.DatacentersApplicationloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.ApplicationLoadBalancers).GetItems, (*ionoscloud.ApplicationLoadBalancers).GetLinks)
 		if err != nil {
 			return err
 		}

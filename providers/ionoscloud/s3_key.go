@@ -18,7 +18,7 @@ func (g *S3KeyGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_s3_key"
 
-	users, err := helpers.AllItems(cloudAPIClient.UserManagementApi.UmUsersGet(context.TODO()), (*ionoscloud.Users).GetItems, (*ionoscloud.Users).GetLinks)
+	users, err := helpers.AllItems(g.unreadList, cloudAPIClient.UserManagementApi.UmUsersGet(context.TODO()), (*ionoscloud.Users).GetItems, (*ionoscloud.Users).GetLinks)
 	if err != nil {
 		return err
 	}
@@ -30,6 +30,7 @@ func (g *S3KeyGenerator) InitResources() error {
 		if s3KeysResponse.Items == nil {
 			log.Printf("[WARNING] expected a response containing S3 keys but received 'nil' instead, skipping search for user with ID: %v.\n",
 				*user.Id)
+			g.unreadList()
 			continue
 		}
 		for _, s3Key := range *s3KeysResponse.Items {

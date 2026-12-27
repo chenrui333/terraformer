@@ -19,7 +19,7 @@ func (g *CertificateGenerator) InitResources() error {
 	certManagerAPIClient := client.CertificateManagerAPIClient
 	resourceType := "ionoscloud_certificate"
 
-	certificates, err := helpers.AllItems(certManagerAPIClient.CertificateApi.CertificatesGet(context.TODO()), (*certificateManager.CertificateReadList).GetItems, (*certificateManager.CertificateReadList).GetLinks)
+	certificates, err := helpers.AllItems(g.unreadList, certManagerAPIClient.CertificateApi.CertificatesGet(context.TODO()), (*certificateManager.CertificateReadList).GetItems, (*certificateManager.CertificateReadList).GetLinks)
 	if err != nil {
 		return err
 	}

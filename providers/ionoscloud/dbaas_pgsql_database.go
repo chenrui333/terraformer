@@ -19,12 +19,12 @@ func (g *DBaaSPgSQLDatabaseGenerator) InitResources() error {
 	dbaasPgSQLClient := client.DBaaSPgSQLApiClient
 	resourceType := "ionoscloud_pg_database"
 
-	clusters, err := helpers.AllItems(dbaasPgSQLClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
+	clusters, err := helpers.AllItems(g.unreadList, dbaasPgSQLClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
 	if err != nil {
 		return err
 	}
 	for _, cluster := range clusters {
-		databases, err := helpers.AllItems(dbaasPgSQLClient.DatabasesApi.DatabasesList(context.TODO(), *cluster.Id), (*dbaas.DatabaseList).GetItems, (*dbaas.DatabaseList).GetLinks)
+		databases, err := helpers.AllItems(g.unreadList, dbaasPgSQLClient.DatabasesApi.DatabasesList(context.TODO(), *cluster.Id), (*dbaas.DatabaseList).GetItems, (*dbaas.DatabaseList).GetLinks)
 		if err != nil {
 			return err
 		}

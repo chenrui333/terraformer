@@ -19,7 +19,7 @@ func (g *DNSZoneGenerator) InitResources() error {
 	dnsAPIClient := client.DNSAPIClient
 	resourceType := "ionoscloud_dns_zone"
 
-	zones, err := helpers.AllItems(dnsAPIClient.ZonesApi.ZonesGet(context.TODO()), (*dns.ZoneReadList).GetItems, (*dns.ZoneReadList).GetLinks)
+	zones, err := helpers.AllItems(g.unreadList, dnsAPIClient.ZonesApi.ZonesGet(context.TODO()), (*dns.ZoneReadList).GetItems, (*dns.ZoneReadList).GetLinks)
 	if err != nil {
 		return err
 	}

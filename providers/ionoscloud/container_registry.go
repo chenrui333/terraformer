@@ -17,7 +17,7 @@ func (g *ContainerRegistryGenerator) InitResources() error {
 	containerRegistryAPIClient := client.ContainerRegistryAPIClient
 	resourceType := "ionoscloud_container_registry"
 
-	registries, err := helpers.GetAllRegistries(containerRegistryAPIClient)
+	registries, err := helpers.GetAllRegistries(g.unreadList, containerRegistryAPIClient)
 	if err != nil {
 		return err
 	}

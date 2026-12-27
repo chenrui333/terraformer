@@ -18,12 +18,12 @@ func (g *NetworkLoadBalancerForwardingRuleGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_networkloadbalancer_forwardingrule"
 
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		networkLoadBalancers, err := helpers.AllItems(cloudAPIClient.NetworkLoadBalancersApi.DatacentersNetworkloadbalancersGet(context.TODO(), *datacenter.Id), (*ionoscloud.NetworkLoadBalancers).GetItems, (*ionoscloud.NetworkLoadBalancers).GetLinks)
+		networkLoadBalancers, err := helpers.AllItems(g.unreadList, cloudAPIClient.NetworkLoadBalancersApi.DatacentersNetworkloadbalancersGet(context.TODO(), *datacenter.Id), (*ionoscloud.NetworkLoadBalancers).GetItems, (*ionoscloud.NetworkLoadBalancers).GetLinks)
 		if err != nil {
 			return err
 		}

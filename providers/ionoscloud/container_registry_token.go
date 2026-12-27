@@ -19,12 +19,12 @@ func (g *ContainerRegistryTokenGenerator) InitResources() error {
 	crClient := client.ContainerRegistryAPIClient
 	resourceType := "ionoscloud_container_registry_token"
 
-	registries, err := helpers.GetAllRegistries(crClient)
+	registries, err := helpers.GetAllRegistries(g.unreadList, crClient)
 	if err != nil {
 		return err
 	}
 	for _, registry := range registries {
-		crTokens, err := helpers.AllItems(helpers.RegistryTokens{ApiRegistriesTokensGetRequest: crClient.TokensApi.RegistriesTokensGet(context.TODO(), *registry.Id)}, (*containerRegistry.TokensResponse).GetItems, (*containerRegistry.TokensResponse).GetLinks)
+		crTokens, err := helpers.AllItems(g.unreadList, helpers.RegistryTokens{ApiRegistriesTokensGetRequest: crClient.TokensApi.RegistriesTokensGet(context.TODO(), *registry.Id)}, (*containerRegistry.TokensResponse).GetItems, (*containerRegistry.TokensResponse).GetLinks)
 		if err != nil {
 			return err
 		}
