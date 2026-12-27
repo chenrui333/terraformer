@@ -129,9 +129,7 @@ func (g *LambdaGenerator) PostConvertHook() error {
 		if len(variables) == 0 {
 			// Lambda also returns an environment that has no variables.
 			delete(g.Resources[i].Item, "environment")
-			continue
 		}
-		g.Resources[i].Item["environment"] = []any{map[string]any{"variables": []map[string]any{variables}}}
 	}
 	for i := range g.Resources {
 		r := &g.Resources[i]

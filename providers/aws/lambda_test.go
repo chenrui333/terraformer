@@ -559,7 +559,7 @@ func TestLambdaEnvironmentWithoutVariables(t *testing.T) {
 		if name != "variables" && len(blocks) != 0 {
 			t.Errorf("%s: wrote an environment without variables: %v", name, blocks)
 		}
-		if name == "variables" && !reflect.DeepEqual(blocks, []any{map[string]any{"variables": []map[string]any{variables}}}) {
+		if name == "variables" && !reflect.DeepEqual(blocks, []any{map[string]any{"variables": variables}}) {
 			t.Errorf("lost the variables: %v", blocks)
 		}
 	}
