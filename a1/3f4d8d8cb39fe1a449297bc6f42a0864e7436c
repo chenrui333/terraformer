@@ -1,0 +1,46 @@
+cmd/import.go
+  h_9df9c32c3f321d 124
+cmd/outcome.go
+  h_9df9c32c3f321d 14,180-205,208-210
+cmd/outcome_test.go
+  h_9df9c32c3f321d 460-481,695
+cmd/provider_cmd_keycloak.go
+  h_9df9c32c3f321d 70-76,79-80
+cmd/provider_cmd_keycloak_test.go
+  h_9df9c32c3f321d 1-22
+terraformutils/terraformoutput/journal.go
+  h_9df9c32c3f321d 40-41,43-73,77
+docs/import-outcome.md
+  h_9df9c32c3f321d 47-48,111,134-135,166-168
+terraformutils/filter_check.go
+  h_9df9c32c3f321d 17,36,43-44,47,57-66,68-78,80-87,116,148,174,191-197
+terraformutils/filter_check_test.go
+  h_9df9c32c3f321d 39-41,100-140
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 62
+tests/providers/aws_eks_workloads_case.py
+  h_9df9c32c3f321d 136
+tests/providers/azurerm_cosmosdb_case.py
+  h_9df9c32c3f321d 35
+tests/providers/azurerm_datafactory_case.py
+  h_9df9c32c3f321d 25-31
+tests/providers/datadog_filtered_case.py
+  h_9df9c32c3f321d 25
+tests/providers/functional.py
+  h_9df9c32c3f321d 186,193,349
+tests/providers/google_filtered_case.py
+  h_9df9c32c3f321d 36
+tests/providers/keycloak_identity_case.py
+  h_9df9c32c3f321d 139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a13f4d8d8cb39fe1a449297bc6f42a0864e7436c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
