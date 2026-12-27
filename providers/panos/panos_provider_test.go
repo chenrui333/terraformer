@@ -273,3 +273,25 @@ func TestPanosUnsupportedResourcesMetadata(t *testing.T) {
 		}
 	}
 }
+
+// The provider replaces an object whose router name changes.
+func TestNetworkingKeepsRouterNames(t *testing.T) {
+	firewall, panorama := &FirewallNetworkingGenerator{}, &PanoramaNetworkingGenerator{}
+	for prefix, service := range map[string]terraformutils.ServiceGenerator{"panos_": firewall, "panos_panorama_": panorama} {
+		var resources []terraformutils.Resource
+		for _, name := range []string{"bgp", "static_route_ipv4", "bgp_aggregate", "bgp_aggregate_suppress_filter", "bgp_peer", "bgp_conditional_adv_advertise_filter"} {
+			r := terraformutils.NewSimpleResource(name, name, prefix+name, "panos", nil)
+			r.Item = map[string]any{"virtual_router": "edge", "bgp_aggregate": "summary", "peer_as": "65001"}
+			resources = append(resources, r)
+		}
+		service.SetResources(resources)
+		if err := service.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range service.GetResources() {
+			if r.Item["virtual_router"] != "edge" || r.Item["bgp_aggregate"] != "summary" || r.Item["peer_as"] != "65001" {
+				t.Errorf("%s: names became references: %v", r.InstanceInfo.Type, r.Item)
+			}
+		}
+	}
+}

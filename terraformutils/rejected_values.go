@@ -27,7 +27,7 @@ func (p *ProvidersMapping) Convert(ctx context.Context, wrapper *providerwrapper
 	// change structs with additional data for each resource
 	p.CleanupProviders(ctx, report, eventStart)
 	if !report.HasIncompleteSince(eventStart) {
-		p.dropRejectedValues(ctx, wrapper)
+		p.dropRejectedValues(ctx, wrapper, report)
 	}
 	p.ConvertTypedStates(wrapper, report)
 	p.ReviewSensitiveValues(wrapper, report)
@@ -36,14 +36,15 @@ func (p *ProvidersMapping) Convert(ctx context.Context, wrapper *providerwrapper
 // dropRejectedValues removes empty and zero arguments that the provider does
 // not accept. Providers read many unset arguments as such values, and the
 // schema does not tell them from values that a user can write.
-func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *providerwrapper.ProviderWrapper) {
+func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
 	const maxWorkers = 8
 	var validator *configValidator
 	isType := func(name string) bool { return validator.schema.ResourceTypes[name].Block != nil }
 	jobs := make(chan *Resource)
 	var wg sync.WaitGroup
-	for _, service := range p.services {
-		rows := service.GetResources()
+	for _, name := range p.GetServices() {
+		rows := p.services[name].GetResources()
+		var references *referenceCheck
 		for i := range rows {
 			if rows[i].InstanceInfo.Type == "kubernetes_manifest" || ctx.Err() != nil {
 				continue // Its writer already omits null fields.
@@ -58,7 +59,17 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 					})
 				}
 			}
-			escapeLeftLiterals(&rows[i], isType)
+			if references == nil {
+				references = newReferenceCheck(rows, isType)
+			}
+			if err := references.resolve(&rows[i]); err != nil {
+				report.Add(importreport.ResourceEvent{
+					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id,
+					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
+					Reason: importreport.ReasonConversion,
+				})
+				continue
+			}
 			jobs <- &rows[i]
 		}
 	}

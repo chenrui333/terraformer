@@ -4,6 +4,7 @@ package terraformutils
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
@@ -135,7 +136,8 @@ func TestDropExclusiveComputedArgument(t *testing.T) {
 }
 
 func TestEscapeLeftLiterals(t *testing.T) {
-	isType := func(name string) bool { return name == "test_parent" }
+	parent := NewSimpleResource("id", "a", "test_parent", "test", nil)
+	check := newReferenceCheck([]Resource{parent}, func(name string) bool { return strings.HasPrefix(name, "test_") })
 	for text, want := range map[string]string{
 		"plain $ and % {x}":                     "plain $ and % {x}",
 		"${REGION} 100%{x}":                     "$${REGION} 100%%{x}",
@@ -146,10 +148,49 @@ func TestEscapeLeftLiterals(t *testing.T) {
 		"${data.template}":                      "$${data.template}",
 		"%{if true}<<%{endif}EOF %{endif} ${x}": "%{if true}<<%{endif}EOF %%{endif} $${x}",
 	} {
-		r := Resource{Item: map[string]any{"nested": []any{map[string]any{"text": text}}}}
-		escapeLeftLiterals(&r, isType)
+		r := NewSimpleResource("id", "child", "test_child", "test", nil)
+		r.Item = map[string]any{"nested": []any{map[string]any{"text": text}}}
+		if err := check.resolve(&r); err != nil {
+			t.Fatal(err)
+		}
 		if got := r.Item["nested"].([]any)[0].(map[string]any)["text"]; got != want {
 			t.Errorf("%q: got %q, want %q", text, got, want)
+		}
+	}
+}
+
+// A service can refer to a resource that a filter or a mistake left out.
+func TestReferenceOutsideTheOutput(t *testing.T) {
+	check := newReferenceCheck(nil, func(name string) bool { return name == "test_router" })
+	state := map[string]string{
+		"router": "default", "path.#": "1", "path.0.router": "${edge}", "note": "see ${test_router.x.name}", "changed.#": "2", "changed.0.router": "a",
+	}
+	child := func(item map[string]any) Resource {
+		r := NewResource("id", "child", "test_route", "test", state, nil, nil)
+		r.Item = item
+		return r
+	}
+	r := child(map[string]any{
+		"router": "${test_router.default.name}", "path": []any{map[string]any{"router": "${test_router.tfer--edge.name}"}},
+		"note": "see ${test_router.x.name}", "depends_on": []string{"test_router.tfer--edge", "test_route.tfer--other"},
+	})
+	if err := check.resolve(&r); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"router": "default", "path": []any{map[string]any{"router": "$${edge}"}},
+		"note": "see $${test_router.x.name}", "depends_on": []string{"test_route.tfer--other"},
+	}
+	if !reflect.DeepEqual(r.Item, want) {
+		t.Errorf("got %v, want %v", r.Item, want)
+	}
+	for _, item := range []map[string]any{
+		{"other": "${test_router.default.name}"},
+		{"changed": []any{map[string]any{"router": "${test_router.default.name}"}}}, // Could be another item.
+	} {
+		r := child(item)
+		if err := check.resolve(&r); err == nil || !strings.Contains(err.Error(), "test_router.default") {
+			t.Errorf("%v: got %v, %v", item, r.Item, err)
 		}
 	}
 }
