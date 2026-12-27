@@ -233,7 +233,7 @@ func (g *ACLGenerator) aclsFromResourceACLs(resourceACLs []sarama.ResourceAcls) 
 			}
 			if !acl.isPipeDelimitedImportable() {
 				log.Printf("kafka: skipping ACL for resource %q because kafka_acl import IDs cannot escape pipe characters", acl.ResourceName)
-				g.CountObjects(importreport.ReasonUnsupported, "kafka_acl", 1)
+				g.CountSkipped(importreport.ReasonUnsupported, "kafka_acl", acl.ImportID())
 				continue
 			}
 			acls = append(acls, acl)

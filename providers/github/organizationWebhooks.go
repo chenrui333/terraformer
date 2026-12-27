@@ -36,7 +36,7 @@ func (g *OrganizationWebhooksGenerator) InitResources() error {
 
 		for _, hook := range hooks {
 			if !importableWebhook("organization", hook) {
-				g.CountObjects(importreport.ReasonCredential, "github_organization_webhook", 1)
+				g.CountSkipped(importreport.ReasonCredential, "github_organization_webhook", strconv.FormatInt(hook.GetID(), 10))
 				continue
 			}
 			resource := terraformutils.NewSimpleResource(

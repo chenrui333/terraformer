@@ -196,7 +196,7 @@ func listItems[T runtime.Object](
 func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terraformType, id string, builtin bool) bool {
 	if ownership.Metadata(item, group, kind).Blocked {
 		s.skipped++
-		s.CountObjects(importreport.ReasonOwnership, terraformType, 1)
+		s.CountSkipped(importreport.ReasonOwnership, terraformType, id)
 		return true
 	}
 	if !builtin {
@@ -209,7 +209,7 @@ func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terrafor
 		}
 	}
 	s.skipped++
-	s.CountObjects(importreport.ReasonProviderManaged, terraformType, 1)
+	s.CountSkipped(importreport.ReasonProviderManaged, terraformType, id)
 	return true
 }
 

@@ -47,7 +47,7 @@ func (g *AppThreeFieldGenerator) InitResources() error {
 
 func (s *OktaService) getThreeFieldApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
 	signOnMode := "BROWSER_PLUGIN"
-	apps, err := s.getApplications(ctx, client, signOnMode)
+	apps, err := s.getApplications(ctx, client, signOnMode, "okta_app_three_field")
 	if err != nil {
 		return nil, err
 	}

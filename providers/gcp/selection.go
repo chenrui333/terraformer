@@ -98,7 +98,10 @@ func (s *GCPService) absent(kind, prefix, name string, err error) bool {
 func (s *GCPService) ineligible(reason importreport.Reason, kind, name, detail string, explicit bool) error {
 	err := refuse(reason, kind, name, detail, explicit)
 	if err == nil {
-		s.CountObjects(reason, "google_"+kind, 1)
+		// IDs can be longer than the names that errors show.
+		s.CountNamed(reason, "google_"+kind, slices.ContainsFunc(s.values(kind, "id"), func(id string) bool {
+			return id == name || strings.HasSuffix(id, "/"+name)
+		}))
 	}
 	return err
 }

@@ -108,7 +108,7 @@ func (g *DirectConnectGenerator) getDirectConnectVirtualInterfaces(svc directCon
 			resourceType, ok := directConnectVirtualInterfaceResourceType(vif)
 			if !ok {
 				log.Printf("Unknown Virtual Interface Type: %s for ID: %s", StringValue(vif.VirtualInterfaceType), StringValue(vif.VirtualInterfaceId))
-				g.CountObjects(importreport.ReasonUnsupported, "", 1)
+				g.CountSkipped(importreport.ReasonUnsupported, "", StringValue(vif.VirtualInterfaceId))
 				continue
 			}
 

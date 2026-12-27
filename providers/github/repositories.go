@@ -112,7 +112,7 @@ func (g *RepositoriesGenerator) createRepositoryWebhookResources(ctx context.Con
 		}
 		for _, hook := range hooks {
 			if !importableWebhook(repo.GetName(), hook) {
-				g.CountObjects(importreport.ReasonCredential, "github_repository_webhook", 1)
+				g.CountSkipped(importreport.ReasonCredential, "github_repository_webhook", strconv.FormatInt(hook.GetID(), 10))
 				continue
 			}
 			resources = append(resources, terraformutils.NewResource(

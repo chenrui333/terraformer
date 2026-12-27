@@ -63,7 +63,7 @@ func (s *FastlyService) PostConvertHook() error {
 	s.Resources = slices.DeleteFunc(s.Resources, func(r terraformutils.Resource) bool {
 		if reason, detail := skipReason(r); reason != "" {
 			log.Printf("fastly: skipping %s: %s", r.InstanceInfo.Id, detail)
-			s.CountObjects(reason, r.InstanceInfo.Type, 1)
+			s.CountSkipped(reason, r.InstanceInfo.Type, r.InstanceState.ID)
 			return true
 		}
 		// Fastly 10.5's ACL importer returns entry.#=0 even after Read
@@ -80,7 +80,7 @@ func (s *FastlyService) PostConvertHook() error {
 			}
 			if len(entries) != 0 || page.HasNext() {
 				log.Printf("fastly: skipping %s: could not verify empty ACL", r.InstanceInfo.Id)
-				s.CountObjects(importreport.ReasonIncompleteDiscovery, r.InstanceInfo.Type, 1)
+				s.CountSkipped(importreport.ReasonIncompleteDiscovery, r.InstanceInfo.Type, r.InstanceState.ID)
 				return true
 			}
 		}

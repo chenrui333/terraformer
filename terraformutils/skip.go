@@ -24,6 +24,12 @@ func (s *Service) CountSkipped(reason importreport.Reason, resourceType, id stri
 	}
 }
 
+// CountNamed is CountSkipped for services with their own form of ID, which know
+// if a filter asks for the object. Only call it for objects that filters select.
+func (s *Service) CountNamed(reason importreport.Reason, resourceType string, requested bool) {
+	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Objects: 1, Requested: requested})
+}
+
 // CountObjects is CountSkipped for objects that match the filters or have no
 // known ID.
 func (s *Service) CountObjects(reason importreport.Reason, resourceType string, n int) {

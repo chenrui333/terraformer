@@ -362,7 +362,7 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 			if pointARN != "" {
 				if a, err := arn.Parse(pointARN); err != nil || a.AccountID != accountID {
 					log.Printf("Skipping S3 access point %q: ARN does not identify a local access point", pointARN)
-					g.CountObjects(importreport.ReasonOwnership, s3ControlAccessPointResourceType, 1)
+					g.CountSkipped(importreport.ReasonOwnership, s3ControlAccessPointResourceType, pointARN)
 					continue
 				}
 			}
