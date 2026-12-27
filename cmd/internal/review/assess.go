@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chenrui333/terraformer/internal/assurance"
+	"github.com/chenrui333/terraformer/internal/document"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/migration"
 	"github.com/spf13/cobra"
@@ -142,7 +143,7 @@ func (o *assessOptions) check(cmd *cobra.Command) (time.Time, error) {
 	if o.manifest == "" {
 		return now, errors.New("provide --manifest with a JSON file that lists your evidence; see assess --help")
 	}
-	if err := assurance.CheckFormat(o.format); err != nil {
+	if err := document.CheckFormat(o.format); err != nil {
 		return now, err
 	}
 	if o.resources && o.format != "json" {
