@@ -13,6 +13,7 @@ import (
 	identitytypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentity/types"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	idptypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -320,10 +321,6 @@ func (g *CognitoGenerator) loadUserGroups(svc *cognitoidentityproviderSDKReader,
 	return nil
 }
 
-// Every other type authenticates with a client secret or private key, which is
-// part of the required provider_details. Leaving it out would remove it.
-const cognitoSAMLOnlyReason = "only SAML providers are imported, because others hold a client secret that would be written to configuration and state"
-
 func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityproviderSDKReader, userPools []cognitoUserPoolRef) error {
 	for _, userPool := range userPools {
 		if !g.shouldLoadUserPoolChildResourceType(cognitoIdentityProviderResourceType, userPool.id) {
@@ -349,7 +346,7 @@ func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityproviderSDK
 						continue
 					}
 					if provider.ProviderType != idptypes.IdentityProviderTypeTypeSaml {
-						if err := g.skipResource(importreport.ReasonCredential, cognitoIdentityProviderResourceType, resource.InstanceState.ID, cognitoSAMLOnlyReason); err != nil {
+						if err := g.skipResource(importreport.ReasonCredential, cognitoIdentityProviderResourceType, resource.InstanceState.ID, credentials.For("aws_cognito_identity_provider").Reason()); err != nil {
 							return err
 						}
 						continue

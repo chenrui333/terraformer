@@ -53,33 +53,6 @@ func (p *Provider) ValidateFilters(raw, selected []string) error {
 	return nil
 }
 
-// Both fresh imports and saved plans pass this publication gate. Replay
-// bypasses discovery and PostConvertHook, so check both state forms and HCL.
-func checkCredentials(service string, r *terraformutils.Resource, typed map[string]json.RawMessage) error {
-	if service != "approle_auth_backend_role" && !strings.HasSuffix(service, "_backend") {
-		return nil
-	}
-	blocked := func() error {
-		return fmt.Errorf("vault: cannot publish credential-bearing %s; exclude it and regenerate the plan (use mount for secret engine metadata)", service)
-	}
-	for k, v := range r.InstanceState.Attributes {
-		if v != "" && credentialField(service, k) {
-			return blocked()
-		}
-	}
-	for k, v := range typed {
-		if credentialField(service, k) && string(v) != "null" && string(v) != `""` {
-			return blocked()
-		}
-	}
-	for k, v := range r.Item {
-		if credentialField(service, k) && v != nil && v != "" {
-			return blocked()
-		}
-	}
-	return nil
-}
-
 // Legacy plans may have only a flatmap. When typed state is present, it
 // cannot point the next provider read at a different object or namespace.
 func matchesTyped(typed map[string]json.RawMessage, key, want string) bool {
@@ -111,9 +84,6 @@ func (p *Provider) ValidateImportPlan(services map[string][]terraformutils.Resou
 				if err := json.Unmarshal(raw, &typed); err != nil {
 					return errors.New("vault: invalid typed state; regenerate the plan")
 				}
-			}
-			if err := checkCredentials(service, r, typed); err != nil {
-				return err
 			}
 			id, attrs := r.InstanceState.ID, r.InstanceState.Attributes
 			if !validResourcePath(typ, id) || !matchesTyped(typed, "id", id) || attrs["namespace"] != "" ||

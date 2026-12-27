@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type AlertChannelGenerator struct {
@@ -44,16 +43,4 @@ func (g *AlertChannelGenerator) InitResources() error {
 	}
 
 	return nil
-}
-
-// skipChannelCredentials drops channels with a credential. Webhook URLs and
-// payloads can contain one. Every channel argument forces a replacement, so
-// none of them can be left out.
-func (s *NewRelicService) skipChannelCredentials() error {
-	return s.SkipRefreshed(importreport.ReasonCredential, "newrelic_alert_channel", "its key, webhook URL or webhook payload would be written to configuration and state",
-		terraformutils.HoldsAny("config.base_url", "config.key", "config.payload_string"))
-}
-
-func (g *AlertChannelGenerator) PostConvertHook() error {
-	return g.skipChannelCredentials()
 }

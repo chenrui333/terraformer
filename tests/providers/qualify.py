@@ -11,7 +11,8 @@ import tempfile
 import urllib.request
 
 PINS = Path(__file__).with_name('pins.json')
-DECISIONS = Path(__file__).with_name('sensitive.json')
+# Imports and saved plans apply the same decisions.
+DECISIONS = Path(__file__).parents[2] / 'internal/credentials/sensitive.json'
 
 
 def catalog(source):
@@ -100,31 +101,83 @@ def verify(schema, types, baseline=None):
             yield from changes(baseline['resource_schemas'][kind]['block'], block, kind)
 
 
-def sensitive_arguments(schema, types):
-    """List the sensitive arguments that generated configuration could contain."""
+def sensitive_paths(schema, types):
+    """List the sensitive values that output could contain, by decision group.
+
+    Configuration and state can have "marked" arguments. Only state can have
+    "computed" ones. The step "*" is any key of a map."""
     def walk(block, path):
         for name, item in block.get('attributes', {}).items():
             if item.get('sensitive'):
-                if (item.get('optional') or item.get('required')) and not item.get('write_only'):
-                    yield path + name
+                if not item.get('write_only'):
+                    yield 'marked' if item.get('optional') or item.get('required') else 'computed', path + name
             elif 'nested_type' in item:
-                yield from walk(item['nested_type'], path + name + '.')
+                yield from walk(item['nested_type'], path + name + ('.*.' if item['nested_type'].get('nesting_mode') == 'map' else '.'))
         for name, item in block.get('block_types', {}).items():
-            yield from walk(item['block'], path + name + '.')
+            yield from walk(item['block'], path + name + ('.*.' if item.get('nesting_mode') == 'map' else '.'))
     for kind in types:
         yield from walk(schema.get('resource_schemas', {}).get(kind, {}).get('block') or {}, kind + '.')
 
 
-def decision_errors(table, name, required):
+def exists(schema, path):
+    """Find an attribute, block or key of a map, given as type.block.name.
+
+    A map of blocks needs the step "*" for its keys."""
+    kind, *steps = path.split('.')
+    block = schema.get('resource_schemas', {}).get(kind, {}).get('block') or {}
+    keyed = False
+    for step in steps:
+        if keyed != (step == '*'):
+            return False
+        if keyed:
+            keyed = False
+            continue
+        if step in block.get('block_types', {}):
+            item = block['block_types'][step]
+            block = item['block']
+            keyed = item.get('nesting_mode') == 'map'
+        elif step in block.get('attributes', {}):
+            item = block['attributes'][step]
+            typ = item.get('type')
+            while isinstance(typ, list) and typ[0] in ('list', 'set'):
+                typ = typ[1]
+            if isinstance(typ, list) and typ[0] == 'map':
+                return True
+            if isinstance(typ, list) and typ[0] == 'object':
+                block = {'attributes': {name: {'type': field} for name, field in typ[1].items()}}
+                continue
+            block = item.get('nested_type', {})
+            keyed = block.get('nesting_mode') == 'map'
+        else:
+            return False
+    return True
+
+
+def decision_errors(table, name, required, schemas):
     # Both Google providers have the same sensitive arguments.
-    marked, unmarked = ({kind + '.' + path for kind, paths in table[group].get(name.removesuffix('-beta'), {}).items() for path in paths}
-                        for group in ('marked', 'unmarked'))
-    for path in sorted(required - marked - unmarked):
-        yield path + ': sensitive argument without a decision in sensitive.json'
-    for path in sorted(required & unmarked):
-        yield path + ': now marked by the provider; move its decision to "marked"'
-    for path in sorted(marked - required - unmarked):
-        yield path + ': decision for an argument that is no longer sensitive or supported'
+    name = name.removesuffix('-beta')
+    marked, computed, unmarked = ({kind + '.' + path for kind, paths in table[group].get(name, {}).items() for path in paths}
+                                  for group in ('marked', 'computed', 'unmarked'))
+    groups = {'marked': marked, 'computed': computed}
+    for group, decided in groups.items():
+        found = {path for kind, path in required if kind == group}
+        for path in sorted(found - decided - unmarked):
+            yield f'{path}: sensitive {group} attribute without a decision in sensitive.json'
+        for path in sorted(found & unmarked):
+            yield f'{path}: now marked by the provider; move its decision to "{group}"'
+        for path in sorted(decided - found - unmarked):
+            yield f'{path}: "{group}" decision for an attribute that is no longer sensitive or supported'
+    for path in sorted(unmarked):
+        if not any(exists(schema, path) for schema in schemas):
+            yield f'{path}: decision for an attribute that no longer exists'
+
+
+def condition_errors(conditions, types, schemas):
+    """Find arguments that a credential check names, but no provider version has."""
+    for kind in sorted(set(conditions).intersection(types)):
+        for path in conditions[kind]:
+            if not any(exists(schema, f'{kind}.{path}') for schema in schemas):
+                yield f'{kind}.{path}: checked by internal/credentials/conditions.go, but it does not exist'
 
 
 def main():
@@ -139,6 +192,7 @@ def main():
     if args.candidate and not args.provider:
         parser.error('--candidate requires --provider')
     inventory = json.loads(args.inventory.read_text())
+    conditions = json.loads(args.inventory.with_name('conditions.json').read_text())
     if inventory.keys() != pins.keys():
         parser.error('regenerate the inventory from the full command registry')
     terraform = shutil.which('terraform')
@@ -155,7 +209,7 @@ def main():
                 protocols[pin[key]['version']] = pin[key].get('protocol', pin['protocol'])
         if not versions or set(versions.values()) != set(protocols):
             raise ValueError(f'{name}: regenerate the inventory after changing pins')
-        sensitive = set()
+        sensitive, schemas = set(), []
         for version in sorted(set(versions.values())):
             if protocols[version] not in releases.get(version, []):
                 raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
@@ -163,7 +217,8 @@ def main():
             primary = version == pin['version']
             print(source, version, len(types), 'managed types', flush=True)
             schema = exported_schema(terraform, source, version, args.mirror if primary else None)
-            sensitive.update(sensitive_arguments(schema, types))
+            sensitive.update(sensitive_paths(schema, types))
+            schemas.append(schema)
             errors = list(verify(schema, types))
             failures.extend(f'{source} {version}: {err}' for err in errors)
             if args.candidate and primary and not errors:
@@ -171,7 +226,8 @@ def main():
                     raise ValueError('candidate must be a published stable v5/v6 protocol provider')
                 candidate = exported_schema(terraform, source, args.candidate)
                 failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
-        failures.extend(f'{source}: {err}' for err in decision_errors(decisions, name, sensitive))
+        failures.extend(f'{source}: {err}' for err in decision_errors(decisions, name, sensitive, schemas))
+        failures.extend(f'{source}: {err}' for err in condition_errors(conditions, versions, schemas))
     if failures:
         raise SystemExit('\n'.join(failures))
 

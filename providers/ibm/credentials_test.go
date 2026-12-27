@@ -51,7 +51,7 @@ func TestSkippedWorkerIsNotReferenced(t *testing.T) {
 	var g ToolchainGenerator
 	g.ProviderName = "ibm"
 	g.Resources = []terraformutils.Resource{worker, pipeline}
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(&g); err != nil {
 		t.Fatal(err)
 	}
 	if len(g.Resources) != 1 {
@@ -69,7 +69,7 @@ func TestJenkinsWebhookURLIsNotExported(t *testing.T) {
 	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"parameters":[{"name":"ci","webhook_url":"` + credentialtest.Canary + `"}]}`))
 	var g ToolchainGenerator
 	g.Resources = []terraformutils.Resource{r}
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(&g); err != nil {
 		t.Fatal(err)
 	}
 	output, err := json.Marshal(g.Resources)
@@ -136,7 +136,7 @@ func TestTriggerPropertiesNeedTheirTrigger(t *testing.T) {
 			}
 		}
 		g.Resources = append(slices.Clone(tc.triggers), properties...)
-		if err := g.PostConvertHook(); err != nil {
+		if err := credentialtest.Convert(&g); err != nil {
 			t.Fatal(err)
 		}
 		var ids []string

@@ -26,7 +26,7 @@ func TestNTPKeysAreNotExported(t *testing.T) {
 	r.InstanceState.SetTypedAttributes(raw)
 	var g FirewallDeviceConfigGenerator
 	g.Resources = []terraformutils.Resource{r}
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(&g); err != nil {
 		t.Fatal(err)
 	}
 	output, err := json.Marshal(g.Resources)

@@ -51,6 +51,25 @@ func TestRemoveAttribute(t *testing.T) {
 	}
 }
 
+func TestRemoveAttributeFromMapOfObjects(t *testing.T) {
+	r := NewSimpleResource("one", "one", "demo_item", "demo", nil)
+	r.Item = map[string]any{"logins": map[string]any{"a": map[string]any{"user": "a", "key": "s"}, "key": map[string]any{"user": "b"}}}
+	r.InstanceState.Attributes = map[string]string{"logins.%": "1", "logins.a.user": "a", "logins.a.key": "s"}
+	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"logins":{"a":{"user":"a","key":"s"},"key":{"user":"b","key":"s"}}}`))
+	if err := r.RemoveAttribute("logins.*.key"); err != nil {
+		t.Fatal(err)
+	}
+	if want := (map[string]any{"logins": map[string]any{"a": map[string]any{"user": "a"}, "key": map[string]any{"user": "b"}}}); !reflect.DeepEqual(r.Item, want) {
+		t.Errorf("configuration = %v", r.Item)
+	}
+	if want := (map[string]string{"logins.%": "1", "logins.a.user": "a"}); !reflect.DeepEqual(r.InstanceState.Attributes, want) {
+		t.Errorf("state = %v", r.InstanceState.Attributes)
+	}
+	if got := string(r.InstanceState.TypedAttributes); got != `{"logins":{"a":{"key":null,"user":"a"},"key":{"key":null,"user":"b"}}}` {
+		t.Errorf("typed state = %s", got)
+	}
+}
+
 func TestOmitZero(t *testing.T) {
 	var s Service
 	for _, kind := range []string{"demo_item", "demo_other"} {

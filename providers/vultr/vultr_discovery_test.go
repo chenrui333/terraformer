@@ -210,7 +210,9 @@ func TestServerGeneratorInitResourcesPaginatesInstances(t *testing.T) {
 	assertFlatmapStringSet(t, generator.Resources[0].InstanceState.Attributes, "vpc_ids", []string{"vpc-a", "vpc-b"})
 	assertFlatmapStringSet(t, generator.Resources[0].InstanceState.Attributes, "vpc2_ids", []string{"vpc2-a"})
 	assertVultrResource(t, generator.Resources[1], "instance-2", "instance-2", "vultr_instance")
-	assertFlatmapStringSet(t, generator.Resources[1].InstanceState.Attributes, "vpc_ids", nil)
+	if got := generator.Resources[1].InstanceState.Attributes["vpc_ids.#"]; got != "0" {
+		t.Errorf("vpc_ids of a server without a network has %q entries, want 0", got)
+	}
 	assertFlatmapStringSet(t, generator.Resources[1].InstanceState.Attributes, "vpc2_ids", nil)
 }
 

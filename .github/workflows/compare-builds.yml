@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       baseline:
-        description: Full commit SHA of an earlier main revision with the release build profile
+        description: Full commit SHA of an ancestor with the release build profile
         required: true
         type: string
       accept_output_change:
@@ -17,7 +17,6 @@ permissions:
 
 jobs:
   compare:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

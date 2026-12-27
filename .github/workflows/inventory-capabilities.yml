@@ -14,13 +14,13 @@ on:
       - 'docs/aws.md'
       - 'docs/inventory-capabilities.md'
   push:
-    branches: [development-018, main]
+    branches: [main, 'development-*']
   workflow_dispatch:
 
 permissions:
   contents: read
 concurrency:
-  group: inventory-capabilities-${{ github.event.pull_request.number || github.ref }}
+  group: inventory-capabilities-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
