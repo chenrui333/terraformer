@@ -1,0 +1,14 @@
+.github/workflows/upgrade-review-probe.yml
+  h_9df9c32c3f321d 21,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "168fd73dd8c33ec74c20c18008ccf33d5984a7c2",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
