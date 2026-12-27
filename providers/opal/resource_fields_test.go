@@ -27,7 +27,7 @@ func TestOpalCreateResourcesFallsBackToIDName(t *testing.T) {
 		{
 			name: "group",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&GroupGenerator{}).createResources([]opalsdk.Group{{GroupId: "group-id"}}, map[string]int{})
+				return (&GroupGenerator{}).createResources([]opalsdk.Group{{GroupId: "group-id"}})
 			},
 			wantID:   "group-id",
 			wantName: "group_id",
@@ -54,7 +54,7 @@ func TestOpalCreateResourcesFallsBackToIDName(t *testing.T) {
 		{
 			name: "owner",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{OwnerId: "owner-id"}}, map[string]int{})
+				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{OwnerId: "owner-id"}})
 			},
 			wantID:   "owner-id",
 			wantName: "owner_id",
@@ -99,7 +99,7 @@ func TestOpalCreateResourcesIncludesDisplayNameWhenAvailable(t *testing.T) {
 	resources, err := (&GroupGenerator{}).createResources([]opalsdk.Group{{
 		GroupId: "group-id",
 		Name:    opalStringPtr("Engineering Team"),
-	}}, map[string]int{})
+	}})
 	if err != nil {
 		t.Fatalf("expected no error: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestOpalCreateResourcesRequiresIDs(t *testing.T) {
 		{
 			name: "group id",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&GroupGenerator{}).createResources([]opalsdk.Group{{}}, map[string]int{})
+				return (&GroupGenerator{}).createResources([]opalsdk.Group{{}})
 			},
 			wantErr: "missing group_id",
 		},
@@ -142,7 +142,7 @@ func TestOpalCreateResourcesRequiresIDs(t *testing.T) {
 		{
 			name: "owner id",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{}}, map[string]int{})
+				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{}})
 			},
 			wantErr: "missing owner_id",
 		},
