@@ -1,0 +1,132 @@
+docs/adoption.md
+  h_9df9c32c3f321d 119,123-126,133-136,147-148
+docs/aws.md
+  h_9df9c32c3f321d 58-75,209,1000-1002
+docs/comparison.md
+  h_9df9c32c3f321d 57
+docs/inventory-audit.md
+  h_9df9c32c3f321d 12-18
+docs/inventory-capabilities.md
+  h_9df9c32c3f321d 14-15,46,50,52-53,57-58,60,64-66,72,74,78,123,125-126,128-129,137-138,171,177-183,187,189,191-193,200-201,207,217-218
+docs/inventory-cloudfront.md
+  h_9df9c32c3f321d 7,15-16,23-24,30,35,38
+docs/inventory-compute.md
+  h_9df9c32c3f321d 37,40-41,79-80,82
+docs/inventory-data.md
+  h_9df9c32c3f321d 12-13,34-38,57-61,66
+docs/inventory-identity.md
+  h_9df9c32c3f321d 11-12,26
+docs/inventory-messaging.md
+  h_9df9c32c3f321d 21-22
+docs/inventory-network.md
+  h_9df9c32c3f321d 13,16,38-57
+internal/adoption/composite.go
+  h_9df9c32c3f321d 7,57-59,65-68,74,76-77,81-83,102-115,134,140-141,164-165,220-221
+internal/adoption/operations_test.go
+  h_9df9c32c3f321d 1-306
+internal/adoption/partial.go
+  h_9df9c32c3f321d 278,294,296-299,315
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 7,335,363-365,368-373,400-480
+internal/adoption/report.go
+  h_9df9c32c3f321d 87-89,115-122,125,210,215-216,247,264-265,507
+internal/adoption/state.go
+  h_9df9c32c3f321d 103,238,359,444-447,461-464,530-535,540-541,579,589-599,607-631
+internal/comparison/compare.go
+  h_9df9c32c3f321d 224,244,258,263-271
+internal/comparison/compare_test.go
+  h_9df9c32c3f321d 230-245
+internal/inventory/catalog.go
+  h_9df9c32c3f321d 22-24
+internal/inventory/catalog_edge.go
+  h_9df9c32c3f321d 12-21,25-28
+internal/inventory/catalog_lambda.go
+  h_9df9c32c3f321d 15-16
+internal/inventory/catalog_operations.go
+  h_9df9c32c3f321d 1-29
+internal/inventory/catalog_resolver.go
+  h_9df9c32c3f321d 1-23
+internal/inventory/catalog_s3.go
+  h_9df9c32c3f321d 1-18
+internal/inventory/catalog_topology.go
+  h_9df9c32c3f321d 1-18
+providers/aws/aws_provider.go
+  h_9df9c32c3f321d 177
+providers/aws/backup.go
+  h_9df9c32c3f321d 386-393
+providers/aws/backup_test.go
+  h_9df9c32c3f321d 8-9,18,366-401
+providers/aws/identity.go
+  h_9df9c32c3f321d 72-73
+providers/aws/inventory_backup.go
+  h_9df9c32c3f321d 1-200
+providers/aws/inventory_bucket.go
+  h_9df9c32c3f321d 75,77,149-169,176
+providers/aws/inventory_bucket_events.go
+  h_9df9c32c3f321d 1-183
+providers/aws/inventory_bucket_events_test.go
+  h_9df9c32c3f321d 1-183
+providers/aws/inventory_cloudfront.go
+  h_9df9c32c3f321d 10-11,25-26,141-146,148-149,258-389
+providers/aws/inventory_cloudfront_test.go
+  h_9df9c32c3f321d 20-21,67-71,74,96,128-129,137,155,157-158,189-190,257-314,318-322,338,366-369
+providers/aws/inventory_data.go
+  h_9df9c32c3f321d 405
+providers/aws/inventory_events.go
+  h_9df9c32c3f321d 1-182
+providers/aws/inventory_flags.go
+  h_9df9c32c3f321d 14-16,62-66
+providers/aws/inventory_iam_entities.go
+  h_9df9c32c3f321d 1-123
+providers/aws/inventory_iam_entities_test.go
+  h_9df9c32c3f321d 1-90
+providers/aws/inventory_lambda.go
+  h_9df9c32c3f321d 17,211-213,217-218,227-229,251-253,256-271
+providers/aws/inventory_lambda_test.go
+  h_9df9c32c3f321d 180-192,207-209,249-251,260,281-284,289-290,293,297-315,318,320-328,336-340,372,378-380,394-410
+providers/aws/inventory_operations_test.go
+  h_9df9c32c3f321d 1-377
+providers/aws/inventory_resolver.go
+  h_9df9c32c3f321d 1-258
+providers/aws/inventory_resolver_test.go
+  h_9df9c32c3f321d 1-237
+providers/aws/inventory_scaling.go
+  h_9df9c32c3f321d 1-141
+providers/aws/inventory_shared.go
+  h_9df9c32c3f321d 92-95
+providers/aws/inventory_topology.go
+  h_9df9c32c3f321d 1-288
+providers/aws/inventory_topology_test.go
+  h_9df9c32c3f321d 1-212
+providers/aws/readers_gen.go
+  h_9df9c32c3f321d 247-254,1675-1678
+providers/aws/sg.go
+  h_9df9c32c3f321d 13,17,34-35,64-65,87-154,374,386-392,402-404
+providers/aws/sg_standalone_test.go
+  h_9df9c32c3f321d 1-114
+tests/providers/aws_backup_plans_case.py
+  h_9df9c32c3f321d 1-100
+tests/providers/aws_route53_resolver_case.py
+  h_9df9c32c3f321d 1-176
+tests/providers/aws_sg_rules_case.py
+  h_9df9c32c3f321d 1-95
+tests/providers/aws_ssm_case.py
+  h_9df9c32c3f321d 1-80
+tests/providers/inventory_capabilities.py
+  h_9df9c32c3f321d 76-77
+tests/providers/pins.json
+  h_9df9c32c3f321d 44-45,208-219,257,266-267
+tools/inventory-capabilities/probe.go
+  h_9df9c32c3f321d 102-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "604f97c2e560cce59ec8f954dc5388e4160e4847",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
