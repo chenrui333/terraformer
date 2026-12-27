@@ -1,0 +1,62 @@
+.github/workflows/probe-state.yml
+  h_9df9c32c3f321d 43-45
+cmd/import.go
+  h_9df9c32c3f321d 215
+internal/statecompat/check.go
+  h_9df9c32c3f321d 47-49,83-94,199-207,220,297,304,312
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 8,117,123,139,168-170,172-184,186-187
+internal/statecompat/config.go
+  h_9df9c32c3f321d 15
+internal/statecompat/generate.go
+  h_9df9c32c3f321d 51
+internal/statecompat/values.go
+  h_9df9c32c3f321d 203,257
+terraformutils/argument_rules.go
+  h_9df9c32c3f321d 1-123
+terraformutils/flatmap.go
+  h_9df9c32c3f321d 28,59,62,67,71,73,75,89,103-104,108-110,117,159,173,219,223-224,418,450,454-456,462,491,495-496,499-500
+terraformutils/probe.go
+  h_9df9c32c3f321d 1-5
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 1-187
+terraformutils/remove_attribute.go
+  h_9df9c32c3f321d 52
+terraformutils/resource.go
+  h_9df9c32c3f321d 178,183,208,265-267
+terraformutils/resource_literals.go
+  h_9df9c32c3f321d 5-8,19-32,36-37,42-43,47,51-85
+terraformutils/tfcompat/configschema/decoder.go
+  h_9df9c32c3f321d 1-95
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5.pb.go
+  h_9df9c32c3f321d 536-571,580,592,605,616,628,641,652,664,677,688,700,713,730,742,829,841,925,937,1043,1055,1119,1131,1190,1202,1231,1243,1294-1389,1400,1412,1425,1451,1463,1476,1499,1511,1524,1574,1586,1599,1641,1653,1666,1702,1714,1727,1768,1780,1793,1818,1830,1843,1856,1868,1881,1994-2000,2043,2046-2047,2065,2077-2102,2107-2109,2111-2112,2115,2118-2119,2124-2158,2166,2177
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5.proto
+  h_9df9c32c3f321d 121-130,187
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5_grpc.pb.go
+  h_9df9c32c3f321d 35,47,81-90,127,147-149,216-233,303-306
+terraformutils/tfcompat/internal/tfplugin6/tfplugin6.pb.go
+  h_9df9c32c3f321d 591-626,635,647,660,671,683,696,707,719,732,743,755,768,785,797,884,896,981,993,1106,1118,1183,1195,1254,1266,1325,1337,1366,1378,1429-1524,1535,1547,1560,1586,1598,1611,1634,1646,1659,1709,1721,1734,1776,1788,1801,1837,1849,1862,1903,1915,1928,1953,1965,1978,1991,2003,2016,2145-2151,2194,2197-2198,2216,2229-2255,2260-2262,2264-2265,2267,2269,2271,2274-2275,2280-2314,2322,2333
+terraformutils/tfcompat/internal/tfplugin6/tfplugin6.proto
+  h_9df9c32c3f321d 135-144,201
+terraformutils/tfcompat/internal/tfplugin6/tfplugin6_grpc.pb.go
+  h_9df9c32c3f321d 35,47,81-90,127,147-149,216-233,303-306
+terraformutils/tfcompat/providerproto/provider.go
+  h_9df9c32c3f321d 84,273-292,435-445
+terraformutils/tfcompat/providerproto/provider6.go
+  h_9df9c32c3f321d 188-198
+terraformutils/tfcompat/state.go
+  h_9df9c32c3f321d 8,101-103
+tests/providers/qualify.py
+  h_9df9c32c3f321d 52-59,69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a748c057485268bd4f95b78ed5cfda805ab13bb7",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
