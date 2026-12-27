@@ -1,0 +1,16 @@
+go.mod
+  h_9df9c32c3f321d 434-435,439,443,445,450
+go.sum
+  h_9df9c32c3f321d 906-909,926-928,936-937,940-941,950-951
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "036fee13aa51ad631f878d4bf185b472448d568c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
