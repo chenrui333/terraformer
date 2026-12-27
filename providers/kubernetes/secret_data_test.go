@@ -11,11 +11,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestSecretDataInitResources(t *testing.T) {
-	clientset := fake.NewSimpleClientset(
+	client := coreServer(t, "secrets", 
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "default",
@@ -55,7 +54,7 @@ func TestSecretDataInitResources(t *testing.T) {
 	)
 
 	service := &SecretData{}
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -96,7 +95,7 @@ func TestSecretDataInitResources(t *testing.T) {
 }
 
 func TestSecretDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
-	clientset := fake.NewSimpleClientset(&corev1.Secret{
+	client := coreServer(t, "secrets", &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "default",
 			Name:      "app-secret",
@@ -105,7 +104,7 @@ func TestSecretDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
 	})
 	service := &SecretData{TerraformType: "custom_secret_data"}
 
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 

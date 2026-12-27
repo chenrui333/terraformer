@@ -9,7 +9,6 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 type Provider struct {
@@ -51,7 +50,7 @@ func (p *Provider) PrepareImport(ctx context.Context, _ []string) error {
 	if err != nil {
 		return err
 	}
-	client, err := core.NewForConfig(session.Config)
+	client, err := cluster.NewClient(session.Config)
 	if err != nil {
 		return fmt.Errorf("cannot initialize Helm Kubernetes client")
 	}

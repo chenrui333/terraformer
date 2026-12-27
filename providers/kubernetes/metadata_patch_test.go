@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -16,7 +17,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -147,14 +147,11 @@ func TestMetadataPatchInitResourcesAnnotations(t *testing.T) {
 
 func TestKubernetesPreferredResourcesKeepsPartialDiscoveryResults(t *testing.T) {
 	lists := metadataPatchTestAPIResources()
-	got, err := kubernetesPreferredResources(metadataPatchDiscoveryClient{
-		lists: lists,
-		err: &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{
-			{Group: "broken.example.com", Version: "v1"}: errors.New("unavailable"),
-		}},
-	})
+	got, err := withoutFailedGroups(lists, &cluster.GroupError{Groups: map[schema.GroupVersion]error{
+		{Group: "broken.example.com", Version: "v1"}: errors.New("unavailable"),
+	}})
 	if err != nil {
-		t.Fatalf("kubernetesPreferredResources() error = %v", err)
+		t.Fatalf("withoutFailedGroups() error = %v", err)
 	}
 	if len(got.lists) != len(lists) || len(got.unread) != 1 {
 		t.Fatalf("got %d lists and %v, want %d lists and one unread group", len(got.lists), got.unread, len(lists))
@@ -212,8 +209,8 @@ func TestUnreadGroupsReachTheReport(t *testing.T) {
 }
 
 func TestKubernetesPreferredResourcesReturnsNonPartialDiscoveryErrors(t *testing.T) {
-	if _, err := kubernetesPreferredResources(metadataPatchDiscoveryClient{err: errors.New("boom")}); err == nil {
-		t.Fatal("kubernetesPreferredResources() error = nil, want error")
+	if _, err := withoutFailedGroups(metadataPatchTestAPIResources(), errors.New("boom")); err == nil {
+		t.Fatal("withoutFailedGroups() error = nil, want error")
 	}
 }
 
@@ -479,16 +476,6 @@ func metadataPatchTestAPIResources() []*metav1.APIResourceList {
 			{Name: "namespaces", Kind: "Namespace", Verbs: []string{"get", "list", "patch"}},
 		},
 	}}
-}
-
-type metadataPatchDiscoveryClient struct {
-	discovery.DiscoveryInterface
-	lists []*metav1.APIResourceList
-	err   error
-}
-
-func (m metadataPatchDiscoveryClient) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
-	return m.lists, m.err
 }
 
 func metadataPatchTestBlock(attributeName string, required bool) *configschema.Block {

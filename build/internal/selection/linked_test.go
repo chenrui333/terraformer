@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package selection
+
+import (
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// One import of these packages, at any depth, adds megabytes to every binary
+// that has it. The providers read the few fields that they need instead.
+var unlinked = map[string]string{
+	"k8s.io/api/":   "all types of all Kubernetes API versions, 15 MiB; use providers/kubernetes/cluster",
+	"helm.sh/helm/": "Helm's SDK imports every Kubernetes client; use decodeReleaseMetadata in providers/helm",
+}
+
+func TestLargePackagesStayUnlinked(t *testing.T) {
+	list := exec.Command("go", "list", "-deps", "-tags="+ReleaseTags, ".")
+	list.Dir = filepath.Join("..", "..", "..")
+	var problems strings.Builder
+	list.Stderr = &problems
+	out, err := list.Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, problems.String())
+	}
+	packages := strings.Fields(string(out))
+	if len(packages) < 1000 {
+		t.Fatalf("the binary with all providers has only %d packages", len(packages))
+	}
+	for prefix, reason := range unlinked {
+		for _, name := range packages {
+			if strings.HasPrefix(name, prefix) {
+				t.Errorf("%s is linked again: %s. Find the importer with go list -deps -f '{{.ImportPath}}: {{.Imports}}' .", name, reason)
+				break
+			}
+		}
+	}
+}

@@ -17,13 +17,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
@@ -303,10 +303,10 @@ func TestDiscoveryWrapperFailure(t *testing.T) {
 }
 
 func TestPreferredResourcesAllGroupsFailed(t *testing.T) {
-	failure := &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{
+	failure := &cluster.GroupError{Groups: map[schema.GroupVersion]error{
 		{Version: "v1"}: errors.New("unavailable"),
 	}}
-	if _, err := kubernetesPreferredResources(metadataPatchDiscoveryClient{err: failure}); !errors.Is(err, failure) {
+	if _, err := withoutFailedGroups(nil, failure); !errors.Is(err, failure) {
 		t.Fatalf("empty discovery error = %v, want %v", err, failure)
 	}
 }

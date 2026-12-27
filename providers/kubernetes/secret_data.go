@@ -8,12 +8,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -36,7 +35,7 @@ func (s *SecretData) InitResources() error {
 	return s.initResources(clients.core)
 }
 
-func (s *SecretData) initResources(client core.CoreV1Interface) error {
+func (s *SecretData) initResources(client *cluster.Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), secretDataListTimeout)
 	defer cancel()
 
@@ -45,15 +44,17 @@ func (s *SecretData) initResources(client core.CoreV1Interface) error {
 		terraformType = secretDataTerraformType
 	}
 
-	list := client.Secrets(metav1.NamespaceAll).List
+	list := func(ctx context.Context, opts metav1.ListOptions) (*cluster.ObjectList[[]byte], error) {
+		return cluster.List[[]byte](ctx, client, metav1.NamespaceAll, "secrets", opts)
+	}
 	return listItems(ctx, &s.KubernetesService, list, func(obj runtime.Object) {
-		secret := obj.(*corev1.Secret)
+		secret := obj.(*cluster.Object[[]byte])
 		name := secret.Namespace + "/" + secret.Name
 		if len(secret.Data) == 0 || s.skipObject(secret, "", "Secret", terraformType, name, false) {
 			return
 		}
 
-		attributes, ok := secretDataAttributes(*secret)
+		attributes, ok := secretDataAttributes(secret)
 		if !ok {
 			return
 		}
@@ -70,7 +71,7 @@ func (s *SecretData) initResources(client core.CoreV1Interface) error {
 	})
 }
 
-func secretDataAttributes(secret corev1.Secret) (map[string]string, bool) {
+func secretDataAttributes(secret *cluster.Object[[]byte]) (map[string]string, bool) {
 	data := make(map[string]string, len(secret.Data))
 	for key, value := range secret.Data {
 		// kubernetes_secret_v1_data accepts string data only.

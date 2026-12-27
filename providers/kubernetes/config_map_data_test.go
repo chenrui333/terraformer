@@ -11,11 +11,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestConfigMapDataInitResources(t *testing.T) {
-	clientset := fake.NewSimpleClientset(
+	client := coreServer(t, "configmaps", 
 		&corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "default",
@@ -48,7 +47,7 @@ func TestConfigMapDataInitResources(t *testing.T) {
 	)
 
 	service := &ConfigMapData{}
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -89,7 +88,7 @@ func TestConfigMapDataInitResources(t *testing.T) {
 }
 
 func TestConfigMapDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
-	clientset := fake.NewSimpleClientset(&corev1.ConfigMap{
+	client := coreServer(t, "configmaps", &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "default",
 			Name:      "app-config",
@@ -98,7 +97,7 @@ func TestConfigMapDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
 	})
 	service := &ConfigMapData{TerraformType: "custom_config_map_data"}
 
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
