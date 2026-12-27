@@ -1,0 +1,18 @@
+providers/gcp/scoped_names.go
+  h_9df9c32c3f321d 52-59
+providers/gcp/zonal_names_test.go
+  h_9df9c32c3f321d 85-116
+terraformutils/skip.go
+  h_9df9c32c3f321d 39-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e5bfdcfed46c5240b0a30f4265d4ebe6d3d16d4a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
