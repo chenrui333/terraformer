@@ -4,6 +4,7 @@ package terraformutils
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"strconv"
 	"strings"
@@ -105,7 +106,7 @@ func TestDropRejectedValues(t *testing.T) {
 	}
 	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
 	r.Item = map[string]any{
-		"name": "", "size": float64(0), "retries": "0", "parent": "${test_parent.tfer--a.id}", "depends_on": []string{"test_parent.tfer--a"},
+		"name": "", "size": json.Number("0"), "retries": "0", "parent": "${test_parent.tfer--a.id}", "depends_on": []string{"test_parent.tfer--a"},
 		"rule": []any{map[string]any{"port": "0", "strict": "false"}, map[string]any{"port": "1", "strict": "false"}},
 	}
 	calls := 0

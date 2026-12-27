@@ -5,6 +5,7 @@ package terraformutils
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log"
 	"maps"
 	"regexp"
@@ -350,6 +351,9 @@ func holdsNothing(value any) bool {
 		return !value
 	case float64: // Some hooks rebuild the configuration from typed state.
 		return value == 0
+	case json.Number:
+		number, err := value.Float64()
+		return err == nil && number == 0
 	case []string:
 		return !slices.ContainsFunc(value, func(text string) bool { return text != "" })
 	case map[string]any:
