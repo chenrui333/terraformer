@@ -1,0 +1,16 @@
+terraformutils/kubernetesmanifest/manifest.go
+  h_9df9c32c3f321d 16-17,35-37
+terraformutils/kubernetesmanifest/manifest_test.go
+  h_9df9c32c3f321d 5-8,60-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf4ce4366d4409bac5f5d51b5c109aa5d05283b6",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
