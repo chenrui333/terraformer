@@ -1,0 +1,18 @@
+.github/workflows/probe-strict.yml
+  h_9df9c32c3f321d 29-34
+cmd/import.go
+  h_9df9c32c3f321d 159
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 221,236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "93534875efaa3a3678dc9df56bdfc6e4c4be4325",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
