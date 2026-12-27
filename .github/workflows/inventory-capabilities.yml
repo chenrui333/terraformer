@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: inventory-capabilities-${{ github.event.pull_request.number || github.ref }}
+  group: inventory-capabilities-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
