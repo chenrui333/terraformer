@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type ShareGenerator struct {
@@ -23,6 +24,7 @@ func (g *ShareGenerator) InitResources() error {
 	}
 	if groups.Items == nil {
 		log.Printf("[WARNING] expected a response containing groups but received 'nil' instead.")
+		g.CountUnread(importreport.ReasonIncompleteDiscovery, "")
 		return nil
 	}
 	for _, group := range *groups.Items {
@@ -32,6 +34,7 @@ func (g *ShareGenerator) InitResources() error {
 		}
 		if shares.Items == nil {
 			log.Printf("[WARNING] expected a response containing shares but received 'nil' instead, skipping search for group with ID: %s", *group.Id)
+			g.CountUnread(importreport.ReasonIncompleteDiscovery, "")
 			continue
 		}
 		for _, share := range *shares.Items {

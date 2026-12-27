@@ -33,12 +33,21 @@ func newCmdRoot(run *importRun) *cobra.Command {
 			if err := run.ctx.Err(); err != nil {
 				return err
 			}
+			if err := run.checkOutcomeFlags(cmd); err != nil {
+				return err
+			}
 			// Reject even a lone --bucket rather than silently writing locally.
 			state := cmd.Flags().Lookup("state")
 			if cmd.Flags().Changed("bucket") || (state != nil && state.Value.String() == "bucket") {
 				return terraformoutput.CheckBucketSupport()
 			}
 			return nil
+		},
+		PersistentPostRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := run.checkStarted(cmd); err != nil {
+				return err
+			}
+			return run.publishPending()
 		},
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
@@ -86,11 +95,29 @@ func Execute() error {
 	if err == nil && run.report != nil && run.report.HasFailures() {
 		err = errors.New("import reported failures")
 	}
-	return errors.Join(err, run.finish())
+	return run.end(err)
 }
 
-// ExitStatus distinguishes completed reviews from errors needing a diagnostic.
+// end writes the report after the command. A strict refusal has its own exit
+// code only if automation can read why.
+func (run *importRun) end(err error) error {
+	_, refused := errors.AsType[*strictError](err)
+	if err != nil && !refused && run.report != nil {
+		run.report.SetStopped()
+	}
+	reportErr := run.finish()
+	if refused && reportErr != nil {
+		err = errors.New(err.Error())
+	}
+	return errors.Join(err, reportErr)
+}
+
+// ExitStatus distinguishes completed reviews and refused strict imports from
+// errors needing a diagnostic.
 func ExitStatus(err error) (int, error) {
+	if _, ok := errors.AsType[*strictError](err); ok {
+		return exitStrict, err
+	}
 	return review.ExitStatus(err)
 }
 

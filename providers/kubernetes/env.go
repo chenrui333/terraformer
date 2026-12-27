@@ -47,11 +47,12 @@ func (e *Env) InitResources() error {
 	if err != nil {
 		return err
 	}
-	lists, err := clients.preferred()
+	apis, err := clients.preferred()
 	if err != nil {
 		return err
 	}
-	return e.initResources(clients.dynamic, lists)
+	e.countUnreadGroups(e.terraformType(), apis.unread)
+	return e.initResources(clients.dynamic, apis.lists)
 }
 
 func (e *Env) initResources(client dynamic.Interface, lists []*metav1.APIResourceList) error {

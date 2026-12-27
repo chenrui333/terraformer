@@ -15,3 +15,4 @@ List of supported NS1 resources:
     * `ns1_team`
 *   `zone`
     * `ns1_zone`
+    * Filter by name, for example `--filter=zone=example.com`.

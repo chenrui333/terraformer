@@ -5,6 +5,8 @@ package aws
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestBackupVaultLockConfigured(t *testing.T) {
@@ -357,6 +360,42 @@ func TestBackupVaultDiscoverySkips(t *testing.T) {
 					t.Fatalf("selecting another vault failed: %v", err)
 				}
 			})
+		}
+	}
+}
+
+// EFS and organization policies control the plans whose ID has a prefix.
+func TestBackupSkipsManagedPlans(t *testing.T) {
+	const own, automatic, policy = "11111111-2222-4333-8444-555555555555", "aws/efs/22222222-2222-4333-8444-555555555555", "orgs/33333333-2222-4333-8444-555555555555"
+	output := captureDiscoveryLog(t)
+	g := BackupGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+		switch strings.TrimSuffix(r.URL.Path, "/") {
+		case "/backup/plans":
+			return discoveryXML(200, `{"BackupPlansList":[{"BackupPlanId":"`+automatic+`"},{"BackupPlanId":"`+policy+`"},{"BackupPlanId":"`+own+`","BackupPlanName":"nightly"}]}`)
+		case "/backup/plans/" + own + "/selections":
+			return discoveryXML(200, `{"BackupSelectionsList":[]}`)
+		}
+		t.Fatalf("unexpected read %s", r.URL.Path)
+		return nil, nil
+	})}
+	skips := &importreport.Skips{}
+	g.CollectSkips(skips)
+	cfg, err := g.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadBackupPlans((*backupSDKReader)(backup.NewFromConfig(cfg))); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != own {
+		t.Fatalf("resources = %+v", g.Resources)
+	}
+	if got, want := skips.All(), []importreport.Skip{{Reason: importreport.ReasonProviderManaged, Type: "aws_backup_plan", Objects: 2}}; !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
+	}
+	for _, id := range []string{automatic, policy} {
+		if !strings.Contains(output.String(), id) {
+			t.Errorf("no diagnostic for %s: %s", id, output)
 		}
 	}
 }

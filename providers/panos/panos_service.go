@@ -112,6 +112,7 @@ func (p *PanosService) unreadable(kind, name string, err error) bool {
 func (p *PanosService) perVsys(kind string) bool {
 	if p.vsys == "shared" {
 		log.Printf("panos: skipping %s: the shared location does not have any", kind)
+		p.CountUnread(importreport.ReasonUnavailable, kind)
 		return false
 	}
 	return true

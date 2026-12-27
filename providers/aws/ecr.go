@@ -167,6 +167,7 @@ func (g *EcrGenerator) getOptionalRegistryResources(loaders ...ecrOptionalResour
 
 func (g *EcrGenerator) getAccountSettings(svc *ecrSDKReader) error {
 	for _, settingName := range ecrAccountSettingNames {
+		//listcheck:allow error older regions do not know every setting name
 		setting, err := svc.GetAccountSetting(context.TODO(), &ecr.GetAccountSettingInput{
 			Name: &settingName,
 		})

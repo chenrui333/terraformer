@@ -11,6 +11,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -101,5 +102,6 @@ func (g *WorkflowAutomationGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(resource id) is required to import datadog_workflow_automation resources because the Datadog API does not provide a workflow list endpoint")
+	g.CountUnread(importreport.ReasonOperatorInput, "datadog_workflow_automation")
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/pubsub/v1"
 )
 
@@ -54,19 +55,19 @@ func (g *PubsubGenerator) loadPubsub(ctx context.Context, svc *pubsub.Service, p
 			if err != nil || !g.selected(pubsubSubscription, name, "name", name) {
 				return err
 			}
-			reason := ""
+			reason, detail := importreport.ReasonDeleted, ""
 			switch {
 			case sub.AnalyticsHubSubscriptionInfo != nil:
-				reason = "owned by Analytics Hub"
+				reason, detail = importreport.ReasonOwnership, "owned by Analytics Hub"
 			case sub.Detached:
-				reason = "detached from its topic"
+				detail = "detached from its topic"
 			case sub.Topic == "_deleted-topic_":
-				reason = "its topic was deleted"
+				detail = "its topic was deleted"
 			case sub.PushConfig != nil && !safePushEndpoint(sub.PushConfig.PushEndpoint):
-				reason = "its push endpoint may contain credentials"
+				reason, detail = importreport.ReasonCredential, "its push endpoint may contain credentials"
 			}
-			if reason != "" {
-				return ineligible(pubsubSubscription, name, reason, g.typed(pubsubSubscription, "id", "name"))
+			if detail != "" {
+				return g.ineligible(reason, pubsubSubscription, name, detail, g.typed(pubsubSubscription, "id", "name"))
 			}
 			add(pubsubSubscription, name, name, sub.Name, sub.Labels)
 			return nil

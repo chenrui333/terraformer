@@ -1,7 +1,10 @@
 // Package sdk has the response shapes of the real SDKs.
 package sdk
 
-import "net/http"
+import (
+	"iter"
+	"net/http"
+)
 
 type Item struct{ Name string }
 
@@ -63,3 +66,20 @@ func (Client) Zones() ([]Item, *Response, error)                           { ret
 func (Client) Query(*Options) (*Counted, error)                            { return nil, nil }
 func (Client) Nested(*Options) (Nested, *http.Response, error)             { return Nested{}, nil, nil }
 func (Client) ModelWithoutPages(id string) (Nested, *http.Response, error) { return Nested{}, nil, nil }
+
+// Denied and Missing are errors of the service.
+type Denied struct{ error }
+
+type Missing struct{ error }
+
+func (Client) Get(id string) (Item, error) { return Item{}, nil }
+func (Client) Ping() error                 { return nil }
+func (Client) Close() error                { return nil }
+
+func (Client) All() iter.Seq2[Item, error]      { return nil }
+func (Client) Fetch(id string) (Item, *Failure) { return Item{}, nil }
+
+// Failure is a concrete error type.
+type Failure struct{ Code int }
+
+func (*Failure) Error() string { return "" }

@@ -89,7 +89,7 @@ type cloudflareStorageFamilyDiscovery struct {
 	discover  func() error
 }
 
-func runCloudflareStorageChildDiscoveries(discoveries []cloudflareStorageChildDiscovery) error {
+func (s *CloudflareService) runCloudflareStorageChildDiscoveries(discoveries []cloudflareStorageChildDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -98,13 +98,13 @@ func runCloudflareStorageChildDiscoveries(discoveries []cloudflareStorageChildDi
 			if !cloudflareFeatureUnavailable(err) {
 				return fmt.Errorf("discover Cloudflare storage %s for %s: %w", discovery.name, discovery.parent, err)
 			}
-			logCloudflareFeatureUnavailable("storage "+discovery.name, discovery.parent)
+			s.skipFeature("storage "+discovery.name, discovery.parent)
 		}
 	}
 	return nil
 }
 
-func runCloudflareStorageFamilyDiscoveries(discoveries []cloudflareStorageFamilyDiscovery) error {
+func (s *CloudflareService) runCloudflareStorageFamilyDiscoveries(discoveries []cloudflareStorageFamilyDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -121,7 +121,7 @@ func runCloudflareStorageFamilyDiscoveries(discoveries []cloudflareStorageFamily
 			if partial || !cloudflareFeatureUnavailable(err) {
 				return fmt.Errorf("discover Cloudflare storage %s for %s: %w", discovery.name, discovery.account, err)
 			}
-			logCloudflareFeatureUnavailable("storage "+discovery.name, discovery.account)
+			s.skipFeature("storage "+discovery.name, discovery.account)
 		}
 	}
 	return nil
@@ -167,6 +167,7 @@ func cloudflareRawGetOptional(
 	path string,
 	headers http.Header,
 ) (json.RawMessage, bool, error) {
+	//listcheck:allow error a bucket cannot exist in a jurisdiction that the account lacks
 	result, err := api.Get(ctx, path, headers)
 	if err != nil {
 		if cloudflareNotFoundError(err) || cloudflareUnsupportedJurisdictionError(err) {
@@ -180,7 +181,7 @@ func cloudflareRawGetOptional(
 	return result, true, nil
 }
 
-func listR2BucketsInJurisdiction(
+func (s *CloudflareService) listR2BucketsInJurisdiction(
 	ctx context.Context,
 	api *cf.API,
 	accountID string,
@@ -208,7 +209,7 @@ func listR2BucketsInJurisdiction(
 			// about this jurisdiction and must not drop the buckets it listed.
 			if jurisdiction != "default" && cursor == "" &&
 				(cloudflareUnsupportedJurisdictionError(err) || cloudflareFeatureUnavailable(err)) {
-				logCloudflareFeatureUnavailable("R2 jurisdiction "+jurisdiction, accountID)
+				s.skipFeature("R2 jurisdiction "+jurisdiction, accountID)
 				return nil, nil
 			}
 			if cursor != "" {
@@ -509,7 +510,7 @@ func (g *StorageGenerator) appendQueueResources(ctx context.Context, api *cf.API
 			)
 			setCloudflareImportID(&resource, accountID+"/"+queue.ID)
 			g.Resources = append(g.Resources, resource)
-			if err := runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{{
+			if err := g.runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{{
 				name:   "queue consumers",
 				parent: cloudflareResourceName(accountID, queue.ID),
 				discover: func() error {
@@ -696,13 +697,13 @@ func (g *StorageGenerator) appendR2BucketChildResources(
 			},
 		})
 	}
-	return runCloudflareStorageChildDiscoveries(discoveries)
+	return g.runCloudflareStorageChildDiscoveries(discoveries)
 }
 
 func (g *StorageGenerator) appendR2BucketResources(ctx context.Context, api *cf.API, accountID string) error {
 	seenDataCatalogBuckets := map[string]bool{}
 	for _, jurisdiction := range r2BucketJurisdictions {
-		buckets, err := listR2BucketsInJurisdiction(ctx, api, accountID, jurisdiction)
+		buckets, err := g.listR2BucketsInJurisdiction(ctx, api, accountID, jurisdiction)
 		if err != nil {
 			return err
 		}
@@ -771,7 +772,7 @@ func (g *StorageGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
+	return g.runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
 		{
 			name:      "Workers KV namespaces",
 			account:   account.Identifier,

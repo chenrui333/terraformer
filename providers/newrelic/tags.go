@@ -3,14 +3,59 @@
 package newrelic
 
 import (
+	"encoding/base64"
 	"fmt"
+	"slices"
+	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/newrelic/newrelic-client-go/v2/pkg/common"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type TagsGenerator struct {
 	NewRelicService
+}
+
+// Tags that New Relic sets itself. The provider leaves them out on read, and
+// rejects a resource without any other tag.
+var defaultTags = []string{"account", "accountId", "language", "trustedAccountId", "guid"}
+
+const entityTagsQuery = `query($guid: EntityGuid!) { actor { entity(guid: $guid) { tagsWithMetadata { key values { mutable } } } } }`
+
+// addTags imports the tags of one entity. NerdGraph and the provider address it
+// by a GUID, which the older list APIs do not return. The SDK's own tag query
+// does not tell a missing entity from one without tags.
+func (g *TagsGenerator) addTags(client *apiClient, kind, id, name string) error {
+	guid := base64.RawStdEncoding.EncodeToString(fmt.Appendf(nil, "%d|%s|%s", g.Args["accountID"], kind, id))
+	var response struct {
+		Actor struct {
+			Entity *struct {
+				TagsWithMetadata []struct {
+					Key    string
+					Values []struct{ Mutable bool }
+				}
+			}
+		}
+	}
+	if err := client.NerdGraph.QueryWithResponse(entityTagsQuery, map[string]any{"guid": guid}, &response); err != nil {
+		return fmt.Errorf("list tags of %s %s: %w", kind, id, err)
+	}
+	if response.Actor.Entity == nil {
+		return g.SkipResource(importreport.ReasonIncompleteDiscovery, "newrelic_entity_tags", guid,
+			"New Relic knows no such entity; check that NEW_RELIC_ACCOUNT_ID is the account of the API key")
+	}
+	for _, tag := range response.Actor.Entity.TagsWithMetadata {
+		if !slices.Contains(defaultTags, tag.Key) && slices.ContainsFunc(tag.Values, func(value struct{ Mutable bool }) bool { return value.Mutable }) {
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+				guid,
+				fmt.Sprintf("%s-%s", normalizeResourceName(name), id),
+				"newrelic_entity_tags",
+				g.ProviderName,
+				[]string{}))
+			break
+		}
+	}
+	return nil
 }
 
 func (g *TagsGenerator) createSyntheticsMonitorTagResources(client *apiClient) error {
@@ -18,23 +63,11 @@ func (g *TagsGenerator) createSyntheticsMonitorTagResources(client *apiClient) e
 	if err != nil {
 		return err
 	}
-
 	for _, monitor := range allMonitors {
-		allTags, err := client.Entities.GetTagsForEntityMutable(common.EntityGUID(monitor.ID))
-		if err != nil {
+		if err := g.addTags(client, "SYNTH|MONITOR", monitor.ID, monitor.Name); err != nil {
 			return err
 		}
-
-		for range allTags {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				fmt.Sprint(monitor.ID),
-				fmt.Sprintf("%s-%s", normalizeResourceName(monitor.Name), monitor.ID),
-				"newrelic_entity_tags",
-				g.ProviderName,
-				[]string{}))
-		}
 	}
-
 	return nil
 }
 
@@ -43,49 +76,26 @@ func (g *TagsGenerator) createAlertConditionTagResources(client *apiClient) erro
 	if err != nil {
 		return err
 	}
-
 	for _, alertPolicy := range alertPolicies {
 		alertConditions, err := client.Alerts.ListConditions(alertPolicy.ID)
 		if err != nil {
 			return err
 		}
-
+		for _, condition := range alertConditions {
+			if err := g.addTags(client, "AIOPS|CONDITION", strconv.Itoa(condition.ID), condition.Name); err != nil {
+				return err
+			}
+		}
 		nrqlConditions, err := client.Alerts.ListNrqlConditions(alertPolicy.ID)
 		if err != nil {
 			return err
 		}
-
-		for _, alertCondition := range alertConditions {
-			allAlertConditionTags, err := client.Entities.GetTagsForEntityMutable(common.EntityGUID(fmt.Sprint(alertCondition.ID)))
-			if err != nil {
+		for _, condition := range nrqlConditions {
+			if err := g.addTags(client, "AIOPS|CONDITION", strconv.Itoa(condition.ID), condition.Name); err != nil {
 				return err
-			}
-			for range allAlertConditionTags {
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-					fmt.Sprintf("%d:%d", alertPolicy.ID, alertCondition.ID),
-					fmt.Sprintf("%s-%d", normalizeResourceName(alertCondition.Name), alertCondition.ID),
-					"newrelic_entity_tags",
-					g.ProviderName,
-					[]string{}))
-			}
-		}
-
-		for _, nrqlCondition := range nrqlConditions {
-			allNRQLConditionTags, err := client.Entities.GetTagsForEntityMutable(common.EntityGUID(fmt.Sprint(nrqlCondition.ID)))
-			if err != nil {
-				return err
-			}
-			for range allNRQLConditionTags {
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-					fmt.Sprintf("%d:%d", alertPolicy.ID, nrqlCondition.ID),
-					fmt.Sprintf("%s-%d", normalizeResourceName(nrqlCondition.Name), nrqlCondition.ID),
-					"newrelic_entity_tags",
-					g.ProviderName,
-					[]string{}))
 			}
 		}
 	}
-
 	return nil
 }
 

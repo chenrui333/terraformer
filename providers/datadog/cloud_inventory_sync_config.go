@@ -14,6 +14,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -103,6 +104,7 @@ func (g *CloudInventorySyncConfigGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(Cloud Inventory Sync Config IDs) is required for importing datadog_cloud_inventory_sync_config resource")
+	g.CountUnread(importreport.ReasonOperatorInput, "datadog_cloud_inventory_sync_config")
 	return nil
 }
 

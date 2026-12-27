@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type RoleAssignmentGenerator struct {
@@ -77,14 +78,14 @@ func (g *RoleAssignmentGenerator) appendAssignment(item armItem[roleAssignmentPr
 	// Lists include grants inherited from management groups and, for a
 	// resource group, from its subscription.
 	if !withinScope(scope, owned) {
-		return ineligibleARM(id, "it is granted outside the selected subscription or resource group", explicit)
+		return g.ineligibleARM(importreport.ReasonOwnership, "role_assignment", id, "it is granted outside the selected subscription or resource group", explicit)
 	}
 	skip, err := inManagedGroup(managed, scopeGroup(scope))
 	if err != nil {
 		return err
 	}
 	if skip {
-		return ineligibleARM(id, "another Azure resource manages its resource group; select the group with -R", explicit)
+		return g.ineligibleARM(importreport.ReasonProviderManaged, "role_assignment", id, "another Azure resource manages its resource group; select the group with -R", explicit)
 	}
 	g.matchState("role_assignment", id)
 	g.appendARM("role_assignment", id, item.Name)
@@ -100,7 +101,7 @@ func (g *RoleAssignmentGenerator) loadExact(api *armInventory, owned string, ids
 			return errors.New("role_assignment requires a full ARM role assignment ID")
 		}
 		if !withinScope(scope, owned) {
-			return ineligibleARM(id, "it is granted outside the selected subscription or resource group", true)
+			return g.ineligibleARM(importreport.ReasonOwnership, "role_assignment", id, "it is granted outside the selected subscription or resource group", true)
 		}
 		var item armItem[roleAssignmentProperties]
 		if err := api.get(api.endpoint(id), &item); err != nil {

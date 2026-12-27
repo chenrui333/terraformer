@@ -230,6 +230,7 @@ func (g *MskGenerator) loadMskScramSecretAssociations(svc *kafkaSDKReader) error
 				ClusterArn: &clusterArn,
 			})
 			for first := true; sp.HasMorePages(); first = false {
+				//listcheck:allow error clusters without SCRAM authentication have no secrets
 				secretPage, err := sp.NextPage(context.TODO())
 				if _, missing := errors.AsType[*types.NotFoundException](err); missing {
 					secretArns = nil // The cluster was deleted.

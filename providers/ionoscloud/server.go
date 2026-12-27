@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -16,18 +17,19 @@ type ServerGenerator struct {
 func (g *ServerGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 
 	for _, datacenter := range datacenters {
-		serversToAdd, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(4), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
+		serversToAdd, err := helpers.AllItems(g.unreadList, cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(4), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
 		for _, server := range serversToAdd {
 			if !isServerValid(server, *datacenter.Id) {
+				g.CountObjects(importreport.ReasonUnsupported, "", 1)
 				continue
 			}
 			_, apiResponse, err := cloudAPIClient.LabelsApi.DatacentersServersLabelsFindByKey(context.TODO(), *datacenter.Id, *server.Id, "managedexternally").Execute()
@@ -38,12 +40,14 @@ func (g *ServerGenerator) InitResources() error {
 			} else {
 				// The server is managed externally(eg : k8s nodepool).
 				// This means we do not want to write the server to the tf plan.
+				g.CountObjects(importreport.ReasonOwnership, "", 1)
 				continue
 			}
 
 			resourceType := getServerResourceType(*server.Properties.Type)
 			if resourceType == "" {
 				log.Printf("[WARNING] unknown server type: %v for server with ID: %v, skipping this server", *server.Properties.Type, *server.Id)
+				g.CountObjects(importreport.ReasonUnsupported, "", 1)
 				continue
 			}
 

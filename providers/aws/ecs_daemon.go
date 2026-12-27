@@ -42,8 +42,11 @@ func (g *EcsGenerator) addECSDaemons(svc *ecsSDKReader, cluster ecsClusterRefere
 		page, err := svc.ListDaemons(context.TODO(), input)
 		if err != nil {
 			var unsupported *ecstypes.UnsupportedFeatureException
-			if ecsClusterNotFound(err) || (input.NextToken == nil && errors.As(err, &unsupported)) {
+			if ecsClusterNotFound(err) {
 				return nil
+			}
+			if input.NextToken == nil && errors.As(err, &unsupported) {
+				return g.skipUnavailable(fmt.Sprintf("ECS daemons of cluster %q", cluster.name), err, "aws_ecs_daemon")
 			}
 			return err
 		}

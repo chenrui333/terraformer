@@ -76,7 +76,7 @@ func zeroTrustDeviceDLPResourceType(resource zeroTrustDeviceDLPRawResource) stri
 	return strings.ToLower(zeroTrustDeviceDLPString(resource, "type"))
 }
 
-func runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery, filters []terraformutils.ResourceFilter) error {
+func (s *CloudflareService) runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery, filters []terraformutils.ResourceFilter) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -89,11 +89,12 @@ func runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery,
 			resourceCount = len(*discovery.resources)
 		}
 		if err := discovery.discover(); err != nil {
-			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
+			partial := discovery.resources != nil && resourceCount < len(*discovery.resources)
+			if partial {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if zeroTrustDeviceDLPOptionalDiscoveryError(err) {
-				logCloudflareFeatureUnavailable("Zero Trust device/DLP "+discovery.name, discovery.account)
+			if !partial && zeroTrustDeviceDLPOptionalDiscoveryError(err) {
+				s.skipFeature("Zero Trust device/DLP "+discovery.name, discovery.account)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare Zero Trust device/DLP %s for %s: %w", discovery.name, discovery.account, err)
@@ -164,7 +165,7 @@ func listZeroTrustDeviceDLPResources(ctx context.Context, api *cf.API, path stri
 	for {
 		response, err := api.Raw(ctx, http.MethodGet, zeroTrustDeviceDLPPagedPath(path, page, cursor), nil, nil)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		if len(response.Result) == 0 || string(response.Result) == "null" {
 			return resources, nil
@@ -579,7 +580,7 @@ func (g *ZeroTrustDeviceDLPGenerator) appendDLPSettingsResource(ctx context.Cont
 }
 
 func (g *ZeroTrustDeviceDLPGenerator) appendZeroTrustDeviceDLPResources(ctx context.Context, api *cf.API, accountID string) error {
-	return runZeroTrustDeviceDLPDiscoveries([]zeroTrustDeviceDLPDiscovery{
+	return g.runZeroTrustDeviceDLPDiscoveries([]zeroTrustDeviceDLPDiscovery{
 		{
 			name:    "device default profile",
 			account: accountID,

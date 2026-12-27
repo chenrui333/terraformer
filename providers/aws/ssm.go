@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var ssmAllowEmptyValues = []string{"tags."}
@@ -96,7 +97,7 @@ func (g *SsmGenerator) addParameters(svc *ssmSDKReader) error {
 				continue
 			}
 			if !ssmPlaintextType(string(parameter.Type)) {
-				if err := g.skipResource("ssm_parameter", name, ssmDecryptedReason); err != nil {
+				if err := g.skipResource(importreport.ReasonCredential, "ssm_parameter", name, ssmDecryptedReason); err != nil {
 					return err
 				}
 				continue

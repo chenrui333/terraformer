@@ -98,6 +98,7 @@ func checkServiceAccountAvailable(ctx context.Context, sa credentials.NonExchang
 		return false
 	}
 	_ = conn.Close()
+	//listcheck:allow error another credential is used without a metadata server
 	_, err = sa.IAMToken(ctx)
 	return err == nil
 }

@@ -33,11 +33,29 @@ type Input struct {
 	Current     migration.Report
 	Previous    *migration.Report  // nil when no earlier review was supplied
 	Progress    migration.Progress // previous to current, with identities
+	Sequence    migration.Sequence // of the current review
+	Before      migration.Sequence // of the previous review, if any
+	Lost        migration.Lost     // since the previous review
+	Supplied    [2]map[string]bool // every scope of an inventory on each side
 	Inventories []Inventory
 	NotSupplied []string // manifest keys
 	AsOf        time.Time
 	MaxAge      time.Duration // zero skips freshness
 	Gates       []string
+	Resources   bool // list each source resource
+}
+
+// Order proposes the order of both reviews. Assess needs it for its plan.
+func (in *Input) Order() (err error) {
+	if in.Sequence, err = in.Current.Sequence(); err != nil || in.Previous == nil {
+		return err
+	}
+	if in.Before, err = in.Previous.Sequence(); err != nil {
+		return err
+	}
+	in.Lost = in.Current.LostSince(in.Previous, in.Supplied)
+	in.Sequence.Forget(&in.Lost)
+	return nil
 }
 
 type Inventory struct {
@@ -74,9 +92,13 @@ type Report struct {
 	NotSupplied []string `json:"not_supplied"`
 	// Plain words for missing evidence, its age and decisions that lapse.
 	Explanations []Explanation `json:"explanations"`
+	Plan         Plan          `json:"plan"`
 
 	outdated   int  // inventories from the wrong time, which support no conclusion
 	comparable bool // a comparison could have shown any new finding
+	current    *migration.Report
+	steps      []migration.Step
+	lost       migration.Lost
 }
 
 type Bucket struct {
@@ -251,6 +273,11 @@ func conflict(reason string) bool {
 	return false
 }
 
+const (
+	stateLost = "state_no_longer_supplied"
+	scanLost  = "scan_no_longer_supplied"
+)
+
 func newBucket() Bucket { return Bucket{Items: []Item{}} }
 
 // Assess never removes a finding: every blocker in the review stays listed,
@@ -293,6 +320,16 @@ func Assess(in Input) Report {
 	sorting.Func(r.Counts, func(a, b Count) int {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Service, b.Service), cmp.Compare(a.Reason, b.Reason))
 	})
+	for i := range current {
+		if in.Lost.States[i] {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, stateLost, len(in.Lost.Owners[i])})
+			limits[Change{Side: current[i].name, Kind: stateLost}] = max(1, len(in.Lost.Owners[i]))
+		}
+		if n := in.Lost.Scans[i]; n > 0 {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, scanLost, 0})
+			limits[Change{Side: current[i].name, Kind: scanLost}] = n
+		}
+	}
 	r.addDecisions(&in.Current, current, in.AsOf)
 	if in.Current.ExitCode == 3 && len(r.Evidence.Incomplete) == 0 {
 		r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{Side: "source", Reason: "unclassified"})
@@ -301,7 +338,7 @@ func Assess(in Input) Report {
 		r.Evidence.Freshness = freshness(in)
 	}
 	switch {
-	case in.Current.ExitCode == 3 || r.outdated > 0:
+	case in.Current.ExitCode == 3 || r.outdated > 0 || in.Lost.Any():
 		r.Readiness = Incomplete
 	// Without an active decision to explain it, trust the review's outcome.
 	case r.Blockers.Count > 0 || in.Current.ExitCode != 0 && !slices.ContainsFunc(r.Decisions, func(d Decision) bool { return d.Status == "active" }):
@@ -312,7 +349,9 @@ func Assess(in Input) Report {
 	}
 	r.Limits = ordered(limits)
 	r.explain(in)
+	r.sequence(&in)
 	r.evaluate(in, current)
+	r.current, r.steps, r.lost = &in.Current, in.Sequence.Steps, in.Lost
 	return r
 }
 

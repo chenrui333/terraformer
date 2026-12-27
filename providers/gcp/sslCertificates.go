@@ -8,6 +8,7 @@ import (
 	"log"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/compute/v1"
 )
 
@@ -24,6 +25,7 @@ func (g SslCertificatesGenerator) createResources(ctx context.Context, list *com
 			// returns. Importing it as managed would plan to replace it.
 			if certificate.Type != "MANAGED" {
 				log.Printf("sslCertificates: skipping %s: only Google-managed certificates can be imported", certificate.Name)
+				g.CountSkipped(importreport.ReasonCredential, "google_compute_ssl_certificate", certificate.Name)
 				continue
 			}
 			resources = append(resources, terraformutils.NewResource(certificate.Name, certificate.Name, "google_compute_managed_ssl_certificate", g.ProviderName,

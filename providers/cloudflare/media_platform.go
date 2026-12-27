@@ -51,7 +51,7 @@ func cloudflareMediaPlatformString(resource cloudflareMediaPlatformRawResource, 
 	return ""
 }
 
-func runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatformDiscovery) error {
+func (s *CloudflareService) runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatformDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -61,11 +61,12 @@ func runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatform
 			resourceCount = len(*discovery.resources)
 		}
 		if err := discovery.discover(); err != nil {
-			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
+			partial := discovery.resources != nil && resourceCount < len(*discovery.resources)
+			if partial {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if cloudflareFeatureUnavailable(err) {
-				logCloudflareFeatureUnavailable("media platform "+discovery.name, discovery.scope)
+			if !partial && cloudflareFeatureUnavailable(err) {
+				s.skipFeature("media platform "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare media platform %s for %s: %w", discovery.name, discovery.scope, err)
@@ -92,7 +93,7 @@ func listCloudflareMediaPlatformResources(
 	for {
 		response, err := api.Raw(ctx, http.MethodGet, cloudflareMediaPlatformPagedPath(path, page, cursor), nil, nil)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		if len(response.Result) == 0 || string(response.Result) == "null" {
 			return resources, nil
@@ -371,7 +372,7 @@ func (g *MediaPlatformGenerator) appendPipelineStreamResources(ctx context.Conte
 }
 
 func (g *MediaPlatformGenerator) appendMediaPlatformResources(ctx context.Context, api *cf.API, accountID string) error {
-	return runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
+	return g.runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
 		{
 			name:      "Images variants",
 			scope:     accountID,

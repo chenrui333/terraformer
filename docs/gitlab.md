@@ -22,8 +22,9 @@ List of supported resources:
 
 With `gitlabhq/gitlab` 19.6.0, groups and projects use numeric IDs. Direct
 memberships use `parent_id:user_id`; project protections use `project_id:name`,
-including literal wildcards and slashes. Terraformer excludes projects shared
-into the group and branch protections inherited from a parent group. Child
+including literal wildcards and slashes. Terraformer imports the group you name, not its
+subgroups or their projects; run it once for each subgroup. It excludes projects
+shared into the group and branch protections inherited from a parent group. Child
 names containing literal escape sequences such as `-002F-` are disambiguated
 from names containing punctuation. Compare addresses by ID before moving state.
 

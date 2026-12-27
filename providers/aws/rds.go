@@ -14,21 +14,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var RDSAllowEmptyValues = []string{"tags."}
 
 type RDSGenerator struct {
 	AWSService
-}
-
-// An optional API can be unavailable in a region. Once it has returned
-// a page, even an unavailable response means the inventory is incomplete.
-func awsOptionalPageError(err error, first bool) error {
-	if first && awsUnsupported(err) {
-		return nil
-	}
-	return err
 }
 
 func rdsStatusImportable(status string) bool {
@@ -85,7 +77,7 @@ func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_rds_cluster_parameter_group")
 		}
 		if err := seen.check("DescribeDBClusterParameterGroups", page.Marker, false); err != nil {
 			return err
@@ -117,7 +109,7 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_rds_cluster_endpoint")
 		}
 		if err := seen.check("DescribeDBClusterEndpoints", page.Marker, false); err != nil {
 			return err
@@ -221,7 +213,7 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName stri
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_default_target_group")
 		}
 		if err := seen.check("DescribeDBProxyTargetGroups", page.Marker, false); err != nil {
 			return err
@@ -264,7 +256,7 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGr
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_target")
 		}
 		if err := seen.check("DescribeDBProxyTargets", page.Marker, false); err != nil {
 			return err
@@ -314,7 +306,7 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_endpoint")
 		}
 		if err := seen.check("DescribeDBProxyEndpoints", page.Marker, false); err != nil {
 			return err
@@ -600,10 +592,12 @@ func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 		for _, optionGroup := range page.OptionGroupsList {
 			resourceName := StringValue(optionGroup.OptionGroupName)
 			if strings.Contains(resourceName, ".") || strings.Contains(resourceName, ":") {
+				g.CountSkipped(importreport.ReasonProviderManaged, "aws_db_option_group", resourceName)
 				continue // skip default Default OptionGroups like default.mysql5.6
 			}
 			if option, setting, masked := rdsMaskedOptionSetting(optionGroup); masked {
 				log.Printf("Skipping RDS option group %s: AWS masks the value of setting %s in option %s, so its configuration cannot be exported", resourceName, setting, option)
+				g.CountSkipped(importreport.ReasonCredential, "aws_db_option_group", resourceName)
 				continue
 			}
 			g.Resources = append(g.Resources, newRDSOptionGroupResource(optionGroup))
@@ -702,6 +696,24 @@ func rdsLocalGlobalCluster(cluster rdstypes.GlobalCluster, region string) bool {
 	return local
 }
 
+// rdsGlobalClusterSkip returns why rdsLocalGlobalCluster refused a cluster. The
+// region that has its writer imports it, but a cluster can have no writer.
+func rdsGlobalClusterSkip(cluster rdstypes.GlobalCluster, region string) importreport.Reason {
+	if rdsForeignEngine(cluster.Engine) {
+		return importreport.ReasonUnsupported // no service imports these
+	}
+	if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
+		return importreport.ReasonNotReady
+	}
+	for _, member := range cluster.GlobalClusterMembers {
+		writer, err := arn.Parse(StringValue(member.DBClusterArn))
+		if aws.ToBool(member.IsWriter) && err == nil && writer.Service == "rds" && writer.Region != "" && writer.Region != region {
+			return importreport.ReasonOwnership
+		}
+	}
+	return importreport.ReasonUnsupported
+}
+
 func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) error {
 	p := rds.NewDescribeGlobalClustersPaginator(svc, &rds.DescribeGlobalClustersInput{})
 	seen := awsPageTokens{}
@@ -719,7 +731,7 @@ func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) e
 				continue
 			}
 			if !rdsLocalGlobalCluster(cluster, region) {
-				if err := g.skipResource("rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
+				if err := g.skipResource(rdsGlobalClusterSkip(cluster, region), "rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
 					return err
 				}
 				continue

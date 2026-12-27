@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var AlbAllowEmptyValues = []string{"tags.", "^condition."}
@@ -28,6 +29,15 @@ type AlbGenerator struct {
 
 func kubernetesELBTag(tag types.Tag) bool {
 	return inventory.KubernetesTag(StringValue(tag.Key), StringValue(tag.Value))
+}
+
+// countKubernetesELB counts what another controller owns.
+func (g *AlbGenerator) countKubernetesELB(resourceType string, managed map[string]bool) {
+	for id, skipped := range managed {
+		if skipped {
+			g.CountSkipped(importreport.ReasonOwnership, resourceType, id)
+		}
+	}
 }
 
 // ELB accepts at most 20 ARNs per DescribeTags request. Missing tag
@@ -78,6 +88,7 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 		if err != nil {
 			return err
 		}
+		g.countKubernetesELB("aws_lb", managed)
 		for _, lb := range page.LoadBalancers {
 			if StringValue(lb.LoadBalancerArn) == "" || managed[*lb.LoadBalancerArn] {
 				continue
@@ -90,6 +101,7 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 			// the resources to scale.
 			if state != types.LoadBalancerStateEnumActive && state != types.LoadBalancerStateEnumActiveImpaired {
 				log.Printf("Skipping load balancer %s and its listeners: its state is %q, not active", *lb.LoadBalancerArn, state)
+				g.CountSkipped(importreport.ReasonNotReady, "aws_lb", *lb.LoadBalancerArn)
 				continue
 			}
 			resourceName := StringValue(lb.LoadBalancerName)
@@ -166,11 +178,12 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 		if err != nil {
 			return err
 		}
+		g.countKubernetesELB("aws_lb_listener_rule", managed)
 		for _, lsr := range lsrs.Rules {
 			if lsr.IsDefault != nil && !*lsr.IsDefault && StringValue(lsr.RuleArn) != "" && !managed[*lsr.RuleArn] {
 				// ELB never returns the OIDC client secret required by Terraform.
 				if slices.ContainsFunc(lsr.Actions, func(a types.Action) bool { return a.Type == types.ActionTypeEnumAuthenticateOidc }) {
-					if err := g.skipResource("lb_listener_rule", *lsr.RuleArn, "AWS does not return the required OIDC client secret"); err != nil {
+					if err := g.skipResource(importreport.ReasonCredential, "lb_listener_rule", *lsr.RuleArn, "AWS does not return the required OIDC client secret"); err != nil {
 						return err
 					}
 					continue
@@ -272,6 +285,7 @@ func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) (
 		if err != nil {
 			return nil, err
 		}
+		g.countKubernetesELB("aws_lb_target_group", managed)
 		for _, tg := range page.TargetGroups {
 			if StringValue(tg.TargetGroupArn) == "" || managed[*tg.TargetGroupArn] {
 				continue
@@ -343,6 +357,7 @@ func (g *AlbGenerator) addTargetAttachments(config aws.Config, groups []albGroup
 		}
 		if managed > 0 {
 			log.Printf("Skipping %d targets of %s registered by Amazon ECS or EC2 Auto Scaling", managed, group.arn)
+			g.CountObjects(importreport.ReasonProviderManaged, "aws_lb_target_group_attachment", managed)
 		}
 	}
 	return nil

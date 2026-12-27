@@ -554,6 +554,7 @@ func (g *RealmGenerator) PostConvertHook() error {
 		if r.InstanceInfo.Type == "keycloak_ldap_full_name_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_group_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_role_mapper" ||
+			r.InstanceInfo.Type == "keycloak_ldap_hardcoded_attribute_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_hardcoded_group_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_hardcoded_role_mapper" ||
 			r.InstanceInfo.Type == "keycloak_ldap_msad_lds_user_account_control_mapper" ||
@@ -596,6 +597,7 @@ func (g *RealmGenerator) PostConvertHook() error {
 			r.InstanceInfo.Type == "keycloak_openid_group_membership_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_hardcoded_claim_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_hardcoded_role_protocol_mapper" ||
+			r.InstanceInfo.Type == "keycloak_openid_sub_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_user_attribute_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_user_client_role_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_user_property_protocol_mapper" ||

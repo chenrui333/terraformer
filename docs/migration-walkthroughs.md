@@ -59,12 +59,57 @@ progress() {
 
 Every report printed to the terminal below is redacted. The inventories, states and saved `review.json` files are not. Read the review and the diff separately: a diff exit of 0 means that nothing changed, not that nothing is blocked.
 
+## Plan a move between accounts
+
+`account-move/` moves a small application with [`assess`](assurance.md#plan-the-order), which proposes an order for reviewing what still has to move. Every folder has a manifest for it. Expect exit **0**:
+
+```sh
+terraformer assess --manifest account-move/1-survey/assess.json --format markdown
+```
+
+Read "Candidate waves" first. The database waits for its key, so it is in wave 2. It may also need the security group. RDS reports only the ID of that group, so the dependency is inferred. It did not decide the wave. Here it would not change it either, so it is only counted under "Other inferred dependencies". The two queues use each other as dead-letter queue and move together.
+
+After the last wave nothing remains to move, but "What holds back retirement" is not empty. A person decided to run both databases, and the database still needs its key and network in the old account. Expect exit **0**:
+
+```sh
+terraformer assess --manifest account-move/3-both-running/assess.json --format markdown
+```
+
+In the last capture, a private zone of the new account is still attached to the old VPC. The zone is global, so a `context` inventory of the destination shows it. The VPC gets the reason `needed_outside`, and the dependency is listed across the boundary. Expect exit **0**:
+
+```sh
+terraformer assess --manifest account-move/4-zone-still-attached/assess.json --format markdown
+```
+
+## Replace an EKS cluster
+
+`eks/` replaces a cluster, its node group, an add-on and a target group. The cluster comes before everything that runs in it. IAM roles are global, so they come from a `context` inventory and are listed as dependencies across the boundary. Check that each role exists in the new account first. Expect exit **0**:
+
+```sh
+terraformer assess --manifest eks/1-blue-only/assess.json --format markdown
+```
+
+Compare the last two captures in a browser. "Before and now" shows the progress, and the table of resources can be filtered by blockers that are new. Expect exit **0**:
+
+```sh
+terraformer assess --manifest eks/2-green-ready/assess.json --private-report eks/green-ready.json > eks/verdict.json
+sed 's|"version": 1,|"version": 1, "previous": "../green-ready.json",|' \
+  eks/3-green-serving/assess.json > eks/3-green-serving/compared.json
+terraformer assess --manifest eks/3-green-serving/compared.json --format html > eks/review.html
+```
+
 ## Move shared networking and a transit gateway
 
 `network/` has a hub VPC, a transit gateway and a resource share. Core, edge and transit workspaces own different parts. During the build, both the core and transit states claim the new attachment. Expect exit **3**:
 
 ```sh
 review network/2-build --format markdown
+```
+
+`assess` names what crosses the boundary. A new attachment in the destination still uses the old gateway, so the gateway cannot be retired yet, whatever else has moved. Expect exit **0**:
+
+```sh
+terraformer assess --manifest network/2-build/assess.json --format markdown
 ```
 
 In the next capture the destination transit workspace also claims the old gateway through a provider alias. Look for `cross_state_conflict` and `state_out_of_scope`. Remove that claim before going further. Expect exit **3**:
@@ -144,6 +189,12 @@ A denied zone read hides two destination records. Do not recreate them. Expect e
 
 ```sh
 progress dns/3-cutover-ready dns/4-zone-read-denied
+```
+
+`assess` puts the records back into a wave, because nothing shows that they have moved. The reason `replacement_not_observed` says to scan again first. Expect exit **0**:
+
+```sh
+terraformer assess --manifest dns/4-zone-read-denied/assess.json --format markdown
 ```
 
 ## Move a Lambda, SQS and EventBridge consumer

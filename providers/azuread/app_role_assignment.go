@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/hashicorp/go-azure-sdk/sdk/client/msgraph"
 )
 
@@ -60,6 +61,7 @@ func (az *AppRoleAssignmentServiceGenerator) discoverAssignments(ctx context.Con
 		for i := range assignments {
 			assignment := &assignments[i]
 			if assignment.PrincipalType != "ServicePrincipal" {
+				az.CountSkipped(importreport.ReasonUnsupported, "azuread_app_role_assignment", parent+assignmentPath+assignment.ID)
 				continue
 			}
 			if assignment.ResourceID != sp.ID {

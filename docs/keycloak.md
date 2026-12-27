@@ -62,6 +62,7 @@ Resource types emitted by `realms` with `keycloak/keycloak` 5.11.0:
   - `keycloak_group_roles`
   - `keycloak_ldap_full_name_mapper`
   - `keycloak_ldap_group_mapper`
+  - `keycloak_ldap_hardcoded_attribute_mapper`
   - `keycloak_ldap_hardcoded_group_mapper`
   - `keycloak_ldap_hardcoded_role_mapper`
   - `keycloak_ldap_msad_lds_user_account_control_mapper`
@@ -80,6 +81,7 @@ Resource types emitted by `realms` with `keycloak/keycloak` 5.11.0:
   - `keycloak_openid_group_membership_protocol_mapper`
   - `keycloak_openid_hardcoded_claim_protocol_mapper`
   - `keycloak_openid_hardcoded_role_protocol_mapper`
+  - `keycloak_openid_sub_protocol_mapper`
   - `keycloak_openid_user_attribute_protocol_mapper`
   - `keycloak_openid_user_client_role_protocol_mapper`
   - `keycloak_openid_user_property_protocol_mapper`

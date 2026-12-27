@@ -27,6 +27,7 @@ List of supported Linode resources:
     * `linode_sshkey`
 *   `stackscript`
     * `linode_stackscript`
+    * Public StackScripts of other users are not imported.
 *   `token`
     * `linode_token`
 *   `volume`

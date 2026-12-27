@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestEksWorkloadDiscovery(t *testing.T) {
@@ -219,6 +220,7 @@ func TestEksNamedClusterInAnotherRegion(t *testing.T) {
 
 func TestEksWorkloadOwnership(t *testing.T) {
 	g := EksGenerator{}
+	g.ProviderName = "aws"
 	add := func(typ, id string, attrs map[string]string) {
 		g.Resources = append(g.Resources, terraformutils.NewResource(id, id, "aws_eks_"+typ, "aws", attrs, nil, nil))
 	}
@@ -235,6 +237,11 @@ func TestEksWorkloadOwnership(t *testing.T) {
 	add("node_group", "team:old", map[string]string{"status": "DELETING"})
 	add("identity_provider_config", "team:new", map[string]string{"status": "CREATING"})
 	add("fargate_profile", "team:broken", map[string]string{"status": "CREATE_FAILED"})
+	skips := &importreport.Skips{}
+	g.CollectSkips(skips)
+	g.Filter = []terraformutils.ResourceFilter{{ServiceName: "eks_node_group", FieldPath: "id", AcceptableValues: []string{
+		"team:nodes", "team:degraded", "team:rolling", "team:new", "team:old",
+	}}}
 	g.PostRefreshCleanup()
 	var ids []string
 	for _, resource := range g.Resources {
@@ -243,6 +250,15 @@ func TestEksWorkloadOwnership(t *testing.T) {
 	want := []string{"team:nodes", "team:apps", "other:role/nodes", "team:role/readers", "team:degraded", "team:rolling"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("retained %q, want %q", ids, want)
+	}
+	if got, want := skips.All(), []importreport.Skip{
+		{Reason: importreport.ReasonDeleted, Type: "aws_eks_node_group", Objects: 1, Requested: true},
+		{Reason: importreport.ReasonNotReady, Type: "aws_eks_fargate_profile", Objects: 1},
+		{Reason: importreport.ReasonNotReady, Type: "aws_eks_identity_provider_config", Objects: 1},
+		{Reason: importreport.ReasonNotReady, Type: "aws_eks_node_group", Objects: 1, Requested: true},
+		{Reason: importreport.ReasonProviderManaged, Type: "aws_eks_access_entry", Objects: 3},
+	}; !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
 	}
 }
 

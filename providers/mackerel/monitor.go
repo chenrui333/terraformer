@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/mackerelio/mackerel-client-go"
 )
 
@@ -56,7 +57,7 @@ func (g *MonitorGenerator) PostConvertHook() error {
 		"service_metric.missing_duration_critical",
 		"service_metric.missing_duration_warning",
 	)
-	return g.SkipRefreshed("mackerel_monitor", "its request headers can contain a credential, and would be written to configuration and state", func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed(importreport.ReasonCredential, "mackerel_monitor", "its request headers can contain a credential, and would be written to configuration and state", func(r *terraformutils.Resource) bool {
 		return len(terraformutils.PrivateHeaders(r, "external.headers")) != 0
 	})
 }

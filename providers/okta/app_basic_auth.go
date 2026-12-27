@@ -36,7 +36,7 @@ func (g *AppBasicAuthGenerator) InitResources() error {
 		return e
 	}
 
-	apps, err := getBasicAuthApplications(ctx, client)
+	apps, err := g.getBasicAuthApplications(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -45,9 +45,9 @@ func (g *AppBasicAuthGenerator) InitResources() error {
 	return nil
 }
 
-func getBasicAuthApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
+func (s *OktaService) getBasicAuthApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
 	signOnMode := "BASIC_AUTH"
-	apps, err := getApplications(ctx, client, signOnMode)
+	apps, err := s.getApplications(ctx, client, signOnMode, "okta_app_basic_auth")
 	if err != nil {
 		return nil, err
 	}

@@ -44,7 +44,16 @@
       "blocked": {"source.cluster": "missing_destination", "source.writer": "missing_destination blocked_dependency",
                   "source.reader": "missing_destination blocked_dependency",
                   "source.snapshot": "missing_destination inferred_dependency blocked_dependency"},
-      "report": ["missing_destination", "inferred_dependency"]
+      "report": ["missing_destination", "inferred_dependency"],
+      "plan": {
+        "waves": ["cluster snapshot", "writer reader"],
+        "destination_owned": "params key",
+        "shared": "params key cluster",
+        "groups": ["snapshot", "writer", "reader"],
+        "inferred": ["snapshot > cluster: later_wave"],
+        "manual_coordination": {"snapshot": "inferred_prerequisite"},
+        "retirement_blockers": {"params": "needed_by_source", "key": "needed_by_source", "cluster": "no_replacement needed_by_source possibly_needed",
+          "writer": "no_replacement", "reader": "no_replacement", "snapshot": "no_replacement"}}
     },
     {
       "name": "restored-writer", "review": 3, "diff": 3,
@@ -59,7 +68,18 @@
                   "destination.cluster": "configuration_drift", "destination.writer": "blocked_dependency",
                   "destination.snapshot": "review_ownership insufficient_discovery unresolved_identity missing_dependency"},
       "report": ["expected_difference", "destination_review_ownership", "destination_missing_dependency"],
-      "events": ["source.reader:recurring_blocker", "destination.writer:new_observation"]
+      "events": ["source.reader:recurring_blocker", "destination.writer:new_observation"],
+      "plan": {
+        "waves": ["reader snapshot"],
+        "destination_owned": "params key cluster writer",
+        "shared": "params key cluster",
+        "groups": ["snapshot", "writer", "reader"],
+        "other_inferred": ["aws_db_cluster_snapshot > aws_rds_cluster (1)"],
+        "manual_coordination": {"snapshot": "inferred_prerequisite outside_consumer"},
+        "retirement_blockers": {"params": "needed_by_source", "key": "needed_by_source",
+          "cluster": "replacement_has_findings needed_by_source possibly_needed", "writer": "replacement_has_findings",
+          "reader": "no_replacement", "snapshot": "replacement_not_owned replacement_has_findings needed_by_destination"},
+        "verified_boundary": ["destination: aws_db_cluster_snapshot > aws_db_cluster_snapshot: other_side, cross-account (1)"]}
     },
     {
       "name": "replicas-ready", "review": 3, "diff": 3,
@@ -72,7 +92,16 @@
                   "destination.snapshot": "insufficient_discovery unresolved_identity blocked_dependency"},
       "report": ["expected_difference", "unresolved_identity", "inferred_dependency"],
       "events": ["destination.snapshot:recurring_blocker", "destination.snapshot:ownership_changed", "source:configuration_changed"],
-      "absent_events": ["source.cluster:blocker_resolved"]
+      "absent_events": ["source.cluster:blocker_resolved"],
+      "plan": {
+        "destination_owned": "params key cluster writer reader snapshot",
+        "shared": "params key cluster",
+        "groups": ["snapshot", "writer", "reader"],
+        "other_inferred": ["aws_db_cluster_snapshot > aws_rds_cluster (1)"],
+        "retirement_blockers": {"params": "needed_by_source", "key": "needed_by_source", "cluster": "needed_by_source possibly_needed",
+          "snapshot": "replacement_has_findings needed_by_destination"},
+        "verified_boundary": ["destination: aws_db_cluster_snapshot > aws_db_cluster_snapshot: other_side, cross-account (1)"],
+        "ownership_changes": ["destination.snapshot: none > destination"]}
     },
     {
       "name": "failover", "review": 3, "diff": 3,
@@ -85,7 +114,16 @@
                   "destination.reader": "blocked_dependency",
                   "destination.snapshot": "insufficient_discovery unresolved_identity blocked_dependency"},
       "report": ["configuration_drift"],
-      "events": ["source.cluster:configuration_drift", "destination.cluster:new_blocker", "source.snapshot:recurring_blocker"]
+      "events": ["source.cluster:configuration_drift", "destination.cluster:new_blocker", "source.snapshot:recurring_blocker"],
+      "plan": {
+        "destination_owned": "params key cluster writer reader snapshot",
+        "shared": "params key cluster",
+        "groups": ["snapshot", "writer", "reader"],
+        "other_inferred": ["aws_db_cluster_snapshot > aws_rds_cluster (1)"],
+        "retirement_blockers": {"params": "needed_by_source", "key": "needed_by_source",
+          "cluster": "replacement_has_findings needed_by_source possibly_needed", "writer": "replacement_has_findings",
+          "reader": "replacement_has_findings", "snapshot": "replacement_has_findings needed_by_destination"},
+        "verified_boundary": ["destination: aws_db_cluster_snapshot > aws_db_cluster_snapshot: other_side, cross-account (1)"]}
     },
     {
       "name": "retained-snapshots", "review": 3, "diff": 3,
@@ -101,7 +139,17 @@
                   "destination.snapshot": "insufficient_discovery unresolved_identity blocked_dependency"},
       "report": ["policy_active", "missing_dependency", "destination_unexpected_destination"],
       "events": ["source.cluster:missing_from_complete_scan", "source.snapshot:recurring_blocker", "source.final:new_observation",
-                 "source.snapshot:missing_dependency"]
+                 "source.snapshot:missing_dependency"],
+      "plan": {
+        "destination_owned": "params key snapshot",
+        "stays": "final",
+        "shared": "key",
+        "groups": ["final", "snapshot", "params"],
+        "other_inferred": ["aws_db_cluster_snapshot > aws_rds_cluster (2)"],
+        "retirement_blockers": {"key": "needed_by_source", "snapshot": "recorded_decision replacement_has_findings needed_by_destination",
+          "final": "recorded_decision no_replacement"},
+        "verified_boundary": ["destination: aws_db_cluster_snapshot > aws_db_cluster_snapshot: other_side, cross-account (1)"],
+        "inferred_boundary": ["source: aws_db_cluster_snapshot > aws_rds_cluster: unresolved (2)"]}
     }
   ]
 }

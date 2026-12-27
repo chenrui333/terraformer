@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -50,6 +51,7 @@ func (g *MetricMetadataGenerator) InitResources() error {
 	// Hence, only allow collections of metrics passed via filter
 	if len(resources) == 0 {
 		log.Print("Filter(metric names as IDs) is required for importing datadog_metric_metadata resource")
+		g.CountUnread(importreport.ReasonOperatorInput, "datadog_metric_metadata")
 		return nil
 	}
 	g.Resources = resources

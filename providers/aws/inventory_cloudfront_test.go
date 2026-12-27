@@ -17,6 +17,8 @@ import (
 )
 
 const (
+	edgeRequest     = "11111111-1111-4111-8111-111111111111"
+	edgeHeaders     = "22222222-2222-4222-8222-222222222222"
 	edgePolicy      = "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"
 	edgeManaged     = "658327ea-f89d-4fab-a63d-7e88639e58f6"
 	edgeCertificate = "arn:aws:acm:us-east-1:123456789012:certificate/" + identityKeyID
@@ -62,12 +64,14 @@ func edgeScan(t *testing.T, kind, region string, handle discoveryHTTPClient) inv
 
 func edgeList(kind, marker string, items ...string) string {
 	list := map[string][2]string{
-		"aws_cloudfront_distribution":          {"DistributionList", "DistributionSummary"},
-		"aws_cloudfront_origin_access_control": {"OriginAccessControlList", "OriginAccessControlSummary"},
-		"aws_cloudfront_cache_policy":          {"CachePolicyList", "CachePolicySummary"},
+		"aws_cloudfront_distribution":            {"DistributionList", "DistributionSummary"},
+		"aws_cloudfront_origin_access_control":   {"OriginAccessControlList", "OriginAccessControlSummary"},
+		"aws_cloudfront_cache_policy":            {"CachePolicyList", "CachePolicySummary"},
+		"aws_cloudfront_origin_request_policy":   {"OriginRequestPolicyList", "OriginRequestPolicySummary"},
+		"aws_cloudfront_response_headers_policy": {"ResponseHeadersPolicyList", "ResponseHeadersPolicySummary"},
 	}[kind]
 	body := fmt.Sprintf("<Quantity>%d</Quantity>", len(items))
-	if kind != "aws_cloudfront_cache_policy" {
+	if !strings.HasSuffix(kind, "_policy") {
 		body += fmt.Sprintf("<IsTruncated>%t</IsTruncated>", marker != "")
 	}
 	if marker != "" {
@@ -89,6 +93,7 @@ func edgeDistribution(id string, replace ...string) string {
 			<CustomHeaders><Quantity>1</Quantity><Items><OriginCustomHeader><HeaderName>X-Origin-Verify</HeaderName><HeaderValue>not-for-output</HeaderValue></OriginCustomHeader></Items></CustomHeaders>
 			<OriginAccessControlId>E327GJI25M56DG</OriginAccessControlId></Origin></Items></Origins>
 		<DefaultCacheBehavior><TargetOriginId>not-for-output</TargetOriginId><CachePolicyId>` + edgeManaged + `</CachePolicyId>
+			<OriginRequestPolicyId>` + edgeRequest + `</OriginRequestPolicyId><ResponseHeadersPolicyId>` + edgeHeaders + `</ResponseHeadersPolicyId>
 			<TrustedSigners><Enabled>true</Enabled><Quantity>1</Quantity><Items><AwsAccountNumber>not-for-output</AwsAccountNumber></Items></TrustedSigners>
 			<TrustedKeyGroups><Enabled>true</Enabled><Quantity>1</Quantity><Items><KeyGroup>not-for-output</KeyGroup></Items></TrustedKeyGroups></DefaultCacheBehavior>
 		<CacheBehaviors><Quantity>1</Quantity><Items><CacheBehavior><PathPattern>/not-for-output/*</PathPattern><CachePolicyId>` + edgePolicy + `</CachePolicyId></CacheBehavior></Items></CacheBehaviors>
@@ -120,6 +125,8 @@ func TestInventoryDistributions(t *testing.T) {
 		{Relation: "cache_policy", Type: "aws_cloudfront_cache_policy", ID: edgeManaged, Region: "global"},
 		{Relation: "cache_policy", Type: "aws_cloudfront_cache_policy", ID: edgePolicy, Region: "global"},
 		{Relation: "origin_access_control", Type: "aws_cloudfront_origin_access_control", ID: "E327GJI25M56DG", Region: "global"},
+		{Relation: "origin_request_policy", Type: "aws_cloudfront_origin_request_policy", ID: edgeRequest, Region: "global"},
+		{Relation: "response_headers_policy", Type: "aws_cloudfront_response_headers_policy", ID: edgeHeaders, Region: "global"},
 		{Relation: "viewer_certificate", Type: "aws_acm_certificate", ID: edgeCertificate, Account: "123456789012", Region: "us-east-1"},
 	}) {
 		t.Fatal(r)
@@ -127,7 +134,7 @@ func TestInventoryDistributions(t *testing.T) {
 	checkOptional(t, r, map[string]string{"status": "Deployed", "enabled": "true", "price_class": "PriceClass_100", "http_version": "http2and3",
 		"is_ipv6_enabled": "false", "staging": "false", "web_acl_name": "edge"})
 	checkOptional(t, c.Resources[1], map[string]string{"web_acl_name": inventory.NotSet})
-	if len(c.Resources[1].Links) != 2 {
+	if len(c.Resources[1].Links) != 4 {
 		t.Error("linked an empty reference")
 	}
 	checkOptional(t, c.Resources[2], map[string]string{"web_acl_name": "", "staging": ""})
@@ -145,10 +152,10 @@ func TestInventoryDistributionPartition(t *testing.T) {
 		resources, links   int
 		acl                string
 	}{
-		{"matching", edgeDistribution("E1", china...), inventory.Complete, 1, 4, "edge"},
+		{"matching", edgeDistribution("E1", china...), inventory.Complete, 1, 6, "edge"},
 		{"distribution", edgeDistribution("E1"), inventory.Incomplete, 0, 0, ""},
-		{"references", edgeDistribution("E1", "arn:aws:cloudfront:", "arn:aws-cn:cloudfront:"), inventory.Incomplete, 1, 3, ""},
-		{"reference regions", edgeDistribution("E1", "arn:aws:", "arn:aws-cn:"), inventory.Incomplete, 1, 3, ""},
+		{"references", edgeDistribution("E1", "arn:aws:cloudfront:", "arn:aws-cn:cloudfront:"), inventory.Incomplete, 1, 5, ""},
+		{"reference regions", edgeDistribution("E1", "arn:aws:", "arn:aws-cn:"), inventory.Incomplete, 1, 5, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := edgeScan(t, kind, "cn-north-1", func(r *http.Request) (*http.Response, error) {
@@ -179,6 +186,8 @@ func TestInventoryDistributionPartialReferences(t *testing.T) {
 		"cache behaviors": {"<CacheBehaviors><Quantity>1<", "<CacheBehaviors><Quantity>2<"},
 		"certificate":     {"ViewerCertificate>", "Unknown>"},
 		"cache policy ID": {edgePolicy, "unknown"},
+		"request policy":  {edgeRequest, "unknown"},
+		"headers policy":  {edgeHeaders, "unknown"},
 		"web ACL":         {edgeWebACL, "unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -245,12 +254,72 @@ func TestInventoryCachePolicies(t *testing.T) {
 		"cookie_behavior": "none", "header_behavior": "whitelist", "query_string_behavior": "allExcept"})
 }
 
+func TestInventoryRequestAndHeadersPolicies(t *testing.T) {
+	const none = inventory.NotSet
+	type fields = map[string]string
+	request := func(id, typ, body string) string {
+		return `<Type>` + typ + `</Type><OriginRequestPolicy><Id>` + id + `</Id><OriginRequestPolicyConfig><Name>assets</Name><Comment>not-for-output</Comment>` + body + `</OriginRequestPolicyConfig></OriginRequestPolicy>`
+	}
+	headers := func(id, typ, body string) string {
+		return `<Type>` + typ + `</Type><ResponseHeadersPolicy><Id>` + id + `</Id><ResponseHeadersPolicyConfig><Name>assets</Name><Comment>not-for-output</Comment>` + body + `</ResponseHeadersPolicyConfig></ResponseHeadersPolicy>`
+	}
+	for _, tc := range []struct {
+		kind   string
+		policy func(id, typ, body string) string
+		rows   []fieldRow
+	}{
+		{"aws_cloudfront_origin_request_policy", request, []fieldRow{
+			{`<CookiesConfig><CookieBehavior>whitelist</CookieBehavior><Cookies><Quantity>1</Quantity><Items><Name>not-for-output</Name></Items></Cookies></CookiesConfig><HeadersConfig><HeaderBehavior>allViewer</HeaderBehavior></HeadersConfig><QueryStringsConfig><QueryStringBehavior>all</QueryStringBehavior></QueryStringsConfig>`,
+				fields{"cookie_behavior": "whitelist", "header_behavior": "allViewer", "query_string_behavior": "all"}},
+			{`<CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig><QueryStringsConfig><QueryStringBehavior>none</QueryStringBehavior></QueryStringsConfig>`,
+				fields{"cookie_behavior": "none", "header_behavior": "none", "query_string_behavior": "none"}},
+			{"", fields{"cookie_behavior": "", "header_behavior": "", "query_string_behavior": ""}},
+		}},
+		{"aws_cloudfront_response_headers_policy", headers, []fieldRow{
+			{`<CorsConfig><AccessControlAllowOrigins><Quantity>1</Quantity><Items><Origin>not-for-output</Origin></Items></AccessControlAllowOrigins><AccessControlAllowCredentials>true</AccessControlAllowCredentials><AccessControlMaxAgeSec>600</AccessControlMaxAgeSec></CorsConfig>
+				<SecurityHeadersConfig><XSSProtection><Protection>true</Protection><ReportUri>not-for-output</ReportUri></XSSProtection><FrameOptions><FrameOption>DENY</FrameOption></FrameOptions><StrictTransportSecurity><AccessControlMaxAgeSec>31536000</AccessControlMaxAgeSec></StrictTransportSecurity></SecurityHeadersConfig>
+				<ServerTimingHeadersConfig><Enabled>true</Enabled></ServerTimingHeadersConfig>
+				<CustomHeadersConfig><Quantity>1</Quantity><Items><ResponseHeadersPolicyCustomHeader><Header>not-for-output</Header><Value>not-for-output</Value></ResponseHeadersPolicyCustomHeader></Items></CustomHeadersConfig>
+				<RemoveHeadersConfig><Quantity>1</Quantity><Items><ResponseHeadersPolicyRemoveHeader><Header>not-for-output</Header></ResponseHeadersPolicyRemoveHeader></Items></RemoveHeadersConfig>`,
+				fields{"cors_configured": "true", "cors_allow_credentials": "true", "cors_max_age_seconds": "600", "security_headers": "frame-options,strict-transport-security,xss-protection",
+					"frame_option": "DENY", "hsts_max_age_seconds": "31536000", "server_timing_enabled": "true", "custom_header_count": "1", "removed_header_count": "1"}},
+			{"", fields{"cors_configured": "false", "cors_allow_credentials": none, "cors_max_age_seconds": none, "security_headers": none,
+				"frame_option": none, "hsts_max_age_seconds": none, "server_timing_enabled": "false", "custom_header_count": "0", "removed_header_count": "0"}},
+			{`<CorsConfig/><SecurityHeadersConfig><FrameOptions/><StrictTransportSecurity/></SecurityHeadersConfig>`, fields{"cors_allow_credentials": "", "cors_max_age_seconds": none, "frame_option": "", "hsts_max_age_seconds": ""}},
+		}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			scan := func(items ...string) inventory.Collection {
+				return edgeScan(t, tc.kind, "us-east-1", func(*http.Request) (*http.Response, error) { return discoveryXML(200, edgeList(tc.kind, "", items...)) })
+			}
+			checkFieldRows(t, tc.kind, tc.rows, func(body string) inventory.Collection { return scan(tc.policy(edgePolicy, "custom", body)) })
+			c := scan(tc.policy(edgeManaged, "managed", ""), tc.policy(edgePolicy, "custom", ""))
+			if c.Status != inventory.Complete || len(c.Resources) != 2 || c.Resources[0].ID != edgeManaged || c.Resources[0].Ownership != "external" || c.Resources[1].Ownership != "account" || c.Resources[1].Name != "assets" {
+				t.Error(c)
+			}
+			c = scan(tc.policy(edgePolicy, "custom", ""), tc.policy(edgePolicy, "custom", ""), tc.policy("other", "custom", ""), tc.policy(edgeManaged, "future", ""))
+			if c.Status != inventory.Incomplete || len(c.Resources) != 1 {
+				t.Error(c)
+			}
+		})
+	}
+	// A short nested list would record too low a count.
+	c := edgeScan(t, "aws_cloudfront_response_headers_policy", "us-east-1", func(*http.Request) (*http.Response, error) {
+		return discoveryXML(200, edgeList("aws_cloudfront_response_headers_policy", "", headers(edgePolicy, "custom", `<CustomHeadersConfig><Quantity>2</Quantity></CustomHeadersConfig>`)))
+	})
+	if c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].Config["custom_header_count"] != "" {
+		t.Error(c)
+	}
+}
+
 func TestInventoryCloudFrontCoverage(t *testing.T) {
 	denied := `<ErrorResponse><Error><Code>AccessDenied</Code><Message>not-for-output</Message></Error></ErrorResponse>`
 	for kind, permission := range map[string]string{
-		"aws_cloudfront_distribution":          "cloudfront:ListDistributions",
-		"aws_cloudfront_origin_access_control": "cloudfront:ListOriginAccessControls",
-		"aws_cloudfront_cache_policy":          "cloudfront:ListCachePolicies",
+		"aws_cloudfront_distribution":            "cloudfront:ListDistributions",
+		"aws_cloudfront_origin_access_control":   "cloudfront:ListOriginAccessControls",
+		"aws_cloudfront_cache_policy":            "cloudfront:ListCachePolicies",
+		"aws_cloudfront_origin_request_policy":   "cloudfront:ListOriginRequestPolicies",
+		"aws_cloudfront_response_headers_policy": "cloudfront:ListResponseHeadersPolicies",
 	} {
 		empty := edgeList(kind, "")
 		for _, tc := range []struct {
@@ -266,7 +335,7 @@ func TestInventoryCloudFrontCoverage(t *testing.T) {
 			{"unknown count", inventory.Incomplete, []string{strings.Replace(empty, "<Quantity>0</Quantity>", "", 1)}},
 			{"missing marker", inventory.Incomplete, []string{strings.Replace(empty, ">false<", ">true<", 1)}},
 		} {
-			if tc.name == "missing marker" && kind == "aws_cloudfront_cache_policy" {
+			if tc.name == "missing marker" && strings.HasSuffix(kind, "_policy") {
 				continue // This list has no truncation flag.
 			}
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
@@ -294,8 +363,10 @@ func TestInventoryCloudFrontCoverage(t *testing.T) {
 // the missing object look absent.
 func TestInventoryCloudFrontShortPages(t *testing.T) {
 	for kind, item := range map[string]string{
-		"aws_cloudfront_origin_access_control": `<Id>E327GJI25M56DG</Id>`,
-		"aws_cloudfront_cache_policy":          `<Type>custom</Type><CachePolicy><Id>` + edgePolicy + `</Id><CachePolicyConfig/></CachePolicy>`,
+		"aws_cloudfront_origin_access_control":   `<Id>E327GJI25M56DG</Id>`,
+		"aws_cloudfront_cache_policy":            `<Type>custom</Type><CachePolicy><Id>` + edgePolicy + `</Id><CachePolicyConfig/></CachePolicy>`,
+		"aws_cloudfront_origin_request_policy":   `<Type>custom</Type><OriginRequestPolicy><Id>` + edgeRequest + `</Id><OriginRequestPolicyConfig/></OriginRequestPolicy>`,
+		"aws_cloudfront_response_headers_policy": `<Type>custom</Type><ResponseHeadersPolicy><Id>` + edgeHeaders + `</Id><ResponseHeadersPolicyConfig/></ResponseHeadersPolicy>`,
 	} {
 		t.Run(kind, func(t *testing.T) {
 			c := edgeScan(t, kind, "us-east-1", func(*http.Request) (*http.Response, error) {
