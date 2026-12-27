@@ -177,6 +177,19 @@ func lambdaConfig(t *testing.T, r *http.Request, next string, names ...string) (
 	return discoveryXML(200, string(data))
 }
 
+// lambdaCount answers a count of the functions in the account and region.
+func lambdaCount(r *http.Request, functions string) (*http.Response, error, bool) {
+	if r.URL.Path != "/2016-08-19/account-settings" {
+		return nil, nil, false
+	}
+	if functions == "" {
+		resp, err := lambdaDenied()
+		return resp, err, true
+	}
+	resp, err := discoveryXML(200, `{"AccountUsage":{`+functions+`}}`)
+	return resp, err, true
+}
+
 func isConfigQuery(r *http.Request) bool {
 	return strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".SelectResourceConfig")
 }
@@ -190,6 +203,9 @@ func TestInventoryLambdaAliases(t *testing.T) {
 				return lambdaConfig(t, r, "more", "deleted", "worker")
 			}
 			return lambdaConfig(t, r, "", "plain")
+		}
+		if resp, err, ok := lambdaCount(r, `"FunctionCount":3`); ok {
+			return resp, err
 		}
 		switch r.URL.Path {
 		case "/2015-03-31/functions/deleted/aliases":
@@ -230,6 +246,9 @@ func TestInventoryFunctionURLs(t *testing.T) {
 		if isConfigQuery(r) {
 			return lambdaConfig(t, r, "", "worker")
 		}
+		if resp, err, ok := lambdaCount(r, `"FunctionCount":1`); ok {
+			return resp, err
+		}
 		if r.URL.Path != "/2021-10-31/functions/worker/urls" {
 			t.Fatalf("unexpected request %s", r.URL.Path)
 		}
@@ -238,7 +257,7 @@ func TestInventoryFunctionURLs(t *testing.T) {
 		}
 		return discoveryXML(200, `{"FunctionUrlConfigs":[{"FunctionArn":"`+testWorker+`:prod","FunctionUrl":"https://private-response.lambda-url.us-east-1.on.aws/","AuthType":"AWS_IAM","Cors":{}},{"FunctionArn":"`+testWorker+`:test","AuthType":"AWS_IAM","InvokeMode":"BUFFERED"}]}`)
 	})
-	if c.Status != inventory.Incomplete || len(c.Resources) != 3 {
+	if c.Status != inventory.Complete || len(c.Resources) != 3 {
 		t.Fatalf("unexpected URLs: %+v", c)
 	}
 	function := inventory.Link{Relation: "function", Type: "aws_lambda_function", ID: "worker"}
@@ -259,39 +278,65 @@ func TestInventoryFunctionURLs(t *testing.T) {
 	}
 }
 
-// Function names come from AWS Config, so no answer it gives can make an
-// alias or URL collection complete.
-func TestInventoryLambdaChildrenNeverComplete(t *testing.T) {
+// Function names come from AWS Config, which can miss functions. Only a count
+// from Lambda that equals the functions it answered for makes a collection
+// complete.
+func TestInventoryLambdaChildrenCoverage(t *testing.T) {
 	for kind, child := range map[string]struct{ path, list, row string }{
 		"aws_lambda_alias":        {"/aliases", "Aliases", `{"AliasArn":"` + testWorker + `:prod","Name":"prod","FunctionVersion":"1"}`},
 		"aws_lambda_function_url": {"/urls", "FunctionUrlConfigs", `{"FunctionArn":"` + testWorker + `:prod","AuthType":"AWS_IAM"}`},
 	} {
+		const one, none = `"FunctionCount":1`, `"FunctionCount":0`
+		row, children := `[`+child.row+`]`, `{"Results":["worker"]}`
 		for _, tc := range []struct {
 			name, results, later, body string
+			before, after              string // an empty count is denied
 			want                       string
 			rows                       int
 		}{
-			{"Config denied", "", "", "", inventory.Denied, 0},
-			{"no results", `{}`, "", "", inventory.Incomplete, 0},
-			{"nothing recorded", `{"Results":[]}`, "", "", inventory.Incomplete, 0},
-			{"later Config page denied", `{"Results":[],"NextToken":"more"}`, "", "", inventory.Incomplete, 0},
-			{"later Config page has no results", `{"Results":["worker"],"NextToken":"more"}`, `{}`, `[` + child.row + `]`, inventory.Incomplete, 1},
-			{"malformed function", `{"Results":["{}"]}`, "", "", inventory.Incomplete, 0},
-			{"function without children", `{"Results":["worker"]}`, "", `[]`, inventory.Incomplete, 0},
-			{"child read denied", `{"Results":["worker"]}`, "", "", inventory.Incomplete, 0},
-			{"repeated child", `{"Results":["worker"]}`, "", `[` + child.row + `,` + child.row + `]`, inventory.Incomplete, 1},
-			{"child of another function", `{"Results":["worker"]}`, "", `[` + strings.ReplaceAll(child.row, ":worker", ":other") + `]`, inventory.Incomplete, 0},
-			{"every child read", `{"Results":["worker"]}`, "", `[` + child.row + `]`, inventory.Incomplete, 1},
+			{"Config denied", "", "", "", none, none, inventory.Denied, 0},
+			{"no results", `{}`, "", "", none, none, inventory.Incomplete, 0},
+			{"later Config page denied", `{"Results":[],"NextToken":"more"}`, "", "", none, none, inventory.Incomplete, 0},
+			{"later Config page has no results", `{"Results":["worker"],"NextToken":"more"}`, `{}`, row, one, one, inventory.Incomplete, 1},
+			{"malformed function", `{"Results":["{}"]}`, "", "", none, none, inventory.Incomplete, 0},
+			{"child read denied", children, "", "", one, one, inventory.Incomplete, 0},
+			{"repeated child", children, "", `[` + child.row + `,` + child.row + `]`, one, one, inventory.Incomplete, 1},
+			{"child of another function", children, "", `[` + strings.ReplaceAll(child.row, ":worker", ":other") + `]`, one, one, inventory.Incomplete, 0},
+
+			{"every function read", children, "", row, one, one, inventory.Complete, 1},
+			{"function without children", children, "", `[]`, one, one, inventory.Complete, 0},
+			{"no functions", `{"Results":[]}`, "", "", none, none, inventory.Complete, 0},
+			{"unrecorded function", children, "", row, `"FunctionCount":2`, `"FunctionCount":2`, inventory.Incomplete, 1},
+			{"nothing recorded", `{"Results":[]}`, "", "", one, one, inventory.Incomplete, 0},
+			{"function created during the scan", children, "", row, one, `"FunctionCount":2`, inventory.Incomplete, 1},
+			{"deleted function hides a new one", `{"Results":["worker"]}`, "", "missing", one, one, inventory.Incomplete, 0},
+			{"count denied", children, "", row, "", "", inventory.Incomplete, 1},
+			{"later count denied", children, "", row, one, "", inventory.Incomplete, 1},
+			{"count omitted", `{"Results":[]}`, "", "", `"TotalCodeSize":0`, `"TotalCodeSize":0`, inventory.Incomplete, 0},
 		} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
-				queries := 0
+				queries, counts := 0, 0
 				c := computeFixture(t, kind, func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/2016-08-19/account-settings" {
+						counts++
+						count := tc.before
+						if counts > 1 {
+							count = tc.after
+						}
+						resp, err, _ := lambdaCount(r, count)
+						return resp, err
+					}
 					if !isConfigQuery(r) {
 						if !strings.HasSuffix(r.URL.Path, "/functions/worker"+child.path) {
 							t.Fatalf("unexpected request %s", r.URL.Path)
 						}
 						if tc.body == "" {
 							return lambdaDenied()
+						}
+						if tc.body == "missing" {
+							resp, err := discoveryXML(404, `{"Message":"private-response"}`)
+							resp.Header.Set("X-Amzn-ErrorType", "ResourceNotFoundException")
+							return resp, err
 						}
 						return discoveryXML(200, `{"`+child.list+`":`+tc.body+`}`)
 					}
@@ -324,10 +369,14 @@ func TestInventoryLambdaChildrenNeverComplete(t *testing.T) {
 // absent alias nor an aligned one.
 func TestInventoryLambdaChildrenCompare(t *testing.T) {
 	const alias = `{"AliasArn":"` + testWorker + `:prod","Name":"prod","FunctionVersion":"1"}`
+	count := `"FunctionCount":2`
 	scan := func(body string) inventory.Snapshot {
 		c := computeFixture(t, "aws_lambda_alias", func(r *http.Request) (*http.Response, error) {
 			if isConfigQuery(r) {
 				return lambdaConfig(t, r, "", "worker")
+			}
+			if resp, err, ok := lambdaCount(r, count); ok {
+				return resp, err
 			}
 			return discoveryXML(200, `{"Aliases":[`+body+`]}`)
 		})
@@ -340,6 +389,20 @@ func TestInventoryLambdaChildrenCompare(t *testing.T) {
 		}
 		if len(report.Findings) != 1 || report.Findings[0].Kind != "unknown" || report.Findings[0].Field != "coverage" || report.Migration[0].Readiness != "incomplete" {
 			t.Errorf("unexpected findings: %+v", report.Findings)
+		}
+	}
+
+	// With every function read, the same snapshots compare normally.
+	count = `"FunctionCount":1`
+	for other, want := range map[string]string{"": "", alias: "aligned", strings.Replace(alias, `"1"`, `"2"`, 1): "function_version"} {
+		report, err := comparison.CompareSnapshots(scan(alias), scan(other), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The scan does not include the function that the alias links to.
+		findings := slices.DeleteFunc(report.Findings, func(f comparison.Finding) bool { return f.Field == "dependencies" })
+		if want == "aligned" && len(findings) != 0 || want != "aligned" && !slices.ContainsFunc(findings, func(f comparison.Finding) bool { return f.Kind == "drift" && (want == "" || f.Field == want) }) {
+			t.Errorf("%q: unexpected findings: %+v", want, report.Findings)
 		}
 	}
 }
