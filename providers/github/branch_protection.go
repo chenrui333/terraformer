@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 // REST protected branches can be covered by a ruleset or share a wildcard
