@@ -452,7 +452,17 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	resourcesByService := providerMapping.GetResourcesByService()
 	if provider, ok := providerMapping.GetBaseProvider().(importResourcesPostProcessor); ok {
 		losses := providerMapping.CheckLosses(report)
-		resourcesByService = provider.PostProcessImportResources(resourcesByService)
+		if err := terraformutils.CatchPanic(func() error {
+			resourcesByService = provider.PostProcessImportResources(resourcesByService)
+			return nil
+		}); err != nil {
+			err = fmt.Errorf("post-process hook: %w", err)
+			report.FailScope(scope, importreport.ResourceEvent{
+				Service: providerMapping.GetBaseProvider().GetName(), Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
+				Error: err.Error(), Reason: importreport.ReasonInternal,
+			})
+			return err
+		}
 		if reporter, ok := provider.(interface {
 			DroppedDuplicates() map[string][]importreport.Skip
 		}); ok {

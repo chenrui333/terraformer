@@ -77,7 +77,7 @@ func (g *CdnGenerator) PostConvertHook() error {
 	}
 	for _, resource := range g.Resources {
 		if resource.InstanceInfo.Type == "tencentcloud_cdn_domain" {
-			httpsConfigs := resource.Item["https_config"].([]interface{})
+			httpsConfigs, _ := resource.Item["https_config"].([]any)
 			if len(httpsConfigs) > 0 {
 				config := httpsConfigs[0].(map[string]interface{})
 				if config["https_switch"] == "on" &&
