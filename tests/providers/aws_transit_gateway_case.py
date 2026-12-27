@@ -114,7 +114,12 @@ def case(key):
     flags.append("--filter=aws_ec2_transit_gateway_route=" + ":".join(expected["aws_ec2_transit_gateway_route"]))
     actions.extend(["GetTransitGatewayRouteTableAssociations", "GetTransitGatewayRouteTablePropagations",
                     "SearchTransitGatewayRoutes"])
-    return query_case(
+    fixture = query_case(
         key, "transit_gateway", "ec2", respond, expected=expected, discovery=actions, reads=actions,
         flags=flags,
     )
+    # The association and the propagation become ready on the second page.
+    fixture["outcome"] = {("not-ready", "aws_ec2_transit_gateway_vpc_attachment"): 1,
+                          ("ownership", "aws_ec2_transit_gateway_vpc_attachment"): 1,
+                          ("unsupported", "aws_ec2_transit_gateway_route_table"): 1}
+    return fixture
