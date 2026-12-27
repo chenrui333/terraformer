@@ -692,7 +692,7 @@ func TestHeldPlansVanishWithTheProcess(t *testing.T) {
 	}
 	for _, signal := range signals {
 		dir := t.TempDir()
-		child := exec.Command(os.Args[0], "-test.run=^TestHeldPlansVanishWithTheProcess$", "-test.v") // #nosec G204 -- this test binary
+		child := exec.Command(os.Args[0], "-test.run=^TestHeldPlansVanishWithTheProcess$", "-test.v") // #nosec G204 G702 -- this test binary
 		child.Env = append(os.Environ(), "TERRAFORMER_HOLD=1", "TMPDIR="+dir, "TMP="+dir, "TEMP="+dir)
 		out, err := child.StdoutPipe()
 		if err != nil {
