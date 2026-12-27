@@ -282,9 +282,10 @@ func tally(nodes []migration.Node, s *migration.Sequence) Tally {
 		case migration.External:
 			t.External++
 		}
-		switch nodes[i].Owner(false) {
-		case "source", "both", "several":
+		if len(nodes[i].States) > 0 {
 			t.SourceManaged++
+		}
+		switch nodes[i].Owner(false) {
 		case "none":
 			t.Unowned++
 		case "unknown":

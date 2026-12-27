@@ -457,9 +457,9 @@ func (s *Sequence) classify(r *Report, at func(int) (int32, bool)) {
 		if right := paired[position{n.Type, n.Item}]; right != 0 {
 			replacement = replacements[position{n.Type, right}]
 		}
-		// Within one account, a new owner is all that a move needs. Elsewhere the
+		// Within one account, a single new owner is all that a move needs. Elsewhere the
 		// resource itself still has to be replaced, whoever claims it.
-		handed := within && len(n.OtherStates) > 0 && len(n.States) == 0 && !n.any("unsupported")
+		handed := within && len(n.OtherStates) == 1 && len(n.States) == 0 && !n.any("unsupported", "state_not_supplied")
 		if !n.home() {
 			step.Status = External
 			if replacement != nil {
@@ -696,7 +696,7 @@ func (s *Sequence) group(g digraph, c components) {
 	}
 }
 
-// Owner names the side whose state owns a resource.
+// Owner names the side whose state owns a resource, if there is exactly one.
 func (n *Node) Owner(destination bool) string {
 	own, opposite := "source", "destination"
 	if destination {
@@ -705,7 +705,7 @@ func (n *Node) Owner(destination bool) string {
 	switch {
 	case n.any("cross_state_conflict") || len(n.States) > 0 && len(n.OtherStates) > 0:
 		return "both"
-	case n.any("duplicate_ownership"):
+	case n.any("duplicate_ownership") || len(n.OtherStates) > 1:
 		return "several"
 	case len(n.States) > 0:
 		return own

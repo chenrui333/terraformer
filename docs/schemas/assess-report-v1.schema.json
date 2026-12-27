@@ -373,7 +373,7 @@
     },
     "owner": {
       "enum": ["source", "destination", "both", "several", "none", "unknown"],
-      "description": "The side whose state owns it. several: more than one owner on its own side."
+      "description": "The side whose state owns it. several: more than one owner on one side."
     },
     "number": {"type": "integer", "minimum": 1, "description": "Valid within this report only."},
     "side": {"enum": ["source", "destination"]},

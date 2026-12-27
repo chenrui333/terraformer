@@ -173,6 +173,14 @@ func TestRetirementBlockers(t *testing.T) {
 	if step := sequence(t, claimed).Steps[0]; step.Status != DestinationOwned {
 		t.Errorf("%+v", step)
 	}
+	claimed.Nodes[0].OtherStates = []int{1, 2}
+	if step := sequence(t, claimed).Steps[0]; step.Status != Remaining || step.Wave != 1 || step.Coordinate&UnclearOwner == 0 || claimed.Nodes[0].Owner(false) != "several" {
+		t.Errorf("two new owners look like one: %+v", step)
+	}
+	claimed.Nodes[0].OtherStates, claimed.Nodes[0].Reasons = []int{1}, []string{"other_side_owner", "state_not_supplied"}
+	if step := sequence(t, claimed).Steps[0]; step.Status != Remaining || step.Coordinate&UnclearOwner == 0 {
+		t.Errorf("without source state, the old owner may still be there: %+v", step)
+	}
 	// A destination that could not be read may already hold the replacement.
 	unread := sketch(1)
 	unread.Nodes[0].Reasons = []string{"insufficient_discovery", "managed"}
