@@ -62,6 +62,10 @@ type parts struct {
 // Complete means the collector finished, not that every variant retained
 // by provider refresh was observable. This also applies to older snapshots.
 func positiveMatchOnly(typ string) bool {
+	// Lambda aliases and URLs, whose count can lag or hide a replacement.
+	if spec, _ := inventory.Lookup(typ); spec.Counted {
+		return true
+	}
 	switch typ {
 	case "aws_sns_topic_subscription":
 		// PendingConfirmation hides ARNs already returned to the provider.
@@ -73,10 +77,6 @@ func positiveMatchOnly(typ string) bool {
 		"aws_s3_bucket_notification", "aws_s3_bucket_logging", "aws_s3_bucket_cors_configuration", "aws_s3_bucket_object_lock_configuration":
 		// ListBuckets excludes directory buckets. Never-versioned buckets
 		// have no observation even though the provider retains Disabled.
-		return true
-	case "aws_lambda_alias", "aws_lambda_function_url":
-		// Coverage relies on Lambda's function count. AWS does not say how
-		// quickly that count follows a new function.
 		return true
 	case "aws_s3_access_point":
 		// Access points for directory buckets have a separate list.

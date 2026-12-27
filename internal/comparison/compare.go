@@ -221,7 +221,7 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 			if report.migration {
 				f.detail = fmt.Sprintf("%q", []string{p.Left, p.LeftOwner, p.Right, p.RightOwner})
 			}
-			report.add(f, "drift", "presence", "mapped endpoint absent")
+			report.addAbsence(f, "mapped endpoint absent")
 			continue
 		}
 		if report.migration {
@@ -241,7 +241,7 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 			continue
 		}
 		if f.Right = b[x.ID]; f.Right == 0 {
-			report.add(f, "drift", "presence", "left only")
+			report.addAbsence(f, "left only")
 			continue
 		}
 		report.comparePair(f, x, right[f.Right-1], nil)
@@ -255,9 +255,18 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 		if !report.same || m.left[k] != "" || y.Ownership != "account" || report.left.external(typ, y.ID) {
 			report.add(f, "ambiguous", "identity", "explicit mapping required")
 		} else if a[y.ID] == 0 {
-			report.add(f, "drift", "presence", "right only")
+			report.addAbsence(f, "right only")
 		}
 	}
+}
+
+// addAbsence reports a row that one complete scan does not have.
+func (report *comparison) addAbsence(f Finding, reason string) {
+	if spec, _ := inventory.Lookup(f.Type); spec.Counted {
+		report.add(f, "unknown", "presence", "a complete scan cannot prove absence")
+		return
+	}
+	report.add(f, "drift", "presence", reason)
 }
 
 func (report *Report) add(f Finding, kind, field, reason string) {

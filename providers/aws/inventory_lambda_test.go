@@ -392,7 +392,8 @@ func TestInventoryLambdaChildrenCompare(t *testing.T) {
 		}
 	}
 
-	// With every function read, the same snapshots compare normally.
+	// With every function read, settings compare normally. A missing alias stays
+	// unknown, because the count can hide a function that replaced another.
 	count = `"FunctionCount":1`
 	for other, want := range map[string]string{"": "", alias: "aligned", strings.Replace(alias, `"1"`, `"2"`, 1): "function_version"} {
 		report, err := comparison.CompareSnapshots(scan(alias), scan(other), nil)
@@ -401,7 +402,9 @@ func TestInventoryLambdaChildrenCompare(t *testing.T) {
 		}
 		// The scan does not include the function that the alias links to.
 		findings := slices.DeleteFunc(report.Findings, func(f comparison.Finding) bool { return f.Field == "dependencies" })
-		if want == "aligned" && len(findings) != 0 || want != "aligned" && !slices.ContainsFunc(findings, func(f comparison.Finding) bool { return f.Kind == "drift" && (want == "" || f.Field == want) }) {
+		if want == "aligned" && len(findings) != 0 || want != "aligned" && !slices.ContainsFunc(findings, func(f comparison.Finding) bool {
+			return f.Kind == "drift" && f.Field == want || want == "" && f.Kind == "unknown" && f.Field == "presence"
+		}) {
 			t.Errorf("%q: unexpected findings: %+v", want, report.Findings)
 		}
 	}
