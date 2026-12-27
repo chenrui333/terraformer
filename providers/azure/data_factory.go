@@ -11,6 +11,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/armdatafactory/v11"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type DataFactoryGenerator struct {
@@ -429,13 +430,13 @@ func (az *DataFactoryGenerator) PostConvertHook() error {
 		"pipeline_external_compute_scale.time_to_live",
 	)
 	for _, kind := range connectionStringServices {
-		if err := az.SkipRefreshed(kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
+		if err := az.SkipRefreshed(importreport.ReasonCredential, kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
 			return err
 		}
 	}
 	// A readable connection string needs an account key or a shared access
 	// signature. Every other login of Blob storage uses another argument.
-	if err := az.SkipRefreshed("azurerm_data_factory_linked_service_azure_blob_storage", "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal", terraformutils.HoldsAny("connection_string_insecure")); err != nil {
+	if err := az.SkipRefreshed(importreport.ReasonCredential, "azurerm_data_factory_linked_service_azure_blob_storage", "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal", terraformutils.HoldsAny("connection_string_insecure")); err != nil {
 		return err
 	}
 	for i, resource := range az.Resources {

@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
@@ -178,7 +179,7 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 	}
 	// The provider rejects these names, and nobody can change the vaults.
 	if strings.HasPrefix(name, "aws/") {
-		return g.skipBackupVault(name, "an AWS service owns this vault")
+		return g.skipBackupVault(importreport.ReasonProviderManaged, name, "an AWS service owns this vault")
 	}
 
 	switch vault.VaultType {
@@ -188,7 +189,7 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 			g.Resources = append(g.Resources, resource)
 		}
 	case backuptypes.VaultTypeRestoreAccessBackupVault, backuptypes.VaultTypeLocalBackupVault:
-		return g.skipBackupVault(name, "the provider only reads standard vaults")
+		return g.skipBackupVault(importreport.ReasonUnsupported, name, "the provider only reads standard vaults")
 	default:
 		resource := newBackupVaultResource(name)
 		if g.shouldAppendBackupResource(backupVaultResourceType, resource) {
@@ -216,15 +217,15 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 }
 
 // Excluding a vault also withholds its children, which share its ID.
-func (g *BackupGenerator) skipBackupVault(name, reason string) error {
+func (g *BackupGenerator) skipBackupVault(reason importreport.Reason, name, detail string) error {
 	for _, kind := range []string{backupVaultPolicyResourceType, backupVaultNotificationsResourceType, backupVaultLockConfigurationResourceType} {
 		if awsTypedIDFilterValues(g.Filter, kind)[name] {
-			if err := g.skipResource(kind, name, reason); err != nil {
+			if err := g.skipResource(reason, kind, name, detail); err != nil {
 				return err
 			}
 		}
 	}
-	return g.skipResource(backupVaultResourceType, name, reason)
+	return g.skipResource(reason, backupVaultResourceType, name, detail)
 }
 
 func newBackupVaultResource(name string) terraformutils.Resource {

@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	idptypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var CognitoAllowEmptyValues = []string{"tags."}
@@ -348,7 +349,7 @@ func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityproviderSDK
 						continue
 					}
 					if provider.ProviderType != idptypes.IdentityProviderTypeTypeSaml {
-						if err := g.skipResource(cognitoIdentityProviderResourceType, resource.InstanceState.ID, cognitoSAMLOnlyReason); err != nil {
+						if err := g.skipResource(importreport.ReasonCredential, cognitoIdentityProviderResourceType, resource.InstanceState.ID, cognitoSAMLOnlyReason); err != nil {
 							return err
 						}
 						continue

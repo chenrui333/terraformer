@@ -7,6 +7,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
@@ -36,6 +37,10 @@ func (s *AwsFacade) SetName(name string) {
 }
 func (s *AwsFacade) GetName() string {
 	return s.service.GetName()
+}
+
+func (s *AwsFacade) CollectSkips(skips *importreport.Skips) {
+	s.service.CollectSkips(skips)
 }
 
 func (s *AwsFacade) InitialCleanup() {

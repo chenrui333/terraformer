@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type NetworkFirewallGenerator struct {
@@ -50,7 +51,7 @@ func (g *NetworkFirewallGenerator) InitResources() error {
 			_, name, _ := strings.Cut(id, "/")
 			if kind == nfwFirewall && strings.HasPrefix(name, "FMManagedNetworkFirewall") ||
 				kind == nfwPolicy && strings.HasPrefix(name, "FMManagedNetworkFirewallPolicy") {
-				return g.skipResource(kind, id, "AWS Firewall Manager owns this resource")
+				return g.skipResource(importreport.ReasonOwnership, kind, id, "AWS Firewall Manager owns this resource")
 			}
 			ok, err := describeNetworkFirewall(svc, kind, id)
 			if err != nil {

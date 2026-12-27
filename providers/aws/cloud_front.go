@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -150,7 +151,7 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 				continue
 			}
 			if cloudFrontSendsHeaders(distribution.Origins) {
-				if err := g.skipResource("cloudfront_distribution", distributionID, cloudFrontHeaderReason); err != nil {
+				if err := g.skipResource(importreport.ReasonCredential, "cloudfront_distribution", distributionID, cloudFrontHeaderReason); err != nil {
 					return err
 				}
 				continue

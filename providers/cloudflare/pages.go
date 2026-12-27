@@ -7,6 +7,7 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type PagesGenerator struct {
@@ -66,7 +67,7 @@ func (g *PagesGenerator) InitResources() error {
 // PostConvertHook skips projects with encrypted variables. Cloudflare returns
 // an empty value for them, and an update would store that as the value.
 func (g *PagesGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("cloudflare_pages_project", "Cloudflare does not return its encrypted variables, and an update would overwrite them", func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed(importreport.ReasonCredential, "cloudflare_pages_project", "Cloudflare does not return its encrypted variables, and an update would overwrite them", func(r *terraformutils.Resource) bool {
 		configs, _ := r.Item["deployment_configs"].(map[string]any)
 		for _, environment := range []string{"preview", "production"} {
 			config, _ := configs[environment].(map[string]any)

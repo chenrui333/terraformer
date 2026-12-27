@@ -5,6 +5,7 @@ package panos
 import (
 	"github.com/PaloAltoNetworks/pango"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type FirewallDeviceConfigGenerator struct {
@@ -105,7 +106,7 @@ func (g *FirewallDeviceConfigGenerator) InitResources() error {
 // The proxy password cannot be left out in this way. The provider reads it as
 // a placeholder, which any update would store as the password.
 func (g *FirewallDeviceConfigGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed("panos_general_settings", "the provider replaces its proxy password with a placeholder, and an update would store that", terraformutils.HoldsAny("proxy_password")); err != nil {
+	if err := g.SkipRefreshed(importreport.ReasonCredential, "panos_general_settings", "the provider replaces its proxy password with a placeholder, and an update would store that", terraformutils.HoldsAny("proxy_password")); err != nil {
 		return err
 	}
 	for i := range g.Resources {
