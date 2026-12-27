@@ -601,10 +601,12 @@ func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 		for _, optionGroup := range page.OptionGroupsList {
 			resourceName := StringValue(optionGroup.OptionGroupName)
 			if strings.Contains(resourceName, ".") || strings.Contains(resourceName, ":") {
+				g.CountSkipped(importreport.ReasonProviderManaged, "aws_db_option_group", resourceName)
 				continue // skip default Default OptionGroups like default.mysql5.6
 			}
 			if option, setting, masked := rdsMaskedOptionSetting(optionGroup); masked {
 				log.Printf("Skipping RDS option group %s: AWS masks the value of setting %s in option %s, so its configuration cannot be exported", resourceName, setting, option)
+				g.CountSkipped(importreport.ReasonCredential, "aws_db_option_group", resourceName)
 				continue
 			}
 			g.Resources = append(g.Resources, newRDSOptionGroupResource(optionGroup))

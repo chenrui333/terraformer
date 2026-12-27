@@ -10,6 +10,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/pipes"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var pipesAllowEmptyValues = []string{"tags."}
@@ -74,6 +75,7 @@ func (g *PipesGenerator) PostRefreshCleanup() {
 			}
 			if _, name, ok = strings.Cut(name, "."); ok && httpParameterMayBeSecret(name) {
 				log.Printf("skipping aws_pipes_pipe %s: HTTP parameters may contain a credential", r.InstanceState.ID)
+				g.CountSkipped(importreport.ReasonCredential, "aws_pipes_pipe", r.InstanceState.ID)
 				return true
 			}
 		}

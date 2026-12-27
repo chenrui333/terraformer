@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	uuid "github.com/gofrs/uuid/v3"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 
@@ -35,6 +36,7 @@ func (g *IPFailoverGenerator) InitResources() error {
 					*lan.Id,
 					*datacenter.Id,
 				)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			for _, ipFailover := range *lan.Properties.IpFailover {

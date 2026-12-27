@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
@@ -185,6 +186,8 @@ func TestMetadataPatchInitResourcesSkipsInitiallyForbiddenKind(t *testing.T) {
 		AttributeName:     "labels",
 		AllowEmptyPattern: labelsAllowEmptyPattern,
 	}
+	skips := &importreport.Skips{}
+	service.CollectSkips(skips)
 
 	if err := service.initResources(client, []*metav1.APIResourceList{{
 		GroupVersion: "v1",
@@ -196,6 +199,9 @@ func TestMetadataPatchInitResourcesSkipsInitiallyForbiddenKind(t *testing.T) {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
+	if got := skips.All(); len(got) != 1 || got[0] != (importreport.Skip{Reason: importreport.ReasonPermission, Type: labelsTerraformType, Lists: 1}) {
+		t.Errorf("counted %v, want one denied list", got)
+	}
 	assertResourceIDs(t, service.Resources, []string{"apiVersion=v1,kind=ConfigMap,namespace=default,name=app-config"})
 }
 

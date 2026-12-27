@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	containerRegistry "github.com/ionos-cloud/sdk-go-container-registry"
 )
 
@@ -30,6 +31,7 @@ func (g *ContainerRegistryTokenGenerator) InitResources() error {
 		for _, crToken := range crTokens {
 			if crToken.Properties == nil || crToken.Properties.Name == nil {
 				log.Printf("[WARNING] 'nil' values in the response for the container registry token with ID: %v, skipping this resource", *crToken.Id)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

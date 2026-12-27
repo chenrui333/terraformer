@@ -141,7 +141,7 @@ func TestCloudflareMediaPlatformResourceConstructorsSkipMissingRequiredFields(t 
 
 func TestRunCloudflareMediaPlatformDiscoveriesRollsBackFailedDiscovery(t *testing.T) {
 	resources := []terraformutils.Resource{}
-	err := runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
+	err := new(CloudflareService).runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
 		{
 			name:      "fails",
 			scope:     "account-123",
@@ -162,7 +162,7 @@ func TestRunCloudflareMediaPlatformDiscoveriesRollsBackFailedDiscovery(t *testin
 
 func TestRunCloudflareMediaPlatformDiscoveriesContinuesAfterOptionalError(t *testing.T) {
 	resources := []terraformutils.Resource{}
-	err := runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
+	err := new(CloudflareService).runCloudflareMediaPlatformDiscoveries([]cloudflareMediaPlatformDiscovery{
 		{
 			name:      "plan gated",
 			scope:     "account-123",

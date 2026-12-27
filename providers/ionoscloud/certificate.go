@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	certificateManager "github.com/ionos-cloud/sdk-go-cert-manager"
 )
 
@@ -25,6 +26,7 @@ func (g *CertificateGenerator) InitResources() error {
 	for _, certificate := range certificates {
 		if certificate.Properties == nil || certificate.Properties.Name == nil {
 			log.Printf("[WARNING] 'nil' values in the response for the certificate with ID %v, skipping this resource.", *certificate.Id)
+			g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewResource(

@@ -100,6 +100,12 @@ func (g *CloudFrontGenerator) optionalUnavailable(resourceType string, err error
 	var denied *types.AccessDenied
 	if errors.As(err, &unsupported) || errors.As(err, &missing) || errors.As(err, &denied) && !awsIAMDenied(err) {
 		log.Printf("Skipping unavailable optional CloudFront resource type %s", resourceType)
+		switch {
+		case unsupported != nil:
+			g.countUnread(importreport.ReasonUnavailable, resourceType)
+		case denied != nil:
+			g.countUnread(importreport.ReasonPermission, resourceType)
+		}
 		return true
 	}
 	return false
@@ -133,12 +139,17 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 		}
 		for _, distribution := range page.DistributionList.Items {
 			distributionID := StringValue(distribution.Id)
-			if distributionID == "" || distribution.ConnectionMode == types.ConnectionModeTenantOnly {
+			if distributionID == "" {
+				continue
+			}
+			if distribution.ConnectionMode == types.ConnectionModeTenantOnly {
+				g.CountSkipped(importreport.ReasonUnsupported, "aws_cloudfront_distribution", distributionID)
 				continue
 			}
 			if status := StringValue(distribution.Status); status != "Deployed" {
 				if subscriptions || awsIDFilterAllows(awsTypedIDFilterValues(g.Filter, "cloudfront_distribution"), distributionID) {
 					log.Printf("Skipping CloudFront distribution %s and its monitoring subscription: its status is %s, not Deployed. Rerun after the deployment completes", distributionID, status)
+					g.CountSkipped(importreport.ReasonNotReady, "aws_cloudfront_distribution", distributionID)
 				}
 				continue
 			}

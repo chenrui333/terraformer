@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/fastly/go-fastly/v19/fastly"
 )
 
@@ -60,8 +61,9 @@ func (s *FastlyService) selected(resourceType, scope string) bool {
 func (s *FastlyService) PostConvertHook() error {
 	var failures []error
 	s.Resources = slices.DeleteFunc(s.Resources, func(r terraformutils.Resource) bool {
-		if reason := skipReason(r); reason != "" {
-			log.Printf("fastly: skipping %s: %s", r.InstanceInfo.Id, reason)
+		if reason, detail := skipReason(r); reason != "" {
+			log.Printf("fastly: skipping %s: %s", r.InstanceInfo.Id, detail)
+			s.CountObjects(reason, r.InstanceInfo.Type, 1)
 			return true
 		}
 		// Fastly 10.5's ACL importer returns entry.#=0 even after Read
@@ -78,6 +80,7 @@ func (s *FastlyService) PostConvertHook() error {
 			}
 			if len(entries) != 0 || page.HasNext() {
 				log.Printf("fastly: skipping %s: could not verify empty ACL", r.InstanceInfo.Id)
+				s.CountObjects(importreport.ReasonIncompleteDiscovery, r.InstanceInfo.Type, 1)
 				return true
 			}
 		}
@@ -113,50 +116,50 @@ func (e *aclVerificationError) Unwrap() error { return e.err }
 
 // Import fallback can return only the importer seed if Read failed. In
 // particular, never hand Terraform an empty managed collection in that case.
-func skipReason(r terraformutils.Resource) string {
+func skipReason(r terraformutils.Resource) (reason importreport.Reason, detail string) {
 	attrs := r.InstanceState.Attributes
 	switch r.InstanceInfo.Type {
 	case "fastly_service_vcl", "fastly_service_compute":
 		if attrs["name"] == "" || attrs["imported"] == "true" {
-			return "service read incomplete"
+			return importreport.ReasonIncompleteDiscovery, "service read incomplete"
 		}
 		if n := attrs["package.#"]; n != "" && n != "0" {
-			return "Compute package content or filename must be supplied locally"
+			return importreport.ReasonUnsupported, "Compute package content or filename must be supplied locally"
 		}
 		if hasServiceCredentials(attrs) {
-			return "service includes credential-backed configuration"
+			return importreport.ReasonCredential, "service includes credential-backed configuration"
 		}
 	case "fastly_service_acl_entries":
 		if attrs["entry.#"] == "" {
-			return "ACL entries unreadable"
+			return importreport.ReasonIncompleteDiscovery, "ACL entries unreadable"
 		}
 	case "fastly_service_dictionary_items":
 		if attrs["items.%"] == "" || r.Item == nil {
-			return "dictionary items unreadable"
+			return importreport.ReasonIncompleteDiscovery, "dictionary items unreadable"
 		}
 	case "fastly_service_dynamic_snippet_content":
 		if _, ok := r.Item["content"]; !ok {
-			return "snippet content unreadable"
+			return importreport.ReasonIncompleteDiscovery, "snippet content unreadable"
 		}
 	case "fastly_tls_subscription":
 		if attrs["domains.#"] == "" || attrs["domains.#"] == "0" || attrs["certificate_authority"] == "" {
-			return "incomplete TLS subscription"
+			return importreport.ReasonIncompleteDiscovery, "incomplete TLS subscription"
 		}
 	case "fastly_tls_activation":
 		if attrs["certificate_id"] == "" || attrs["domain"] == "" {
-			return "incomplete TLS activation"
+			return importreport.ReasonIncompleteDiscovery, "incomplete TLS activation"
 		}
 	case "fastly_user":
 		if attrs["login"] == "" || attrs["name"] == "" {
-			return "incomplete user identity"
+			return importreport.ReasonIncompleteDiscovery, "incomplete user identity"
 		}
 		switch attrs["role"] {
 		case "", "user", "billing", "engineer", "superuser":
 		default:
-			return "unsupported user role"
+			return importreport.ReasonUnsupported, "unsupported user role"
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // Skip the whole parent, not just the secret: removing a logging endpoint

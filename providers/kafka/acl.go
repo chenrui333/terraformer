@@ -13,6 +13,7 @@ import (
 
 	"github.com/IBM/sarama"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type ACLGenerator struct {
@@ -176,7 +177,7 @@ func (g *ACLGenerator) listExplicitACLs(admin adminClient, requested []ACL) ([]A
 		if err != nil {
 			return nil, err
 		}
-		for _, found := range aclsFromResourceACLs(resourceACLs) {
+		for _, found := range g.aclsFromResourceACLs(resourceACLs) {
 			if found.ImportID() == acl.ImportID() {
 				acls = append(acls, found)
 			}
@@ -204,12 +205,12 @@ func (g *ACLGenerator) listAllACLs(admin adminClient) ([]ACL, error) {
 		if err != nil {
 			return nil, err
 		}
-		acls = append(acls, aclsFromResourceACLs(resourceACLs)...)
+		acls = append(acls, g.aclsFromResourceACLs(resourceACLs)...)
 	}
 	return uniqueSortedACLs(acls), nil
 }
 
-func aclsFromResourceACLs(resourceACLs []sarama.ResourceAcls) []ACL {
+func (g *ACLGenerator) aclsFromResourceACLs(resourceACLs []sarama.ResourceAcls) []ACL {
 	acls := []ACL{}
 	for _, resourceACL := range resourceACLs {
 		for _, saramaACL := range resourceACL.Acls {
@@ -227,10 +228,12 @@ func aclsFromResourceACLs(resourceACLs []sarama.ResourceAcls) []ACL {
 			}
 			if !acl.hasProviderSupportedPatternType() {
 				log.Printf("kafka: skipping ACL %q because resource_pattern_type_filter %q is not supported by kafka_acl", acl.ImportID(), acl.ResourcePatternTypeFilter)
+				g.CountSkipped(importreport.ReasonUnsupported, "kafka_acl", acl.ImportID())
 				continue
 			}
 			if !acl.isPipeDelimitedImportable() {
 				log.Printf("kafka: skipping ACL for resource %q because kafka_acl import IDs cannot escape pipe characters", acl.ResourceName)
+				g.CountObjects(importreport.ReasonUnsupported, "kafka_acl", 1)
 				continue
 			}
 			acls = append(acls, acl)

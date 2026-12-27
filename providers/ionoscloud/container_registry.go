@@ -5,6 +5,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type ContainerRegistryGenerator struct {
@@ -23,6 +24,7 @@ func (g *ContainerRegistryGenerator) InitResources() error {
 	for _, registry := range registries {
 		if registry.Properties == nil || registry.Properties.Name == nil {
 			log.Printf("[WARNING] 'nil' values in the response for the registry with ID %v, skipping this resource.", *registry.Id)
+			g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewResource(

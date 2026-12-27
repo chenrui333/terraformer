@@ -137,9 +137,10 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader
 	if !ok {
 		const reason = "S3 account public access block: effective settings may come from an Organizations policy. Keep an existing block in configuration or remove it from state without destroying it"
 		if awsHasTypedFilter(g.Filter, s3AccountPublicAccessBlockResourceType) {
-			return importreport.Guidance("cannot establish local ownership of " + reason)
+			return importreport.WithReason(importreport.ReasonUnsupported, importreport.Guidance("cannot establish local ownership of "+reason))
 		}
 		log.Print("Skipping " + reason)
+		g.CountUnread(importreport.ReasonUnsupported, s3AccountPublicAccessBlockResourceType)
 		return nil
 	}
 	g.Resources = append(g.Resources, resource)
@@ -361,6 +362,7 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 			if pointARN != "" {
 				if a, err := arn.Parse(pointARN); err != nil || a.AccountID != accountID {
 					log.Printf("Skipping S3 access point %q: ARN does not identify a local access point", pointARN)
+					g.CountObjects(importreport.ReasonOwnership, s3ControlAccessPointResourceType, 1)
 					continue
 				}
 			}

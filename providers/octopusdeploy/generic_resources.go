@@ -18,6 +18,7 @@ import (
 	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/projects"
 	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/triggers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type GenericGenerator struct {
@@ -67,6 +68,11 @@ func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 			// Script modules share the endpoint but not the Terraform resource.
 			if set.ContentType != "Variables" || !readableTemplates(set.Templates, false) {
 				log.Printf("Skipping Octopus library set %q: not a variable set or has a sensitive template", set.ID)
+				reason := importreport.ReasonCredential
+				if set.ContentType != "Variables" {
+					reason = importreport.ReasonUnsupported
+				}
+				g.CountSkipped(reason, "octopusdeploy_library_variable_set", set.ID)
 				continue
 			}
 			// MapFromLibraryVariableSet copies space_id from prior state.
@@ -90,6 +96,7 @@ func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 				(project.PersistenceSettings != nil && project.PersistenceSettings.Type() != projects.PersistenceSettingsTypeDatabase) ||
 				!readableTemplates(project.Templates, true) {
 				log.Printf("Skipping Octopus project %q: version controlled, missing parent or unreadable template", project.ID)
+				g.CountSkipped(importreport.ReasonUnsupported, "octopusdeploy_project", project.ID)
 				continue
 			}
 			// Only a non-null prior block is reconciled with deployment settings.
@@ -117,6 +124,7 @@ func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 		for _, trigger := range resources {
 			if !isDeploymentTargetTrigger(trigger) {
 				log.Printf("Skipping Octopus project trigger %q: not a supported deployment target trigger", trigger.ID)
+				g.CountSkipped(importreport.ReasonUnsupported, "octopusdeploy_project_deployment_target_trigger", trigger.ID)
 				continue
 			}
 			// Names are only unique within a project. Read uses the trigger ID
@@ -140,6 +148,7 @@ func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 func (g *GenericGenerator) addResource(id, name, resourceType string, attrs map[string]string, ignore ...string) {
 	if id == "" || name == "" {
 		log.Printf("Skipping %s %q: missing ID or name", resourceType, id)
+		g.CountObjects(importreport.ReasonIncompleteDiscovery, resourceType, 1)
 		return
 	}
 	resource := terraformutils.NewResource(id, name, resourceType, g.ProviderName, attrs, nil, nil)

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
 	helmrelease "helm.sh/helm/v4/pkg/release/v1"
@@ -120,7 +121,7 @@ func (g *ReleaseGenerator) InitResources() error {
 		}
 	}
 
-	g.Resources = createReleaseResources(selectLatestImportableReleases(releases))
+	g.Resources = createReleaseResources(g.selectLatestImportableReleases(releases))
 	return nil
 }
 
@@ -245,7 +246,7 @@ func releaseResourceName(id, namespace, name string) string {
 	return fmt.Sprintf("release_%s_%s_%s", namespace, name, hex.EncodeToString(sum[:8]))
 }
 
-func selectLatestImportableReleases(releases []*helmrelease.Release) []*helmrelease.Release {
+func (g *ReleaseGenerator) selectLatestImportableReleases(releases []*helmrelease.Release) []*helmrelease.Release {
 	latestByID := map[string]*helmrelease.Release{}
 	for _, release := range releases {
 		if release == nil || release.Name == "" || release.Namespace == "" {
@@ -272,12 +273,15 @@ func selectLatestImportableReleases(releases []*helmrelease.Release) []*helmrele
 			skipped++
 			continue
 		}
-		if isImportableReleaseStatus(releaseStatus(release)) {
-			selected = append(selected, release)
+		if !isImportableReleaseStatus(releaseStatus(release)) {
+			g.CountSkipped(importreport.ReasonNotReady, "helm_release", id)
+			continue
 		}
+		selected = append(selected, release)
 	}
 	if skipped != 0 {
 		log.Printf("helm: skipped %d externally managed releases", skipped)
+		g.CountObjects(importreport.ReasonOwnership, "helm_release", skipped)
 	}
 	return selected
 }

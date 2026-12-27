@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/securityhub"
 	securityhubtypes "github.com/aws/aws-sdk-go-v2/service/securityhub/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var securityhubAllowEmptyValues = []string{"tags."}
@@ -99,6 +100,11 @@ func (g *SecurityhubGenerator) skipOrganizationSettings(err error) error {
 		return awsDiscoveryError("Security Hub organization settings", err)
 	}
 	log.Print("Skipping Security Hub settings that this account does not administer or has not enabled")
+	reason := importreport.ReasonUnavailable
+	if awsIAMDenied(err) {
+		reason = importreport.ReasonPermission
+	}
+	g.countUnread(reason, denied)
 	return nil
 }
 

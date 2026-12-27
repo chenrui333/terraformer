@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/wafv2"
 	"github.com/aws/aws-sdk-go-v2/service/wafv2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var wafv2AllowEmptyValues = []string{"tags."}
@@ -128,6 +129,7 @@ func (g *Wafv2Generator) loadWebACL(svc *wafv2.Client) error {
 			}
 			if acl.WebACL.ManagedByFirewallManager {
 				log.Printf("skipping WAFv2 web ACL %s: managed by Firewall Manager", StringValue(summary.Name))
+				g.CountObjects(importreport.ReasonOwnership, "aws_wafv2_web_acl", 1)
 				continue
 			}
 			if g.wantsWAF("wafv2_web_acl") {

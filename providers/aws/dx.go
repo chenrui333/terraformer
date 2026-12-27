@@ -8,6 +8,7 @@ import (
 	"log"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/directconnect"
@@ -107,6 +108,7 @@ func (g *DirectConnectGenerator) getDirectConnectVirtualInterfaces(svc directCon
 			resourceType, ok := directConnectVirtualInterfaceResourceType(vif)
 			if !ok {
 				log.Printf("Unknown Virtual Interface Type: %s for ID: %s", StringValue(vif.VirtualInterfaceType), StringValue(vif.VirtualInterfaceId))
+				g.CountObjects(importreport.ReasonUnsupported, "", 1)
 				continue
 			}
 

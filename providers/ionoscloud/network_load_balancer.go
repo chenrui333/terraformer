@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -33,6 +34,7 @@ func (g *NetworkLoadBalancerGenerator) InitResources() error {
 					*networkLoadBalancer.Id,
 					*datacenter.Id,
 				)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

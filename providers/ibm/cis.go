@@ -34,6 +34,7 @@ import (
 	"github.com/IBM/networking-go-sdk/zoneratelimitsv1"
 	"github.com/IBM/networking-go-sdk/zonesv1"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // CISGenerator ..
@@ -172,6 +173,11 @@ func (g CISGenerator) skipUnavailable(resourceType string, response *core.Detail
 		return fmt.Errorf("list ibm_%s: %w", resourceType, err)
 	}
 	log.Printf("Skipping ibm_%s: not included in the CIS plan, or the API key lacks permission to read it", resourceType)
+	reason := importreport.ReasonPermission
+	if response.StatusCode == http.StatusNotFound {
+		reason = importreport.ReasonUnavailable
+	}
+	g.CountUnread(reason, "ibm_"+resourceType)
 	return nil
 }
 

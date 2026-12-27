@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
 
@@ -41,6 +42,7 @@ func withoutBuiltins[T any](g *RealmGenerator, realm, typ string, objects []T, i
 	objects = slices.DeleteFunc(objects, func(object T) bool { return builtin(object) && !g.selectedID(typ, id(object)) })
 	if skipped := before - len(objects); skipped != 0 {
 		log.Printf("keycloak: skipped %d built-in %s objects in realm %s; select an exact ID to import one", skipped, typ, realm)
+		g.CountObjects(importreport.ReasonProviderManaged, "keycloak_"+typ, skipped)
 	}
 	return objects
 }

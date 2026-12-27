@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	githubAPI "github.com/google/go-github/v93/github"
 )
@@ -35,6 +36,7 @@ func (g *OrganizationWebhooksGenerator) InitResources() error {
 
 		for _, hook := range hooks {
 			if !importableWebhook("organization", hook) {
+				g.CountObjects(importreport.ReasonCredential, "github_organization_webhook", 1)
 				continue
 			}
 			resource := terraformutils.NewSimpleResource(

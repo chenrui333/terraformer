@@ -96,6 +96,7 @@ func (az *DataFactoryGenerator) appendResourceFrom(resources []terraformutils.Re
 		if resourceType == "" {
 			msg := fmt.Sprintf(`azurerm_data_factory: resource "%s" id: %s type: %s not handled yet by terraform or terraformer`, name, id, typeValue)
 			log.Println(msg)
+			az.CountObjects(importreport.ReasonUnsupported, "", 1)
 		} else {
 			resources = az.appendResourceAs(resources, id, name, resourceType, "adf")
 		}

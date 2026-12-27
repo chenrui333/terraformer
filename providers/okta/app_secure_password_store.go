@@ -36,7 +36,7 @@ func (g *AppSecurePasswordStoreGenerator) InitResources() error {
 		return e
 	}
 
-	apps, err := getSecurePasswordStoreApplications(ctx, client)
+	apps, err := g.getSecurePasswordStoreApplications(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -45,9 +45,9 @@ func (g *AppSecurePasswordStoreGenerator) InitResources() error {
 	return nil
 }
 
-func getSecurePasswordStoreApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
+func (s *OktaService) getSecurePasswordStoreApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
 	signOnMode := "SECURE_PASSWORD_STORE"
-	apps, err := getApplications(ctx, client, signOnMode)
+	apps, err := s.getApplications(ctx, client, signOnMode)
 	if err != nil {
 		return nil, err
 	}

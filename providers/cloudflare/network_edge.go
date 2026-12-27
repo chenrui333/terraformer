@@ -36,7 +36,7 @@ func cloudflareNetworkEdgeString(resource cloudflareNetworkEdgeRawResource, keys
 	return ""
 }
 
-func runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDiscovery) error {
+func (s *CloudflareService) runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -50,7 +50,7 @@ func runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDisc
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
 			if cloudflareFeatureUnavailable(err) {
-				logCloudflareFeatureUnavailable("network edge "+discovery.name, discovery.scope)
+				s.skipFeature("network edge "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare network edge %s for %s: %w", discovery.name, discovery.scope, err)
@@ -406,7 +406,7 @@ func (g *NetworkEdgeGenerator) appendMagicTransitSiteResources(ctx context.Conte
 		if siteID == "" {
 			continue
 		}
-		if err := runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+		if err := g.runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 			{
 				name:      "Magic Transit site ACLs",
 				scope:     siteID,
@@ -439,7 +439,7 @@ func (g *NetworkEdgeGenerator) appendMagicTransitSiteResources(ctx context.Conte
 }
 
 func (g *NetworkEdgeGenerator) appendZoneNetworkEdgeResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
-	return runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	return g.runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "Spectrum applications",
 			scope:     zone.ID,
@@ -468,7 +468,7 @@ func (g *NetworkEdgeGenerator) appendZoneNetworkEdgeResources(ctx context.Contex
 }
 
 func (g *NetworkEdgeGenerator) appendAccountNetworkEdgeResources(ctx context.Context, api *cf.API, accountID string) error {
-	return runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	return g.runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "address maps",
 			scope:     accountID,

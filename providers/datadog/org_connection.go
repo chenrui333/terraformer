@@ -84,9 +84,10 @@ func (g *OrgConnectionGenerator) InitResources() error {
 					return f.ServiceName == "org_connection"
 				}) {
 					log.Print("Skipping Datadog org connections: not available to this organization, or the application key lacks org_connections_read. Select org_connection to require it")
+					g.CountUnread(importreport.ReasonPermission, "datadog_org_connection")
 					break
 				}
-				return fmt.Errorf("%w: %w", importreport.Guidance("Datadog refused to list org connections; grant org_connections_read, or exclude org_connection if this organization does not have the feature"), err)
+				return importreport.WithReason(importreport.ReasonPermission, fmt.Errorf("%w: %w", importreport.Guidance("Datadog refused to list org connections; grant org_connections_read, or exclude org_connection if this organization does not have the feature"), err))
 			}
 			return err
 		}

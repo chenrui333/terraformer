@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	dbaas "github.com/ionos-cloud/sdk-go-dbaas-postgres"
 )
 
@@ -30,6 +31,7 @@ func (g *DBaaSPgSQLUserGenerator) InitResources() error {
 		for _, user := range users {
 			if user.Properties == nil || user.Properties.Username == nil {
 				log.Printf("[WARNING] 'nil' values in the response for PgSQL user, skipping this resource")
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

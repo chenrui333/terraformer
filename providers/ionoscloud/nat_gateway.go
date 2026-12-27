@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type NATGatewayGenerator struct {
@@ -39,6 +40,7 @@ func (g *NATGatewayGenerator) InitResources() error {
 					*natGateway.Id,
 					*datacenter.Id,
 				)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

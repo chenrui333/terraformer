@@ -103,13 +103,14 @@ func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.G
 		page, err := listClient.List(ctx, opts)
 		if opts.Continue == "" && (apierrors.IsForbidden(err) || apierrors.IsNotFound(err)) {
 			if s.selectsKind(terraformType, metadataPatchAPIVersion(gv), resource.Kind) {
-				return nil, fmt.Errorf("%w: %w", importreport.Guidance(fmt.Sprintf("cannot list the selected %s %s; grant list permission or remove the selection", gv, resource.Name)), err)
+				return nil, importreport.WithReason(importreport.ReasonPermission, fmt.Errorf("%w: %w", importreport.Guidance(fmt.Sprintf("cannot list the selected %s %s; grant list permission or remove the selection", gv, resource.Name)), err))
 			}
-			reason := "RBAC denies list"
+			reason, detail := importreport.ReasonPermission, "RBAC denies list"
 			if apierrors.IsNotFound(err) {
-				reason = "the API is no longer served"
+				reason, detail = importreport.ReasonUnavailable, "the API is no longer served"
 			}
-			log.Printf("kubernetes: skipping %s/%s: %s", gv, resource.Name, reason)
+			log.Printf("kubernetes: skipping %s/%s: %s", gv, resource.Name, detail)
+			s.CountUnread(reason, terraformType)
 			return &unstructured.UnstructuredList{}, nil
 		}
 		return page, err
@@ -173,6 +174,7 @@ func listItems[T runtime.Object](
 func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terraformType, id string, builtin bool) bool {
 	if ownership.Metadata(item, group, kind).Blocked {
 		s.skipped++
+		s.CountObjects(importreport.ReasonOwnership, terraformType, 1)
 		return true
 	}
 	if !builtin {
@@ -185,6 +187,7 @@ func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terrafor
 		}
 	}
 	s.skipped++
+	s.CountObjects(importreport.ReasonProviderManaged, terraformType, 1)
 	return true
 }
 

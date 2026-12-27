@@ -11,6 +11,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -69,6 +70,7 @@ func (g *SyntheticsGlobalVariableGenerator) InitResources() error {
 
 	if len(globalVariableIDs) == 0 {
 		log.Print("Filter(Synthetics Global Variable IDs) is required for importing datadog_synthetics_global_variable resource")
+		g.CountUnread(importreport.ReasonOperatorInput, "datadog_synthetics_global_variable")
 		return nil
 	}
 

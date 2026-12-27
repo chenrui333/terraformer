@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type postgresFlexibleGenerator struct {
@@ -56,17 +57,17 @@ func (g *postgresFlexibleGenerator) InitResources() error {
 		switch state := server.Properties.State; state {
 		case "Ready":
 		case "Stopped", "Disabled", "Inaccessible":
-			return ineligibleARM(server.ID, "its state is "+state, explicitDatabase || explicitRule)
+			return g.ineligibleChildren(importreport.ReasonNotReady, server.ID, "its state is "+state, explicitDatabase || explicitRule, g.selectedKinds(database, firewall)...)
 		default: // Provisioning, starting, stopping, updating, dropping...
 			return unsettledARM(server.ID)
 		}
 		err := walkARM(api, server.ID+"/databases", databases.children(server.ID), func(db armItem[postgresDatabaseProperties]) error {
 			switch strings.ToLower(db.Name) {
 			case "postgres", "azure_maintenance", "azure_sys", "template0", "template1":
-				return ineligibleARM(db.ID, "system database", explicitDatabase)
+				return g.ineligibleARM(importreport.ReasonProviderManaged, database, db.ID, "system database", explicitDatabase)
 			}
 			if !postgresDatabaseName.MatchString(db.Name) || db.Properties.Charset == "" || db.Properties.Collation == "" {
-				return ineligibleARM(db.ID, "unsupported name or missing charset or collation", explicitDatabase)
+				return g.ineligibleARM(importreport.ReasonUnsupported, database, db.ID, "unsupported name or missing charset or collation", explicitDatabase)
 			}
 			g.appendARM(database, db.ID, db.Name)
 			return nil
@@ -78,13 +79,13 @@ func (g *postgresFlexibleGenerator) InitResources() error {
 			return nil
 		}
 		if server.Properties.Network.PublicNetworkAccess != "Enabled" {
-			return ineligibleARM(server.ID+"/firewallRules", "public network access is disabled", explicitRule)
+			return g.ineligibleChildren(importreport.ReasonUnavailable, server.ID+"/firewallRules", "public network access is disabled", explicitRule, firewall)
 		}
 		return walkARM(api, server.ID+"/firewallRules", rules.children(server.ID), func(rule armItem[postgresFirewallProperties]) error {
 			start, startErr := netip.ParseAddr(rule.Properties.StartIPAddress)
 			end, endErr := netip.ParseAddr(rule.Properties.EndIPAddress)
 			if startErr != nil || endErr != nil || !start.Is4() || !end.Is4() || end.Less(start) || !postgresRuleName.MatchString(rule.Name) {
-				return ineligibleARM(rule.ID, "unsupported name or IPv4 range", explicitRule)
+				return g.ineligibleARM(importreport.ReasonUnsupported, firewall, rule.ID, "unsupported name or IPv4 range", explicitRule)
 			}
 			g.appendARM(firewall, rule.ID, rule.Name)
 			return nil

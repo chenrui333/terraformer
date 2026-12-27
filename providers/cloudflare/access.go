@@ -432,7 +432,7 @@ func (g *AccessGenerator) appendAccountAccessInfrastructureTargetResources(ctx c
 	targets, err := listAccessInfrastructureTargets(ctx, api, accountID)
 	if err != nil {
 		if cloudflareNotFoundError(err) || cloudflareFeatureUnavailable(err) {
-			logCloudflareFeatureUnavailable("Access infrastructure targets", "account "+accountID)
+			g.skipFeature("Access infrastructure targets", "account "+accountID)
 			return nil
 		}
 		return err

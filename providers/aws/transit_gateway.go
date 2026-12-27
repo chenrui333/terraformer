@@ -13,6 +13,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -120,6 +121,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeT
 			// table without saying that they refer to it by a literal ID.
 			if aws.ToBool(tgwrt.DefaultAssociationRouteTable) {
 				log.Printf("Skipping transit gateway route table %s: it is the default association table of %s. Its static routes and prefix list references keep the literal table ID", id, StringValue(tgwrt.TransitGatewayId))
+				g.CountSkipped(importreport.ReasonProviderManaged, transitGatewayRouteTableResourceType, id)
 				continue
 			}
 			if aws.ToBool(tgwrt.DefaultPropagationRouteTable) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -33,6 +34,7 @@ func (g *ALBForwardingRuleGenerator) InitResources() error {
 					*applicationLoadBalancer.Id,
 					*datacenter.Id,
 				)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			albForwardingRulesResponse, _, err := cloudAPIClient.ApplicationLoadBalancersApi.DatacentersApplicationloadbalancersForwardingrulesGet(context.TODO(), *datacenter.Id, *applicationLoadBalancer.Id).Depth(1).Execute()
@@ -41,12 +43,14 @@ func (g *ALBForwardingRuleGenerator) InitResources() error {
 			}
 			if albForwardingRulesResponse.Items == nil {
 				log.Printf("[WARNING] expected a response containing ALB forwarding rules but received 'nil' instead, skipping search for ALB with ID: %v, datacenter ID: %v", *applicationLoadBalancer.Id, *datacenter.Id)
+				g.CountUnread(importreport.ReasonIncompleteDiscovery, "")
 				continue
 			}
 			albForwardingRules := *albForwardingRulesResponse.Items
 			for _, albForwardingRule := range albForwardingRules {
 				if albForwardingRule.Properties == nil || albForwardingRule.Properties.Name == nil {
 					log.Printf("[WARNING] 'nil' values in the response for ALB forwarding rule with ID: %v, ALB ID: %v, datacenter ID: %v, skipping this resource", *albForwardingRule.Id, *applicationLoadBalancer.Id, *datacenter.Id)
+					g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 					continue
 				}
 				g.Resources = append(g.Resources, terraformutils.NewResource(

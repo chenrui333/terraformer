@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log"
 	"strings"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // errCloudflareIncomplete marks a list that failed after its first page. The
@@ -54,6 +56,8 @@ func cloudflareFeatureUnavailable(err error) bool {
 	return false
 }
 
-func logCloudflareFeatureUnavailable(name, scope string) {
+// skipFeature reports a list that the plan or the account does not offer.
+func (s *CloudflareService) skipFeature(name, scope string) {
 	log.Printf("Skipping Cloudflare %s for %s: not enabled or not included in the plan", name, scope)
+	s.CountUnread(importreport.ReasonUnavailable, "")
 }

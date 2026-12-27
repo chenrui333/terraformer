@@ -13,6 +13,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // IntegrationAWSAccountGenerator imports the unified v4 AWS integration.
@@ -76,6 +77,11 @@ func (g *IntegrationAWSAccountGenerator) addAccount(account datadogV2.AWSAccount
 	if auth.AWSAuthConfigKeys != nil || auth.AWSAuthConfigRole == nil || auth.AWSAuthConfigRole.GetRoleName() == "" ||
 		!awsAccountNumber.MatchString(attrs.GetAwsAccountId()) || !attrs.GetAwsPartition().IsValid() || account.GetId() == "" {
 		log.Printf("Skipping Datadog AWS configuration %s: incomplete or not role-based", account.GetId())
+		reason := importreport.ReasonUnsupported
+		if auth.AWSAuthConfigKeys != nil {
+			reason = importreport.ReasonCredential
+		}
+		g.CountSkipped(reason, "datadog_integration_aws_account", account.GetId())
 		return
 	}
 	id := account.GetId()
@@ -91,6 +97,7 @@ func (g *IntegrationAWSAccountGenerator) PostConvertHook() error {
 		var item map[string]any
 		if err := json.Unmarshal(r.InstanceState.TypedAttributes, &item); err != nil || !validAWSAccountState(item) {
 			log.Printf("Skipping Datadog AWS configuration %s: incomplete or non-role refresh", r.InstanceState.ID)
+			g.CountSkipped(importreport.ReasonUnsupported, "datadog_integration_aws_account", r.InstanceState.ID)
 			continue
 		}
 		delete(item, "id")

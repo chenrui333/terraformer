@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
@@ -35,6 +36,7 @@ func (g *NetworkZoneGenerator) createResources(networkZoneList []okta.ListNetwor
 			zoneType = &networkZone.IPNetworkZone.Type
 		default:
 			fmt.Println("Unknown or unsupported network zone type encountered")
+			g.CountObjects(importreport.ReasonUnsupported, "okta_network_zone", 1)
 			continue
 		}
 

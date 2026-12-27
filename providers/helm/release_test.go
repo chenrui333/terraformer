@@ -366,7 +366,7 @@ func TestLatestReleaseSelectionRequiresLatestRevisionToBeDeployed(t *testing.T) 
 		testRelease("worker", "jobs", 1, helmreleasecommon.StatusPendingUpgrade),
 	}
 
-	selected := selectLatestImportableReleases(releases)
+	selected := new(ReleaseGenerator).selectLatestImportableReleases(releases)
 	if len(selected) != 1 {
 		t.Fatalf("selected releases = %d, want 1", len(selected))
 	}

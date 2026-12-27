@@ -211,7 +211,7 @@ func (az *AzureService) targets(a *armInventory, kind, collection string, family
 				if f.ServiceName == "" {
 					continue // Global IDs may belong to another type.
 				}
-				return nil, importreport.Guidance(kind + " requires an ARM ID in the selected subscription and resource group")
+				return nil, importreport.WithReason(importreport.ReasonOperatorInput, importreport.Guidance(kind+" requires an ARM ID in the selected subscription and resource group"))
 			}
 			key := strings.ToLower(parent)
 			target := targets[key]
@@ -265,20 +265,39 @@ func armLabel(id string) string {
 	return id[strings.LastIndex(id, "/providers/")+1:]
 }
 
-// ineligibleARM logs an object that Terraform cannot own, and fails if an
-// exact ID asked for it. The reason must not contain text from a response.
-func ineligibleARM(id, reason string, explicit bool) error {
-	if explicit {
-		return importreport.Guidance(fmt.Sprintf("selected %q cannot be imported: %s", armLabel(id), reason))
+// ineligibleARM logs and counts an object that Terraform cannot own, and fails
+// if an exact ID asked for it. The detail must not contain text from a response.
+func (az *AzureService) ineligibleARM(reason importreport.Reason, kind, id, detail string, explicit bool) error {
+	err := refuseARM(reason, id, detail, explicit)
+	if err == nil {
+		az.CountObjects(reason, "azurerm_"+kind, 1)
 	}
-	log.Printf("Skipping %q: %s", armLabel(id), reason)
+	return err
+}
+
+// ineligibleChildren is ineligibleARM for a parent whose children stay unread.
+func (az *AzureService) ineligibleChildren(reason importreport.Reason, id, detail string, explicit bool, kinds ...string) error {
+	err := refuseARM(reason, id, detail, explicit)
+	if err == nil {
+		for _, kind := range kinds {
+			az.CountUnread(reason, "azurerm_"+kind)
+		}
+	}
+	return err
+}
+
+func refuseARM(reason importreport.Reason, id, detail string, explicit bool) error {
+	if explicit {
+		return importreport.WithReason(reason, importreport.Guidance(fmt.Sprintf("selected %q cannot be imported: %s", armLabel(id), detail)))
+	}
+	log.Printf("Skipping %q: %s", armLabel(id), detail)
 	return nil
 }
 
 // unsettledARM fails the import. Omitting an object that is only changing
 // state would make Terraform plan to destroy it.
 func unsettledARM(id string) error {
-	return importreport.Guidance(fmt.Sprintf("%q is still changing state; retry the import later", armLabel(id)))
+	return importreport.WithReason(importreport.ReasonNotReady, importreport.Guidance(fmt.Sprintf("%q is still changing state; retry the import later", armLabel(id))))
 }
 
 func (az *AzureService) appendARM(kind, id, name string) {

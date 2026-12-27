@@ -81,8 +81,8 @@ func awsDiscoveryError(name string, err error) error {
 		return err
 	}
 	if awsDenied(err) && !awsOperationDisabled(err) {
-		return fmt.Errorf("%w: %w", importreport.Guidance("AWS denied access to "+name+
-			"; grant permission to read it, or exclude the service"), err)
+		return importreport.WithReason(importreport.ReasonPermission, fmt.Errorf("%w: %w", importreport.Guidance("AWS denied access to "+name+
+			"; grant permission to read it, or exclude the service"), err))
 	}
 	return fmt.Errorf("loading %s: %w", name, err)
 }
@@ -205,8 +205,12 @@ func (s *AWSService) skipOptional(name string, err error, types ...string) error
 	if slices.ContainsFunc(types, func(resourceType string) bool { return awsHasTypedFilter(s.Filter, resourceType) }) {
 		return awsDiscoveryError(name, err)
 	}
+	reason := importreport.ReasonUnavailable
 	switch {
 	case awsUnsupported(err), awsOperationDisabled(err), awsRejected(err):
+		if !awsUnsupported(err) && !awsOperationDisabled(err) {
+			reason = importreport.ReasonIncompleteDiscovery // an unknown code proves nothing
+		}
 		var apiErr smithy.APIError
 		errors.As(err, &apiErr)
 		operation := "the request"
@@ -219,7 +223,15 @@ func (s *AWSService) skipOptional(name string, err error, types ...string) error
 	default:
 		return awsDiscoveryError(name, err)
 	}
+	s.countUnread(reason, types...)
 	return nil
+}
+
+// countUnread takes type names with or without their prefix.
+func (s *AWSService) countUnread(reason importreport.Reason, types ...string) {
+	for _, resourceType := range types {
+		s.CountUnread(reason, "aws_"+normalizeAWSFilterServiceName(resourceType))
+	}
 }
 
 // loadOptional runs a loader for types that may be unavailable. A failure after

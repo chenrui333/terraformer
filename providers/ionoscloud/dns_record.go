@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	dns "github.com/ionos-cloud/sdk-go-dns"
 )
 
@@ -41,6 +42,7 @@ func (g *DNSRecordGenerator) InitResources() error {
 		for _, record := range records {
 			if record.Properties == nil || record.Properties.Name == nil {
 				log.Printf("[WARNING] 'nil' values in the response for DNS Record with ID: %v, Zone ID: %v, skipping this resource", *record.Id, *zone.Id)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
