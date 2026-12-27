@@ -212,11 +212,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 		return err
 	}
 
-	providerMapping.ConvertTFStates(providerWrapper, processReport)
-	// change structs with additional data for each resource
-	providerMapping.CleanupProviders(ctx, processReport, eventStart)
-	providerMapping.ConvertTypedStates(providerWrapper, processReport)
-	providerMapping.ReviewSensitiveValues(providerWrapper, processReport)
+	providerMapping.Convert(ctx, providerWrapper, processReport, eventStart)
 
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
 }

@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package terraformutils
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/zclconf/go-cty/cty"
+)
+
+type validateFunc func(cty.Value) int
+
+func (f validateFunc) ValidateResourceConfig(_ string, config cty.Value) providerproto.Diagnostics {
+	diags := make(providerproto.Diagnostics, f(config))
+	for i := range diags {
+		diags[i].Severity = providerproto.DiagnosticError
+	}
+	return diags
+}
+
+type messageFunc func(cty.Value) string
+
+func (f messageFunc) ValidateResourceConfig(_ string, config cty.Value) (diags providerproto.Diagnostics) {
+	if message := f(config); message != "" {
+		diags = append(diags, providerproto.Diagnostic{Severity: providerproto.DiagnosticError, Summary: message})
+	}
+	return diags
+}
+
+func TestDropDependentValues(t *testing.T) {
+	flag := &configschema.Attribute{Type: cty.Bool, Optional: true}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"registered": flag, "managed": flag, "strict": flag}}
+	validator := &configValidator{
+		schema: &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_rule": {Block: block}}},
+		provider: messageFunc(func(config cty.Value) string {
+			switch registered := config.GetAttr("registered"); {
+			case !registered.IsNull() && registered.False():
+				return "registered can only be true"
+			case registered.IsNull() && !config.GetAttr("managed").IsNull():
+				return "managed needs the other flag"
+			}
+			return ""
+		}),
+	}
+	r := NewSimpleResource("id", "example", "test_rule", "test", nil)
+	r.Item = map[string]any{"registered": "false", "managed": "false", "strict": "false"}
+	validator.dropRejected(&r)
+	if want := map[string]any{"strict": "false"}; !reflect.DeepEqual(r.Item, want) {
+		t.Errorf("got %#v, want %#v", r.Item, want)
+	}
+}
+
+func TestDropRejectedValues(t *testing.T) {
+	optional := func(typ cty.Type) *configschema.Attribute { return &configschema.Attribute{Type: typ, Optional: true} }
+	block := &configschema.Block{
+		Attributes: map[string]*configschema.Attribute{
+			"name": {Type: cty.String, Required: true}, "size": optional(cty.Number), "retries": optional(cty.Number), "parent": optional(cty.String),
+		},
+		BlockTypes: map[string]*configschema.NestedBlock{"rule": {Nesting: configschema.NestingList, Block: configschema.Block{
+			Attributes: map[string]*configschema.Attribute{"port": optional(cty.Number), "strict": optional(cty.Bool)},
+		}}},
+	}
+	schema := &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_thing": {Block: block}}}
+	zero := func(value cty.Value) bool { return value.IsKnown() && !value.IsNull() && value.RawEquals(cty.Zero) }
+	accepts := func(config cty.Value) (problems int) {
+		if !zero(config.GetAttr("retries")) {
+			problems++ // Zero is a real value here.
+		}
+		if zero(config.GetAttr("size")) {
+			problems++
+		}
+		for _, rule := range config.GetAttr("rule").AsValueSlice() {
+			if zero(rule.GetAttr("port")) || !rule.GetAttr("strict").IsNull() && rule.GetAttr("port").IsNull() {
+				problems++
+			}
+		}
+		return problems
+	}
+	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
+	r.Item = map[string]any{
+		"name": "", "size": "0", "retries": "0", "parent": "${test_parent.tfer--a.id}", "depends_on": []string{"test_parent.tfer--a"},
+		"rule": []any{map[string]any{"port": "0", "strict": "false"}, map[string]any{"port": "1", "strict": "false"}},
+	}
+	calls := 0
+	validator := &configValidator{schema: schema, provider: validateFunc(func(config cty.Value) int { calls++; return accepts(config) })}
+	validator.dropRejected(&r)
+	want := map[string]any{
+		"name": "", "retries": "0", "parent": "${test_parent.tfer--a.id}", "depends_on": []string{"test_parent.tfer--a"},
+		"rule": []any{map[string]any{}, map[string]any{"port": "1", "strict": "false"}},
+	}
+	if !reflect.DeepEqual(r.Item, want) {
+		t.Errorf("got %#v\nwant %#v", r.Item, want)
+	}
+
+	// Nothing to remove needs no validation, and a hopeless case changes nothing.
+	calls = 0
+	r.Item = map[string]any{"name": "a", "size": "1"}
+	validator.dropRejected(&r)
+	if calls != 0 {
+		t.Errorf("validated %d times without an empty value", calls)
+	}
+	validator.provider = validateFunc(func(cty.Value) int { return 1 })
+	r.Item = map[string]any{"name": "a", "size": "0"}
+	validator.dropRejected(&r)
+	if !reflect.DeepEqual(r.Item, map[string]any{"name": "a", "size": "0"}) {
+		t.Errorf("removed an accepted value: %#v", r.Item)
+	}
+}
+
+func TestDropExclusiveComputedArgument(t *testing.T) {
+	either := func() *configschema.Attribute {
+		return &configschema.Attribute{Type: cty.String, Optional: true, Computed: true}
+	}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{
+		"name": either(), "name_prefix": either(), "zone": either(), "size": {Type: cty.Number, Optional: true},
+	}}
+	validator := &configValidator{
+		schema: &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_thing": {Block: block}}},
+		provider: messageFunc(func(config cty.Value) string {
+			if !config.GetAttr("name").IsNull() && !config.GetAttr("name_prefix").IsNull() {
+				return `"name": conflicts with name_prefix`
+			}
+			return ""
+		}),
+	}
+	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
+	r.Item = map[string]any{"name": "web-1", "name_prefix": "web-", "zone": "a", "size": "0"}
+	validator.dropRejected(&r)
+	if want := map[string]any{"name": "web-1", "zone": "a", "size": "0"}; !reflect.DeepEqual(r.Item, want) {
+		t.Errorf("got %#v, want %#v", r.Item, want)
+	}
+}
+
+func TestEscapeLeftLiterals(t *testing.T) {
+	isType := func(name string) bool { return name == "test_parent" }
+	for text, want := range map[string]string{
+		"plain $ and % {x}":                     "plain $ and % {x}",
+		"${REGION} 100%{x}":                     "$${REGION} 100%%{x}",
+		"$${escaped} %%{escaped} ${left}":       "$${escaped} %%{escaped} $${left}",
+		"${test_parent.tfer--a.id}":             "${test_parent.tfer--a.id}",
+		"www.${test_parent.tfer--a.name}":       "www.${test_parent.tfer--a.name}",
+		"${other_type.tfer--a.id}":              "$${other_type.tfer--a.id}",
+		"${data.template}":                      "$${data.template}",
+		"%{if true}<<%{endif}EOF %{endif} ${x}": "%{if true}<<%{endif}EOF %%{endif} $${x}",
+	} {
+		r := Resource{Item: map[string]any{"nested": []any{map[string]any{"text": text}}}}
+		escapeLeftLiterals(&r, isType)
+		if got := r.Item["nested"].([]any)[0].(map[string]any)["text"]; got != want {
+			t.Errorf("%q: got %q, want %q", text, got, want)
+		}
+	}
+}
