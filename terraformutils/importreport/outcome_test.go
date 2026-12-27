@@ -129,7 +129,7 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 			r.RecognizeService("disks")
 			r.ServiceDiscovered("disks", 0, 0)
 		}
-		skipped.RecognizeService("disks").Add(Skip{Reason: reason, Lists: 1})
+		skipped.RecognizeService("disks").Add(Skip{Reason: reason, Objects: 1})
 		failed.Add(ResourceEvent{Service: "disks", Status: StatusFailed, Reason: reason})
 		// The user can accept some skips, but no failure and nothing unknown.
 		all := Options{Command: CommandImport, Strict: true, Accept: Reasons()}
@@ -159,6 +159,25 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 }
 
 // A filter that names an object by ID asks for it.
+// Nobody knows what an unread list contains. The one exception is a list that
+// needs a filter: the user knows what they did not select.
+func TestUnreadListsAreNotAccepted(t *testing.T) {
+	for _, reason := range Reasons() {
+		if !reason.Acceptable() {
+			continue
+		}
+		for _, objects := range []int{0, 1} {
+			r := New()
+			r.BeginScope("sample", 0, sampleOutput)
+			r.RecognizeService("disks").Add(Skip{Reason: reason, Lists: 1, Objects: objects})
+			r.ServiceDiscovered("disks", 0, 0)
+			if blocked := r.ScopeBlocked(0, Reasons()); blocked != (reason != ReasonOperatorInput) {
+				t.Errorf("%s with %d objects: blocked %v", reason, objects, blocked)
+			}
+		}
+	}
+}
+
 func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 	for _, reason := range Reasons() {
 		r := New()

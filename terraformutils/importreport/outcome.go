@@ -420,7 +420,13 @@ func reasonOf(e *ResourceEvent) Reason {
 
 func newReasonCount(reason Reason, effect, typ string, objects, lists int, accept ...Reason) ReasonCount {
 	return ReasonCount{Code: reason, Effect: effect, Expected: reason.Expected() && effect == effectSkipped,
-		Accepted: effect == effectSkipped && reason.Acceptable() && slices.Contains(accept, reason), Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
+		Accepted: effect == effectSkipped && acceptable(reason, lists) && slices.Contains(accept, reason), Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
+}
+
+// Nobody knows what an unread list contains, so it cannot be accepted. A list
+// that needs a filter is different: the user decided not to select anything.
+func acceptable(reason Reason, lists int) bool {
+	return reason.Acceptable() && (lists == 0 || reason == ReasonOperatorInput)
 }
 
 // newSkipCount judges a skip. A filter that names an object by ID asks for it,

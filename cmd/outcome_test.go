@@ -599,8 +599,15 @@ func TestStrictAcceptsKnownSkips(t *testing.T) {
 		return &outcomeService{discover: func(s *terraformutils.Service) error {
 			addDisks(s, "a")
 			for _, reason := range reasons {
-				s.CountUnread(reason, "sample_disk")
+				s.CountObjects(reason, "sample_disk", 1)
 			}
+			return nil
+		}}
+	}
+	unread := func(reason importreport.Reason) *outcomeService {
+		return &outcomeService{discover: func(s *terraformutils.Service) error {
+			addDisks(s, "a")
+			s.CountUnread(reason, "sample_disk")
 			return nil
 		}}
 	}
@@ -614,6 +621,8 @@ func TestStrictAcceptsKnownSkips(t *testing.T) {
 		{skip(importreport.ReasonCredential, importreport.ReasonUnsupported), []string{"unsupported", "credential"}, 0},
 		{skip(importreport.ReasonPermission), acceptable(), exitStrict},
 		{disks("broken"), acceptable(), exitStrict},
+		{unread(importreport.ReasonNotReady), acceptable(), exitStrict},
+		{unread(importreport.ReasonOperatorInput), acceptable(), 0},
 	} {
 		run, dir := &importRun{ctx: t.Context(), strict: true, accept: tc.accept}, t.TempDir()
 		o, err := readOutcome(t, run, importSample(t, run, dir, "one", map[string]*outcomeService{"disks": tc.service}))
