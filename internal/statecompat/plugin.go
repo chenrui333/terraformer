@@ -81,7 +81,7 @@ func (p *Plugin) start() error {
 			GRPCPlugin: original.(plugin.GRPCPlugin), Plugin: original, conn: &p.conn, version: &version, number: number,
 		}}
 	}
-	cmd := exec.Command(p.path)
+	cmd := exec.Command(p.path) //nolint:gosec // the caller installed this plugin
 	cmd.Env = os.Environ()
 	p.client = plugin.NewClient(&plugin.ClientConfig{
 		Cmd: cmd, HandshakeConfig: providerproto.Handshake, VersionedPlugins: sets,
@@ -211,7 +211,7 @@ func (p *Plugin) call(method string, req []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	in, out := rawMessage(req), rawMessage(nil)
-	if err := p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{}), grpc.MaxCallRecvMsgSize(64<<20)); err != nil {
+	if err := p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{})); err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", errCrashed, method, err)
 	}
 	return out, nil

@@ -92,7 +92,7 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 		value, err := ctyjson.Unmarshal(field(field(in, 3), 1), blockType(kind.block))
 		if err != nil {
 			diag := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 1)
-			return appendBytes(nil, 2, appendBytes(diag, 2, []byte(err.Error()))), nil
+			return appendBytes(nil, 2, appendBytes(diag, 2, []byte(err.Error()))), nil //nolint:nilerr // the provider reports it
 		}
 		raw, err := encodeValue(value, blockType(kind.block))
 		return appendBytes(nil, 1, raw), err

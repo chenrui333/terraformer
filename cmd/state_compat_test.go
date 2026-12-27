@@ -33,7 +33,7 @@ func TestStateCompatibility(t *testing.T) {
 		t.Skip("run tests/providers/qualify.py with --state")
 	}
 	name := os.Getenv("TERRAFORMER_STATE_PROVIDER")
-	data, err := os.ReadFile(filepath.Clean(os.Getenv("TERRAFORMER_STATE_TYPES")))
+	data, err := os.ReadFile(filepath.Clean(os.Getenv("TERRAFORMER_STATE_TYPES"))) //nolint:gosec // qualify.py sets this path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestStateCompatibility(t *testing.T) {
 		defer func() { _ = recover() }() // Some list their services from an API.
 		return newProvider().GetSupportedService()
 	}
-	guide, err := os.ReadFile(filepath.Join(os.Getenv("TERRAFORMER_STATE_DOCS"), providerGuide(name)+".md"))
+	guide, err := os.ReadFile(filepath.Join(os.Getenv("TERRAFORMER_STATE_DOCS"), providerGuide(name)+".md")) //nolint:gosec // qualify.py sets this path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestStateCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(os.Getenv("TERRAFORMER_STATE_REPORT"), report, 0o600); err != nil {
+	if err := os.WriteFile(os.Getenv("TERRAFORMER_STATE_REPORT"), report, 0o600); err != nil { //nolint:gosec // qualify.py sets this path
 		t.Fatal(err)
 	}
 }
@@ -129,6 +129,14 @@ func documentedServices(provider, guide string, services []string) map[string][]
 					owners[kind] = append(owners[kind], name)
 					break
 				}
+			}
+		}
+	}
+	for _, kind := range documentedProviderResources(provider, guide) {
+		short := strings.TrimPrefix(kind, strings.TrimSuffix(provider, "-beta")+"_")
+		for _, name := range []string{kind, short} { // A list without services.
+			if owners[kind] == nil && slices.Contains(services, name) {
+				owners[kind] = []string{name}
 			}
 		}
 	}

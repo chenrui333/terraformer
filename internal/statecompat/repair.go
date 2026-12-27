@@ -52,7 +52,10 @@ func (b *builder) fixAny(t tree, found []Problem) (tree, []Problem, error) {
 				if err != nil {
 					return nil, nil, err
 				}
-				if len(remaining) < len(found) || len(remaining) == len(found) && !hasProblem(remaining, problem) && !samePath(remaining, problem) {
+				// A new block can have required arguments of its own.
+				_, nested := target.shape.children()[target.name]
+				added := nested && !target.set && !hasProblem(remaining, problem)
+				if added || len(remaining) < len(found) || len(remaining) == len(found) && !hasProblem(remaining, problem) && !samePath(remaining, problem) {
 					return next, remaining, nil
 				}
 			}
@@ -100,7 +103,7 @@ func (l location) in(t tree) tree {
 func (s shape) locations(t tree, parent []string) []location {
 	var out []location
 	for _, name := range slices.Sorted(maps.Keys(s.attributes)) {
-		if configurable(s.attributes[name]) && !(len(parent) == 0 && name == "id") {
+		if configurable(s.attributes[name]) && (len(parent) != 0 || name != "id") {
 			out = append(out, location{parent, s, name, t[name] != nil})
 		}
 	}
@@ -182,6 +185,23 @@ func (b *builder) changes(l location, problem Problem) []func(tree) bool {
 			return append(out, set(child.minimal()))
 		}
 		out = append(out, set(sample(attr, "example")))
+	}
+	if match := itemMinimum.FindStringSubmatch(problem.Message); match != nil {
+		n, _ := strconv.Atoi(match[1])
+		if isNested {
+			child.minItems = min(n, 5)
+			out = append(out, set(child.minimal()))
+		} else if attr.Type.IsListType() || attr.Type.IsSetType() {
+			items := make([]cty.Value, min(max(n, 1), 5))
+			for i := range items {
+				items[i] = sampleType(plainType(attr.Type).ElementType(), "example-"+strconv.Itoa(i), int64(i+1))
+			}
+			if attr.Type.IsSetType() {
+				out = append(out, set(cty.SetVal(items)))
+			} else {
+				out = append(out, set(cty.ListVal(items)))
+			}
+		}
 	}
 	if !isNested && attr != nil {
 		for _, value := range candidates(attr.Type, problem.Message) {
@@ -272,9 +292,10 @@ var (
 
 // candidates reads the accepted values from a message, then guesses.
 var (
-	valueList = regexp.MustCompile(`(?:types|values|options)(?: are)?: ([\w.-]+(?:, [\w.-]+)+)`)
-	affix     = regexp.MustCompile(`must (start|end) with (?:extension name )?["']([^"']+)["']`)
-	pattern   = regexp.MustCompile(`match regexp (\S+)`)
+	itemMinimum = regexp.MustCompile(`requires ([0-9]+) item minimum`)
+	valueList   = regexp.MustCompile(`(?:types|values|options)(?: are)?: ([\w.-]+(?:, [\w.-]+)+)`)
+	affix       = regexp.MustCompile(`must (start|end) with (?:extension name )?["']([^"']+)["']`)
+	pattern     = regexp.MustCompile(`match regexp (\S+)`)
 )
 
 // matching returns a short text for a simplified expression.

@@ -1,8 +1,27 @@
 {
+  "aws": {
+    "*": {
+      "crash plan": "Some framework types read the configured client while they plan. The functional cases plan them."
+    }
+  },
+  "fastly": {
+    "fastly_service_acl_entries": {
+      "hook service_v1": "the hook asks the API whether the list is empty, and there is no client here"
+    }
+  },
   "kubernetes": {
+    "*": {
+      "untested service": "A cluster lists the services, so no hook runs here. The functional cases cover them."
+    },
     "kubernetes_manifest": {
       "config field_manager": "only a configuration has this block; no import sets it",
-      "config wait": "only a configuration has this block; no import sets it"
+      "config wait": "only a configuration has this block; no import sets it",
+      "untested configuration": "the argument has no fixed type, so no generated value is a valid manifest"
+    }
+  },
+  "panos": {
+    "*": {
+      "untested service": "PAN-OS v2 hooks accept only the object that discovery found. The functional cases run them."
     }
   }
 }

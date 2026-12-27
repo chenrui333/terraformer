@@ -255,6 +255,11 @@ func (f *filler) fill(s shape, depth int) tree {
 			continue
 		}
 		items := []tree{f.fill(child.shape, depth+1)}
+		if child.minItems > 1 && f.empty { // Equal items of a set are one item.
+			other := *f
+			other.empty = false
+			items = append(items, other.fill(child.shape, depth+1))
+		}
 		for len(items) < child.minItems || len(items) < 2 && depth == 0 && !f.empty && child.maxItems != 1 {
 			items = append(items, f.fill(child.shape, depth+1))
 		}
@@ -319,8 +324,8 @@ func (f *filler) value(typ cty.Type) cty.Value {
 
 // emptyish tells values that the old SDK does not distinguish from null.
 func emptyish(value cty.Value) bool {
-	if value.IsNull() {
-		return true
+	if value.IsNull() || !value.IsKnown() { // A reference is unknown.
+		return value.IsNull()
 	}
 	typ := value.Type()
 	return typ == cty.String && value.AsString() == "" || typ.IsCollectionType() && value.LengthInt() == 0
@@ -361,7 +366,7 @@ func withoutValues(object cty.Value) bool {
 		return object.IsNull()
 	}
 	for _, value := range object.AsValueMap() {
-		if !value.IsNull() && !(value.Type().IsObjectType() && withoutValues(value)) {
+		if !value.IsNull() && (!value.Type().IsObjectType() || !withoutValues(value)) {
 			return false
 		}
 	}
@@ -386,6 +391,9 @@ func isObjectMap(value cty.Value, s shape) bool {
 }
 
 func withoutEmpty(value cty.Value) cty.Value {
+	if !value.IsKnown() {
+		return value
+	}
 	if emptyish(value) {
 		return cty.NullVal(value.Type())
 	}
@@ -430,7 +438,7 @@ func rebuild(value cty.Value, replace func(cty.Value) cty.Value) cty.Value {
 type difference struct{ path, kind string }
 
 func differences(path string, want, got cty.Value) []difference {
-	if want.RawEquals(got) {
+	if want.RawEquals(got) || !got.IsKnown() {
 		return nil
 	}
 	switch {

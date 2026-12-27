@@ -128,8 +128,8 @@ func (r *Result) untested(part, detail string) {
 
 // runServices repeats the comparison with the hooks of each service that owns
 // the type, because this is what an import writes. A hook can correct a finding
-// of the shared code. It can also leave out values on purpose, so a missing
-// value counts only if the shared code loses it, too.
+// of the shared code. It can also leave out values on purpose, such as secrets,
+// so a missing value counts only if the shared code loses it, too.
 func (s *subject) runServices(base tree, result *Result) {
 	services := s.Services()
 	owners := slices.DeleteFunc(slices.Clone(s.Owners[s.kind]), func(name string) bool { return services[name] == nil })
@@ -144,6 +144,7 @@ func (s *subject) runServices(base tree, result *Result) {
 	var found []Finding
 	for _, name := range owners {
 		terraformutils.ConfigureService(services[name], name, false, s.Provider)
+		services[name].SetArgs(map[string]any{"region": "us-east-1", "profile": ""})
 		run := &serviceRun{subject: s, service: services[name]}
 		after := s.compare(run.generate, base, nil)
 		if run.imported == 0 {
@@ -151,7 +152,7 @@ func (s *subject) runServices(base tree, result *Result) {
 			after = result.Findings
 		}
 		for _, f := range after {
-			if plain[f.key()] || f.Check != "value" && f.Check != "plan" {
+			if plain[f.key()] || !slices.Contains([]string{"value", "state-value", "plan"}, f.Check) {
 				found = append(found, f)
 			}
 		}
@@ -334,7 +335,7 @@ func (s *subject) readState(out output, state cty.Value, add adder) {
 		add("state", strings.Join(found[0].Path, "."), found[0].Message)
 	default:
 		for _, d := range differences("", state, value) {
-			add("state", d.path, d.kind)
+			add("state-value", d.path, d.kind)
 		}
 		if err := checkSensitivePaths(out.instance, value); err != nil {
 			add("state", "", err.Error())
@@ -430,7 +431,7 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 		}
 		all := t.clone()
 		for name, attr := range at.shape.attributes {
-			if at.in(t)[name] == nil && attr.Optional && attr.NestedType == nil && !attr.WriteOnly && attr.Type.IsPrimitiveType() && !(len(at.parent) == 0 && name == "id") {
+			if at.in(t)[name] == nil && attr.Optional && attr.NestedType == nil && !attr.WriteOnly && attr.Type.IsPrimitiveType() && (len(at.parent) != 0 || name != "id") {
 				at.in(all)[name] = zeroOf(attr)
 			}
 		}
