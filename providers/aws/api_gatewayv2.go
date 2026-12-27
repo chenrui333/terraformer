@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -185,6 +186,7 @@ func (g *APIGatewayV2Generator) loadStages(svc *apigatewayv2.Client, apiID strin
 func (g *APIGatewayV2Generator) processStages(output []types.Stage, apiID string) {
 	for _, stage := range output {
 		if apiGatewayV2Managed(stage.ApiGatewayManaged) {
+			g.countKept(importreport.ReasonProviderManaged, "apigatewayv2_stage", apiGatewayV2ImportID(apiID, StringValue(stage.StageName)))
 			continue
 		}
 		stageName := StringValue(stage.StageName)
@@ -280,6 +282,7 @@ func (g *APIGatewayV2Generator) processRoutes(svc *apigatewayv2.Client, output [
 	responses := websocket && g.wantsChild(apiID, "apigatewayv2_route_response")
 	for _, route := range output {
 		if apiGatewayV2Managed(route.ApiGatewayManaged) {
+			g.countKept(importreport.ReasonProviderManaged, "apigatewayv2_route", apiGatewayV2ImportID(apiID, StringValue(route.RouteId)))
 			continue
 		}
 		routeID := StringValue(route.RouteId)
@@ -383,6 +386,7 @@ func (g *APIGatewayV2Generator) processIntegrations(svc *apigatewayv2.Client, ou
 	responses := websocket && g.wantsChild(apiID, "apigatewayv2_integration_response")
 	for _, integration := range output {
 		if apiGatewayV2Managed(integration.ApiGatewayManaged) {
+			g.countKept(importreport.ReasonProviderManaged, "apigatewayv2_integration", apiGatewayV2ImportID(apiID, StringValue(integration.IntegrationId)))
 			continue
 		}
 		integrationID := StringValue(integration.IntegrationId)

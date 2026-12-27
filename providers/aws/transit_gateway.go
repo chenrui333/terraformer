@@ -103,9 +103,11 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeT
 		for _, tgwrt := range page.TransitGatewayRouteTables {
 			id := StringValue(tgwrt.TransitGatewayRouteTableId)
 			if tgwrt.State != types.TransitGatewayRouteTableStateAvailable || id == "" {
+				g.countState(transitGatewayRouteTableResourceType, id, string(tgwrt.State))
 				continue
 			}
 			if _, owned := local[StringValue(tgwrt.TransitGatewayId)]; !owned {
+				g.countForeign(transitGatewayRouteTableResourceType, id)
 				continue
 			}
 			if loadChildren != nil {
@@ -155,6 +157,11 @@ func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKRea
 			// gateway; the gateway owner sees the same attachment as an accepter.
 			if tgwa.State != types.TransitGatewayAttachmentStateAvailable ||
 				StringValue(tgwa.VpcOwnerId) != accountID || StringValue(tgwa.TransitGatewayAttachmentId) == "" {
+				if StringValue(tgwa.VpcOwnerId) != accountID {
+					g.countForeign(transitGatewayVpcAttachmentResourceType, StringValue(tgwa.TransitGatewayAttachmentId))
+				} else {
+					g.countState(transitGatewayVpcAttachmentResourceType, StringValue(tgwa.TransitGatewayAttachmentId), string(tgwa.State))
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

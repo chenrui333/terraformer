@@ -690,6 +690,7 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 		for _, origin := range out.VpcOriginList.Items {
 			id := StringValue(origin.Id)
 			if id == "" || StringValue(origin.Status) != "Deployed" {
+				g.countState("cloudfront_vpc_origin", id, StringValue(origin.Status))
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

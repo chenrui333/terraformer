@@ -576,6 +576,8 @@ func (g *SageMakerGenerator) loadImages(images []sagemakertypes.Image) {
 	for _, image := range images {
 		if resource, ok := newSageMakerImageResource(image); ok {
 			g.Resources = append(g.Resources, resource)
+		} else {
+			g.countState("sagemaker_image", StringValue(image.ImageName), string(image.ImageStatus))
 		}
 	}
 }
@@ -719,6 +721,8 @@ func (g *SageMakerGenerator) loadModelPackageGroups(groups []sagemakertypes.Mode
 	for _, group := range groups {
 		if resource, ok := newSageMakerModelPackageGroupResource(group); ok {
 			g.Resources = append(g.Resources, resource)
+		} else {
+			g.countState("sagemaker_model_package_group", StringValue(group.ModelPackageGroupName), string(group.ModelPackageGroupStatus))
 		}
 	}
 }

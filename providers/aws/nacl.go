@@ -16,11 +16,12 @@ type NaclGenerator struct {
 	AWSService
 }
 
-func (NaclGenerator) createResources(nacls *ec2.DescribeNetworkAclsOutput, account string) []terraformutils.Resource {
+func (g NaclGenerator) createResources(nacls *ec2.DescribeNetworkAclsOutput, account string) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, nacl := range nacls.NetworkAcls {
 		id := StringValue(nacl.NetworkAclId)
 		if id == "" || StringValue(nacl.OwnerId) != account {
+			g.countForeign("network_acl", id)
 			continue
 		}
 		resourceType := "aws_network_acl"

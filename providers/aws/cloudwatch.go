@@ -311,6 +311,7 @@ func (g *CloudWatchGenerator) createArchives(eventsSvc *cloudwatchevents.Client)
 		for _, archive := range output.Archives {
 			archiveName := StringValue(archive.ArchiveName)
 			if archiveName == "" || archive.State == eventtypes.ArchiveStateCreating || archive.State == eventtypes.ArchiveStateCreateFailed {
+				g.countState("cloudwatch_event_archive", archiveName, string(archive.State))
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

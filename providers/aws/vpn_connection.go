@@ -22,6 +22,7 @@ func (g *VpnConnectionGenerator) createResources(vpncs *ec2.DescribeVpnConnectio
 	var resources []terraformutils.Resource
 	for _, vpnc := range vpncs.VpnConnections {
 		if vpnc.State == types.VpnStateDeleted || vpnc.State == types.VpnStateDeleting {
+			g.countState("vpn_connection", StringValue(vpnc.VpnConnectionId), string(vpnc.State))
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

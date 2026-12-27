@@ -22,6 +22,7 @@ func (g *CustomerGatewayGenerator) createResources(cgws *ec2.DescribeCustomerGat
 	var resources []terraformutils.Resource
 	for _, cgw := range cgws.CustomerGateways {
 		if cgw.State != nil && (*cgw.State == "deleted" || *cgw.State == "deleting") {
+			g.countState("customer_gateway", StringValue(cgw.CustomerGatewayId), *cgw.State)
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

@@ -266,6 +266,9 @@ func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eksSD
 			associationID := StringValue(association.AssociationId)
 			// Add-on owned associations are already inline on aws_eks_addon.
 			if associationID == "" || StringValue(association.OwnerArn) != "" {
+				if associationID != "" {
+					g.countKept(importreport.ReasonProviderManaged, "eks_pod_identity_association", clusterName+","+associationID)
+				}
 				continue
 			}
 			resource := terraformutils.NewSimpleResource(

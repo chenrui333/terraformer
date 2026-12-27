@@ -119,6 +119,7 @@ func (g *ElastiCacheGenerator) loadReplicationGroups(svc *elasticacheSDKReader) 
 		}
 		for _, replicationGroup := range page.ReplicationGroups {
 			if StringValue(replicationGroup.ReplicationGroupId) == "" || !elastiCacheStatusImportable(StringValue(replicationGroup.Status)) {
+				g.countState("elasticache_replication_group", StringValue(replicationGroup.ReplicationGroupId), StringValue(replicationGroup.Status))
 				continue
 			}
 			g.Resources = append(g.Resources, newElastiCacheReplicationGroupResource(replicationGroup))
@@ -247,6 +248,7 @@ func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) e
 		for _, serverlessCache := range page.ServerlessCaches {
 			resourceName := StringValue(serverlessCache.ServerlessCacheName)
 			if resourceName == "" || StringValue(serverlessCache.Status) != "available" {
+				g.countState("elasticache_serverless_cache", resourceName, StringValue(serverlessCache.Status))
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -274,6 +276,11 @@ func (g *ElastiCacheGenerator) loadUsers(svc *elasticacheSDKReader) error {
 		}
 		for _, user := range page.Users {
 			if !elastiCacheUserImportable(user) {
+				if id := StringValue(user.UserId); id == "default" {
+					g.countKept(importreport.ReasonProviderManaged, "elasticache_user", id) // AWS reserves the ID
+				} else {
+					g.countState("elasticache_user", id, StringValue(user.Status))
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, newElastiCacheUserResource(user))
@@ -296,6 +303,7 @@ func (g *ElastiCacheGenerator) loadUserGroups(svc *elasticacheSDKReader) error {
 		for _, userGroup := range page.UserGroups {
 			resourceName := StringValue(userGroup.UserGroupId)
 			if resourceName == "" || !elastiCacheStatusImportable(StringValue(userGroup.Status)) {
+				g.countState("elasticache_user_group", resourceName, StringValue(userGroup.Status))
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

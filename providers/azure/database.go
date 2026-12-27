@@ -8,6 +8,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sql/armsql"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type DatabasesGenerator struct {
@@ -156,6 +157,7 @@ func (g *DatabasesGenerator) createSQLVirtualNetworkRuleResources(servers []*arm
 			}
 			for _, rule := range page.Value {
 				if rule.Properties != nil && rule.Properties.State != nil && *rule.Properties.State != armsql.VirtualNetworkRuleStateReady {
+					g.countSQLState("azurerm_mssql_virtual_network_rule", rule.ID, *rule.Properties.State == armsql.VirtualNetworkRuleStateDeleting)
 					continue
 				}
 				resources = append(resources, terraformutils.NewSimpleResource(
@@ -168,6 +170,17 @@ func (g *DatabasesGenerator) createSQLVirtualNetworkRuleResources(servers []*arm
 		}
 	}
 	return resources, nil
+}
+
+func (g *DatabasesGenerator) countSQLState(resourceType string, id *string, deleting bool) {
+	if id == nil {
+		return
+	}
+	reason := importreport.ReasonNotReady
+	if deleting {
+		reason = importreport.ReasonDeleted
+	}
+	g.CountSkipped(reason, resourceType, *id)
 }
 
 func (g *DatabasesGenerator) createSQLElasticPoolResources(servers []*armsql.Server) ([]terraformutils.Resource, error) {
@@ -193,6 +206,7 @@ func (g *DatabasesGenerator) createSQLElasticPoolResources(servers []*armsql.Ser
 			}
 			for _, pool := range page.Value {
 				if pool.Properties != nil && pool.Properties.State != nil && *pool.Properties.State != armsql.ElasticPoolStateReady {
+					g.countSQLState("azurerm_mssql_elasticpool", pool.ID, false)
 					continue
 				}
 				resource := terraformutils.NewSimpleResource(

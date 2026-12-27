@@ -249,6 +249,8 @@ func (g *BedrockAgentGenerator) loadAgents(agents []bedrockagenttypes.AgentSumma
 	for _, agent := range agents {
 		if resource, ok := newBedrockAgentAgentResource(agent); ok {
 			g.Resources = append(g.Resources, resource)
+		} else {
+			g.countState("bedrockagent_agent", StringValue(agent.AgentId), string(agent.AgentStatus))
 		}
 	}
 }
@@ -467,6 +469,7 @@ func (g *BedrockAgentGenerator) loadKnowledgeBases(svc *bedrockagentSDKReader, k
 	for _, summary := range knowledgeBases {
 		knowledgeBaseID := StringValue(summary.KnowledgeBaseId)
 		if knowledgeBaseID == "" || !bedrockAgentKnowledgeBaseImportable(summary.Status) {
+			g.countState("bedrockagent_knowledge_base", knowledgeBaseID, string(summary.Status))
 			continue
 		}
 		knowledgeBase, err := getBedrockAgentKnowledgeBase(svc, knowledgeBaseID)
@@ -556,6 +559,7 @@ func (g *BedrockAgentGenerator) loadFlows(svc *bedrockagentSDKReader, flows []be
 	for _, flow := range flows {
 		flowID := StringValue(flow.Id)
 		if flowID == "" || !bedrockAgentFlowImportable(flow.Status) {
+			g.countState("bedrockagent_flow", flowID, string(flow.Status))
 			continue
 		}
 		flowOutput, err := getBedrockAgentFlow(svc, flowID)

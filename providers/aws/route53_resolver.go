@@ -14,6 +14,7 @@ import (
 	route53resolvertypes "github.com/aws/aws-sdk-go-v2/service/route53resolver/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -261,6 +262,7 @@ func (g *Route53ResolverGenerator) loadFirewallDomainLists(svc *route53resolver.
 		for _, domainListSummary := range page.FirewallDomainLists {
 			domainListID := StringValue(domainListSummary.Id)
 			if domainListID == "" || StringValue(domainListSummary.ManagedOwnerName) != "" {
+				g.countKept(importreport.ReasonProviderManaged, "route53_resolver_firewall_domain_list", domainListID)
 				continue
 			}
 			domainList, err := getRoute53ResolverFirewallDomainList(svc, domainListID)
@@ -295,6 +297,7 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroups(svc *route53resolver.C
 		for _, ruleGroupSummary := range page.FirewallRuleGroups {
 			ruleGroupID := StringValue(ruleGroupSummary.Id)
 			if ruleGroupID == "" || ruleGroupSummary.ShareStatus == route53resolvertypes.ShareStatusSharedWithMe {
+				g.countForeign("route53_resolver_firewall_rule_group", ruleGroupID)
 				continue
 			}
 			ruleGroup, err := getRoute53ResolverFirewallRuleGroup(svc, ruleGroupID)
@@ -346,6 +349,7 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroupAssociations(svc *route5
 		for _, associationSummary := range page.FirewallRuleGroupAssociations {
 			associationID := StringValue(associationSummary.Id)
 			if associationID == "" || StringValue(associationSummary.ManagedOwnerName) != "" {
+				g.countKept(importreport.ReasonProviderManaged, "route53_resolver_firewall_rule_group_association", associationID)
 				continue
 			}
 			association, err := getRoute53ResolverFirewallRuleGroupAssociation(svc, associationID)

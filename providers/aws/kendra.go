@@ -174,6 +174,8 @@ func (g *KendraGenerator) loadIndices(indices []kendratypes.IndexConfigurationSu
 	for _, index := range indices {
 		if resource, ok := newKendraIndexResource(index); ok {
 			g.Resources = append(g.Resources, resource)
+		} else {
+			g.countState("kendra_index", StringValue(index.Id), string(index.Status))
 		}
 	}
 }

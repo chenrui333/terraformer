@@ -76,12 +76,20 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, list := range page.PrefixLists {
-				if aws.ToString(list.OwnerId) != account || aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
+				id := aws.ToString(list.PrefixListId)
+				if aws.ToString(list.OwnerId) != account {
+					g.countForeign(prefixKind, id)
+					continue
+				}
+				if aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
+					g.countKept(importreport.ReasonProviderManaged, prefixKind, id) // IPAM writes its entries
 					continue
 				}
 				switch list.State {
 				case types.PrefixListStateCreateComplete, types.PrefixListStateModifyComplete, types.PrefixListStateRestoreComplete:
-					g.add(prefixKind, aws.ToString(list.PrefixListId))
+					g.add(prefixKind, id)
+				default:
+					g.countState(prefixKind, id, string(list.State))
 				}
 			}
 		}
@@ -194,11 +202,18 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, gateway := range page.EgressOnlyInternetGateways {
+				id := aws.ToString(gateway.EgressOnlyInternetGatewayId)
 				if len(gateway.Attachments) != 1 || gateway.Attachments[0].State != types.AttachmentStatusAttached {
+					g.countKept(importreport.ReasonNotReady, egressKind, id)
 					continue
 				}
-				if _, owned := vpcs[aws.ToString(gateway.Attachments[0].VpcId)]; owned {
-					g.add(egressKind, aws.ToString(gateway.EgressOnlyInternetGatewayId))
+				vpc := aws.ToString(gateway.Attachments[0].VpcId)
+				if _, owned := vpcs[vpc]; owned {
+					g.add(egressKind, id)
+				} else if unavailable[vpc] {
+					g.countKept(importreport.ReasonNotReady, egressKind, id)
+				} else {
+					g.countForeign(egressKind, id)
 				}
 			}
 		}
@@ -220,7 +235,15 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 		}
 		for _, option := range page.DhcpOptions {
 			id := aws.ToString(option.DhcpOptionsId)
-			if id == "" || aws.ToString(option.OwnerId) != account || !customDHCP(option.DhcpConfigurations, region) {
+			if aws.ToString(option.OwnerId) != account {
+				g.countForeign(dhcpKind, id)
+				continue
+			}
+			if id == "" || !customDHCP(option.DhcpConfigurations, region) {
+				if sets {
+					// A user can have created a set with the default values.
+					g.countKept(importreport.ReasonUnsupported, dhcpKind, id)
+				}
 				continue
 			}
 			if sets {

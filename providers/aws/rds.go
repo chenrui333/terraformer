@@ -63,6 +63,9 @@ func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 		for _, cluster := range page.DBClusters {
 			if StringValue(cluster.DBClusterIdentifier) == "" || rdsForeignEngine(cluster.Engine) ||
 				!rdsStatusImportable(StringValue(cluster.Status)) {
+				if !rdsForeignEngine(cluster.Engine) { // another service imports it
+					g.countState("rds_cluster", StringValue(cluster.DBClusterIdentifier), StringValue(cluster.Status))
+				}
 				continue
 			}
 			g.addRDSCluster(cluster)
@@ -179,6 +182,7 @@ func (g *RDSGenerator) loadDBProxies(svc *rdsSDKReader) error {
 		for _, db := range page.DBProxies {
 			resourceName := StringValue(db.DBProxyName)
 			if resourceName == "" || !rdsStatusImportable(string(db.Status)) {
+				g.countState("db_proxy", resourceName, string(db.Status))
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -348,6 +352,9 @@ func (g *RDSGenerator) loadDBInstances(svc *rdsSDKReader) error {
 		for _, db := range page.DBInstances {
 			resourceName := StringValue(db.DBInstanceIdentifier)
 			if resourceName == "" || rdsForeignEngine(db.Engine) || !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
+				if !rdsForeignEngine(db.Engine) { // another service imports it
+					g.countState("db_instance", resourceName, StringValue(db.DBInstanceStatus))
+				}
 				continue
 			}
 			if clusterID := StringValue(db.DBClusterIdentifier); clusterID != "" {
@@ -659,6 +666,7 @@ func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 			// CustomerAwsId is the account number shared by every subscription.
 			resourceName := StringValue(eventSubscription.CustSubscriptionId)
 			if resourceName == "" || !rdsStatusImportable(StringValue(eventSubscription.Status)) {
+				g.countState("db_event_subscription", resourceName, StringValue(eventSubscription.Status))
 				continue
 			}
 			resource := terraformutils.NewSimpleResource(

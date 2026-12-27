@@ -80,6 +80,7 @@ func (g *SchedulerGenerator) loadScheduleGroups(svc *scheduler.Client) (map[stri
 		}
 		for _, group := range page.ScheduleGroups {
 			if group.State == schedulertypes.ScheduleGroupStateDeleting {
+				g.countState("scheduler_schedule_group", StringValue(group.Name), string(group.State))
 				deleting[StringValue(group.Name)] = true
 				continue
 			}

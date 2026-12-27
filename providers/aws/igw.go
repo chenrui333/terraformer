@@ -25,6 +25,7 @@ func (g *IgwGenerator) createResources(igws *ec2.DescribeInternetGatewaysOutput,
 	for _, internetGateway := range igws.InternetGateways {
 		// Participants of a shared VPC also see the gateway of its owner.
 		if StringValue(internetGateway.OwnerId) != account {
+			g.countForeign("internet_gateway", StringValue(internetGateway.InternetGatewayId))
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

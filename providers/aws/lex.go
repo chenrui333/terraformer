@@ -150,6 +150,8 @@ func (g *LexV2ModelsGenerator) loadLexV2Bots(bots []lexv2types.BotSummary) {
 	for _, bot := range bots {
 		if resource, ok := newLexV2BotResource(bot); ok {
 			g.Resources = append(g.Resources, resource)
+		} else {
+			g.countState("lexv2models_bot", StringValue(bot.BotId), string(bot.BotStatus))
 		}
 	}
 }

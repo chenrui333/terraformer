@@ -45,8 +45,13 @@ func TestTransitGatewayDefaultRouteTables(t *testing.T) {
 		t.Fatalf("route tables = %v, want %v", got, want)
 	}
 	// A user can have created the default table, so the skip is not expected.
-	if got := skips.All(); len(got) != 1 || got[0].Reason.Expected() {
-		t.Errorf("counted %v", got)
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonDeleted, Type: transitGatewayRouteTableResourceType, Objects: 1},
+		{Reason: importreport.ReasonOwnership, Type: transitGatewayRouteTableResourceType, Objects: 1},
+		{Reason: importreport.ReasonUnsupported, Type: transitGatewayRouteTableResourceType, Objects: 1},
+	}
+	if got := skips.All(); !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
 	}
 	for _, diagnostic := range []string{"Skipping transit gateway route table tgw-rtb-default:", "Importing transit gateway route table tgw-rtb-propagation,"} {
 		if !strings.Contains(output.String(), diagnostic) {

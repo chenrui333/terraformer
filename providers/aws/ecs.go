@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var ecsAllowEmptyValues = []string{"tags."}
@@ -229,6 +230,10 @@ func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterRe
 					return fmt.Errorf("ECS described a different service for %s/%s", cluster.name, name)
 				}
 				if StringValue(details.Status) != "ACTIVE" {
+					if selected {
+						// ECS drains and deletes a service that is not active.
+						g.countKept(importreport.ReasonDeleted, "ecs_service", id)
+					}
 					continue
 				}
 				// ECS and CodeDeploy own the task sets of their deployments.

@@ -85,6 +85,7 @@ func (g *CloudTrailGenerator) addEventDataStores(svc *cloudtrailSDKReader) error
 				continue
 			}
 			if detail.Status == types.EventDataStoreStatusPendingDeletion {
+				g.countState("cloudtrail_event_data_store", edsARN, string(detail.Status))
 				continue
 			}
 			g.Resources = append(g.Resources, eventDataStoreToResource(edsARN, StringValue(detail.Name)))
