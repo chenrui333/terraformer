@@ -14,7 +14,7 @@ import (
 )
 
 func TestSecretDataInitResources(t *testing.T) {
-	client := coreServer(t, "secrets", 
+	client := coreServer(t, "secrets",
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "default",

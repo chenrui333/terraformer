@@ -14,7 +14,7 @@ import (
 )
 
 func TestConfigMapDataInitResources(t *testing.T) {
-	client := coreServer(t, "configmaps", 
+	client := coreServer(t, "configmaps",
 		&corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "default",

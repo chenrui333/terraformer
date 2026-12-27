@@ -101,7 +101,7 @@ func (c *blobClient) page(ctx context.Context, container, prefix, marker string)
 	}
 	req.Raw().URL.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	req.Raw().Header.Set("Accept", "application/xml")
-	req.Raw().Header["x-ms-version"] = []string{"2026-12-06"}
+	req.Raw().Header.Set("x-ms-version", "2026-12-06")
 	resp, err := c.client.Pipeline().Do(req)
 	if err != nil {
 		return nil, err

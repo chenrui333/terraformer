@@ -33,7 +33,7 @@ func TestBlobList(t *testing.T) {
 	var urls []string
 	reply := func(req *http.Request) (int, string) {
 		urls = append(urls, req.URL.String())
-		if req.Header.Get("Authorization") != "Bearer test" || len(req.Header["x-ms-version"]) != 1 {
+		if req.Header.Get("Authorization") != "Bearer test" || req.Header.Get("x-ms-version") == "" {
 			t.Errorf("unexpected headers %v", req.Header)
 		}
 		if req.URL.Query().Get("marker") == "" {

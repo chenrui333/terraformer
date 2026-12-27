@@ -103,7 +103,7 @@ func read(ctx context.Context, request *rest.Request, into any) error {
 
 func (o *Object[V]) DeepCopyObject() runtime.Object {
 	out := *o
-	o.ObjectMeta.DeepCopyInto(&out.ObjectMeta)
+	o.DeepCopyInto(&out.ObjectMeta)
 	out.Spec.Taints = slices.Clone(o.Spec.Taints)
 	if o.Data != nil {
 		out.Data = make(map[string]V, len(o.Data))
@@ -116,7 +116,7 @@ func (o *Object[V]) DeepCopyObject() runtime.Object {
 
 func (l *ObjectList[V]) DeepCopyObject() runtime.Object {
 	out := *l
-	l.ListMeta.DeepCopyInto(&out.ListMeta)
+	l.DeepCopyInto(&out.ListMeta)
 	out.Items = make([]Object[V], len(l.Items))
 	for i := range l.Items {
 		out.Items[i] = *l.Items[i].DeepCopyObject().(*Object[V])

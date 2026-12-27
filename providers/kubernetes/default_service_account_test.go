@@ -10,7 +10,7 @@ import (
 )
 
 func TestDefaultServiceAccountInitResources(t *testing.T) {
-	client := coreServer(t, "serviceaccounts", 
+	client := coreServer(t, "serviceaccounts",
 		&corev1.ServiceAccount{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "default",

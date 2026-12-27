@@ -14,7 +14,7 @@ import (
 )
 
 func TestNodeTaintInitResources(t *testing.T) {
-	client := coreServer(t, "nodes", 
+	client := coreServer(t, "nodes",
 		&corev1.Node{
 			ObjectMeta: metav1.ObjectMeta{Name: "worker-a"},
 			Spec: corev1.NodeSpec{
