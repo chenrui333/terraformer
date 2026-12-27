@@ -145,7 +145,11 @@ func (az *DataFactoryGenerator) listItems(client *arm.Client, path string) ([]*f
 			}
 		}
 		items = append(items, page.Value...)
-		next = page.NextLink
+		// Like the SDK: the service can return characters that need escaping.
+		var err error
+		if next, err = runtime.EncodeQueryParams(page.NextLink); err != nil {
+			return nil, err
+		}
 	}
 	return items, nil
 }

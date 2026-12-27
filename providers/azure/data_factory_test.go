@@ -34,7 +34,7 @@ func TestDataFactoryDiscovery(t *testing.T) {
 		return fmt.Sprintf(`{"id":"%s/%s/%s","name":"%s","etag":"e","properties":%s}`, factory, kind, name, name, properties)
 	}
 	pages := map[string]string{
-		"/factories":                           `{"value":[{"id":"` + factory + `","name":"etl","location":"westus","properties":{"globalParameters":{"p":{"type":"String","value":"x"}}}}],"nextLink":"https://management.azure.com/more?api-version=2018-06-01&%24skiptoken=2"}`,
+		"/factories":                           `{"value":[{"id":"` + factory + `","name":"etl","location":"westus","properties":{"globalParameters":{"p":{"type":"String","value":"x"}}}}],"nextLink":"https://management.azure.com/more?api-version=2018-06-01&$skiptoken=a b;c"}`,
 		"/more":                                `{"value":[{"id":"` + other + `","name":"other"}]}`,
 		"/factories/etl/integrationRuntimes":   `{"value":[` + item("integrationruntimes", "auto", `{"type":"Managed","typeProperties":{"computeProperties":{"location":"AutoResolve"}}}`) + `,` + item("integrationruntimes", "null-ssis", `{"type":"Managed","typeProperties":{"ssisProperties":null}}`) + `,` + item("integrationruntimes", "ssis", `{"type":"Managed","typeProperties":{"ssisProperties":{"edition":"Standard"}}}`) + `,` + item("integrationruntimes", "hosted", `{"type":"SelfHosted"}`) + `,` + item("integrationruntimes", "new", `{"type":"Later"}`) + `,` + item("integrationruntimes", "none", `null`) + `]}`,
 		"/factories/etl/linkedservices":        `{"value":[` + item("linkedservices", "vault-1", `{"type":"AzureKeyVault","typeProperties":{"baseUrl":"https://v"}}`) + `,` + item("linkedservices", "later", `{"type":"Later"}`) + `,` + item("linkedservices", "none", `null`) + `]}`,
@@ -115,6 +115,9 @@ func TestDataFactoryDiscovery(t *testing.T) {
 		if nested := "https://management.azure.com/subscriptions/sub/resourceGroups/rg%281%29/providers/Microsoft.DataFactory/factories/etl/integrationRuntimes?api-version=2018-06-01"; requests[2] != nested {
 			t.Errorf("got request %s, want %s", requests[2], nested)
 		}
+	}
+	if _, requests, _ := discover("", ""); requests[1] != "https://management.azure.com/more?%24skiptoken=a+b%3Bc&api-version=2018-06-01" {
+		t.Errorf("got next page %s", requests[1])
 	}
 	for _, denied := range []string{"/factories", "/more", "/factories/etl/triggers"} {
 		_, _, err := discover("", denied)
