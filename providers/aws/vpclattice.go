@@ -333,7 +333,7 @@ func (g *VPCLatticeGenerator) loadVPCLatticeAuthPolicy(svc *vpclattice.Client, r
 	})
 	if err != nil {
 		if vpclatticeOptionalResourceUnavailable(err) {
-			return nil
+			return g.skipOptional("VPC Lattice auth policy", err, "aws_vpclattice_auth_policy")
 		}
 		return err
 	}
@@ -352,7 +352,7 @@ func (g *VPCLatticeGenerator) loadVPCLatticeResourcePolicy(svc *vpclattice.Clien
 	})
 	if err != nil {
 		if vpclatticeOptionalResourceUnavailable(err) {
-			return nil
+			return g.skipOptional("VPC Lattice resource policy", err, "aws_vpclattice_resource_policy")
 		}
 		return err
 	}
@@ -372,8 +372,8 @@ func (g *VPCLatticeGenerator) loadVPCLatticeAccessLogSubscriptions(svc *vpclatti
 	for {
 		output, err := svc.ListAccessLogSubscriptions(context.TODO(), input)
 		if err != nil {
-			if vpclatticeOptionalResourceUnavailable(err) {
-				return nil
+			if input.NextToken == nil && vpclatticeOptionalResourceUnavailable(err) {
+				return g.skipOptional("VPC Lattice access log subscriptions", err, "aws_vpclattice_access_log_subscription")
 			}
 			return err
 		}

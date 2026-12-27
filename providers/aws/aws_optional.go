@@ -234,6 +234,25 @@ func (s *AWSService) countUnread(reason importreport.Reason, types ...string) {
 	}
 }
 
+// skipUnavailable reports a list that the account or region does not offer, as
+// the caller recognised from the answer. It fails if a filter selects the type.
+func (s *AWSService) skipUnavailable(name string, err error, resourceType string) error {
+	if awsHasTypedFilter(s.Filter, resourceType) {
+		return awsDiscoveryError(name, err)
+	}
+	s.countUnread(importreport.ReasonUnavailable, resourceType)
+	return nil
+}
+
+// optionalPageError reports an API that is unavailable in a region. Once it has
+// returned a page, the inventory is incomplete.
+func (s *AWSService) optionalPageError(err error, first bool, resourceType string) error {
+	if first && awsUnsupported(err) {
+		return s.skipUnavailable(resourceType, err, resourceType)
+	}
+	return err
+}
+
 // loadOptional runs a loader for types that may be unavailable. A failure after
 // a successful request or an added resource means that the inventory is
 // incomplete, whatever its code. A loader that reads several parents or objects

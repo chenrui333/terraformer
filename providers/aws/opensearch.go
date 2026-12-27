@@ -156,7 +156,7 @@ func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearchSDKReader) error {
 	for {
 		output, err := svc.ListVpcEndpoints(context.TODO(), input)
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_opensearch_vpc_endpoint")
 		}
 		if err := seen.check("ListVpcEndpoints", output.NextToken, false); err != nil {
 			return err
@@ -205,7 +205,7 @@ func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearchSDKReader, 
 				if openSearchNotFound(err) {
 					break
 				}
-				if err := awsOptionalPageError(err, len(seen) == 0); err != nil {
+				if err := g.optionalPageError(err, len(seen) == 0, "aws_opensearch_package_association"); err != nil {
 					return err
 				}
 				break
@@ -229,7 +229,7 @@ func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearchSDKReader) 
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_opensearch_outbound_connection")
 		}
 		if err := seen.check("DescribeOutboundConnections", page.NextToken, false); err != nil {
 			return err
@@ -249,7 +249,7 @@ func (g *OpenSearchGenerator) loadInboundConnectionAccepters(svc *opensearchSDKR
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_opensearch_inbound_connection_accepter")
 		}
 		if err := seen.check("DescribeInboundConnections", page.NextToken, false); err != nil {
 			return err
