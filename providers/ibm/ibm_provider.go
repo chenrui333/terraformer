@@ -24,6 +24,7 @@ type IBMProvider struct { //nolint
 	ResourceGroup string
 	Region        string
 	VPC           string
+	filtered      map[string]map[string]int // see DroppedByFilters
 }
 
 func (p *IBMProvider) Init(args []string) error {

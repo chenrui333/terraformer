@@ -474,15 +474,7 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	if provider, ok := providerMapping.GetBaseProvider().(importResourcesPostProcessor); ok {
 		losses := providerMapping.CheckLosses(report)
 		resourcesByService = provider.PostProcessImportResources(resourcesByService)
-		if reporter, ok := provider.(interface {
-			DroppedDuplicates() map[string][]importreport.Skip
-		}); ok {
-			for service, skips := range reporter.DroppedDuplicates() {
-				for _, skip := range skips {
-					report.ServiceSkips(service).Add(skip)
-				}
-			}
-		}
+		explainPostProcessing(report, provider)
 		losses(resourcesByService)
 		if strict && report.ScopeBlocked(scope, options.run.outcome().Accept) {
 			return nil

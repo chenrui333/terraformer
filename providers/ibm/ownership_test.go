@@ -59,6 +59,10 @@ func TestFilteredToolchainPolicyOwnership(t *testing.T) {
 		}
 		got := provider.PostProcessImportResources(services)
 		requireResources(t, got["ibm_cd_toolchain"], "ibm_cd_toolchain A")
+		// The filter excludes the policy with its toolchain. It is not lost.
+		if filtered := provider.DroppedByFilters(); filtered["ibm_cd_toolchain"]["ibm_iam_authorization_policy"] != 1 || len(filtered) != 1 {
+			t.Errorf("filtered %v", filtered)
+		}
 		if includeIAM {
 			requireResources(t, got["ibm_iam"], "ibm_iam_authorization_policy shared")
 			if _, linked := got["ibm_iam"][0].AdditionalFields["source_resource_instance_id"]; linked {

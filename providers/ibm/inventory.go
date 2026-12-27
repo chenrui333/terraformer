@@ -61,11 +61,12 @@ func (g *IBMService) finishInventory() error {
 
 // A toolchain authorization policy is also listed by account-wide IAM. Keep
 // the toolchain-specific representation only while its source still exists;
-// typed filters can remove a toolchain without removing its policy.
-func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) {
+// typed filters can remove a toolchain without removing its policy. The result
+// counts these policies.
+func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) (filtered int) {
 	tools, selected := services["ibm_cd_toolchain"]
 	if !selected {
-		return
+		return 0
 	}
 	sources := make(map[string]bool)
 	for i := range tools {
@@ -80,6 +81,7 @@ func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) {
 		}
 		ref, _ := r.AdditionalFields["source_resource_instance_id"].(string)
 		if !sources[ref] {
+			filtered++
 			return true
 		}
 		owned[r.InstanceState.ID] = true
@@ -90,13 +92,21 @@ func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) {
 			return r.InstanceInfo.Type == "ibm_iam_authorization_policy" && owned[r.InstanceState.ID]
 		})
 	}
+	return filtered
 }
+
+// DroppedByFilters returns what PostProcessImportResources removed from each
+// service because a filter excludes its parent.
+func (p *IBMProvider) DroppedByFilters() map[string]map[string]int { return p.filtered }
 
 // COS, Key Protect and other selectors all emit ibm_resource_instance. Only
 // the provider sees names from different selectors together. Qualify collisions
 // before plan validation, leaving unrelated names and import IDs untouched.
 func (p *IBMProvider) PostProcessImportResources(services map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
-	reconcileToolchainPolicies(services)
+	p.filtered = nil
+	if n := reconcileToolchainPolicies(services); n != 0 {
+		p.filtered = map[string]map[string]int{"ibm_cd_toolchain": {"ibm_iam_authorization_policy": n}}
+	}
 	owners := make(map[string]string)
 	for _, rows := range services {
 		for i := range rows {

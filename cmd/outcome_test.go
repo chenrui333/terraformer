@@ -457,6 +457,26 @@ func TestStrictChecksEveryDestinationFirst(t *testing.T) {
 	}
 }
 
+type filteringProvider struct{ overlappingServicesProvider }
+
+func (*filteringProvider) DroppedByFilters() map[string]map[string]int {
+	return map[string]map[string]int{"configmapdata": {"sample_config_map_data": 1}}
+}
+
+func TestPostProcessingFilters(t *testing.T) {
+	report := importreport.New()
+	report.BeginScope("sample", 0, importreport.Output{})
+	mapping := terraformutils.NewProvidersMapping(nil)
+	mapping.AddService("configmapdata", &terraformutils.Service{Resources: []terraformutils.Resource{replayResource("1", "one", "sample_config_map_data")}})
+	report.RecognizeService("configmapdata")
+	losses := mapping.CheckLosses(report)
+	explainPostProcessing(report, &filteringProvider{})
+	losses(nil)
+	if rows := report.ServiceSkips("configmapdata").All(); len(rows) != 0 {
+		t.Errorf("a filtered object counts as lost: %v", rows)
+	}
+}
+
 func TestCancelledImportOutcome(t *testing.T) {
 	quietLog(t)
 	for _, strict := range []bool{false, true} {

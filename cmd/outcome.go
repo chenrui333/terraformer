@@ -153,6 +153,29 @@ func withFullTypes(requests []importreport.Request, provider string, wrapper *pr
 	return requests
 }
 
+// explainPostProcessing collects why a provider dropped resources after all of
+// its services were done.
+func explainPostProcessing(report *importreport.Report, provider any) {
+	if reporter, ok := provider.(interface {
+		DroppedDuplicates() map[string][]importreport.Skip
+	}); ok {
+		for service, skips := range reporter.DroppedDuplicates() {
+			for _, skip := range skips {
+				report.ServiceSkips(service).Add(skip)
+			}
+		}
+	}
+	if reporter, ok := provider.(interface {
+		DroppedByFilters() map[string]map[string]int
+	}); ok {
+		for service, types := range reporter.DroppedByFilters() {
+			for typ, n := range types {
+				report.ServiceSkips(service).Filtered(typ, n)
+			}
+		}
+	}
+}
+
 // hold moves the resources of a scope to disk until every scope is checked.
 func (run *importRun) hold(plan *ImportPlan, provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
 	part, err := run.held.store(plan.ImportedResource)
