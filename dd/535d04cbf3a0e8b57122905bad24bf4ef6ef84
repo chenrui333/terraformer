@@ -1,0 +1,32 @@
+.github/workflows/probe-state.yml
+  h_9df9c32c3f321d 1-91
+cmd/state_compat_test.go
+  h_9df9c32c3f321d 64
+internal/statecompat/plugin.go
+  h_9df9c32c3f321d 306-316
+terraformutils/flatmap.go
+  h_9df9c32c3f321d 236-238,455-457,495-497
+terraformutils/probe.go
+  h_9df9c32c3f321d 1-5
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 29
+terraformutils/remove_attribute.go
+  h_9df9c32c3f321d 52
+terraformutils/resource.go
+  h_9df9c32c3f321d 265-267,272
+terraformutils/tfcompat/state.go
+  h_9df9c32c3f321d 8,101-103
+tests/providers/qualify.py
+  h_9df9c32c3f321d 59,62,66-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dd535d04cbf3a0e8b57122905bad24bf4ef6ef84",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
