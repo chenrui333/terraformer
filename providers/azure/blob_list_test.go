@@ -3,6 +3,7 @@
 package azure
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -71,8 +72,70 @@ func TestBlobList(t *testing.T) {
 	if _, err := list(func(*http.Request) (int, string) { return http.StatusOK, "<html>" }, 0); err == nil {
 		t.Error("accepted a page that is not a blob list")
 	}
+	if _, err := list(func(*http.Request) (int, string) { return http.StatusOK, "" }, 0); err == nil {
+		t.Error("accepted an empty response as an empty container")
+	}
 	_, err = list(func(*http.Request) (int, string) { return http.StatusForbidden, "<Error/>" }, 0)
 	if failure, ok := errors.AsType[*azcore.ResponseError](err); !ok || failure.StatusCode != http.StatusForbidden || failure.ErrorCode != "AuthorizationPermissionMismatch" {
 		t.Errorf("got %v for a refused list", err)
+	}
+}
+
+type challengeTransport func(*http.Request) *http.Response
+
+func (f challengeTransport) Do(req *http.Request) (*http.Response, error) { return f(req), nil }
+
+type scopeCredential struct{ scopes []string }
+
+func (c *scopeCredential) GetToken(_ context.Context, options policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	c.scopes = append(c.scopes, options.Scopes...)
+	return azcore.AccessToken{Token: options.Scopes[0], ExpiresOn: time.Now().Add(time.Hour)}, nil
+}
+
+// A refused request is sent once more, with a token for the resource that the
+// service names.
+func TestBlobChallenge(t *testing.T) {
+	const empty = "<EnumerationResults><Blobs /><NextMarker /></EnumerationResults>"
+	const login = "Bearer authorization_uri=https://login.microsoftonline.com/tenant/oauth2/authorize"
+	const usual = "https://storage.azure.com/.default"
+	for name, tc := range map[string]struct {
+		challenge string
+		accepted  string // Token of the request that succeeds.
+		requests  int
+		scopes    []string
+	}{
+		"same resource":  {login + " resource_id=https://storage.azure.com", "", 2, []string{usual, usual}},
+		"other resource": {login + `, resource_id="https://custom.example"`, "https://custom.example/.default", 2, []string{usual, "https://custom.example/.default"}},
+		"still refused":  {login + " resource_id=https://storage.azure.com", "none", 2, []string{usual, usual}},
+		"no resource":    {login, "none", 1, []string{usual}},
+		"no challenge":   {"", "none", 1, []string{usual}},
+	} {
+		requests := 0
+		credential := &scopeCredential{}
+		client, err := newBlobClient("https://demo.blob.core.windows.net", credential, policy.ClientOptions{Retry: policy.RetryOptions{MaxRetries: -1}, Transport: challengeTransport(func(req *http.Request) *http.Response {
+			requests++
+			resp := &http.Response{Request: req, StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("<Error/>"))}
+			if token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "); requests > 1 && (tc.accepted == "" || token == tc.accepted) {
+				resp.StatusCode, resp.Body = http.StatusOK, io.NopCloser(strings.NewReader(empty))
+			} else if tc.challenge != "" {
+				resp.Header.Set("WWW-Authenticate", tc.challenge)
+			}
+			return resp
+		})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = client.list(t.Context(), "docs", "", func(blobItem) (bool, error) { return true, nil })
+		failure, refused := errors.AsType[*azcore.ResponseError](err)
+		if tc.accepted == "none" {
+			if !refused || failure.StatusCode != http.StatusUnauthorized {
+				t.Errorf("%s: got %v, want the refusal", name, err)
+			}
+		} else if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if requests != tc.requests || !slices.Equal(credential.scopes, tc.scopes) {
+			t.Errorf("%s: %d requests with tokens for %v", name, requests, credential.scopes)
+		}
 	}
 }

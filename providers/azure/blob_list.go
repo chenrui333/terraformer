@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -29,9 +30,27 @@ type blobItem struct {
 	ContentLength *int64
 }
 
+var challengeResource = regexp.MustCompile(`\bresource_id="?([^\s",]+)`)
+
 func newBlobClient(endpoint string, credential azcore.TokenCredential, options policy.ClientOptions) (*blobClient, error) {
+	scopes := []string{"https://storage.azure.com/.default"}
+	authorization := &policy.BearerTokenOptions{AuthorizationHandler: policy.AuthorizationHandler{
+		OnRequest: func(_ *policy.Request, authorize func(policy.TokenRequestOptions) error) error {
+			return authorize(policy.TokenRequestOptions{Scopes: scopes})
+		},
+		// Like the SDK, send a refused request once more with a token for the
+		// resource that the service names, and keep that for later requests.
+		OnChallenge: func(_ *policy.Request, resp *http.Response, authorize func(policy.TokenRequestOptions) error) error {
+			resource := challengeResource.FindStringSubmatch(resp.Header.Get("WWW-Authenticate"))
+			if resource == nil {
+				return runtime.NewResponseError(resp)
+			}
+			scopes = []string{strings.TrimSuffix(resource[1], "/.default") + "/.default"}
+			return authorize(policy.TokenRequestOptions{Scopes: scopes})
+		},
+	}}
 	client, err := azcore.NewClient("github.com/chenrui333/terraformer/providers/azure", "v1.0.0", runtime.PipelineOptions{
-		PerRetry: []policy.Policy{runtime.NewBearerTokenPolicy(credential, []string{"https://storage.azure.com/.default"}, nil)},
+		PerRetry: []policy.Policy{runtime.NewBearerTokenPolicy(credential, scopes, authorization)},
 	}, &options)
 	if err != nil {
 		return nil, err
@@ -111,5 +130,11 @@ func (c *blobClient) page(ctx context.Context, container, prefix, marker string)
 		return nil, runtime.NewResponseError(resp)
 	}
 	page := &blobPage{}
-	return page, runtime.UnmarshalAsXML(resp, page)
+	if err := runtime.UnmarshalAsXML(resp, page); err != nil {
+		return nil, err
+	}
+	if page.XMLName.Local == "" { // An empty body is not an error above.
+		return nil, errors.New("empty blob list response")
+	}
+	return page, nil
 }
