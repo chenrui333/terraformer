@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from qualify import PINS, version_for_case
@@ -25,13 +26,13 @@ DENIED = 'fixture-denied-body-not-for-logs'
 
 
 def select(selectors):
-    """List the cases for a publisher type, a type_family case or all of them."""
+    """List the cases for a publisher type, a type_family case, an exact =case or all."""
     available = {path.stem.removesuffix('_case') for path in Path(__file__).parent.glob('*_case.py')}
     available.update({'google-beta', 'kubernetes'})  # Kubernetes runs together with Helm.
     selected = []
     for selector in selectors:
         name = 'kubernetes' if selector == 'helm' else selector
-        matched = sorted(case for case in available if name in ('all', case, case.split('_')[0]))
+        matched = sorted(case for case in available if name in ('all', case, case.split('_')[0], '=' + case))
         if not matched:
             raise SystemExit(f'No functional fixture for {selector}')
         selected += matched
@@ -402,6 +403,10 @@ def qualify(key, case, root, server):
     print('PASS', key, json.dumps(observed, sort_keys=True), flush=True)
 
 
+def report_seconds(key, elapsed):
+    print('SECONDS', key, f'{elapsed:.1f}', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('providers', nargs='+')
@@ -418,6 +423,7 @@ def main():
         raise SystemExit('Run in a network-isolated container; refusing external interfaces')
     failures = []
     for key in args.providers:
+        started = time.monotonic()
         case = fixture(key)
         with tempfile.TemporaryDirectory() as work, serve(case) as server:
             try:
@@ -426,6 +432,7 @@ def main():
                 print('FAIL', key, exc, 'requests:', server.requests[:25],
                       'unhandled:', sorted(set(server.unhandled)), flush=True)
                 failures.append(key)
+        report_seconds(key, time.monotonic() - started)
     if failures:
         raise SystemExit('Failed providers: ' + ', '.join(failures))
 

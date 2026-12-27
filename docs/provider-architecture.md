@@ -519,9 +519,17 @@ what an API returns, so it proves neither discovery nor a refresh.
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select
 comma-separated registry types or individual `type_family` cases. Each plugin
-is installed once, and an `opt_in` version is offered only to its own cases. Kubernetes and Helm run together as a
-separate fixture. Terraformer must discover the expected IDs, read them back
-and produce a zero-change plan with both Terraform and OpenTofu.
+is installed once per runner, and an `opt_in` version is offered only to its own
+cases. Kubernetes and Helm run together as a separate fixture. Terraformer must
+discover the expected IDs, read them back and produce a zero-change plan with
+both Terraform and OpenTofu.
+
+`tests/providers/shards.py` splits a selection with more than 50 minutes of
+cases across four runners, balanced by `case_seconds.json`. Smaller selections
+use one. The `functional result` job fails unless every selected case passed
+exactly once. A new case needs no entry: it gets the median time. To measure
+again, download the `functional-log-*` artifacts of a full run and use
+`python3 tests/providers/shards.py times LOG...`.
 
 Each case then loses permission to all of its `discovery` operations, which
 must leave the previous generation unchanged. Next it loses each one alone,
