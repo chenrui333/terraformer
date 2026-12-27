@@ -11,19 +11,19 @@ import (
 	"io"
 	"iter"
 	"log"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/internal/sorting"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 )
 
 var (
-	unsafeChars       = regexp.MustCompile(`[^0-9A-Za-z_\-]`)
-	hclObjectKeyChars = regexp.MustCompile(`^[A-Za-z_][0-9A-Za-z_-]*$`)
+	unsafeChars       = lazyregexp.New(`[^0-9A-Za-z_\-]`)
+	hclObjectKeyChars = lazyregexp.New(`^[A-Za-z_][0-9A-Za-z_-]*$`)
 	hclReservedKeys   = map[string]struct{}{
 		"false": {},
 		"for":   {},
@@ -170,7 +170,7 @@ func hclWriteHeader(b *bytes.Buffer, block HCLBlock) {
 	b.WriteString(" {\n")
 }
 
-var simpleTraversal = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+\}$`)
+var simpleTraversal = lazyregexp.New(`^\$\{[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+\}$`)
 
 func hclWriteRoot(b *bytes.Buffer, root map[string]interface{}, mapsObjects map[string]struct{}, sortOutput bool) error {
 	for _, key := range orderedHCLKeys(root, sortOutput) {
@@ -641,7 +641,7 @@ func logDuplicate(r *Resource) {
 	log.Printf("[ERR]: duplicate resource found: %s.%s", r.InstanceInfo.Type, r.ResourceName)
 }
 
-var flatIndex = regexp.MustCompile(`\.[0-9]+`)
+var flatIndex = lazyregexp.New(`\.[0-9]+`)
 
 // WriteHCLResources writes resource blocks in address order, or in input order
 // if not sorted. Kubernetes manifests are always last.

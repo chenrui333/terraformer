@@ -6,11 +6,11 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/internal/sorting"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -182,7 +182,7 @@ func (s *Skips) Named(id string) bool {
 	return s.named[id]
 }
 
-var resourceType = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+var resourceType = lazyregexp.New(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
 // Add merges a skip with earlier ones of the same kind.
 func (s *Skips) Add(skip Skip) {

@@ -9,10 +9,10 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -26,7 +26,7 @@ const (
 
 // TfSanitize encodes punctuation as -HEX-. Escape a literal introduction first
 // so e.g. release/next and release-002F-next get different addresses.
-var escapePrefix = regexp.MustCompile(`-([0-9A-F]{4})`)
+var escapePrefix = lazyregexp.New(`-([0-9A-F]{4})`)
 
 // RepositorySettingsGenerator imports one family of settings that GitHub
 // stores beside repositories, plus its organization-wide counterpart.

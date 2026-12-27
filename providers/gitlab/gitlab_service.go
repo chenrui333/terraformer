@@ -3,8 +3,7 @@
 package gitlab
 
 import (
-	"regexp"
-
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 )
@@ -17,7 +16,7 @@ type GitLabService struct { //nolint
 
 // TfSanitize encodes punctuation as -HEX-. Escape a literal introduction
 // first so e.g. release/next and release-002F-next get different addresses.
-var escapePrefix = regexp.MustCompile(`-([0-9A-F]{4})`)
+var escapePrefix = lazyregexp.New(`-([0-9A-F]{4})`)
 
 func childResourceName(parent, name string) string {
 	return parent + "___" + escapePrefix.ReplaceAllString(name, "-002D-$1")

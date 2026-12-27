@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
@@ -15,6 +14,7 @@ import (
 	"github.com/IBM/ibm-cos-sdk-go-v2/aws"
 	"github.com/IBM/ibm-cos-sdk-go-v2/credentials/ibmiam"
 	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -33,9 +33,9 @@ func (g COSGenerator) loadCOS(cosID string, cosName string) terraformutils.Resou
 }
 
 var (
-	singleSiteLocation  = regexp.MustCompile(`^[a-z]{3}[0-9]{2}$`)
-	regionalLocation    = regexp.MustCompile(`^[a-z]{2}-[a-z]{2,5}[0-9]?$`)
-	crossRegionLocation = regexp.MustCompile(`^[a-z]{2}$`)
+	singleSiteLocation  = lazyregexp.New(`^[a-z]{3}[0-9]{2}$`)
+	regionalLocation    = lazyregexp.New(`^[a-z]{2}-[a-z]{2,5}[0-9]?$`)
+	crossRegionLocation = lazyregexp.New(`^[a-z]{2}$`)
 )
 
 func newCOSClient(apiKey, endpoint string) (*s3.Client, error) {

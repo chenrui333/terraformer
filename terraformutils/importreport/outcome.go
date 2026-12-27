@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
-	"regexp"
 	"slices"
 	"time"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/internal/sorting"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
 )
@@ -188,7 +188,7 @@ func (r *Report) service(name string) *service {
 }
 
 // The form of AWS and Google Cloud regions.
-var regionName = regexp.MustCompile(`^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$`)
+var regionName = lazyregexp.New(`^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$`)
 
 // BeginScope starts the part of the outcome that later calls and events
 // describe. Imports without a scope only have events. The filters of the scope

@@ -5,8 +5,8 @@ package yandex
 import (
 	"errors"
 	"os"
-	"regexp"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -23,7 +23,7 @@ type YandexProvider struct { //nolint
 
 // Recognize the IAM format already used for discovery. Leave verification
 // of the signature and expiry to Yandex Cloud.
-var iamTokenFormat = regexp.MustCompile(`^t1\.[A-Za-z0-9_-]+={0,2}\.[A-Za-z0-9_-]+={0,2}$`)
+var iamTokenFormat = lazyregexp.New(`^t1\.[A-Za-z0-9_-]+={0,2}\.[A-Za-z0-9_-]+={0,2}$`)
 
 func validateCredentials(token, key string) error {
 	if token != "" && key != "" {
