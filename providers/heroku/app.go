@@ -17,7 +17,8 @@ type AppGenerator struct {
 }
 
 // The config vars of an app often hold secrets, and Heroku does not tell which.
-// Terraform changes only the ones in its configuration, so they are left out.
+// Without earlier state, leaving them out plans no change. If state has them,
+// Terraform removes them from the app. docs/heroku.md explains the upgrade.
 func (g AppGenerator) createResources(appList []heroku.App) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, app := range appList {

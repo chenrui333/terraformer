@@ -14,7 +14,9 @@ heroku apps:info --json --app=<NAME>
 
 #### App Config Vars
 
-Terraformer does not read or write config vars, because Heroku does not say which ones are secrets. Terraform changes only the config vars in its configuration, so the others keep their values. To manage one, add it to `config_vars` or `sensitive_config_vars` yourself.
+Terraformer does not read or write config vars, because Heroku does not say which ones are secrets. A fresh import plans no change for them. To manage one, add it to `config_vars` or `sensitive_config_vars` yourself.
+
+**Do not apply a new configuration to state from Terraformer 0.21.0 or earlier.** That state can hold `config_vars`. Without them in the configuration, Terraform removes them from the live app. Keep `config_vars` in your configuration, or remove the app from state with `terraform state rm` and import it again first.
 
 #### Builds
 
