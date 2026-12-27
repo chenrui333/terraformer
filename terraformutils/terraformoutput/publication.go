@@ -95,7 +95,7 @@ func checkPublishedScope(oldOwner, owner string, old, next map[string]int, recov
 
 type transaction struct {
 	intent
-	root       *os.Root
+	root       outputRoot
 	lock       *flock.Flock
 	dirs       map[string]os.FileInfo
 	record     os.FileInfo
@@ -595,7 +595,7 @@ func (tx *transaction) readManifest(name string) (m manifest, err error) {
 
 // State and the manifest must stay under the reserved root even if a parent
 // of the string path passed to Render is redirected.
-func stageState(ctx context.Context, files *os.Root, resources []terraformutils.Resource) (string, error) {
+func stageState(ctx context.Context, files outputRoot, resources []terraformutils.Resource) (string, error) {
 	f, err := files.OpenFile(stateName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
@@ -608,7 +608,7 @@ func stageState(ctx context.Context, files *os.Root, resources []terraformutils.
 	return fmt.Sprintf("%x", h.Sum(nil)), errors.Join(err, f.Close())
 }
 
-func writeStaged(files *os.Root, name string, data []byte) error {
+func writeStaged(files outputRoot, name string, data []byte) error {
 	f, err := files.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

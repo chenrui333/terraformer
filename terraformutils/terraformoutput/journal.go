@@ -229,7 +229,7 @@ func open(path string) (*transaction, error) {
 		return nil, err
 	}
 	return &transaction{
-		root: root,
+		root: outputRoot{root},
 		lock: flock.New(filepath.Join(path, lockFile), flock.SetFlag(os.O_RDWR)),
 		dirs: make(map[string]os.FileInfo),
 	}, nil
@@ -361,6 +361,9 @@ func (tx *transaction) openRegular(name string) (*os.File, error) {
 }
 
 func (tx *transaction) syncDir(name string) error {
+	if err := interrupt("sync", name); err != nil {
+		return err
+	}
 	info, err := tx.root.Lstat(name)
 	if err != nil {
 		return err

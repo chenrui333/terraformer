@@ -84,7 +84,7 @@ func (b BucketState) prepare(ctx context.Context, transactions []*transaction) (
 	return client, nil
 }
 
-func (remote *remoteState) backup(ctx context.Context, root *os.Root, expected string) error {
+func (remote *remoteState) backup(ctx context.Context, root outputRoot, expected string) error {
 	reader, err := remote.object.NewReader(ctx)
 	if err != nil {
 		return err
