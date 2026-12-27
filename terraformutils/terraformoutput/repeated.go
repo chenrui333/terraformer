@@ -3,8 +3,14 @@
 package terraformoutput
 
 import (
+	"bufio"
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
 	"regexp"
 
 	"github.com/hashicorp/hcl/v2"
@@ -30,95 +36,165 @@ func scalarLiteral(value []byte) bool {
 	return true
 }
 
-// Parse one complete block with HCL, including duplicate attribute and label
-// checks. Check the entire file against that exact shape before visiting any
-// labels, so an irregular block can fall back to the normal parser without
-// replaying a visitor or losing diagnostics. No shape survives this file.
-func validateRepeated(ctx context.Context, name string, data []byte, visit func(*hcl.Block) error) (bool, error) {
+// A blockShape is the text that every block of a repeated inventory shares.
+type blockShape struct {
+	block  *hcl.Block
+	prefix []byte   // Of the header, up to the last label.
+	keys   [][]byte // Of each attribute, up to its value.
+}
+
+// shapeOf parses the first block of a file with HCL, including duplicate
+// attribute and label checks. It returns nil if the block is not that simple:
+// the regular parser must then diagnose the complete file.
+func shapeOf(name string, data []byte) *blockShape {
 	end := bytes.Index(data, []byte("\n}\n"))
-	if end < 0 || end > validationChunk {
-		return false, nil
+	if end < 0 {
+		return nil
 	}
 	first := data[:end+3]
 	header, body, _ := bytes.Cut(first, []byte("\n"))
 	if !bytes.HasSuffix(header, []byte(`" {`)) {
-		return false, nil
+		return nil
 	}
-	prefix := []byte(`output "`)
+	s := &blockShape{prefix: []byte(`output "`)}
 	if bytes.HasPrefix(header, []byte(`resource "`)) {
 		typ, _, ok := bytes.Cut(header[len(`resource "`):], []byte(`" "`))
 		if !ok || !plainLabel.Match(typ) {
-			return false, nil
+			return nil
 		}
-		prefix = header[:len(`resource "`)+len(typ)+3]
-	} else if !bytes.HasPrefix(header, prefix) {
-		return false, nil
+		s.prefix = header[:len(`resource "`)+len(typ)+3]
+	} else if !bytes.HasPrefix(header, s.prefix) {
+		return nil
 	}
-	var keys [][]byte
 	for !bytes.Equal(body, []byte("}\n")) {
 		line, rest, ok := bytes.Cut(body, []byte("\n"))
 		key, _, found := bytes.Cut(line, []byte(` = "`))
 		if !ok || !found || !plainLabel.Match(bytes.Trim(key, " ")) {
-			return false, nil
+			return nil
 		}
-		keys = append(keys, line[:len(key)+4])
+		s.keys = append(s.keys, line[:len(key)+4])
 		body = rest
 	}
 	part := parsePart(name, configPart{first, 1})
-	// A failed parse produces no blocks. Let the regular parser diagnose
-	// the complete file rather than reporting an error from a tentative split.
 	if len(part.blocks) != 1 {
-		return false, nil
+		return nil
 	}
-	block := part.blocks[0]
-	type occurrence struct{ offset, line int }
-	// Estimate from the first block. Delimiters elsewhere can be heredoc text.
-	labels := make([]occurrence, 0, len(data)/len(first)+1)
-	line := 1
-	file := data
-	for len(data) != 0 {
+	s.block = part.blocks[0]
+	return s
+}
+
+var errIrregular = errors.New("not a repeated block")
+
+// scan checks each block of a file and passes on its label, which is valid only
+// during the call, and its line.
+func (s *blockShape) scan(ctx context.Context, src io.Reader, visit func(label []byte, line int) error) error {
+	in := bufio.NewReaderSize(src, 32<<10)
+	number := 0
+	next := func() ([]byte, error) {
+		line, err := in.ReadSlice('\n')
+		number++
+		if errors.Is(err, bufio.ErrBufferFull) || errors.Is(err, io.EOF) && len(line) != 0 {
+			return nil, errIrregular
+		}
+		return line, err
+	}
+	for {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return err
 		}
-		if !bytes.HasPrefix(data, prefix) {
-			return false, nil
+		line, err := next()
+		if err == nil && number > 1 && len(line) == 1 {
+			line, err = next()
 		}
-		label, rest, ok := bytes.Cut(data[len(prefix):], []byte("\" {\n"))
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		label, ok := bytes.CutPrefix(line, s.prefix)
+		if ok {
+			label, ok = bytes.CutSuffix(label, []byte("\" {\n"))
+		}
 		if !ok || !plainLabel.Match(label) {
-			return false, nil
+			return errIrregular
 		}
-		labels = append(labels, occurrence{len(file) - len(data) + len(prefix), line})
-		data = rest
-		for _, key := range keys {
-			if !bytes.HasPrefix(data, key) {
-				return false, nil
+		if err := visit(label, number); err != nil {
+			return err
+		}
+		for _, key := range s.keys {
+			line, err := next()
+			if err == nil {
+				value, ok := bytes.CutPrefix(line, key)
+				if ok {
+					value, ok = bytes.CutSuffix(value, []byte("\"\n"))
+				}
+				if ok && scalarLiteral(value) {
+					continue
+				}
+				err = errIrregular
 			}
-			value, rest, ok := bytes.Cut(data[len(key):], []byte("\"\n"))
-			if !ok || !scalarLiteral(value) {
-				return false, nil
-			}
-			data = rest
+			return unexpectedEnd(err)
 		}
-		if !bytes.HasPrefix(data, []byte("}\n")) {
-			return false, nil
-		}
-		data = data[2:]
-		line += len(keys) + 2
-		if len(data) != 0 && data[0] == '\n' {
-			data = data[1:]
-			line++
+		if line, err := next(); err != nil || !bytes.Equal(line, []byte("}\n")) {
+			return unexpectedEnd(cmp.Or(err, errIrregular))
 		}
 	}
-	for _, label := range labels {
-		if err := ctx.Err(); err != nil {
-			return true, err
-		}
-		name, _, _ := bytes.Cut(file[label.offset:], []byte(`"`))
-		block.Labels[len(block.Labels)-1] = string(name)
-		block.DefRange.Start.Line = label.line
-		if err := visit(block); err != nil {
-			return true, err
-		}
+}
+
+func unexpectedEnd(err error) error {
+	if errors.Is(err, io.EOF) {
+		return errIrregular
 	}
-	return true, nil
+	return err
+}
+
+// validateRepeated reads the file twice, one line at a time, and returns its
+// digest. The first pass checks all blocks against the shape of the first one,
+// before the second visits any. So an irregular block can fall back to the
+// regular parser without replaying a visitor or losing diagnostics.
+func validateRepeated(ctx context.Context, name string, open func() (io.ReadCloser, error), visit func(*hcl.Block) error) (string, bool, error) {
+	pass := func(read func(io.Reader) error) (string, error) {
+		f, err := open()
+		if err != nil {
+			return "", err
+		}
+		h := sha256.New()
+		err = errors.Join(read(io.TeeReader(f, h)), f.Close())
+		return fmt.Sprintf("%x", h.Sum(nil)), err
+	}
+	var shape *blockShape
+	_, err := pass(func(src io.Reader) error {
+		first := make([]byte, validationChunk)
+		n, err := io.ReadFull(src, first)
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			return err
+		}
+		shape = shapeOf(name, first[:n])
+		return nil
+	})
+	if err != nil || shape == nil {
+		return "", false, err
+	}
+	sum, err := pass(func(src io.Reader) error {
+		return shape.scan(ctx, src, func([]byte, int) error { return nil })
+	})
+	if errors.Is(err, errIrregular) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	block := shape.block
+	again, err := pass(func(src io.Reader) error {
+		return shape.scan(ctx, src, func(label []byte, line int) error {
+			block.Labels[len(block.Labels)-1] = string(label)
+			block.DefRange.Start.Line = line
+			return visit(block)
+		})
+	})
+	if err == nil && again != sum {
+		err = fmt.Errorf("staged file %s changed during validation", name)
+	}
+	return sum, true, err
 }
