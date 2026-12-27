@@ -136,6 +136,8 @@ func TestTypesWithoutFindings(t *testing.T) {
 		"dynamic value": {"id": frameworkID, "value": {Type: cty.DynamicPseudoType, Required: true}},
 		"old SDK": {"id": legacyID, "name": {Type: cty.String, Required: true}, "size": {Type: cty.Number, Optional: true},
 			"tags": {Type: cty.Map(cty.String), Optional: true}, "zones": {Type: cty.Set(cty.String), Optional: true}},
+		"computed object": {"name": {Type: cty.String, Required: true},
+			"encryption": {Type: cty.Object(map[string]cty.Type{"key": cty.String}), Optional: true, Computed: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			result := check(t, fakeType{block: &configschema.Block{Attributes: attributes}})

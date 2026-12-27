@@ -255,7 +255,7 @@ func (f *filler) fill(s shape, depth int) tree {
 			continue
 		}
 		items := []tree{f.fill(child.shape, depth+1)}
-		if depth == 0 && !f.empty && child.maxItems != 1 {
+		for len(items) < child.minItems || len(items) < 2 && depth == 0 && !f.empty && child.maxItems != 1 {
 			items = append(items, f.fill(child.shape, depth+1))
 		}
 		out[name] = child.one(items...)
@@ -340,11 +340,12 @@ func (s shape) desired(state cty.Value, legacy bool) cty.Value {
 			fields[name] = cty.NullVal(value.Type())
 		case attr.NestedType != nil:
 			fields[name] = eachItem(value, shape{attributes: attr.NestedType.Attributes}, legacy)
-			if attr.Computed && attr.NestedType.Nesting == configschema.NestingSingle && withoutValues(fields[name]) {
-				fields[name] = cty.NullVal(value.Type())
-			}
 		case legacy:
 			fields[name] = withoutEmpty(value)
+		}
+		// Terraform keeps the state of a computed object that is left out.
+		if value := fields[name]; ok && attr.Computed && value.Type().IsObjectType() && withoutValues(value) {
+			fields[name] = cty.NullVal(value.Type())
 		}
 	}
 	for name, block := range s.blocks {
