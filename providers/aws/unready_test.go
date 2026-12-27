@@ -153,7 +153,7 @@ func TestECSCountsCapacityProviderOnce(t *testing.T) {
 	}, "Type=ecs_capacity_provider;Name=tags.team;Value=a")
 	skips := &importreport.Skips{}
 	g.CollectSkips(skips)
-	if err := g.InitResources(); err != nil {
+	if err := g.settleSkips(g.InitResources); err != nil {
 		t.Fatal(err)
 	}
 	checkSkips(t, skips, skipped(importreport.ReasonNotReady, "aws_ecs_capacity_provider"))

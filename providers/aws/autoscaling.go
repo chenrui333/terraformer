@@ -105,6 +105,8 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 				}
 				continue
 			}
+			// The filters can select only children, which leaves the group itself.
+			g.foundObject("aws_autoscaling_group", resourceName, resourceName)
 			for _, loader := range []struct {
 				kind string
 				load func(*autoscalingSDKReader, string) error

@@ -102,11 +102,17 @@ func (g *SnsGenerator) loadTopic(svc *sns.Client, topicARN string) ([]terraformu
 			return nil, err
 		}
 		for _, subscription := range page.Subscriptions {
+			// A subscription has no ARN before it is confirmed.
+			name := ""
+			if endpoint := StringValue(subscription.Endpoint); endpoint != "" {
+				name = strings.Join([]string{topicARN, StringValue(subscription.Owner), StringValue(subscription.Protocol), endpoint}, "\x00")
+			}
 			resource, reason := newSNSSubscriptionResource(topicARN, subscription)
 			if reason != "" {
-				g.CountSkipped(reason, snsTopicSubscriptionResourceType, StringValue(subscription.SubscriptionArn))
+				g.countObject(reason, snsTopicSubscriptionResourceType, StringValue(subscription.SubscriptionArn), name)
 				continue
 			}
+			g.foundObject(snsTopicSubscriptionResourceType, name, resource.InstanceState.ID)
 			resources = append(resources, resource)
 		}
 	}

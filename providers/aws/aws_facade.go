@@ -69,7 +69,11 @@ func (s *AwsFacade) SetResources(resources []terraformutils.Resource) {
 }
 
 func (s *AwsFacade) InitResources() error {
-	err := s.service.InitResources()
+	discover := s.service.InitResources
+	if service, ok := s.service.(interface{ settleSkips(func() error) error }); ok {
+		discover = func() error { return service.settleSkips(s.service.InitResources) }
+	}
+	err := discover()
 	// Core inventory is not an optional regional add-on. Later pages and
 	// attribute reads can fail even after successful initial enumeration.
 	switch s.service.(type) {

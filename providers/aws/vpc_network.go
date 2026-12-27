@@ -211,7 +211,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				vpc, state := aws.ToString(gateway.Attachments[0].VpcId), gateway.Attachments[0].State
 				_, owned := vpcs[vpc]
 				switch {
-				case unavailable[vpc]:
+				case !owned && unavailable[vpc]:
 					g.countKept(importreport.ReasonNotReady, egressKind, id)
 				case !owned:
 					g.countForeign(egressKind, id)
