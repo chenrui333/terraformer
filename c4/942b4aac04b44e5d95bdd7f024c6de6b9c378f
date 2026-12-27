@@ -1,0 +1,76 @@
+providers/aws/api_gatewayv2.go
+  h_9df9c32c3f321d 16,189,285,389
+providers/aws/bedrockagent.go
+  h_9df9c32c3f321d 252-253,472,562
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 693
+providers/aws/cloudtrail.go
+  h_9df9c32c3f321d 88
+providers/aws/cloudwatch.go
+  h_9df9c32c3f321d 314
+providers/aws/customer_gateway.go
+  h_9df9c32c3f321d 25
+providers/aws/ecs.go
+  h_9df9c32c3f321d 17,233-236
+providers/aws/eks.go
+  h_9df9c32c3f321d 269-271
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 122,251,279-283,306
+providers/aws/igw.go
+  h_9df9c32c3f321d 28
+providers/aws/kendra.go
+  h_9df9c32c3f321d 177-178
+providers/aws/lex.go
+  h_9df9c32c3f321d 153-154
+providers/aws/nacl.go
+  h_9df9c32c3f321d 19,24
+providers/aws/nat_gateway.go
+  h_9df9c32c3f321d 10,29
+providers/aws/rds.go
+  h_9df9c32c3f321d 75-77,194,364-366,678
+providers/aws/route53_resolver.go
+  h_9df9c32c3f321d 17,265,300,352
+providers/aws/route_table.go
+  h_9df9c32c3f321d 49
+providers/aws/sagemaker.go
+  h_9df9c32c3f321d 579-580,724-725
+providers/aws/scheduler.go
+  h_9df9c32c3f321d 83
+providers/aws/secretsmanager.go
+  h_9df9c32c3f321d 15,54-60
+providers/aws/sg.go
+  h_9df9c32c3f321d 16,315-319
+providers/aws/skips.go
+  h_9df9c32c3f321d 1-32
+providers/aws/skips_test.go
+  h_9df9c32c3f321d 1-71
+providers/aws/subnet.go
+  h_9df9c32c3f321d 20,25
+providers/aws/transit_gateway.go
+  h_9df9c32c3f321d 106,110,160-164
+providers/aws/vgw.go
+  h_9df9c32c3f321d 25
+providers/aws/vpc_network.go
+  h_9df9c32c3f321d 79-85,90-92,205,207,210-216,238-246
+providers/aws/vpn_connection.go
+  h_9df9c32c3f321d 25
+providers/aws/wafv2.go
+  h_9df9c32c3f321d 239
+providers/azure/database.go
+  h_9df9c32c3f321d 11,179-182,184-185
+providers/cloudflare/ruleset.go
+  h_9df9c32c3f321d 14,28
+providers/fastly/user.go
+  h_9df9c32c3f321d 9,24-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4942b4aac04b44e5d95bdd7f024c6de6b9c378f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+providers/aws/datapipeline_test.go
+  h_9df9c32c3f321d 256
+terraformutils/losses.go
+  h_9df9c32c3f321d 32-35,40,58,66,74-78
+terraformutils/losses_test.go
+  h_9df9c32c3f321d 82-85,88-92
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 110,180-181,183-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "806b5ad413d1482c379e022da62f04c71858349c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 8
+providers/aws/vpc_network_test.go
+  h_9df9c32c3f321d 13
+cmd/provider_cmd_panos.go
+  h_9df9c32c3f321d 100-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9dcbd0173e6f8996be6e16e13b9ce8e64dbe1174",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

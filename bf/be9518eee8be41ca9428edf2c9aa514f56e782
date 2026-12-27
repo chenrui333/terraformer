@@ -1,0 +1,26 @@
+docs/provider-architecture.md
+  h_9df9c32c3f321d 201-208,477-481,495-498
+tests/providers/aws_sns_case.py
+  h_9df9c32c3f321d 137-138
+tests/providers/functional.py
+  h_9df9c32c3f321d 183-244,265,270,273,348-350
+tests/providers/test_functional.py
+  h_9df9c32c3f321d 60-75,79-80,133-144
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 48-54
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 289-290
+providers/azure/database.go
+  h_9df9c32c3f321d 160,175-178,183,209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bfbe9518eee8be41ca9428edf2c9aa514f56e782",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
