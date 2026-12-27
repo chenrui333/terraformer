@@ -102,9 +102,13 @@ func (g *SnsGenerator) loadTopic(svc *sns.Client, topicARN string) ([]terraformu
 			return nil, err
 		}
 		for _, subscription := range page.Subscriptions {
-			// A subscription has no ARN before it is confirmed.
+			// A subscription has no ARN before it is confirmed. SNS masks
+			// passwords, so endpoints that look the same can be different.
 			name := ""
-			if endpoint := StringValue(subscription.Endpoint); endpoint != "" {
+			if arn := StringValue(subscription.SubscriptionArn); strings.HasPrefix(arn, "arn:") {
+				name = arn
+			}
+			if endpoint := StringValue(subscription.Endpoint); endpoint != "" && !credentials.URL(endpoint) {
 				name = strings.Join([]string{topicARN, StringValue(subscription.Owner), StringValue(subscription.Protocol), endpoint}, "\x00")
 			}
 			resource, reason := newSNSSubscriptionResource(topicARN, subscription)

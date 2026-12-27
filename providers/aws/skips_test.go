@@ -5,11 +5,13 @@ package aws
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -128,6 +130,43 @@ func TestSettleSkipsAfterAnError(t *testing.T) {
 	}
 	g.CountSkipped(importreport.ReasonNotReady, "aws_sample_thing", "a")
 	checkSkips(t, skips, importreport.Skip{Reason: importreport.ReasonNotReady, Type: "aws_sample_thing", Objects: 2})
+}
+
+type skippingDiscovery struct {
+	AWSService
+	err error
+}
+
+func (g *skippingDiscovery) InitResources() error {
+	return errors.Join(g.skipResource(importreport.ReasonNotReady, "sample_thing", "a", "not yet"), g.err)
+}
+
+// The error says why the discovery is incomplete. The refusal could be out of
+// date, but must not get lost.
+func TestRefusalWithAnError(t *testing.T) {
+	denied := &smithy.GenericAPIError{Code: "AccessDenied", Message: "page 2"}
+	for _, tc := range []struct {
+		err, want error
+	}{
+		{nil, nil},
+		{denied, denied},
+		{&smithy.GenericAPIError{Code: "InvalidAction", Message: "Unavailable Operation"}, nil},
+	} {
+		output := captureDiscoveryLog(t)
+		g := &AwsFacade{service: &skippingDiscovery{err: tc.err}}
+		g.CollectSkips(&importreport.Skips{})
+		if err := g.ParseFilters([]string{"sample_thing=a"}); err != nil {
+			t.Fatal(err)
+		}
+		err := g.InitResources()
+		refused := err != nil && importreport.ReasonFor(err, "") == importreport.ReasonNotReady
+		if tc.want != nil && (!errors.Is(err, tc.want) || refused || !strings.Contains(output.String(), `aws_sample_thing "a"`)) {
+			t.Errorf("error = %v, log = %q, want %v and the refusal in the log", err, output, tc.want)
+		}
+		if tc.want == nil && !refused {
+			t.Errorf("after %v: error = %v, want the refusal", tc.err, err)
+		}
+	}
 }
 
 // Different objects can share an ID that is unique only below a parent.

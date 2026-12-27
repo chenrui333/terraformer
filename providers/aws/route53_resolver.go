@@ -88,7 +88,13 @@ func (g *Route53ResolverGenerator) loadResolverDNSSECConfigs(svc *route53resolve
 		return err
 	}
 	for i := range configs {
-		g.countUnready(configs[i].ValidationStatus != route53resolvertypes.ResolverDNSSECValidationStatusEnabling, route53ResolverDNSSECConfigResourceType, StringValue(configs[i].Id), importreport.ReasonNotReady)
+		// Every VPC is listed, and those without validation are disabled.
+		switch configs[i].ValidationStatus {
+		case route53resolvertypes.ResolverDNSSECValidationStatusEnabling:
+			g.countUnready(false, route53ResolverDNSSECConfigResourceType, StringValue(configs[i].Id), importreport.ReasonNotReady)
+		case route53resolvertypes.ResolverDNSSECValidationStatusDisabling:
+			g.countUnready(false, route53ResolverDNSSECConfigResourceType, StringValue(configs[i].Id), importreport.ReasonDeleted)
+		}
 		if resource, ok := newRoute53ResolverDNSSECConfigResource(&configs[i]); ok {
 			g.Resources = append(g.Resources, resource)
 		}

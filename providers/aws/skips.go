@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"log"
 	"maps"
 	"slices"
 
@@ -92,17 +93,19 @@ func (s *AWSService) settleSkips(discover func() error) error {
 		switch {
 		case state == nil:
 		case state.refusal != nil:
-			if refusal == nil {
+			if err != nil {
+				log.Print(state.refusal) // the caller sees only the error
+			} else if refusal == nil {
 				refusal = state.refusal
 			}
 		case found || len(left.kept) == 0: // else the object counts already
 			s.CountSkipped(state.reason, object.resourceType, id)
 		}
 	}
-	if refusal != nil {
-		return refusal
+	if err != nil {
+		return err
 	}
-	return err
+	return refusal
 }
 
 // dropRepeated keeps one resource for an object that several pages returned.

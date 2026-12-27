@@ -23,6 +23,7 @@ func TestObjectsThatAWSReturnsTwice(t *testing.T) {
 		provider = "arn:aws:ecs:us-east-1:123456789012:capacity-provider/workers"
 		profile  = "arn:aws:sagemaker:us-east-1:123456789012:user-profile/d-1/ann"
 		topic    = "arn:aws:sns:us-east-1:123456789012:events"
+		none     = "none" // AWS does not have such a state
 	)
 	for _, tc := range []struct {
 		name, kind, id       string
@@ -130,7 +131,7 @@ func TestObjectsThatAWSReturnsTwice(t *testing.T) {
 		{
 			name: "state of another object", kind: egressKind, id: "eigw-1",
 			service: func(s AWSService) terraformutils.ServiceGenerator { return &vpcNetworkGenerator{AWSService: s} },
-			ready:   "available", pending: "pending",
+			ready:   "available", pending: "pending", gone: none,
 			list: "DescribeVpcs",
 			answers: map[string]string{
 				"DescribeVpcs": `<vpcSet><item><vpcId>vpc-0</vpcId><ownerId>123456789012</ownerId><state>available</state></item>` +
@@ -138,9 +139,90 @@ func TestObjectsThatAWSReturnsTwice(t *testing.T) {
 				"DescribeEgressOnlyInternetGateways": `<egressOnlyInternetGatewaySet><item><egressOnlyInternetGatewayId>eigw-1</egressOnlyInternetGatewayId><attachmentSet><item><vpcId>vpc-1</vpcId><state>attached</state></item></attachmentSet></item></egressOnlyInternetGatewaySet>`,
 			},
 		},
+		{
+			// The status is empty unless AWS deletes the group.
+			name: "Auto Scaling group", kind: "aws_autoscaling_group", id: "workers",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &AutoScalingGenerator{AWSService: s} },
+			ready:   "", pending: none, gone: "Delete in progress",
+			list: "DescribeAutoScalingGroups",
+			answers: map[string]string{
+				"DescribeAutoScalingGroups": `<AutoScalingGroups><member><AutoScalingGroupName>workers</AutoScalingGroupName><Status>STATE</Status></member></AutoScalingGroups><NextToken>NEXT</NextToken>`,
+			},
+			refused: true,
+		},
+		{
+			name: "RDS global cluster", kind: "aws_rds_global_cluster", id: "orders",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &RDSGenerator{AWSService: s} },
+			ready:   "available", pending: "modifying", gone: "deleting",
+			list: "DescribeGlobalClusters",
+			answers: map[string]string{
+				"DescribeGlobalClusters": `<GlobalClusters><GlobalClusterMember><GlobalClusterIdentifier>orders</GlobalClusterIdentifier><Engine>aurora-mysql</Engine><Status>STATE</Status>` +
+					`<GlobalClusterMembers><GlobalClusterMember><DBClusterArn>arn:aws:rds:us-east-1:123456789012:cluster:orders</DBClusterArn><IsWriter>true</IsWriter></GlobalClusterMember></GlobalClusterMembers>` +
+					`</GlobalClusterMember></GlobalClusters><Marker>NEXT</Marker>`,
+			},
+			refused: true,
+		},
+		{
+			name: "ElastiCache global replication group", kind: "aws_elasticache_global_replication_group", id: "abcde-orders",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &ElastiCacheGenerator{AWSService: s} },
+			ready:   "available", pending: "modifying", gone: "deleting",
+			list: "DescribeGlobalReplicationGroups",
+			answers: map[string]string{
+				"DescribeGlobalReplicationGroups": `<GlobalReplicationGroups><GlobalReplicationGroup><Status>STATE</Status><GlobalReplicationGroupId>abcde-orders</GlobalReplicationGroupId>` +
+					`<Members><GlobalReplicationGroupMember><Role>PRIMARY</Role><ReplicationGroupRegion>us-east-1</ReplicationGroupRegion><Status>associated</Status>` +
+					`<ReplicationGroupId>orders</ReplicationGroupId></GlobalReplicationGroupMember></Members></GlobalReplicationGroup></GlobalReplicationGroups><Marker>NEXT</Marker>`,
+			},
+			refused: true,
+		},
+		{
+			name: "rejected VPC endpoint", kind: "aws_vpc_endpoint", id: "vpce-1",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &VpcEndpointGenerator{AWSService: s} },
+			ready:   "available", pending: "pendingAcceptance", gone: "rejected",
+			list: "DescribeVpcEndpoints",
+			answers: map[string]string{
+				"DescribeVpcEndpoints": `<vpcEndpointSet><item><vpcEndpointId>vpce-1</vpcEndpointId><state>STATE</state></item></vpcEndpointSet><nextToken>NEXT</nextToken>`,
+			},
+		},
+		{
+			// A volume that is still mounted stays busy while it is detached.
+			name: "volume attachment", kind: ebsVolumeAttachmentResourceType, id: (&EbsGenerator{}).volumeAttachmentID("/dev/sdf", "vol-1", "i-1"),
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &EbsGenerator{AWSService: s} },
+			ready:   "attached", pending: "attaching", gone: "busy",
+			list: "DescribeVolumes",
+			answers: map[string]string{
+				"DescribeVolumes": `<volumeSet><item><volumeId>vol-1</volumeId><attachmentSet><item><volumeId>vol-1</volumeId><instanceId>i-1</instanceId><device>/dev/sdf</device><status>STATE</status></item></attachmentSet></item></volumeSet><nextToken>NEXT</nextToken>`,
+			},
+		},
+		{
+			name: "snapshot in the Recycle Bin", kind: ebsSnapshotResourceType, id: "snap-1",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &EbsGenerator{AWSService: s} },
+			ready:   "completed", pending: "pending", gone: "recoverable",
+			list: "DescribeSnapshots",
+			answers: map[string]string{
+				"DescribeSnapshots": `<snapshotSet><item><snapshotId>snap-1</snapshotId><volumeId>vol-1</volumeId><status>STATE</status></item></snapshotSet><nextToken>NEXT</nextToken>`,
+			},
+		},
+		{
+			name: "contributor insights", kind: "aws_dynamodb_contributor_insights", id: "name:orders/index:/123456789012",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &DynamoDbGenerator{AWSService: s} },
+			ready:   "ENABLED", pending: "ENABLING", gone: "DISABLING",
+			list: "ListContributorInsights",
+			answers: map[string]string{
+				"ListContributorInsights": `{"ContributorInsightsSummaries":[{"TableName":"orders","ContributorInsightsStatus":"STATE"}],"NextToken":"NEXT"}`,
+			},
+		},
+		{
+			name: "DNSSEC validation", kind: "aws_route53_resolver_dnssec_config", id: "rdsc-1",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &Route53ResolverGenerator{AWSService: s} },
+			ready:   "ENABLED", pending: "ENABLING", gone: "DISABLING",
+			list: "ListResolverDnssecConfigs",
+			answers: map[string]string{
+				"ListResolverDnssecConfigs": `{"ResolverDnssecConfigs":[{"Id":"rdsc-1","ResourceId":"vpc-1","ValidationStatus":"STATE"}],"NextToken":"NEXT"}`,
+			},
+		},
 	} {
 		for _, order := range [][2]string{{tc.ready, tc.ready}, {tc.pending, tc.ready}, {tc.ready, tc.pending}, {tc.ready, tc.gone}, {tc.gone, tc.ready}, {tc.pending, tc.pending}} {
-			if slices.Contains(order[:], "") {
+			if slices.Contains(order[:], none) {
 				continue
 			}
 			for _, named := range []bool{false, true} {
@@ -165,7 +247,7 @@ func TestObjectsThatAWSReturnsTwice(t *testing.T) {
 					switch {
 					case order == [2]string{tc.pending, tc.pending}:
 						ids, reason = nil, importreport.ReasonNotReady
-					case tc.gone != "" && slices.Contains(order[:], tc.gone):
+					case slices.Contains(order[:], tc.gone):
 						reason = importreport.ReasonDeleted
 					}
 					var want []importreport.Skip
@@ -203,6 +285,7 @@ func TestChildrenOfObjectsThatAWSReturnsTwice(t *testing.T) {
 		kind         string
 		ids          []string
 		want         []importreport.Skip
+		refused      string // the ID in the error
 	}{
 		{
 			name: "API keys", filter: "Type=appsync_api_key;Name=tags.team;Value=a",
@@ -231,15 +314,34 @@ func TestChildrenOfObjectsThatAWSReturnsTwice(t *testing.T) {
 			want: []importreport.Skip{{Reason: importreport.ReasonProviderManaged, Type: "aws_lb_target_group_attachment", Objects: 2}},
 		},
 		{
-			// The filter does not select the group, so it does not count either.
-			name: "child of a group that becomes stable", filter: "autoscaling_schedule=workers/open",
+			name: "child of a group that is deleted", filter: "autoscaling_schedule=workers/open",
 			service: func(s AWSService) terraformutils.ServiceGenerator { return &AutoScalingGenerator{AWSService: s} },
-			list:    "DescribeAutoScalingGroups", states: [2]string{"Updating", ""},
+			list:    "DescribeAutoScalingGroups", states: [2]string{"", "Delete in progress"},
 			answers: map[string]string{
 				"DescribeAutoScalingGroups": `<AutoScalingGroups><member><AutoScalingGroupName>workers</AutoScalingGroupName><Status>STATE</Status></member></AutoScalingGroups><NextToken>NEXT</NextToken>`,
 				"DescribeScheduledActions":  `<ScheduledUpdateGroupActions><member><ScheduledActionName>open</ScheduledActionName></member></ScheduledUpdateGroupActions>`,
 			},
 			kind: "aws_autoscaling_schedule", ids: []string{"workers/open"},
+			want:    []importreport.Skip{{Reason: importreport.ReasonDeleted, Type: "aws_autoscaling_group", Objects: 1}},
+			refused: "workers/open",
+		},
+		{
+			// SNS masks the passwords. Only the confirmed one has an identity.
+			name: "subscriptions with a masked password", filter: "Type=sns_topic_subscription;Name=tags.team;Value=a",
+			service: func(s AWSService) terraformutils.ServiceGenerator { return &SnsGenerator{AWSService: s} },
+			list:    "ListSubscriptionsByTopic", states: [2]string{"PendingConfirmation", "arn:aws:sns:us-east-1:123456789012:events:1"},
+			answers: map[string]string{
+				"ListTopics": `<Topics><member><TopicArn>arn:aws:sns:us-east-1:123456789012:events</TopicArn></member></Topics>`,
+				"ListSubscriptionsByTopic": `<Subscriptions>` +
+					`<member><SubscriptionArn>arn:aws:sns:us-east-1:123456789012:events:1</SubscriptionArn><Owner>123456789012</Owner><Protocol>https</Protocol><Endpoint>https://hook:****@example.com/</Endpoint></member>` +
+					`<member><SubscriptionArn>STATE</SubscriptionArn><Owner>123456789012</Owner><Protocol>https</Protocol><Endpoint>https://hook:****@example.com/</Endpoint></member>` +
+					`</Subscriptions><NextToken>NEXT</NextToken>`,
+			},
+			kind: "aws_sns_topic_subscription",
+			want: []importreport.Skip{
+				{Reason: importreport.ReasonCredential, Type: "aws_sns_topic_subscription", Objects: 1},
+				{Reason: importreport.ReasonNotReady, Type: "aws_sns_topic_subscription", Objects: 1},
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -251,8 +353,8 @@ func TestChildrenOfObjectsThatAWSReturnsTwice(t *testing.T) {
 			if err := g.ParseFilters([]string{tc.filter}); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.InitResources(); err != nil {
-				t.Fatal(err)
+			if err := g.InitResources(); (err != nil) != (tc.refused != "") || err != nil && !strings.Contains(err.Error(), tc.refused) {
+				t.Fatalf("error = %v, want a refusal of %q", err, tc.refused)
 			}
 			if got := awsResourceIDs(g.GetResources(), tc.kind); !slices.Equal(got, tc.ids) {
 				t.Errorf("imported %q, want %q", got, tc.ids)
