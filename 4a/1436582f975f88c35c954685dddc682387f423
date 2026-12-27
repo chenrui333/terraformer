@@ -1,0 +1,158 @@
+.github/scripts/check-cluster-readers.sh
+  h_9df9c32c3f321d 20-21,23-24
+.github/scripts/check-release-sizes.py
+  h_9df9c32c3f321d 9,11-14
+.github/scripts/test-release-assets.sh
+  h_9df9c32c3f321d 105,127
+build/internal/selection/linked_test.go
+  h_9df9c32c3f321d 1-55
+cmd/graph_test.go
+  h_9df9c32c3f321d 208-214,216,225
+cmd/import.go
+  h_9df9c32c3f321d 861-863,866-870,887-890,939-958
+cmd/plan.go
+  h_9df9c32c3f321d 34-36,128,176-188,227,261,293-296,299,301-308,320
+cmd/plan_memory_test.go
+  h_9df9c32c3f321d 1-74
+cmd/plan_stream_test.go
+  h_9df9c32c3f321d 7,60-94
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 271-291,295-297,343,352-355
+docs/provider-architecture.md
+  h_9df9c32c3f321d 377-378,380-381,383-385
+internal/inventory/memory_test.go
+  h_9df9c32c3f321d 1-46
+internal/inventory/snapshot.go
+  h_9df9c32c3f321d 221-270,276,278-279
+internal/migration/bilateral.go
+  h_9df9c32c3f321d 18,22,52,60,94,97
+internal/migration/physical_identity_test.go
+  h_9df9c32c3f321d 75
+internal/migration/policy.go
+  h_9df9c32c3f321d 94
+internal/migration/policy_test.go
+  h_9df9c32c3f321d 20-25
+internal/migration/review.go
+  h_9df9c32c3f321d 103,107,114-116,118,120,122,125,143-145,147-148,191
+internal/migration/stages.go
+  h_9df9c32c3f321d 15,18,20-21,24,27-28,35,46,48,52-54,60,80-81
+internal/migration/stages_test.go
+  h_9df9c32c3f321d 87
+internal/migration/writable_test.go
+  h_9df9c32c3f321d 58,60
+internal/relationships/dot.go
+  h_9df9c32c3f321d 25,34,41,49,51
+internal/relationships/export_test.go
+  h_9df9c32c3f321d 7-28,30-32,34-35
+internal/relationships/graph.go
+  h_9df9c32c3f321d 23,28,65,190,194,239-242,244,357-359,368,374-377,379-381,394,402,408,410-411,414,417,421-422,431,506-518,521,524-525,528-536,538-539,541,545,550,553,556-557,559,562-569,600,626,647
+internal/relationships/graph_test.go
+  h_9df9c32c3f321d 19,75,79
+internal/relationships/index.go
+  h_9df9c32c3f321d 7-9,29-34,36-37,45,52
+internal/relationships/json_test.go
+  h_9df9c32c3f321d 19,23,36-39,73
+internal/relationships/memory_test.go
+  h_9df9c32c3f321d 1-43
+internal/relationships/mermaid.go
+  h_9df9c32c3f321d 79,94
+internal/relationships/model_test.go
+  h_9df9c32c3f321d 81-82,277,299,322
+internal/relationships/nodes.go
+  h_9df9c32c3f321d 1-208
+internal/relationships/order.go
+  h_9df9c32c3f321d 14,37,46-62,86-87,89-93,95-98,100-103
+internal/relationships/query.go
+  h_9df9c32c3f321d 36-37,41,51,80,83,87
+internal/relationships/query_test.go
+  h_9df9c32c3f321d 40,113,125
+internal/relationships/references.go
+  h_9df9c32c3f321d 8,16,54-69,72,77-78,83,98-101,103-105
+internal/relationships/shared_test.go
+  h_9df9c32c3f321d 43-44,49,110,119
+providers/aws/inventory_groups_test.go
+  h_9df9c32c3f321d 324
+providers/azure/blob_list.go
+  h_9df9c32c3f321d 1-140
+providers/azure/blob_list_test.go
+  h_9df9c32c3f321d 1-141
+providers/azure/data_factory.go
+  h_9df9c32c3f321d 7-8,11-12,15-16,111-120,125-138,141-143,146-150,153,156-159,161,163-166,168-170,172,175-182,186-188,190,192-195,197,199-201,203,205,207-228,230,232,234,236-237,241,244-245
+providers/azure/data_factory_test.go
+  h_9df9c32c3f321d 6-9,11,13,15-16,19-23,25-50,52-95,97-102,104-106,109-125
+providers/azure/data_factory_types_test.go
+  h_9df9c32c3f321d 1-61
+providers/azure/storage_blob.go
+  h_9df9c32c3f321d 90,103,133,154,163,166-169,171-172,174-188
+providers/helm/helm_provider.go
+  h_9df9c32c3f321d 53
+providers/helm/release.go
+  h_9df9c32c3f321d 13,30-31,35,38-52,102,208,219-220,222-223,225-226,251-252,270,274,279,281-282
+providers/helm/release_test.go
+  h_9df9c32c3f321d 24-25,30,40,354-356,363,383,399-400,402,426,470-471,474-475,478-482,484,588,590,604,626,717-720
+providers/helm/storage.go
+  h_9df9c32c3f321d 18,27,35,44,56,60,77,88,96,118,130,145,162,180,207,216,218-219
+providers/helm/storage_test.go
+  h_9df9c32c3f321d 17-18,20,24-32,35,38-42,102,112,116,154,208,235
+providers/kubernetes/cluster/client.go
+  h_9df9c32c3f321d 1-150
+providers/kubernetes/cluster/client_test.go
+  h_9df9c32c3f321d 1-262
+providers/kubernetes/cluster/discovery.go
+  h_9df9c32c3f321d 1-280
+providers/kubernetes/cluster/session.go
+  h_9df9c32c3f321d 29,171,184
+providers/kubernetes/config_map_data.go
+  h_9df9c32c3f321d 10,37,46-48,50,61,68
+providers/kubernetes/config_map_data_test.go
+  h_9df9c32c3f321d 17,50,91,100
+providers/kubernetes/core_test.go
+  h_9df9c32c3f321d 1-41
+providers/kubernetes/default_service_account.go
+  h_9df9c32c3f321d 8,34,40-42
+providers/kubernetes/default_service_account_test.go
+  h_9df9c32c3f321d 13,49,78,86
+providers/kubernetes/discovery_test.go
+  h_9df9c32c3f321d 20,306,309
+providers/kubernetes/kubernetes_service.go
+  h_9df9c32c3f321d 39,61,75,79
+providers/kubernetes/metadata_patch.go
+  h_9df9c32c3f321d 14,56-57,60-61
+providers/kubernetes/metadata_patch_test.go
+  h_9df9c32c3f321d 9,150-152,154,212-213
+providers/kubernetes/native_kinds.go
+  h_9df9c32c3f321d 1-62
+providers/kubernetes/native_kinds_test.go
+  h_9df9c32c3f321d 1-37
+providers/kubernetes/node_taint.go
+  h_9df9c32c3f321d 10,13,36,42-46,64,73,80
+providers/kubernetes/node_taint_test.go
+  h_9df9c32c3f321d 17,40,84,96
+providers/kubernetes/secret_data.go
+  h_9df9c32c3f321d 11,38,47-49,51,57,74
+providers/kubernetes/secret_data_test.go
+  h_9df9c32c3f321d 17,57,98,107
+providers/kubernetes/utils.go
+  h_9df9c32c3f321d 6,364
+terraformutils/terraformoutput/hcl.go
+  h_9df9c32c3f321d 153
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 48-50,252-269,473-475
+terraformutils/terraformoutput/repeated.go
+  h_9df9c32c3f321d 6,8,10-13,21-49,52-54,64-74,76-77,79,82,84,87-88,90-92,97-98,100,105-125,127,129-131,133-134,136-159,161,163-164,166-185,187-190,192-196,198-199,201-218,220
+terraformutils/terraformoutput/validation.go
+  h_9df9c32c3f321d 6,181,196-197,199,204-205,216-231,242-251
+terraformutils/terraformoutput/validation_chunk_test.go
+  h_9df9c32c3f321d 6-7,12,15,17,24-35,59,65,84,99,106,116-195,202,228,234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4a1436582f975f88c35c954685dddc682387f423",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
