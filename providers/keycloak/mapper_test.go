@@ -3,10 +3,13 @@
 package keycloak
 
 import (
+	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
@@ -61,6 +64,43 @@ func TestClientMappersReferenceTheirClient(t *testing.T) {
 	for _, r := range g.Resources[1:] {
 		if got := r.Item["client_id"]; got != want {
 			t.Errorf("%s: client_id = %v, want %s", r.InstanceInfo.Type, got, want)
+		}
+	}
+}
+
+// The client library drops mapper types that it does not know.
+func TestUnknownLDAPMappersAreCounted(t *testing.T) {
+	const kind = "keycloak_ldap_custom_mapper"
+	for _, tc := range []struct {
+		name, reply, filter string
+		want                []importreport.Skip
+	}{
+		{"known", `[{"id":"a","name":"a","providerId":"group-ldap-mapper"}]`, "", nil},
+		{"unknown", `[{"id":"a","providerId":"group-ldap-mapper"},{"id":"b","providerId":"kerberos-principal-attribute-mapper"},{"id":"c","providerId":"certificate-ldap-mapper"}]`, "",
+			[]importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: kind, Objects: 2}}},
+		{"requested", `[{"id":"b","providerId":"certificate-ldap-mapper"},{"id":"c","providerId":"certificate-ldap-mapper"}]`, "b",
+			[]importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: kind, Objects: 1, Requested: true}}},
+		{"unreadable", `[{"id":"b","providerId":"custom","config":{"priority":["high"]}}]`, "",
+			[]importreport.Skip{{Reason: importreport.ReasonIncompleteDiscovery, Type: kind, Lists: 1}}},
+	} {
+		client := testKeycloak(t, func(w http.ResponseWriter, r *http.Request) {
+			query := r.URL.Query()
+			if r.URL.Path != "/admin/realms/tenant/components" || len(query) != 2 || query.Get("parent") != "fed-uuid" ||
+				query.Get("type") != "org.keycloak.storage.ldap.mappers.LDAPStorageMapper" {
+				t.Errorf("unexpected request %s", r.URL)
+			}
+			fmt.Fprint(w, tc.reply)
+		})
+		var skips importreport.Skips
+		var g RealmGenerator
+		g.ProviderName = "keycloak"
+		g.CollectSkips(&skips)
+		if tc.filter != "" {
+			g.Filter = []terraformutils.ResourceFilter{{ServiceName: "ldap_custom_mapper", FieldPath: "id", AcceptableValues: []string{tc.filter}}}
+		}
+		g.countUnknownLDAPMappers(t.Context(), client, "tenant", "fed-uuid")
+		if got := skips.All(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: counted %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

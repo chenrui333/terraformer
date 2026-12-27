@@ -37,6 +37,11 @@ has no `keycloak_openid_script_protocol_mapper` resource. Regenerate old plans
 without this mapper or its filters. Reconcile existing state with the original
 provider before switching; do not rename the type to a generic mapper.
 
+LDAP mappers of a type that is not listed below, such as
+`certificate-ldap-mapper`, are skipped and counted as `unsupported`
+`keycloak_ldap_custom_mapper` objects in the
+[import outcome](import-outcome.md). Write them by hand.
+
 Client OIDC mappers use `realm/client/client_uuid/mapper_uuid` for Terraform
 import, and LDAP mappers use `realm/federation_uuid/mapper_uuid`. Refresh uses
 the mapper UUID and parent attributes. Review built-in authentication flows

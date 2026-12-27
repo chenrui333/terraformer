@@ -62,6 +62,32 @@ func (g *RealmGenerator) selectedID(typ, id string) bool {
 	return false
 }
 
+// The mapper types that the client library returns. It drops all others.
+var ldapMapperTypes = []string{
+	"full-name-ldap-mapper", "group-ldap-mapper", "hardcoded-ldap-attribute-mapper", "hardcoded-ldap-group-mapper",
+	"hardcoded-ldap-role-mapper", "msad-lds-user-account-control-mapper", "msad-user-account-control-mapper",
+	"role-ldap-mapper", "user-attribute-ldap-mapper",
+}
+
+// countUnknownLDAPMappers reports the mappers that the client library drops.
+// Only its list of federations returns every component with its type. End the
+// path of that request early, so that it lists the mappers of one federation.
+func (g *RealmGenerator) countUnknownLDAPMappers(ctx context.Context, kck *keycloak.KeycloakClient, realm, federation string) {
+	const kind = "keycloak_ldap_custom_mapper"
+	components, err := kck.GetCustomUserFederations(ctx, realm+"/components?parent="+federation+"&type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper#", "")
+	if err != nil {
+		log.Printf("keycloak: could not check for LDAP mappers of other types in realm %s", realm)
+		g.CountUnread(importreport.ReasonFor(err, importreport.ReasonIncompleteDiscovery), kind)
+		return
+	}
+	for _, mapper := range *components {
+		if !slices.Contains(ldapMapperTypes, mapper.ProviderId) {
+			log.Printf("keycloak: skipped an LDAP mapper of type %q in realm %s; its settings can hold a secret", mapper.ProviderId, realm)
+			g.CountSkipped(importreport.ReasonUnsupported, kind, mapper.Id)
+		}
+	}
+}
+
 const userPage = 100
 
 // listUsers pages explicitly: without max, Keycloak silently stops after 100
