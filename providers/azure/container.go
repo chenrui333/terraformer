@@ -154,15 +154,6 @@ func (g *ContainerGenerator) listAndAddForContainerRegistry() ([]terraformutils.
 	return resources, nil
 }
 
-func (g *ContainerGenerator) PostConvertHook() error {
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type == "azurerm_container_registry" {
-			completeObjects(r.Item["network_rule_set"], map[string]any{"ip_rule": []any{}})
-		}
-	}
-	return nil
-}
-
 func (g *ContainerGenerator) InitResources() error {
 	g.shapeFilters(registryWebhookShape, "container_registry_webhook")
 	functions := []func() ([]terraformutils.Resource, error){

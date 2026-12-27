@@ -104,6 +104,21 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 	}
 }
 
+func TestAzureADTagsReplaceFeatureBlocks(t *testing.T) {
+	application, principal := &ApplicationServiceGenerator{}, &ServicePrincipalServiceGenerator{}
+	for service, hook := range map[*AzureADService]func() error{&application.AzureADService: application.PostConvertHook, &principal.AzureADService: principal.PostConvertHook} {
+		service.appendSimpleResource("id", "name", "azuread_example")
+		blocks := []any{map[string]any{"enterprise": "true"}}
+		service.Resources[0].Item = map[string]any{"tags": []any{"WindowsAzureActiveDirectoryIntegratedApp"}, "feature_tags": blocks, "features": blocks}
+		if err := hook(); err != nil {
+			t.Fatal(err)
+		}
+		if item := service.Resources[0].Item; len(item) != 1 || item["tags"] == nil {
+			t.Errorf("the provider rejects more than one form of the tags: %v", item)
+		}
+	}
+}
+
 func TestAzureADAppendResourceRequiresImportIDs(t *testing.T) {
 	tests := []struct {
 		name    string

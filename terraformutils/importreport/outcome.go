@@ -72,7 +72,18 @@ type ServiceOutcome struct {
 	Complete bool          `json:"complete"`
 	Counts   Counts        `json:"counts"`
 	Reasons  []ReasonCount `json:"reasons"`
+	Notes    []Note        `json:"notes,omitempty"`
 }
+
+// A Note counts a change to imported objects. It leaves nothing out, so it does
+// not make an import incomplete.
+type Note struct {
+	Code      string `json:"code"`
+	Type      string `json:"type"`
+	Arguments int    `json:"arguments"`
+}
+
+const noteRejected = "rejected-values"
 
 // A ReasonCount counts what one reason left out.
 type ReasonCount struct {
@@ -430,6 +441,7 @@ func (r *Report) scopeOutcome(index int) ScopeOutcome {
 		if in.cancelled && row.Status != ServiceFailed {
 			row.Reasons = addReason(row.Reasons, newReasonCount(ReasonCancelled, effectFailed, "", 0, 0))
 		}
+		row.Notes = s.skips.notes()
 		row.Reasons = sortReasons(row.Reasons)
 		row.Complete = s.discovered && !unexpected(row.Reasons)
 		out.Complete = out.Complete && row.Complete

@@ -273,11 +273,7 @@ func importScope(provider terraformutils.ProviderGenerator, options ImportOption
 		return err
 	}
 
-	providerMapping.ConvertTFStates(providerWrapper, processReport)
-	// change structs with additional data for each resource
-	providerMapping.CleanupProviders(ctx, processReport, eventStart)
-	providerMapping.ConvertTypedStates(providerWrapper, processReport)
-	providerMapping.ReviewSensitiveValues(providerWrapper, processReport)
+	providerMapping.Convert(ctx, providerWrapper, processReport, eventStart)
 
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
 }
@@ -461,7 +457,17 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	resourcesByService := providerMapping.GetResourcesByService()
 	if provider, ok := providerMapping.GetBaseProvider().(importResourcesPostProcessor); ok {
 		losses := providerMapping.CheckLosses(report)
-		resourcesByService = provider.PostProcessImportResources(resourcesByService)
+		if err := terraformutils.CatchPanic(func() error {
+			resourcesByService = provider.PostProcessImportResources(resourcesByService)
+			return nil
+		}); err != nil {
+			err = fmt.Errorf("post-process hook: %w", err)
+			report.FailScope(scope, importreport.ResourceEvent{
+				Service: providerMapping.GetBaseProvider().GetName(), Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
+				Error: err.Error(), Reason: importreport.ReasonInternal,
+			})
+			return err
+		}
 		if reporter, ok := provider.(interface {
 			DroppedDuplicates() map[string][]importreport.Skip
 		}); ok {
@@ -632,6 +638,7 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	}
 
 	selected.InitialCleanup()
+	terraformutils.SeparateAddresses(selected.GetResources())
 	if err := terraformutils.PopulateIgnoreKeys(selected.GetResources(), providerWrapper); err != nil {
 		return importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), fmt.Errorf("read %s schema: %w", service, err))
 	}

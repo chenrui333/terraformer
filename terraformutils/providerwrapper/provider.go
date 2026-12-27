@@ -108,7 +108,11 @@ func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes map[string]struct{
 		if obj.Block == nil {
 			return nil, fmt.Errorf("missing schema for %s", name)
 		}
-		keys := readOnlyPaths([]string{"^id$"}, "", obj.Block.Attributes, obj.Block.BlockTypes)
+		keys := readOnlyPaths(nil, "", obj.Block.Attributes, obj.Block.BlockTypes)
+		// The state has an ID of its own. Few types expect it as an argument.
+		if id := obj.Block.Attributes["id"]; id == nil || !id.Required {
+			keys = append(keys, "^id$")
+		}
 		slices.Sort(keys)
 		readOnlyAttributes[name] = slices.Compact(keys)
 	}

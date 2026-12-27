@@ -200,6 +200,9 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			if err != nil {
 				return nil, fmt.Errorf("read Tekton pipeline %q: %w", plID, err)
 			}
+			if err := useRegion(cdTektonPipelineService, "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", cdtektonpipelinev2.DefaultServiceURL, g.Args["region"].(string), cdtektonpipelinev2.GetServiceURLForRegion); err != nil {
+				return nil, err
+			}
 
 			getTektonPipelineOptions := cdTektonPipelineService.NewGetTektonPipelineOptions(plID)
 
@@ -397,6 +400,10 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 				return err
 			}
 
+			if err := useRegion(toolchainClient, "IBMCLOUD_TOOLCHAIN_ENDPOINT", cdtoolchainv2.DefaultServiceURL, region, cdtoolchainv2.GetServiceURLForRegion); err != nil {
+				return err
+			}
+
 			tools, err := listTools(toolchainClient, tcID)
 			if err != nil {
 				return fmt.Errorf("listing tools for toolchain %s: %w", tcID, err)
@@ -484,7 +491,9 @@ func (g *ToolchainGenerator) updateRepos(i int, res terraformutils.Resource, rep
 		if repos[tcID] == nil {
 			repos[tcID] = make(map[string]string)
 		}
-		repos[tcID][paramsMap["repo_url"].(string)] = res.InstanceInfo.ResourceAddress().String()
+		if url, ok := paramsMap["repo_url"].(string); ok {
+			repos[tcID][url] = res.InstanceInfo.ResourceAddress().String()
+		}
 	}
 }
 
@@ -562,18 +571,15 @@ func (g *ToolchainGenerator) PostConvertHook() error {
 // PostConvertHook helper to add private workers refs to tekton pipelines
 func (g *ToolchainGenerator) TektonPipelinePostProcess(i int, _ terraformutils.Resource, workerIDs map[string]string) {
 	worker, ok := g.Resources[i].Item["worker"].([]interface{})
-	if !ok {
+	if !ok || len(worker) == 0 {
 		return
 	}
 	workerMap, ok := worker[0].(map[string]interface{})
 	if !ok {
 		return
 	}
-	plWorkerID := workerMap["id"]
-	if plWorkerID == nil || plWorkerID == "public" {
-		return
-	}
-	if wkr, ok := workerIDs[plWorkerID.(string)]; ok {
+	id, _ := workerMap["id"].(string)
+	if wkr, ok := workerIDs[id]; ok {
 		workerMap["id"] = fmt.Sprintf("${%s.tool_id}", wkr)
 		return
 	}
@@ -597,11 +603,12 @@ func (g *ToolchainGenerator) TektonDefinitionPostProcess(i int, _ terraformutils
 	if !ok {
 		return
 	}
-	tcID, ok := g.Resources[i].Item["toolchain_id_actual"]
+	tcID, ok := g.Resources[i].Item["toolchain_id_actual"].(string)
 	if !ok {
 		return
 	}
-	if repo, ok := repos[tcID.(string)][defPropsMap["url"].(string)]; ok {
+	url, _ := defPropsMap["url"].(string)
+	if repo, ok := repos[tcID][url]; ok {
 		g.Resources[i].Item["depends_on"] = []string{repo}
 	}
 	delete(g.Resources[i].Item, "toolchain_id_actual")
@@ -665,7 +672,7 @@ func (g *ToolchainGenerator) GitRepositoryPostProcess(i int, res terraformutils.
 	// add missing initialization to terraform state attributes
 	g.Resources[i].InstanceState.Attributes["initialization.#"] = "1"
 	for key, val := range initMap {
-		g.Resources[i].InstanceState.Attributes["initialization.0."+key] = val.(string)
+		g.Resources[i].InstanceState.Attributes["initialization.0."+key] = fmt.Sprint(val)
 	}
 
 	// only include non-computed parameters
