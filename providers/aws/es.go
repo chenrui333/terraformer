@@ -5,8 +5,8 @@ package aws
 import (
 	"context"
 
-	es "github.com/aws/aws-sdk-go-v2/service/elasticsearchservice"
-	estypes "github.com/aws/aws-sdk-go-v2/service/elasticsearchservice/types"
+	"github.com/aws/aws-sdk-go-v2/service/opensearch"
+	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -21,10 +21,12 @@ func (g *EsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := es.NewFromConfig(config)
+	// OpenSearch lists the domains of both engines. The Elasticsearch SDK would
+	// add another client to every AWS binary.
+	svc := opensearch.NewFromConfig(config)
 
 	// Unfiltered lists include OpenSearch domains, which the opensearch service owns.
-	domainNames, err := svc.ListDomainNames(context.TODO(), &es.ListDomainNamesInput{EngineType: estypes.EngineTypeElasticsearch})
+	domainNames, err := svc.ListDomainNames(context.TODO(), &opensearch.ListDomainNamesInput{EngineType: opensearchtypes.EngineTypeElasticsearch})
 	if err != nil {
 		return err
 	}

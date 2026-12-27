@@ -21,6 +21,78 @@ var RDSAllowEmptyValues = []string{"tags."}
 
 type RDSGenerator struct {
 	AWSService
+	docDB, neptune *engineOwner    // What the docdb and neptune services import.
+	subnets        map[string]bool // Used by RDS clusters and instances.
+}
+
+// foreign reports what the docdb or the neptune service imports.
+func (g *RDSGenerator) foreign(owns func(*engineOwner) bool) bool {
+	return g.docDB != nil && owns(g.docDB) || g.neptune != nil && owns(g.neptune)
+}
+
+// engineClusters lists the clusters of one database engine.
+func engineClusters(svc rds.DescribeDBClustersAPIClient, engine string) ([]rdstypes.DBCluster, error) {
+	var clusters []rdstypes.DBCluster
+	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{Filters: engineFilter(engine)})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return nil, err
+		}
+		for _, cluster := range page.DBClusters {
+			if StringValue(cluster.Engine) == engine {
+				clusters = append(clusters, cluster)
+			}
+		}
+	}
+	return clusters, nil
+}
+
+func engineFilter(engine string) []rdstypes.Filter {
+	return []rdstypes.Filter{{Name: aws.String("engine"), Values: []string{engine}}}
+}
+
+// An engineOwner knows which objects without an engine belong to the clusters of
+// one engine: subnet groups and event subscriptions.
+type engineOwner struct {
+	clusters, instances, subnets map[string]bool
+}
+
+func newEngineOwner(clusters ...rdstypes.DBCluster) *engineOwner {
+	owner := &engineOwner{map[string]bool{}, map[string]bool{}, map[string]bool{}}
+	for _, cluster := range clusters {
+		owner.add(cluster)
+	}
+	return owner
+}
+
+func (o *engineOwner) add(cluster rdstypes.DBCluster) {
+	o.clusters[StringValue(cluster.DBClusterIdentifier)] = true
+	for _, member := range cluster.DBClusterMembers {
+		o.instances[StringValue(member.DBInstanceIdentifier)] = true
+	}
+	// The neptune service never imports the default group, so rds keeps it.
+	if group := StringValue(cluster.DBSubnetGroup); StringValue(cluster.Engine) != neptuneEngine || !neptuneDefaultSubnetGroup(group) {
+		o.subnets[group] = true
+	}
+}
+
+// ownsSubscription reports whether a subscription names only clusters or
+// instances of this engine. The rds service has all others.
+func (o *engineOwner) ownsSubscription(subscription rdstypes.EventSubscription) bool {
+	var owned map[string]bool
+	switch StringValue(subscription.SourceType) {
+	case "db-cluster":
+		owned = o.clusters
+	case "db-instance":
+		owned = o.instances
+	}
+	for _, id := range subscription.SourceIdsList {
+		if !owned[id] {
+			return false
+		}
+	}
+	return owned != nil && len(subscription.SourceIdsList) != 0
 }
 
 func rdsStatusImportable(status string) bool {
@@ -50,6 +122,7 @@ func rdsSnapshotUserOwned(id string, snapshotType *string) bool {
 }
 
 func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
+	g.docDB, g.neptune, g.subnets = newEngineOwner(), newEngineOwner(), map[string]bool{}
 	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
@@ -61,6 +134,14 @@ func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 			return err
 		}
 		for _, cluster := range page.DBClusters {
+			switch StringValue(cluster.Engine) {
+			case docDBEngine:
+				g.docDB.add(cluster)
+			case neptuneEngine:
+				g.neptune.add(cluster)
+			default:
+				g.subnets[StringValue(cluster.DBSubnetGroup)] = true
+			}
 			g.countUnready(rdsForeignEngine(cluster.Engine) || rdsStatusImportable(StringValue(cluster.Status)), "aws_rds_cluster", StringValue(cluster.DBClusterIdentifier), awsStateReason(StringValue(cluster.Status)))
 			if StringValue(cluster.DBClusterIdentifier) == "" || rdsForeignEngine(cluster.Engine) ||
 				!rdsStatusImportable(StringValue(cluster.Status)) {
@@ -118,6 +199,11 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 		for _, endpoint := range page.DBClusterEndpoints {
 			endpointID := StringValue(endpoint.DBClusterEndpointIdentifier)
 			clusterID := StringValue(endpoint.DBClusterIdentifier)
+			if g.foreign(func(owner *engineOwner) bool { return owner.clusters[clusterID] }) {
+				continue // The neptune service lists it.
+			}
+			status := StringValue(endpoint.Status)
+			g.countUnready(StringValue(endpoint.EndpointType) != "CUSTOM" || status == "available", "aws_rds_cluster_endpoint", endpointID, awsStateReason(status))
 			if endpointID == "" || clusterID == "" || !rdsCustomClusterEndpoint(endpoint) {
 				continue
 			}
@@ -350,6 +436,9 @@ func (g *RDSGenerator) loadDBInstances(svc *rdsSDKReader) error {
 		}
 		for _, db := range page.DBInstances {
 			resourceName := StringValue(db.DBInstanceIdentifier)
+			if group := db.DBSubnetGroup; group != nil && !rdsForeignEngine(db.Engine) && g.subnets != nil {
+				g.subnets[StringValue(group.DBSubnetGroupName)] = true
+			}
 			if !rdsForeignEngine(db.Engine) && !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
 				// Members of a Multi-AZ DB cluster are never imported.
 				if StringValue(db.DBClusterIdentifier) == "" {
@@ -578,6 +667,10 @@ func (g *RDSGenerator) loadDBSubnetGroups(svc *rdsSDKReader) error {
 		}
 		for _, subnet := range page.DBSubnetGroups {
 			resourceName := StringValue(subnet.DBSubnetGroupName)
+			if !g.subnets[resourceName] && g.foreign(func(owner *engineOwner) bool { return owner.subnets[resourceName] }) {
+				g.CountSkipped(importreport.ReasonOwnership, "aws_db_subnet_group", resourceName)
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
@@ -670,6 +763,10 @@ func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 		for _, eventSubscription := range page.EventSubscriptionsList {
 			// CustomerAwsId is the account number shared by every subscription.
 			resourceName := StringValue(eventSubscription.CustSubscriptionId)
+			if g.foreign(func(owner *engineOwner) bool { return owner.ownsSubscription(eventSubscription) }) {
+				g.CountSkipped(importreport.ReasonOwnership, "aws_db_event_subscription", resourceName)
+				continue
+			}
 			g.countUnready(rdsStatusImportable(StringValue(eventSubscription.Status)), "aws_db_event_subscription", resourceName, awsStateReason(StringValue(eventSubscription.Status)))
 			if resourceName == "" || !rdsStatusImportable(StringValue(eventSubscription.Status)) {
 				continue

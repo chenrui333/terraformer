@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/neptune"
-	neptunetypes "github.com/aws/aws-sdk-go-v2/service/neptune/types"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 func TestNewNeptuneClusterResource(t *testing.T) {
-	resource, ok := newNeptuneClusterResource(neptunetypes.DBCluster{
+	resource, ok := newNeptuneClusterResource(rdstypes.DBCluster{
 		DBClusterIdentifier: aws.String("graph-prod"),
 		Status:              aws.String("available"),
 	})
@@ -33,7 +33,7 @@ func TestNewNeptuneClusterResource(t *testing.T) {
 		t.Fatalf("cluster IgnoreKeys = %v, want ^cluster_identifier_prefix$", resource.IgnoreKeys)
 	}
 
-	if _, ok := newNeptuneClusterResource(neptunetypes.DBCluster{
+	if _, ok := newNeptuneClusterResource(rdstypes.DBCluster{
 		DBClusterIdentifier: aws.String("graph-prod"),
 		Status:              aws.String("creating"),
 	}); ok {
@@ -42,7 +42,7 @@ func TestNewNeptuneClusterResource(t *testing.T) {
 }
 
 func TestNewNeptuneClusterInstanceResource(t *testing.T) {
-	resource, ok := newNeptuneClusterInstanceResource(neptunetypes.DBInstance{
+	resource, ok := newNeptuneClusterInstanceResource(rdstypes.DBInstance{
 		DBClusterIdentifier:  aws.String("graph-prod"),
 		DBInstanceIdentifier: aws.String("graph-prod-1"),
 		DBInstanceStatus:     aws.String("available"),
@@ -63,7 +63,7 @@ func TestNewNeptuneClusterInstanceResource(t *testing.T) {
 		t.Fatalf("cluster instance IgnoreKeys = %v, want ^identifier_prefix$", resource.IgnoreKeys)
 	}
 
-	if _, ok := newNeptuneClusterInstanceResource(neptunetypes.DBInstance{
+	if _, ok := newNeptuneClusterInstanceResource(rdstypes.DBInstance{
 		DBInstanceIdentifier: aws.String("graph-prod-1"),
 		DBInstanceStatus:     aws.String("available"),
 	}); ok {
@@ -72,7 +72,7 @@ func TestNewNeptuneClusterInstanceResource(t *testing.T) {
 }
 
 func TestNewNeptuneClusterEndpointResource(t *testing.T) {
-	resource, ok := newNeptuneClusterEndpointResource(neptunetypes.DBClusterEndpoint{
+	resource, ok := newNeptuneClusterEndpointResource(rdstypes.DBClusterEndpoint{
 		DBClusterEndpointIdentifier: aws.String("custom-reader"),
 		DBClusterIdentifier:         aws.String("graph-prod"),
 		EndpointType:                aws.String("CUSTOM"),
@@ -91,7 +91,7 @@ func TestNewNeptuneClusterEndpointResource(t *testing.T) {
 		t.Fatalf("cluster_endpoint_identifier = %q, want %q", got, want)
 	}
 
-	if _, ok := newNeptuneClusterEndpointResource(neptunetypes.DBClusterEndpoint{
+	if _, ok := newNeptuneClusterEndpointResource(rdstypes.DBClusterEndpoint{
 		DBClusterEndpointIdentifier: aws.String("reader"),
 		DBClusterIdentifier:         aws.String("graph-prod"),
 		EndpointType:                aws.String("READER"),
@@ -99,7 +99,7 @@ func TestNewNeptuneClusterEndpointResource(t *testing.T) {
 	}); ok {
 		t.Fatal("default reader endpoint should be skipped")
 	}
-	if _, ok := newNeptuneClusterEndpointResource(neptunetypes.DBClusterEndpoint{
+	if _, ok := newNeptuneClusterEndpointResource(rdstypes.DBClusterEndpoint{
 		DBClusterEndpointIdentifier: aws.String("custom-reader"),
 		DBClusterIdentifier:         aws.String("graph-prod"),
 		EndpointType:                aws.String("CUSTOM"),
@@ -110,7 +110,7 @@ func TestNewNeptuneClusterEndpointResource(t *testing.T) {
 }
 
 func TestNewNeptuneParameterGroupResources(t *testing.T) {
-	clusterGroup, ok := newNeptuneClusterParameterGroupResource(neptunetypes.DBClusterParameterGroup{
+	clusterGroup, ok := newNeptuneClusterParameterGroupResource(rdstypes.DBClusterParameterGroup{
 		DBClusterParameterGroupName: aws.String("graph-cluster-params"),
 		DBParameterGroupFamily:      aws.String("neptune1.3"),
 	})
@@ -127,7 +127,7 @@ func TestNewNeptuneParameterGroupResources(t *testing.T) {
 		t.Fatalf("cluster parameter group IgnoreKeys = %v, want ^name_prefix$", clusterGroup.IgnoreKeys)
 	}
 
-	parameterGroup, ok := newNeptuneParameterGroupResource(neptunetypes.DBParameterGroup{
+	parameterGroup, ok := newNeptuneParameterGroupResource(rdstypes.DBParameterGroup{
 		DBParameterGroupFamily: aws.String("neptune1.3"),
 		DBParameterGroupName:   aws.String("graph-params"),
 	})
@@ -141,13 +141,13 @@ func TestNewNeptuneParameterGroupResources(t *testing.T) {
 		t.Fatalf("parameter group IgnoreKeys = %v, want ^name_prefix$", parameterGroup.IgnoreKeys)
 	}
 
-	if _, ok := newNeptuneClusterParameterGroupResource(neptunetypes.DBClusterParameterGroup{
+	if _, ok := newNeptuneClusterParameterGroupResource(rdstypes.DBClusterParameterGroup{
 		DBClusterParameterGroupName: aws.String("default.neptune1.3"),
 		DBParameterGroupFamily:      aws.String("neptune1.3"),
 	}); ok {
 		t.Fatal("default cluster parameter group should be skipped")
 	}
-	if _, ok := newNeptuneParameterGroupResource(neptunetypes.DBParameterGroup{
+	if _, ok := newNeptuneParameterGroupResource(rdstypes.DBParameterGroup{
 		DBParameterGroupName: aws.String("graph-params"),
 	}); ok {
 		t.Fatal("parameter group with empty family should be skipped")
@@ -155,7 +155,7 @@ func TestNewNeptuneParameterGroupResources(t *testing.T) {
 }
 
 func TestNewNeptuneSubnetAndEventResources(t *testing.T) {
-	subnetGroup, ok := newNeptuneSubnetGroupResource(neptunetypes.DBSubnetGroup{
+	subnetGroup, ok := newNeptuneSubnetGroupResource(rdstypes.DBSubnetGroup{
 		DBSubnetGroupName: aws.String("graph-subnets"),
 	})
 	if !ok {
@@ -167,11 +167,11 @@ func TestNewNeptuneSubnetAndEventResources(t *testing.T) {
 	if !computeDBTestStringSliceContains(subnetGroup.IgnoreKeys, "^name_prefix$") {
 		t.Fatalf("subnet group IgnoreKeys = %v, want ^name_prefix$", subnetGroup.IgnoreKeys)
 	}
-	if _, ok := newNeptuneSubnetGroupResource(neptunetypes.DBSubnetGroup{DBSubnetGroupName: aws.String("default")}); ok {
+	if _, ok := newNeptuneSubnetGroupResource(rdstypes.DBSubnetGroup{DBSubnetGroupName: aws.String("default")}); ok {
 		t.Fatal("default subnet group should be skipped")
 	}
 
-	events, ok := newNeptuneEventSubscriptionResource(neptunetypes.EventSubscription{
+	events, ok := newNeptuneEventSubscriptionResource(rdstypes.EventSubscription{
 		CustSubscriptionId: aws.String("graph-events"),
 		Status:             aws.String("active"),
 	})
@@ -184,7 +184,7 @@ func TestNewNeptuneSubnetAndEventResources(t *testing.T) {
 	if !computeDBTestStringSliceContains(events.IgnoreKeys, "^name_prefix$") {
 		t.Fatalf("event subscription IgnoreKeys = %v, want ^name_prefix$", events.IgnoreKeys)
 	}
-	if _, ok := newNeptuneEventSubscriptionResource(neptunetypes.EventSubscription{
+	if _, ok := newNeptuneEventSubscriptionResource(rdstypes.EventSubscription{
 		CustSubscriptionId: aws.String("graph-events"),
 		Status:             aws.String("no-permission"),
 	}); ok {
@@ -215,9 +215,9 @@ func TestNeptuneLoadClusterEndpointsPaginates(t *testing.T) {
 	g := &NeptuneGenerator{}
 	client := &fakeNeptuneDescribeClusterEndpointsClient{
 		t: t,
-		pages: []*neptune.DescribeDBClusterEndpointsOutput{
+		pages: []*rds.DescribeDBClusterEndpointsOutput{
 			{
-				DBClusterEndpoints: []neptunetypes.DBClusterEndpoint{
+				DBClusterEndpoints: []rdstypes.DBClusterEndpoint{
 					{
 						DBClusterEndpointIdentifier: aws.String("custom-a"),
 						DBClusterIdentifier:         aws.String("graph-prod"),
@@ -228,7 +228,7 @@ func TestNeptuneLoadClusterEndpointsPaginates(t *testing.T) {
 				Marker: aws.String("page-2"),
 			},
 			{
-				DBClusterEndpoints: []neptunetypes.DBClusterEndpoint{
+				DBClusterEndpoints: []rdstypes.DBClusterEndpoint{
 					{
 						DBClusterEndpointIdentifier: aws.String("custom-b"),
 						DBClusterIdentifier:         aws.String("graph-prod"),
@@ -246,7 +246,7 @@ func TestNeptuneLoadClusterEndpointsPaginates(t *testing.T) {
 		},
 	}
 
-	if err := g.loadClusterEndpoints(client); err != nil {
+	if err := g.loadClusterEndpoints(client, []rdstypes.DBCluster{{DBClusterIdentifier: aws.String("graph-prod")}}); err != nil {
 		t.Fatalf("loadClusterEndpoints() error = %v", err)
 	}
 	if got, want := client.calls, 2; got != want {
@@ -297,12 +297,12 @@ func TestNeptuneResourceNameIsCollisionResistant(t *testing.T) {
 
 type fakeNeptuneDescribeClusterEndpointsClient struct {
 	t       *testing.T
-	pages   []*neptune.DescribeDBClusterEndpointsOutput
+	pages   []*rds.DescribeDBClusterEndpointsOutput
 	calls   int
 	markers []string
 }
 
-func (c *fakeNeptuneDescribeClusterEndpointsClient) DescribeDBClusterEndpoints(_ context.Context, input *neptune.DescribeDBClusterEndpointsInput, _ ...func(*neptune.Options)) (*neptune.DescribeDBClusterEndpointsOutput, error) {
+func (c *fakeNeptuneDescribeClusterEndpointsClient) DescribeDBClusterEndpoints(_ context.Context, input *rds.DescribeDBClusterEndpointsInput, _ ...func(*rds.Options)) (*rds.DescribeDBClusterEndpointsOutput, error) {
 	c.t.Helper()
 	if input.Marker == nil {
 		c.markers = append(c.markers, "")

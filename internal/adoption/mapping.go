@@ -3,6 +3,7 @@
 package adoption
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
-	strict "sigs.k8s.io/json"
 )
 
 type invalidMapping string
@@ -63,8 +63,7 @@ func readMapping(path string, workspaces []workspace, snapshot *inventory.Snapsh
 			} `json:"providers"`
 		} `json:"workspaces"`
 	}
-	problems, err := strict.UnmarshalStrict(data, &mapping)
-	if err != nil || len(problems) != 0 || mapping.Version != 1 || len(mapping.Workspaces) != len(workspaces) {
+	if decodeStrict(data, &mapping, json.RejectUnknownMembers(true)) != nil || mapping.Version != 1 || len(mapping.Workspaces) != len(workspaces) {
 		return invalidMapping("expected version 1 --mapping with one workspace per state")
 	}
 	labels := make(map[string]bool)
