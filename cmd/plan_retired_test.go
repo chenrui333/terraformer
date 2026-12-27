@@ -21,7 +21,7 @@ func TestRetiredInventoryRows(t *testing.T) {
 		{"vault", "vault_generic_secret"}, {"vault", "vault_ad_secret_backend_role"}, {"vault", "vault_pki_secret_backend"},
 		{"rabbitmq", "rabbitmq_user"}, {"rabbitmq", "rabbitmq_shovel"},
 		{"tencentcloud", "tencentcloud_elasticsearch_instance"}, {"tencentcloud", "tencentcloud_tcaplus_cluster"},
-		{"okta", "okta_inline_hook"},
+		{"okta", "okta_inline_hook"}, {"aws", "aws_appsync_api_key"},
 		{"cloudflare", "cloudflare_filter"}, {"cloudflare", "cloudflare_firewall_rule"}, {"cloudflare", "cloudflare_rate_limit"},
 	} {
 		row := terraformutils.NewSimpleResource("private-id", "item", tc.kind, tc.provider, nil)

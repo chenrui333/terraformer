@@ -78,7 +78,9 @@ func (g *CodePipelineGenerator) InitResources() error {
 const codepipelineSkipReason = "AWS redacts its secret token, and Terraform would overwrite the token"
 
 func (g *CodePipelineGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("aws_codepipeline_webhook", codepipelineSkipReason, func(r *terraformutils.Resource) bool {
-		return r.Item["authentication"] == string(types.WebhookAuthenticationTypeGithubHmac)
-	})
+	return g.SkipRefreshed("aws_codepipeline_webhook", codepipelineSkipReason, codepipelineTokenRedacted)
+}
+
+func codepipelineTokenRedacted(r *terraformutils.Resource) bool {
+	return r.Item["authentication"] == string(types.WebhookAuthenticationTypeGithubHmac)
 }
