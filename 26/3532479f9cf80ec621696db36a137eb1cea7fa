@@ -1,0 +1,14 @@
+.github/workflows/zz-probe-outcome.yml
+  h_9df9c32c3f321d 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "263532479f9cf80ec621696db36a137eb1cea7fa",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
