@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
 	"strconv"
@@ -15,7 +16,6 @@ import (
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
-	strict "sigs.k8s.io/json"
 )
 
 type unsupportedState string
@@ -399,8 +399,7 @@ func (c *comparison) addState(data []byte, n int) error {
 	_, scanDB := c.coverage["aws_db_instance"]
 	_, scanMembers := c.coverage["aws_rds_cluster_instance"]
 	var state rawState
-	problems, err := strict.UnmarshalStrict(data, &state)
-	if err != nil || len(problems) > 0 || state.Version != 4 || state.Resources == nil {
+	if decodeStrict(data, &state, jsonv2.RejectUnknownMembers(true)) != nil || state.Version != 4 || state.Resources == nil {
 		return unsupportedState("expected raw version 4 state with resources")
 	}
 	if conflicts(w.lineage, state.Lineage) {
@@ -484,8 +483,7 @@ func (c *comparison) addState(data []byte, n int) error {
 		}
 		for _, raw := range r.Instances {
 			var i instance
-			problems, err := strict.UnmarshalStrict(raw, &i, strict.DisallowDuplicateFields)
-			if err != nil || len(problems) > 0 {
+			if decodeStrict(raw, &i) != nil {
 				return unsupportedState("invalid state instance")
 			}
 			if err := i.resolveProvider(r.Provider, &config, keys); err != nil {
