@@ -161,3 +161,24 @@ func TestUnknownDynamicValueIsRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestAttrsAsObjectValueWithUnevenBlocks(t *testing.T) {
+	optional := func(name string, typ cty.Type) cty.Type {
+		return cty.ObjectWithOptionalAttrs(map[string]cty.Type{name: typ}, []string{name})
+	}
+	typ := optional("rules", cty.List(optional("response", cty.List(optional("status", cty.Number)))))
+	attributes := map[string]string{"rules.#": "2", "rules.0.response.#": "1", "rules.0.response.0.status": "403"}
+	response := cty.List(cty.Object(map[string]cty.Type{"status": cty.Number}))
+	want := cty.ObjectVal(map[string]cty.Value{"rules": cty.ListVal([]cty.Value{
+		cty.ObjectVal(map[string]cty.Value{"response": cty.ListVal([]cty.Value{cty.ObjectVal(map[string]cty.Value{"status": cty.NumberIntVal(403)})})}),
+		cty.ObjectVal(map[string]cty.Value{"response": cty.NullVal(response)}),
+	})})
+	for name, read := range map[string]func() (cty.Value, error){
+		"state":   func() (cty.Value, error) { return (&InstanceState{Attributes: attributes}).AttrsAsObjectValue(typ) },
+		"flatmap": func() (cty.Value, error) { return HCL2ValueFromFlatmap(attributes, typ) },
+	} {
+		if got, err := read(); err != nil || !got.RawEquals(want) {
+			t.Errorf("%s: got %#v, %v", name, got, err)
+		}
+	}
+}
