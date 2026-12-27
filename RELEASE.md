@@ -48,9 +48,12 @@ Use this checklist when cutting a new Terraformer release.
    replace one.
    The native snapshot runs `MODE=release` on the hosted Linux runner, so
    you can use it for step 3 without compiling the provider graph locally.
+   - To find problems earlier, dispatch the same snapshot on a development
+     branch. It cannot publish: a draft needs a pushed tag, or a `release_tag`
+     dispatched from `main`. It does not replace the snapshot on `main`.
    - A job cancelled with no steps and the annotation "not acquired by Runner"
-     never ran. Within three days, retry only that job against the same
-     verified artifacts: `gh run rerun <run> --job <job>`.
+     never ran. Within three days, retry only such jobs against the same
+     verified artifacts: `bash .github/scripts/rerun-unstarted.sh <run>`.
    - A job with a failed step is an execution failure. Fix it, then repeat the
      whole snapshot on the new commit.
 5. Confirm the GitHub release body, tag, and artifact list are final.

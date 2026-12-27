@@ -11,28 +11,77 @@ Bazel, Buck2, BuildBuddy, Dagger, Earthly, Pants, or Nix migration.
 For the decision timeline that led to this layout, see
 [CI Performance History](ci-performance-history.md).
 
-## Current PR Shard Graph
+## Where each check runs
 
-The pull request `tests` workflow keeps dependency-sensitive validation split
-into visible PR-only shards. Push, scheduled, and workflow-dispatch runs still
-use the full workflow shape rather than this PR-only shard split.
+A check that runs only at the end of a release finds problems too late. This
+table shows where the checks beyond the basic pull request jobs run, and why.
+
+| Check | Pull request | Push to `development-*` | Other |
+| --- | --- | --- | --- |
+| Allocation budgets | `test (ubuntu-latest)` | Full suite | `main` |
+| AWS gap inventory and other `tools/` tests | `test (ubuntu-latest)` | Full suite | `main` |
+| Method pruning in the full CLI | `offline (default)`, for code changes | Full suite | `main` |
+| Every package with tests has a pull request job | `provider dependency validation` | — | — |
+| CLI, docs and credential decision tests, `listcheck` | `test (ubuntu-latest)` and `provider dependency tests` | Full suite | `main` |
+| Build profiles | When profile inputs change | — | `offline (profiles)` in CLI regression |
+| State compatibility, Terraform 1.9 to 1.14 and OpenTofu | When dependency-sensitive paths change | — | `main`, release |
+| Review CLI on Linux | CLI regression | Unit tests in the full suite | Other platforms in the native snapshot |
+| Release asset verification | When release files change | — | Every snapshot and tag, with real binaries |
+| Generated AWS inventory report | When its inputs change | Yes | `main` |
+| Fixture binaries, `go vet ./...`, `tfm_local` command tests | No: every all-provider link is slow | Full suite | `main` |
+| Provider schemas and `sensitive.json` | No: it downloads every provider | Yes | Monthly, dispatch |
+| Race tests, Windows publication and recovery | No: about three minutes for two jobs | Yes | Monthly, dispatch |
+| macOS full suite and publication | No: runners are scarce | No | `main`, monthly, dispatch |
+| Functional provider fixtures | No: up to an hour | No: dispatch it before a release | `main` runs the affected ones |
+| Binary size budgets, native binaries | No: needs six release builds | No: dispatch a [native snapshot](../RELEASE.md) | Release |
+| Build comparison | No: builds two revisions from scratch | No | Dispatch on any branch |
+
+### Development branches
+
+A push to a `development-*` branch starts the full Linux suite, lint, the
+schema sweep, the race and Windows publication tests, and the inventory
+report. A newer push to the same branch cancels them, so several merges in a
+row end in one complete result. It never cancels a dispatched run. These runs
+are not required checks. They do not repeat the cgo preflight, because pull
+requests already ran it, and they do not use macOS runners.
+
+Lint is the longest pull request job without saved facts. A push to a
+development branch saves them. GitHub lets a pull request restore caches from
+its base branch, so lint then analyzes little more than the change.
+
+### Jobs that never started
+
+GitHub cancels a job when no hosted runner picks it up in about 15 minutes.
+This mostly affects macOS. To re-run only those jobs:
+
+```bash
+bash .github/scripts/rerun-unstarted.sh --dry-run RUN_ID
+bash .github/scripts/rerun-unstarted.sh RUN_ID
+```
+
+The script reads GitHub's annotation on each job. It leaves alone jobs that ran
+and failed, and jobs that a person or a newer run cancelled.
+
+## Current PR Job Graph
+
+The pull request `tests` workflow splits dependency-sensitive validation into
+visible jobs. Pushes to `main`, scheduled runs and dispatched runs use the full
+workflow instead.
 
 | Job | Owns | Preflight helper mode |
 | --- | --- | --- |
 | `preflight build packages` | `go mod tidy`, `go.mod` / `go.sum` diff, non-fixture package listing and build, then dependency-sensitive vet | `MODE=quick ONLY_BUILD_NON_FIXTURE=1`, then `MODE=quick ONLY_VET_DEPENDENCY_PACKAGES=1` |
-| `provider dependency tests (a)` | Provider/cmd test shard `a` | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1 PROVIDER_COMMAND_TEST_SHARD=a` |
-| `provider dependency tests (b)` | Provider/cmd test shard `b` | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1 PROVIDER_COMMAND_TEST_SHARD=b` |
-| `provider dependency tests (cmd)` | Command package tests, then provider registry compatibility via `.github/scripts/terraform-provider-compat.sh` | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1 PROVIDER_COMMAND_TEST_SHARD=cmd`, then `MODE=quick ONLY_TERRAFORM_PROVIDER_COMPATIBILITY=1` |
-| `provider dependency validation` | Shard coverage check, environment diagnostics, utility tests, static diff, Terraform state compatibility, and skip markers for phases owned by other shards | `MODE=full ONLY_CHECK_PROVIDER_COMMAND_TEST_SHARDS=1`, then `MODE=quick` with skip flags |
-| `provider dependency preflight` | Aggregates the PR-only shard results into one required status | Workflow-only aggregate |
-| `test (ubuntu-latest)` | Regular PR core package tests plus package timing summary | `.github/scripts/pr-core-test.sh` |
+| `provider dependency tests` | Provider and command packages outside `pr-core-packages.txt`, then provider registry compatibility via `.github/scripts/terraform-provider-compat.sh` | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1`, then `MODE=quick ONLY_TERRAFORM_PROVIDER_COMPATIBILITY=1` |
+| `provider dependency validation` | Test coverage check, environment diagnostics, static diff, Terraform state compatibility, and skip markers for phases owned by other jobs | `MODE=full ONLY_CHECK_PR_TEST_COVERAGE=1`, then `MODE=quick` with skip flags |
+| `provider dependency preflight` | Aggregates these jobs and `test (ubuntu-latest)` into one required status | Workflow-only aggregate |
+| `test (ubuntu-latest)` | Packages in `.github/scripts/pr-core-packages.txt` with a timing summary, then the allocation budgets | `.github/scripts/pr-core-test.sh` |
 
-The aggregate job must require every PR-only shard that owns part of provider
-dependency validation. It should stay small and only report shard results.
+The aggregate job must require every job that owns part of provider dependency
+validation. It should stay small and only report their results.
 
 ### Native Go cache
 
-The Linux core, build, lint and provider/cmd jobs use the native Go module and
+The Linux core, build, lint and provider test jobs use the native Go module and
 build caches from a successful `provider dependency preflight (full)` push on
 `main`. The key includes OS, architecture, the installed Go version, `go.mod`
 and `go.sum`. Only that full job opts into saving `native-preflight-` keys.
@@ -45,14 +94,14 @@ validates build inputs. Neither a hit nor a miss changes the commands or
 Jobs that set `CGO_ENABLED=0` cannot use that graph: `net` changes, so every
 package importing it is compiled again. `-trimpath` changes every package.
 The setup action's `graph` input selects the matching entry and falls back to
-the native graph if GitHub evicted it. All entries are saved only by `main`.
+the native graph if GitHub evicted it. Only `main` saves these entries.
 
 | Entry | Producer | Pull request readers |
 | --- | --- | --- |
-| `native-preflight-` | `provider dependency preflight (full)` | Core, build, lint and provider/cmd jobs |
+| `native-preflight-` | `provider dependency preflight (full)` | Core, build, lint and provider test jobs |
 | `full-go-` | `full test (ubuntu-latest)` | `offline (default)`, inventory matrix, provider qualification |
 | `profile-go-` | `full test (ubuntu-latest)` | `offline (profiles)`, operations profile check |
-| `full-modules-` | `full test` | `full-go-` and `profile-go-` readers, dependency validation, govulncheck |
+| `full-modules-` | `full test (ubuntu-latest)` | `full-go-` and `profile-go-` readers, dependency validation, govulncheck |
 
 [Probe run 51888114621](https://github.com/chenrui333/terraformer/actions/runs/51888114621)
 compared each pair on one runner, building the pull request branch after
@@ -68,7 +117,8 @@ The default CLI was byte-identical. A cold default build took 691 seconds.
 The compressed profile graph was 735 MiB and took 374 seconds to compile,
 once per module or toolchain change on `main`.
 
-Lint facts stay keyed by `go.mod`. Restoring `main`'s facts after a dependency
+Lint facts are only about 5 MB, and both `main` and development branches save
+them. They stay keyed by `go.mod`. Restoring `main`'s facts after a dependency
 change did not help: 543 seconds, against 417 without any
 ([run 51893685458](https://github.com/chenrui333/terraformer/actions/runs/51893685458)).
 
@@ -91,10 +141,15 @@ can exhaust the runner. Tests retain their normal linker and debugging flags.
 Linux also tests the selected GitHub command and output package with `tfm_local`.
 
 Only successful full-suite jobs on main pushes save the `full-go-` build and
-`full-modules-` module caches, keyed by OS, architecture, Go version and
+Linux `full-modules-` module caches, keyed by OS, architecture, Go version and
 module files. A dependency change can still restore the last graph built
-with the same toolchain. The scanners restore the same modules and save
-nothing.
+with the same toolchain. macOS downloads its modules: in
+[run 51998874897](https://github.com/chenrui333/terraformer/actions/runs/51998874897)
+that took 66 seconds, and saving the 732 MB archive took 82 more. Restoring and
+verifying it in [run 52054212824](https://github.com/chenrui333/terraformer/actions/runs/52054212824)
+took 94.
+
+The scanners restore the Linux modules and save nothing.
 
 These settings retain the complete `go build ./...`, `go test ./...`, and
 `go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
@@ -194,9 +249,9 @@ the IBM and Octopus Deploy SDKs import. Its `validateFn` struct tag calls a
 method by name and panics in these builds. No dependency uses that tag.
 
 `check-aws-readers.sh` runs the linker with `-dumpdep` and fails on any
-function marked `<ReflectMethod>`. Preflight checks the AWS CLI and the Linux
-full job checks the all-provider CLI, where one such call anywhere affects
-every SDK. If it fails, follow the reported caller to its importer.
+function marked `<ReflectMethod>`. Preflight checks the AWS CLI. The CLI
+regression and Linux full jobs check the all-provider CLI, where one such call
+anywhere affects every SDK. If it fails, follow the reported caller to its importer.
 Look for a build tag or a narrower import before accepting it.
 `TestReleaseTagsAgree` rejects a build, qualification or documentation
 command with other tags.
@@ -232,8 +287,8 @@ reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
 at that boundary; do not embed the full client. After changing SDK operation
 inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
 `go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
-and compares bytes without changing the checkout. This runs in shard `a`
-and the full provider tests.
+and compares bytes without changing the checkout. This runs in
+`provider dependency tests` and the full provider tests.
 
 The native non-fixture build remains intact. The probes link the shipped
 **pure-Go** profiles, keeping the symbol table only for `go tool nm`.
@@ -249,7 +304,9 @@ Check raw client conversions first if a method reappears. This is not proof
 that every possible write operation is absent.
 
 **Allocations.** The Linux full job checks the median of five samples after
-saving the artifacts. A missing fixture or incomplete sample set fails.
+saving the artifacts. `test (ubuntu-latest)` runs only the fixtures below, with
+the same options: `python3 .github/scripts/build-metrics.py allocations`.
+A missing fixture or incomplete sample set fails.
 The limits allow roughly 15% growth over [run 49145732138](https://github.com/chenrui333/terraformer/actions/runs/49145732138),
 rounded up for small allocation counts.
 
@@ -303,11 +360,10 @@ environment variables:
 - `ONLY_BUILD_NON_FIXTURE=1`: run tidy, package listing, and non-fixture
   package build only.
 - `ONLY_PROVIDER_COMMAND_TESTS=1`: run provider/cmd package tests only.
-- `PROVIDER_COMMAND_TEST_SHARD=all|a|b|cmd`: select the provider/cmd package
-  shard. The default is `all`.
-- `ONLY_CHECK_PROVIDER_COMMAND_TEST_SHARDS=1`: prove shard `a`, shard `b`,
-  and shard `cmd` cover the original provider/cmd package list with no
-  duplicates.
+  `MODE=quick` leaves out the packages in `pr-core-packages.txt`, which
+  `test (ubuntu-latest)` runs on every pull request.
+- `ONLY_CHECK_PR_TEST_COVERAGE=1`: fail when a package has tests that no pull
+  request job runs.
 - `ONLY_VET_DEPENDENCY_PACKAGES=1`: run dependency-sensitive `go vet` only.
 - `ONLY_TERRAFORM_PROVIDER_COMPATIBILITY=1`: run Terraform provider
   compatibility only.
@@ -318,7 +374,7 @@ environment variables:
   `SKIP_TERRAFORM_PROVIDER_COMPATIBILITY=1`: record that the current PR shard
   is skipping phases already owned by dedicated required shards.
 
-Keep new helper modes narrow. Prefer reusing script functions so PR-only shards
+Keep new helper modes narrow. Prefer reusing script functions so PR-only jobs
 and full preflight stay behaviorally aligned.
 
 ## Shard Safety Invariants
@@ -337,17 +393,18 @@ Required invariants:
 - Push, scheduled, workflow-dispatch, and release behavior remain unchanged
   unless separately measured and intentionally changed.
 
-Provider and command test shards are checked by:
+Pull request test coverage is checked by:
 
 ```bash
-MODE=full ONLY_CHECK_PROVIDER_COMMAND_TEST_SHARDS=1 bash .github/scripts/provider-dependency-preflight.sh
+MODE=full ONLY_CHECK_PR_TEST_COVERAGE=1 bash .github/scripts/provider-dependency-preflight.sh
 ```
 
-That check validates that:
-
-- shard `a`, shard `b`, and shard `cmd` are non-empty
-- shard package lists do not overlap
-- the sorted union equals `go list ./providers/... ./cmd/...`
+The core job tests the packages in `pr-core-packages.txt`. The provider job
+tests the rest of `go list ./providers/... ./cmd/...`, so the two cannot
+overlap. The check fails when a package in `go list ./...` has tests and is in
+neither job. Only `tests/kubernetes` is exempt, because the functional fixtures
+run it. The full suite, not a pull request, found a broken `tools/` test in
+[run 52045173114](https://github.com/chenrui333/terraformer/actions/runs/52045173114).
 
 Non-fixture build package selection must continue to use packages with non-test
 Go files and must keep fixture packages out of the build target set. Do not pass
@@ -357,7 +414,7 @@ The PR build job's vet step must keep using `vet_dependency_sensitive_packages` 
 `.github/scripts/provider-dependency-preflight.sh`; do not duplicate or narrow
 its package list in workflow YAML.
 
-The command shard's provider compatibility step must keep using
+The provider test job's compatibility step must keep using
 `.github/scripts/terraform-provider-compat.sh` through
 `.github/scripts/provider-dependency-preflight.sh`. It is a single
 compatibility test over the command/provider graph, so do not split it further
