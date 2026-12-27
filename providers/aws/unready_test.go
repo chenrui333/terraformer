@@ -11,8 +11,8 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
-func skipped(reason importreport.Reason, resourceType string, objects int) importreport.Skip {
-	return importreport.Skip{Reason: reason, Type: resourceType, Objects: objects}
+func skipped(reason importreport.Reason, resourceType string) importreport.Skip {
+	return importreport.Skip{Reason: reason, Type: resourceType, Objects: 1}
 }
 
 func checkSkips(t *testing.T, skips *importreport.Skips, want ...importreport.Skip) {
@@ -40,7 +40,7 @@ func TestAWSStateReason(t *testing.T) {
 func TestRDSCountsUnreadyObjects(t *testing.T) {
 	pages := map[string]string{
 		"DescribeDBInstances": `<DBInstances>
-			<DBInstance><DBInstanceIdentifier>new</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>restore-failed</DBInstanceStatus></DBInstance>
+			<DBInstance><DBInstanceIdentifier>new</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>failed</DBInstanceStatus></DBInstance>
 			<DBInstance><DBInstanceIdentifier>old</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>deleting</DBInstanceStatus></DBInstance>
 			<DBInstance><DBInstanceIdentifier>writer</DBInstanceIdentifier><Engine>aurora-mysql</Engine><DBInstanceStatus>deleting</DBInstanceStatus><DBClusterIdentifier>aurora</DBClusterIdentifier></DBInstance>
 			<DBInstance><DBInstanceIdentifier>member</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>deleting</DBInstanceStatus><DBClusterIdentifier>multi-az</DBClusterIdentifier></DBInstance>
@@ -58,7 +58,9 @@ func TestRDSCountsUnreadyObjects(t *testing.T) {
 		skips := &importreport.Skips{}
 		g.CollectSkips(skips)
 		g.SetProviderName("aws")
-		g.ParseFilters(filters)
+		if err := g.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
 		if err := g.loadDBInstances(svc); err != nil {
 			t.Fatal(err)
 		}
@@ -72,14 +74,14 @@ func TestRDSCountsUnreadyObjects(t *testing.T) {
 		t.Errorf("resources = %s", got)
 	}
 	checkSkips(t, skips,
-		skipped(importreport.ReasonDeleted, "aws_db_instance", 1),
-		skipped(importreport.ReasonDeleted, "aws_rds_cluster", 1),
-		skipped(importreport.ReasonDeleted, "aws_rds_cluster_instance", 1),
-		skipped(importreport.ReasonNotReady, "aws_db_instance", 1),
-		skipped(importreport.ReasonNotReady, "aws_db_instance_role_association", 1))
+		skipped(importreport.ReasonDeleted, "aws_db_instance"),
+		skipped(importreport.ReasonDeleted, "aws_rds_cluster"),
+		skipped(importreport.ReasonDeleted, "aws_rds_cluster_instance"),
+		skipped(importreport.ReasonNotReady, "aws_db_instance"),
+		skipped(importreport.ReasonNotReady, "aws_db_instance_role_association"))
 
 	_, skips = load("db_instance=old", "rds_cluster=other", "rds_cluster_instance=other", "db_instance_role_association=other")
-	requested := skipped(importreport.ReasonDeleted, "aws_db_instance", 1)
+	requested := skipped(importreport.ReasonDeleted, "aws_db_instance")
 	requested.Requested = true
 	checkSkips(t, skips, requested)
 }
@@ -107,15 +109,15 @@ func TestElastiCacheCountsUnreadyObjects(t *testing.T) {
 		t.Errorf("resources = %+v", g.Resources)
 	}
 	checkSkips(t, skips,
-		skipped(importreport.ReasonDeleted, "aws_elasticache_cluster", 1),
-		skipped(importreport.ReasonDeleted, "aws_elasticache_user", 1),
-		skipped(importreport.ReasonNotReady, "aws_elasticache_cluster", 1))
+		skipped(importreport.ReasonDeleted, "aws_elasticache_cluster"),
+		skipped(importreport.ReasonDeleted, "aws_elasticache_user"),
+		skipped(importreport.ReasonNotReady, "aws_elasticache_cluster"))
 }
 
 func TestECSCountsUnreadyDaemons(t *testing.T) {
 	const cluster = ecsTestARN + "cluster/team"
 	const daemon = ecsTestARN + "daemon/team/"
-	g := ecsDiscovery(t, func(op string, input map[string]any) string {
+	g := ecsDiscovery(t, func(op string, _ map[string]any) string {
 		switch op {
 		case "ListClusters":
 			return `{"clusterArns":["` + cluster + `"]}`
@@ -132,8 +134,8 @@ func TestECSCountsUnreadyDaemons(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkSkips(t, skips,
-		skipped(importreport.ReasonDeleted, "aws_ecs_daemon", 1),
-		skipped(importreport.ReasonNotReady, "aws_ecs_daemon", 1))
+		skipped(importreport.ReasonDeleted, "aws_ecs_daemon"),
+		skipped(importreport.ReasonNotReady, "aws_ecs_daemon"))
 }
 
 func TestRouteTableCountsUnreadyAssociations(t *testing.T) {
@@ -157,6 +159,6 @@ func TestRouteTableCountsUnreadyAssociations(t *testing.T) {
 		t.Errorf("resources = %+v, want the table and one association", resources)
 	}
 	checkSkips(t, skips,
-		skipped(importreport.ReasonDeleted, "aws_route_table_association", 1),
-		skipped(importreport.ReasonNotReady, "aws_route_table_association", 1))
+		skipped(importreport.ReasonDeleted, "aws_route_table_association"),
+		skipped(importreport.ReasonNotReady, "aws_route_table_association"))
 }

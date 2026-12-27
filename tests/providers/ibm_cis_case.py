@@ -137,7 +137,9 @@ def case(key):
     optional = 'IBM offers it only with some plans or permissions, or replaced it. The import skips and reports the type.'
     ids = [identity for identities in expected.values() for identity in identities]
     return {
-        **base, 'args': [key, '--region=us-east', '--resources=ibm_cis', '--filter=Name=id;Value=' + ':'.join(f"'{i}'" for i in ids)],
+        # The settings of a domain have the ID of the domain.
+        **base, 'args': [key, '--region=us-east', '--resources=ibm_cis', '--filter=Name=id;Value=' + ':'.join(f"'{i}'" for i in ids),
+                         *(f'--filter=cis_{kind}_settings=none' for kind in ('domain', 'cache', 'tls'))],
         'hosts': [*base['hosts'], catalog, controller, search, cis],
         'discovery': [*(path for _, path in lists), f'{api}/zones', f'{api}/rulesets', f'{domain}/rulesets', *rulesets, waf, f'{domain}/filters',
                       f'{domain}/routing/smart_routing', *empty],
