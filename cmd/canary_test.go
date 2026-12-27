@@ -34,9 +34,8 @@ import (
 // canaries take the same path as real credentials: discovery, plugin, state,
 // configuration, plans, reports and logs.
 const (
-	canaryCLI    = "TERRAFORMER_CANARY_CLI"
-	canaryMode   = "TERRAFORMER_CANARY_MODE"
-	canaryMarker = "TERRAFORMER_CANARY_MARKER"
+	canaryCLI  = "TERRAFORMER_CANARY_CLI"
+	canaryMode = "TERRAFORMER_CANARY_MODE"
 )
 
 func TestMain(m *testing.M) {
@@ -149,7 +148,7 @@ func serveCanaryPlugin() {
 			case "read":
 				return cty.NilVal, errors.New("cannot decode " + secret("read"))
 			case "block":
-				if err := os.WriteFile(os.Getenv(canaryMarker), nil, 0o600); err != nil {
+				if err := os.WriteFile("marker", nil, 0o600); err != nil {
 					return cty.NilVal, err
 				}
 				time.Sleep(time.Minute)
@@ -267,7 +266,7 @@ func (run canaryRun) command(mode string, args ...string) (*exec.Cmd, *bytes.Buf
 	}
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = run.dir
-	cmd.Env = []string{canaryCLI + "=1", canaryMode + "=" + mode, canaryMarker + "=" + filepath.Join(run.dir, "marker"),
+	cmd.Env = []string{canaryCLI + "=1", canaryMode + "=" + mode,
 		"HOME=" + run.dir, "TMPDIR=" + run.temp, "PATH=" + os.Getenv("PATH")}
 	output := &bytes.Buffer{}
 	cmd.Stdout, cmd.Stderr = output, output
@@ -292,7 +291,7 @@ func (run canaryRun) exec(mode string, succeeds bool, args ...string) string {
 func (run canaryRun) check(command string, output []byte) {
 	run.t.Helper()
 	assertNoCanary(run.t, "output of "+command, output)
-	run.checkFiles(command, run.dir)
+	run.checkFiles(command)
 	left, err := os.ReadDir(run.temp)
 	if err != nil {
 		run.t.Fatal(err)
@@ -302,15 +301,20 @@ func (run canaryRun) check(command string, output []byte) {
 	}
 }
 
-func (run canaryRun) checkFiles(command, root string) {
+func (run canaryRun) checkFiles(command string) {
 	run.t.Helper()
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	dir, err := os.OpenRoot(run.dir)
+	if err != nil {
+		run.t.Fatal(err)
+	}
+	defer dir.Close()
+	err = fs.WalkDir(dir.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.Name() == ".terraform" || strings.HasPrefix(entry.Name(), "input-") {
 			if entry.IsDir() {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
 			return nil
 		}
@@ -318,14 +322,14 @@ func (run canaryRun) checkFiles(command, root string) {
 		if err != nil {
 			return err
 		}
-		if path != root && info.Mode().Perm()&0o077 != 0 {
+		if path != "." && info.Mode().Perm()&0o077 != 0 {
 			run.t.Errorf("%s: %s has mode %v", command, path, info.Mode())
 		}
 		assertNoCanary(run.t, command+": name", []byte(path))
 		if entry.IsDir() {
 			return nil
 		}
-		data, err := os.ReadFile(path)
+		data, err := dir.ReadFile(path)
 		if err != nil {
 			return err
 		}
