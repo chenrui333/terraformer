@@ -322,3 +322,21 @@ func customDHCP(config []types.DhcpConfiguration, region string) bool {
 	}
 	return custom
 }
+
+// defaultDHCP reports whether a set has exactly the values of the Region's
+// default set.
+func defaultDHCP(config []types.DhcpConfiguration, region string) bool {
+	domain := region + ".compute.internal"
+	if region == "us-east-1" {
+		domain = "ec2.internal"
+	}
+	want := map[string]string{"domain-name": domain, "domain-name-servers": "AmazonProvidedDNS"}
+	for _, option := range config {
+		key := aws.ToString(option.Key)
+		if len(option.Values) != 1 || want[key] == "" || aws.ToString(option.Values[0].Value) != want[key] {
+			return false
+		}
+		delete(want, key)
+	}
+	return len(want) == 0
+}

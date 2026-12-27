@@ -107,17 +107,6 @@ func dhcpClaim(item *inventory.Resource, config []types.DhcpConfiguration, regio
 	item.Ownership, item.Evidence = "unknown", []string{"default-status-unknown"}
 }
 
-// defaultDHCP reports whether a set has exactly the values of the Region's
-// default set.
-func defaultDHCP(config []types.DhcpConfiguration, region string) bool {
-	domain := region + ".compute.internal"
-	if region == "us-east-1" {
-		domain = "ec2.internal"
-	}
-	fields := dhcpFields(config)
-	return len(config) == 2 && fields["domain_name"] == domain && fields["amazon_provided_dns"] == "true"
-}
-
 func readDHCPAssociations(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	var vpcs []types.Vpc
