@@ -175,11 +175,12 @@ type conversion struct {
 	types      map[string]cty.Type
 	patterns   map[string]*regexp.Regexp
 	objects    map[string][]string
+	rules      map[string]*argumentRules
 	mapFilters map[string]providerwrapper.MapFieldFilter
 }
 
 func newConversion(schema *providerproto.GetProviderSchemaResponse) *conversion {
-	return &conversion{schema: schema, types: make(map[string]cty.Type), patterns: make(map[string]*regexp.Regexp), objects: make(map[string][]string)}
+	return &conversion{schema: schema, types: make(map[string]cty.Type), patterns: make(map[string]*regexp.Regexp), objects: make(map[string][]string), rules: make(map[string]*argumentRules)}
 }
 
 func (c *conversion) impliedType(name string) (cty.Type, error) {
@@ -204,6 +205,7 @@ func (c *conversion) impliedType(name string) (cty.Type, error) {
 		slices.Sort(objects)
 		c.objects[name] = objects
 	}
+	c.rules[name] = blockRules(block)
 	c.types[name] = typ
 	return typ, nil
 }
@@ -260,9 +262,21 @@ func (c *conversion) convert(r *Resource) error {
 		return err
 	}
 	parser := NewFlatmapParser(r.InstanceState.Attributes, ignoreKeys, allowEmptyValues)
+	parser.rules = c.rules[r.InstanceInfo.Type]
 	filter := c.mapFilters[r.InstanceInfo.Type]
 	parsed, err := parser.Parse(impliedType)
 	if err == nil {
+		block := c.schema.ResourceTypes[r.InstanceInfo.Type].Block
+		if r.InstanceInfo.Type != "kubernetes_manifest" && hasSingleObjects(block) && r.InstanceState.HasCurrentTypedAttributes() {
+			state, err := typedjson.UnmarshalObject(r.InstanceState.TypedAttributes)
+			if err != nil {
+				return err
+			}
+			if parsed == nil {
+				parsed = map[string]any{}
+			}
+			parser.keepObjects(parsed, state, "", block.Attributes, block.BlockTypes)
+		}
 		filter.Apply(parsed)
 		r.setItem(parsed)
 		if !needsTypedManifestAttributes(r.InstanceInfo.Type, r.Item) {

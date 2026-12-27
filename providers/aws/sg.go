@@ -439,12 +439,11 @@ func normalizeSecurityGroupRules(rules []interface{}) {
 		ruleMap := rule.(map[string]interface{})
 		// Ingress and egress are attributes containing complete objects, not
 		// nested blocks. Restore empty fields omitted by flatmap conversion.
-		if _, ok := ruleMap["description"]; !ok {
+		if ruleMap["description"] == nil {
 			ruleMap["description"] = ""
 		}
 		for _, field := range []string{"cidr_blocks", "ipv6_cidr_blocks", "prefix_list_ids", "security_groups"} {
-			if val, ok := ruleMap[field]; ok {
-				values := val.([]interface{})
+			if values, _ := ruleMap[field].([]any); values != nil {
 				sort.Slice(values, func(i, j int) bool {
 					return values[i].(string) < values[j].(string)
 				})

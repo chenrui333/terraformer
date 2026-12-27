@@ -580,54 +580,6 @@ func (g *FirewallNetworkingGenerator) PostConvertHook() error {
 	}
 
 	for _, r := range g.Resources {
-		if r.InstanceInfo.Type == "panos_bgp" ||
-			r.InstanceInfo.Type == "panos_redistribution_profile_ipv4" ||
-			r.InstanceInfo.Type == "panos_static_route_ipv4" {
-			if _, ok := r.Item["virtual_router"]; ok {
-				r.Item["virtual_router"] = "${panos_virtual_router." + normalizeResourceName(r.Item["virtual_router"].(string)) + ".name}"
-			}
-		}
-
-		if r.InstanceInfo.Type == "panos_bgp_aggregate" ||
-			r.InstanceInfo.Type == "panos_bgp_auth_profile" ||
-			r.InstanceInfo.Type == "panos_bgp_conditional_adv" ||
-			r.InstanceInfo.Type == "panos_bgp_dampening_profile" ||
-			r.InstanceInfo.Type == "panos_bgp_export_rule_group" ||
-			r.InstanceInfo.Type == "panos_bgp_import_rule_group" ||
-			r.InstanceInfo.Type == "panos_bgp_peer_group" ||
-			r.InstanceInfo.Type == "panos_bgp_redist_rule" {
-			if _, ok := r.Item["virtual_router"]; ok {
-				r.Item["virtual_router"] = "${panos_bgp." + normalizeResourceName(r.Item["virtual_router"].(string)) + ".virtual_router}"
-			}
-		}
-
-		if r.InstanceInfo.Type == "panos_bgp_aggregate_advertise_filter" ||
-			r.InstanceInfo.Type == "panos_bgp_aggregate_suppress_filter" {
-			if _, ok := r.Item["virtual_router"]; ok {
-				r.Item["virtual_router"] = "${panos_bgp_aggregate." + normalizeResourceName(r.Item["virtual_router"].(string)) + ".virtual_router}"
-			}
-			if _, ok := r.Item["bgp_aggregate"]; ok {
-				r.Item["bgp_aggregate"] = "${panos_bgp_aggregate." + normalizeResourceName(r.Item["bgp_aggregate"].(string)) + ".name}"
-			}
-		}
-
-		if r.InstanceInfo.Type == "panos_bgp_peer" {
-			if _, ok := r.Item["virtual_router"]; ok {
-				r.Item["virtual_router"] = "${panos_bgp." + normalizeResourceName(r.Item["virtual_router"].(string)) + ".virtual_router}"
-				r.Item["peer_as"] = "${panos_bgp." + normalizeResourceName(r.Item["virtual_router"].(string)) + ".as_number}"
-			}
-		}
-
-		if r.InstanceInfo.Type == "panos_bgp_conditional_adv_advertise_filter" ||
-			r.InstanceInfo.Type == "panos_bgp_conditional_adv_non_exist_filter" {
-			if _, ok := r.Item["virtual_router"]; ok {
-				r.Item["virtual_router"] = "${panos_bgp." + normalizeResourceName(r.Item["virtual_router"].(string)) + ".virtual_router}"
-			}
-			if _, ok := r.Item["panos_bgp_conditional_adv"]; ok {
-				r.Item["bgp_conditional_adv"] = "${panos_bgp_conditional_adv." + normalizeResourceName(r.Item["panos_bgp_conditional_adv"].(string)) + ".name}"
-			}
-		}
-
 		if r.InstanceInfo.Type == "panos_gre_tunnel" {
 			if mapExists(mapInterfaceNames, r.Item, "interface") {
 				r.Item["interface"] = mapInterfaceNames[r.Item["interface"].(string)]
@@ -675,39 +627,39 @@ func (g *FirewallNetworkingGenerator) PostConvertHook() error {
 		}
 
 		if r.InstanceInfo.Type == "panos_virtual_router" {
-			if r.Item["ospfv3_ext_dist"].(string) == "0" {
+			if r.Item["ospfv3_ext_dist"] == "0" {
 				r.Item["ospfv3_ext_dist"] = "110"
 			}
 
-			if r.Item["ebgp_dist"].(string) == "0" {
+			if r.Item["ebgp_dist"] == "0" {
 				r.Item["ebgp_dist"] = "20"
 			}
 
-			if r.Item["rip_dist"].(string) == "0" {
+			if r.Item["rip_dist"] == "0" {
 				r.Item["rip_dist"] = "120"
 			}
 
-			if r.Item["ibgp_dist"].(string) == "0" {
+			if r.Item["ibgp_dist"] == "0" {
 				r.Item["ibgp_dist"] = "200"
 			}
 
-			if r.Item["static_dist"].(string) == "0" {
+			if r.Item["static_dist"] == "0" {
 				r.Item["static_dist"] = "10"
 			}
 
-			if r.Item["ospf_int_dist"].(string) == "0" {
+			if r.Item["ospf_int_dist"] == "0" {
 				r.Item["ospf_int_dist"] = "30"
 			}
 
-			if r.Item["static_ipv6_dist"].(string) == "0" {
+			if r.Item["static_ipv6_dist"] == "0" {
 				r.Item["static_ipv6_dist"] = "10"
 			}
 
-			if r.Item["ospf_ext_dist"].(string) == "0" {
+			if r.Item["ospf_ext_dist"] == "0" {
 				r.Item["ospf_ext_dist"] = "110"
 			}
 
-			if r.Item["ospfv3_int_dist"].(string) == "0" {
+			if r.Item["ospfv3_int_dist"] == "0" {
 				r.Item["ospfv3_int_dist"] = "30"
 			}
 		}

@@ -16,6 +16,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -207,6 +208,9 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 		}
 	}
 	for _, tx := range transactions {
+		if err := tx.checkAddresses(ctx); err != nil {
+			return fmt.Errorf("comparing addresses in %s: %w", tx.Path, err)
+		}
 		if tx.replay {
 			if err := tx.checkReplayState(ctx); err != nil {
 				return fmt.Errorf("checking prior state for %s: %w", tx.Path, err)
@@ -238,10 +242,89 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	return err
 }
 
+// checkAddresses refuses to move an object of the previous generation only
+// because another one now has, or no longer has, the same name. Import adds a
+// digest to such names. Both states are verified copies in the journal.
+func (tx *transaction) checkAddresses(ctx context.Context) error {
+	if tx.unchangedState() {
+		return nil
+	}
+	type object struct{ kind, id string }
+	old := make(map[object][]string)
+	if err := tx.eachObject(ctx, backup+stateName, func(kind, id, name string) {
+		old[object{kind, id}] = append(old[object{kind, id}], name)
+	}); err != nil {
+		return err
+	}
+	// A later destination may have rendered after this one was validated.
+	if err := tx.verify(staged+stateName, tx.Next.hash(stateName)); err != nil {
+		return err
+	}
+	kept := make(map[object]bool)
+	moved := make(map[object][2]string)
+	if err := tx.eachObject(ctx, staged+stateName, func(kind, id, name string) {
+		key := object{kind, id}
+		if slices.Contains(old[key], name) {
+			kept[key] = true
+			return
+		}
+		for _, before := range old[key] {
+			if separated(before, name) || separated(name, before) {
+				moved[key] = [2]string{kind + "." + before, kind + "." + name}
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	maps.DeleteFunc(moved, func(key object, _ [2]string) bool { return kept[key] })
+	if len(moved) == 0 {
+		return nil
+	}
+	first := slices.MinFunc(slices.Collect(maps.Values(moved)), func(a, b [2]string) int { return strings.Compare(a[0]+a[1], b[0]+b[1]) })
+	return fmt.Errorf("the names of %d objects would change, for example from %s to %s, because objects with the same name appeared or disappeared. "+
+		"Terraform would destroy and create them again with a copy of the old state. Import into an empty directory. "+
+		"For each changed address, add a moved block there or run terraform state mv %s %s", len(moved), first[0], first[1], first[0], first[1])
+}
+
+var addressDigest = regexp.MustCompile(`^-[0-9a-f]{16}$`)
+
+func separated(short, long string) bool {
+	rest, ok := strings.CutPrefix(long, short)
+	return ok && addressDigest.MatchString(rest)
+}
+
+func (tx *transaction) eachObject(ctx context.Context, name string, visit func(kind, id, name string)) error {
+	f, err := tx.openRegular(name)
+	if err != nil {
+		return err
+	}
+	var resource struct {
+		Type, Name string
+		Instances  []struct{ Attributes struct{ ID json.RawMessage } }
+	}
+	err = walkState(ctx, f, nil, func(dec *json.Decoder) error {
+		resource.Instances = nil
+		if err := dec.Decode(&resource); err != nil {
+			return errors.New("invalid Terraform state") // The error could quote a value.
+		}
+		for _, instance := range resource.Instances {
+			if id := string(instance.Attributes.ID); id != "" && id != "null" {
+				visit(resource.Type, id, resource.Name)
+			}
+		}
+		return nil
+	})
+	return errors.Join(err, f.Close())
+}
+
+func (tx *transaction) unchangedState() bool {
+	return tx.Old.Version == 0 || (tx.Old.Files[stateName] == tx.Next.Files[stateName] && tx.Old.Remote == tx.Next.Remote)
+}
+
 // Inspect the verified backup, not a live file that could change during
 // preparation. GCS and local state both have a backup for changed generations.
 func (tx *transaction) checkReplayState(ctx context.Context) error {
-	if tx.Old.Version == 0 || (tx.Old.Files[stateName] == tx.Next.Files[stateName] && tx.Old.Remote == tx.Next.Remote) {
+	if tx.unchangedState() {
 		return nil
 	}
 	f, err := tx.openRegular(backup + stateName)

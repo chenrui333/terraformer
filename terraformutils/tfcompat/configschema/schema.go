@@ -42,6 +42,7 @@ type Attribute struct {
 	Computed        bool
 	Sensitive       bool
 	Deprecated      bool
+	WriteOnly       bool
 }
 
 type Object struct {

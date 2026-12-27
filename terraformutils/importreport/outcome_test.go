@@ -69,6 +69,9 @@ func TestOutcomeCounts(t *testing.T) {
 	r.RecognizeService("nets").Add(Skip{Reason: ReasonOwnership, Type: "sample_net", Objects: 4})
 	r.RecognizeService("nets").Add(Skip{Reason: ReasonUnavailable, Type: "sample_route", Lists: 1})
 	r.ServiceDiscovered("nets", 0, 1)
+	r.ServiceSkips("nets").Omitted("sample_net", 2)
+	r.ServiceSkips("nets").Omitted("sample_net", 1)
+	r.ServiceSkips("nets").Omitted("canary.name", 1)
 	// An object that fails in two steps counts once.
 	for _, category := range []ErrorCategory{CategoryConvert, CategoryAPI} {
 		r.Add(ResourceEvent{Service: "disks", ResourceType: "sample_disk", ResourceID: "sample_disk.canary", Status: StatusFailed, Category: category, Error: "canary"})
@@ -102,7 +105,8 @@ func TestOutcomeCounts(t *testing.T) {
 		!slices.Equal(codesOf(disks.Reasons), []Reason{ReasonConversion, ReasonCredential, ReasonInternal}) {
 		t.Errorf("disks: %+v", disks)
 	}
-	if nets.Status != ServicePublished || !nets.Complete || len(nets.Reasons) != 2 || nets.Reasons[1].UnreadLists != 1 {
+	if nets.Status != ServicePublished || !nets.Complete || len(nets.Reasons) != 2 || nets.Reasons[1].UnreadLists != 1 ||
+		!slices.Equal(nets.Notes, []Note{{noteRejected, "sample_net", 3}}) {
 		t.Errorf("nets: %+v", nets)
 	}
 	if second.Region != "" || second.Output.Published || second.Services[0].Service != unrecognized || second.Services[0].Status != ServiceFailed ||
