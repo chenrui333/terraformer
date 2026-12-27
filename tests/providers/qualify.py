@@ -138,8 +138,14 @@ def exists(schema, path):
             keyed = item.get('nesting_mode') == 'map'
         elif step in block.get('attributes', {}):
             item = block['attributes'][step]
-            if isinstance(item.get('type'), list) and item['type'][0] == 'map':
+            typ = item.get('type')
+            while isinstance(typ, list) and typ[0] in ('list', 'set'):
+                typ = typ[1]
+            if isinstance(typ, list) and typ[0] == 'map':
                 return True
+            if isinstance(typ, list) and typ[0] == 'object':
+                block = {'attributes': {name: {'type': field} for name, field in typ[1].items()}}
+                continue
             block = item.get('nested_type', {})
             keyed = block.get('nesting_mode') == 'map'
         else:
@@ -166,6 +172,14 @@ def decision_errors(table, name, required, schemas):
             yield f'{path}: decision for an attribute that no longer exists'
 
 
+def condition_errors(conditions, types, schemas):
+    """Find arguments that a credential check names, but no provider version has."""
+    for kind in sorted(set(conditions).intersection(types)):
+        for path in conditions[kind]:
+            if not any(exists(schema, f'{kind}.{path}') for schema in schemas):
+                yield f'{kind}.{path}: checked by internal/credentials/conditions.go, but it does not exist'
+
+
 def main():
     pins = json.loads(PINS.read_text())
     decisions = json.loads(DECISIONS.read_text())
@@ -178,6 +192,7 @@ def main():
     if args.candidate and not args.provider:
         parser.error('--candidate requires --provider')
     inventory = json.loads(args.inventory.read_text())
+    conditions = json.loads(args.inventory.with_name('conditions.json').read_text())
     if inventory.keys() != pins.keys():
         parser.error('regenerate the inventory from the full command registry')
     terraform = shutil.which('terraform')
@@ -212,6 +227,7 @@ def main():
                 candidate = exported_schema(terraform, source, args.candidate)
                 failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
         failures.extend(f'{source}: {err}' for err in decision_errors(decisions, name, sensitive, schemas))
+        failures.extend(f'{source}: {err}' for err in condition_errors(conditions, versions, schemas))
     if failures:
         raise SystemExit('\n'.join(failures))
 

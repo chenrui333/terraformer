@@ -6,7 +6,7 @@ import re
 import unittest
 
 import functional
-from qualify import DECISIONS, decision_errors, sensitive_paths, types_for_version, verify, version_for_case
+from qualify import DECISIONS, condition_errors, decision_errors, sensitive_paths, types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -82,6 +82,17 @@ class SensitiveDecisionTest(unittest.TestCase):
             'test_item.login.user: decision for an attribute that no longer exists',
             'test_item.server.typo: decision for an attribute that no longer exists'])
         self.assertEqual(len(list(decision_errors(table, 'other', required, [source]))), 5)
+
+    def test_arguments_of_conditions(self):
+        source = schema({'attributes': {
+            'type': {'type': 'string', 'optional': True}, 'login': {'type': ['list', ['object', {'user': 'string'}]], 'optional': True},
+            'headers': {'type': ['map', 'string'], 'optional': True},
+        }, 'block_types': {'action': {'nesting_mode': 'list', 'block': {'attributes': {'type': {'type': 'string', 'required': True}}}}}})
+        conditions = {'test_item': ['type', 'login.user', 'headers.X-Key', 'action.type'], 'test_other': ['typo']}
+        self.assertEqual(list(condition_errors(conditions, ['test_item'], [source])), [])
+        conditions['test_item'] = ['login.name', 'action.kind', 'types']
+        self.assertEqual([error.split(':')[0] for error in condition_errors(conditions, ['test_item'], [source])],
+                         ['test_item.login.name', 'test_item.action.kind', 'test_item.types'])
 
     def test_attribute_that_a_provider_starts_to_mark(self):
         source = schema({'attributes': {'key': {'type': 'string', 'computed': True, 'sensitive': True}}})
