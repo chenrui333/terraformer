@@ -207,6 +207,15 @@ func TestRetirementBlockers(t *testing.T) {
 	if s := sequence(t, seen); len(s.Crossings) != 1 || s.Crossings[Crossing{Destination: true, Kind: CrossOtherSide, CrossAccount: true, From: "aws_vpc", To: "aws_vpc"}] != 1 {
 		t.Errorf("%+v", s.Crossings)
 	}
+	// Links may spell one identifier in several ways.
+	spelled := sketch(1)
+	spelled.replace(1, 1)
+	role := "aws/111111111111/global/aws_iam_role/"
+	spelled.Nodes[0].Type, spelled.Nodes[0].Key = "aws_iam_role", role+"App"
+	spelled.Matches[0].Type, spelled.Destination.Nodes[0].Type = "aws_iam_role", "aws_iam_role"
+	spelled.Destination.Nodes = append(spelled.Destination.Nodes, Node{Number: 2, Key: role + "App"}, Node{Number: 3, Key: role + "app"})
+	spelled.Destination.Edges = []Edge{{From: 1, To: 2}}
+	check("one of two spellings", spelled, NeededByDestination)
 	// A replaced consumer still breaks if what it needs goes first.
 	r := sketch(2, [2]int{2, 1})
 	r.replace(1, 1)

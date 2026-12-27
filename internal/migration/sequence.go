@@ -289,28 +289,33 @@ func sameScope(a, b *Report) bool {
 	return x == nil || y == nil || x.Account == y.Account && x.Region == y.Region
 }
 
-// sameObjects finds nodes of a that stand for a chosen resource of b.
+// sameObjects finds nodes of a that stand for a chosen resource of b. Several
+// of them can, because links may spell one identifier in different ways.
 func sameObjects(a, b *Report, choose func(*Node) bool) map[int32]int32 {
 	overlap := sameScope(a, b)
-	index := make(map[string]int32)
+	keys := make(map[int32]string)
 	scopes := make(map[string]bool)
+	scope := func(key string) string { return key[:strings.LastIndexByte(key, '/')+1] }
 	for i := range a.Nodes {
 		n := &a.Nodes[i]
 		if (overlap || !n.home()) && n.Key != "" {
 			key := physicalKey(n.Key, typeOf(n))
-			index[key] = int32(i)
-			scopes[key[:strings.LastIndexByte(key, '/')+1]] = true
+			keys[int32(i)] = key
+			scopes[scope(key)] = true
 		}
 	}
-	same := make(map[int32]int32)
+	index := make(map[string]int32)
 	for i := range b.Nodes {
 		n := &b.Nodes[i]
 		// Skip the conversion for scopes and types that a never mentions.
-		if n.Key == "" || !choose(n) || typeOf(n) != "aws_dynamodb_global_table" && !scopes[n.Key[:strings.LastIndexByte(n.Key, '/')+1]] {
-			continue
+		if choose(n) && (scopes[scope(n.Key)] || typeOf(n) == "aws_dynamodb_global_table") {
+			index[physicalKey(n.Key, typeOf(n))] = int32(i)
 		}
-		if at, ok := index[physicalKey(n.Key, typeOf(n))]; ok {
-			same[at] = int32(i)
+	}
+	same := make(map[int32]int32)
+	for i, key := range keys {
+		if at, ok := index[key]; ok {
+			same[i] = at
 		}
 	}
 	return same
@@ -460,7 +465,7 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(in
 	// Consumers that the source review shows without holding them.
 	elsewhere := make(map[int32]int32)
 	for at, there := range sameObjects(r, r.Destination, func(*Node) bool { return true }) {
-		if !r.Nodes[at].home() {
+		if old, ok := elsewhere[there]; !r.Nodes[at].home() && (!ok || at < old) {
 			elsewhere[there] = at
 		}
 	}
