@@ -429,6 +429,8 @@ func TestPopulateKubernetesManifestFromObject(t *testing.T) {
 		TypedAttributes: json.RawMessage(`{
 			"id": "apiVersion=example.com/v1,kind=Widget,name=sample",
 			"manifest": {"value": null, "type": ["object", {}]},
+			"wait_for": null,
+			"wait": null,
 			"object": {"type": "dynamic", "value": {
 				"apiVersion": "example.com/v1",
 				"kind": "Widget",
@@ -450,7 +452,7 @@ func TestPopulateKubernetesManifestFromObject(t *testing.T) {
 		}`),
 	}
 
-	populateKubernetesManifestFromObject(kubernetesManifestResourceType, state)
+	populateKubernetesManifestFromObject(kubernetesManifestResourceType, manifestBlock, state)
 
 	attributes := manifestValues(t, state)
 	manifest, ok := attributes["manifest"].(map[string]interface{})
@@ -489,6 +491,9 @@ func TestPopulateKubernetesManifestFromObject(t *testing.T) {
 	if _, ok := object["status"]; !ok {
 		t.Fatal("object.status was not preserved")
 	}
+	if wait, ok := attributes["wait"].([]any); !ok || len(wait) != 0 || attributes["wait_for"] != nil {
+		t.Fatalf("wait = %v, wait_for = %v, want an empty block list and a null attribute", attributes["wait"], attributes["wait_for"])
+	}
 	if !state.HasCurrentTypedAttributes() {
 		t.Fatal("typed attributes were not marked current after manifest population")
 	}
@@ -517,7 +522,7 @@ func TestPopulateKubernetesManifestFromObjectPreservesExistingManifest(t *testin
 		}`),
 	}
 
-	populateKubernetesManifestFromObject(kubernetesManifestResourceType, state)
+	populateKubernetesManifestFromObject(kubernetesManifestResourceType, manifestBlock, state)
 
 	attributes := manifestValues(t, state)
 	manifest := attributes["manifest"].(map[string]interface{})
@@ -539,7 +544,7 @@ func TestPopulateKubernetesManifestFromObjectPreservesJSONNumbers(t *testing.T) 
 		TypedAttributes: json.RawMessage("{\"manifest\":null,\"object\":{\"value\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"metadata\":{\"name\":\"sample\"},\"spec\":{\"bigInteger\":9007199254740993,\"preciseDecimal\":0.1234567890123456789}}}}"),
 	}
 
-	populateKubernetesManifestFromObject(kubernetesManifestResourceType, state)
+	populateKubernetesManifestFromObject(kubernetesManifestResourceType, manifestBlock, state)
 
 	attributes := manifestValues(t, state)
 	manifest := attributes["manifest"].(map[string]interface{})
@@ -746,6 +751,8 @@ func isAttributeIgnored(name string, patterns []string) bool {
 	}
 	return ignored
 }
+
+var manifestBlock = &configschema.Block{BlockTypes: map[string]*configschema.NestedBlock{"wait": {Nesting: configschema.NestingList}}}
 
 func manifestValues(t *testing.T, state *tfcompat.InstanceState) map[string]any {
 	t.Helper()

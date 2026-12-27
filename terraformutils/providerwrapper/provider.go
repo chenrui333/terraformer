@@ -309,7 +309,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		return nil, fmt.Errorf("refresh %s: provider read returned no resource ID", info.Type)
 	}
 	if imported {
-		populateKubernetesManifestFromObject(info.Type, next)
+		populateKubernetesManifestFromObject(info.Type, resourceSchema.Block, next)
 	}
 	return next, nil
 }
@@ -481,7 +481,7 @@ func preserveImportID(next *tfcompat.InstanceState, previous *tfcompat.InstanceS
 	}
 }
 
-func populateKubernetesManifestFromObject(resourceType string, state *tfcompat.InstanceState) {
+func populateKubernetesManifestFromObject(resourceType string, block *configschema.Block, state *tfcompat.InstanceState) {
 	if resourceType != kubernetesManifestResourceType || state == nil || len(state.TypedAttributes) == 0 {
 		return
 	}
@@ -501,6 +501,13 @@ func populateKubernetesManifestFromObject(resourceType string, state *tfcompat.I
 	}
 	if attributes["manifest"], err = tfcompat.MarshalDynamic(kubernetesmanifest.ConfigFromObject(object)); err != nil {
 		return
+	}
+	// The importer returns null for absent blocks, but Terraform compares the
+	// state with a configuration, where an absent block is an empty list.
+	for name, nested := range block.BlockTypes {
+		if nested.Nesting == configschema.NestingList && string(attributes[name]) == "null" {
+			attributes[name] = json.RawMessage("[]")
+		}
 	}
 	raw, err := json.Marshal(attributes)
 	if err != nil {

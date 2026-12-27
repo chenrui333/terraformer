@@ -315,7 +315,7 @@ func resourceTypeConfigAttributes(resourceType string, attributes map[string]int
 	}
 	delete(attributes, "object")
 	for key, value := range attributes {
-		if value == nil {
+		if blocks, ok := value.([]any); value == nil || ok && len(blocks) == 0 {
 			delete(attributes, key)
 		}
 	}
