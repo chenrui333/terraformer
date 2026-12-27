@@ -153,7 +153,6 @@ type Request struct {
 	// the provider has it. ID is private.
 	Type, FullType, ID string
 	Found              bool
-	Parent             bool // the ID names a parent of something that was found
 }
 
 type service struct {
@@ -301,12 +300,9 @@ func (r *Report) Requested(name string, requests []Request, types map[string]boo
 		return
 	}
 	if r.requests == nil {
-		r.requests, r.emitted = make(map[string]*Request), make(map[string]bool)
+		r.requests = make(map[string]*Request)
 	}
 	r.service(name).emits = types
-	for typ := range types {
-		r.emitted[typ] = true
-	}
 	for _, request := range requests {
 		known := r.requests[request.Key]
 		if known == nil {
@@ -314,7 +310,6 @@ func (r *Report) Requested(name string, requests []Request, types map[string]boo
 			r.requests[request.Key] = known
 		}
 		known.Found = known.Found || request.Found
-		known.Parent = known.Parent || request.Parent
 		if !slices.Contains(scope.requests, request.Key) {
 			scope.requests = append(scope.requests, request.Key)
 		}
@@ -340,22 +335,6 @@ func (r *Report) answered() bool {
 	})
 }
 
-func (r *Report) missing(key string) bool {
-	q := r.requests[key]
-	return !q.Found && (!q.Parent || r.emitted[q.Type] || r.leftOut(q))
-}
-
-// leftOut reports that a selected service should have returned the object, or
-// that one skipped objects of its type. Finding only children of the object is
-// no answer then.
-func (r *Report) leftOut(q *Request) bool {
-	return q.FullType != "" && slices.ContainsFunc(r.scopes, func(s *scope) bool {
-		return slices.ContainsFunc(s.services, func(s *service) bool {
-			return s.name == q.Type || slices.ContainsFunc(s.skips.All(), func(skip Skip) bool { return skip.Objects != 0 && skip.Type == q.FullType })
-		})
-	})
-}
-
 // NotFound returns the IDs that no scope found. Print them only in private.
 func (r *Report) NotFound() []Request {
 	r.mu.Lock()
@@ -369,8 +348,8 @@ func (r *Report) notFound() []Request {
 	}
 	var missing []Request
 	for _, key := range slices.Sorted(maps.Keys(r.requests)) {
-		if r.missing(key) {
-			missing = append(missing, *r.requests[key])
+		if q := r.requests[key]; !q.Found {
+			missing = append(missing, *q)
 		}
 	}
 	return missing
@@ -544,8 +523,7 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 	missing := make(map[*service][]ReasonCount)
 	if final && r.answered() {
 		for _, key := range in.requests {
-			if r.missing(key) {
-				q := r.requests[key]
+			if q := r.requests[key]; !q.Found {
 				row := newReasonCount(ReasonNotFound, effectMissing, q.FullType, 1, 0)
 				if owner := in.owner(q); owner != nil {
 					missing[owner] = addReason(missing[owner], row)

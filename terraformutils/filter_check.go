@@ -188,7 +188,6 @@ func (c *FilterCheck) Kept(service ServiceGenerator) {
 	for n := range c.requests {
 		if request := &c.requests[n]; !request.Found {
 			request.Found = c.answer(n, rows)
-			request.Parent = !request.Found && c.selectsChildren(n, rows)
 		}
 	}
 }
@@ -210,31 +209,11 @@ func (c *FilterCheck) answer(n int, rows []Resource) bool {
 	return false
 }
 
-// selectsChildren reports whether a generator used the ID to find children of
-// an object that it does not return itself.
-func (c *FilterCheck) selectsChildren(n int, rows []Resource) bool {
-	want := c.requests[n].ID
-	return slices.ContainsFunc(rows, func(r Resource) bool {
-		if r.InstanceState == nil || r.InstanceInfo == nil || c.applies(c.filter[n], &r) {
-			return false
-		}
-		if slices.ContainsFunc(importIDs(&r), func(id string) bool { return childOf(id, want) }) {
-			return true
-		}
-		for _, value := range r.InstanceState.Attributes {
-			if value == want {
-				return true
-			}
-		}
-		return false
-	})
-}
-
 // applies reports whether a filter selects resources of this type, by the name
-// that the user or the service gave it.
+// that the user or the service gave it. The user can also write the full type.
 func (c *FilterCheck) applies(i int, r *Resource) bool {
 	typ := r.ServiceName()
-	return c.before[i].IsApplicable(typ) || i < len(c.after) && c.after[i].FieldPath == "id" && c.after[i].IsApplicable(typ)
+	return c.before[i].IsApplicable(typ) || c.before[i].ServiceName == r.InstanceInfo.Type || i < len(c.after) && c.after[i].FieldPath == "id" && c.after[i].IsApplicable(typ)
 }
 
 func sameObject(id, want string) bool {
@@ -245,11 +224,6 @@ func sameObject(id, want string) bool {
 func endsWith(long, short string) bool {
 	rest, ok := strings.CutSuffix(long, short)
 	return ok && short != "" && rest != "" && separator(rest[len(rest)-1])
-}
-
-func childOf(id, parent string) bool {
-	rest, ok := strings.CutPrefix(id, parent)
-	return ok && parent != "" && rest != "" && separator(rest[0])
 }
 
 func separator(b byte) bool {

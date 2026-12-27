@@ -220,8 +220,10 @@ ID filters for one type, only the IDs that all of them name count. Name each obj
 once: a second form of its ID, such as a full name next to a short one, can count
 as missing.
 
-You can also name a parent to select its children, if you do not import the type
-of the parent. If you do, the parent itself must be found, too.
+The object itself must be found. Objects that refer to it are not enough. With
+`--resources=subnet --filter=vpc=vpc-123`, the VPC counts as missing, and the
+filter does not limit the subnets. To select them, use one of their own fields:
+`--filter="Type=subnet;Name=vpc_id;Value=vpc-123"`.
 
 The summary counts missing IDs, but does not show them. With `--strict` and
 `--report-format events`, the private report names them.

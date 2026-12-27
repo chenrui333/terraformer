@@ -197,37 +197,6 @@ func TestUnreadListsAreNotAccepted(t *testing.T) {
 	}
 }
 
-// Children of a requested object do not answer for it if the import should have
-// returned the object itself.
-func TestChildrenDoNotHideTheRequestedParent(t *testing.T) {
-	for name, tc := range map[string]struct {
-		service string
-		skip    Skip
-		missing int
-	}{
-		"only children selected": {"attachments", Skip{Reason: ReasonCredential, Type: "sample_attachment", Objects: 1}, 0},
-		"own service":            {"disk", Skip{Reason: ReasonUnsupported, Objects: 1}, 1},
-		"own service is silent":  {"disk", Skip{}, 1},
-		"skipped elsewhere":      {"storage", Skip{Reason: ReasonCredential, Type: "sample_disk", Objects: 1}, 1},
-	} {
-		r := New()
-		r.BeginScope("sample", 1, sampleOutput)
-		for _, service := range []string{"children", tc.service} {
-			r.RecognizeService(service)
-			r.ServiceDiscovered(service, 1, 1)
-		}
-		r.ServiceSkips(tc.service).Add(tc.skip)
-		r.Requested("children", []Request{{Key: "disk", Type: "disk", FullType: "sample_disk", ID: "canary", Parent: true}}, map[string]bool{"attachment": true})
-		o := r.Outcome(Options{Command: CommandImport, Strict: true, Accept: []Reason{ReasonCredential, ReasonUnsupported}})
-		if text := encodeOutcome(t, o); strings.Contains(text, "canary") {
-			t.Errorf("%s: the outcome shows an ID: %s", name, text)
-		}
-		if o.NotFound != tc.missing || o.Blocked() != (tc.missing != 0) {
-			t.Errorf("%s: %d missing IDs, blocked %v", name, o.NotFound, o.Blocked())
-		}
-	}
-}
-
 // A service that never started is not a known skip. The refusal must name it.
 func TestUnstartedServicesAreNotAccepted(t *testing.T) {
 	for _, started := range []bool{true, false} {
@@ -401,9 +370,8 @@ func TestMissingRequests(t *testing.T) {
 		}
 	}
 
-	// A parent counts only if no service returns objects of its type.
 	r = New()
-	scope(r, "storage", Request{Key: "pool", Type: "pool", ID: "p", Parent: true}, Request{Key: "disk", Type: "disk", ID: "d", Parent: true}, Request{Key: "any", ID: "x"})
+	scope(r, "storage", Request{Key: "disk", Type: "disk", ID: "d"}, Request{Key: "any", ID: "x"})
 	o = r.Outcome(Options{Command: CommandImport})
 	if o.NotFound != 2 || len(o.Scopes[0].Reasons) != 1 || o.Scopes[0].Reasons[0].Type != "" {
 		t.Errorf("got %+v", o)

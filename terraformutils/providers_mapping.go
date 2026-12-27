@@ -110,7 +110,7 @@ func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
 func (p *ProvidersMapping) CheckLosses(report *importreport.Report) func(map[string][]Resource) {
 	checks := make(map[string]*LossCheck, len(p.services))
 	for name, service := range p.services {
-		checks[name] = NewLossCheck(service, nil, report.ServiceSkips(name))
+		checks[name] = NewLossCheck(service, nil, report.ServiceSkips(name)).remember(p.checks[name])
 	}
 	return func(remaining map[string][]Resource) {
 		groups := slices.Collect(maps.Values(remaining))

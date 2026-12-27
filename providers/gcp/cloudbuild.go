@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type CloudBuildGenerator struct {
@@ -89,8 +90,15 @@ func (g *CloudBuildGenerator) reportGlobalTriggers(ctx context.Context, client *
 	if errors.Is(err, iterator.Done) {
 		return
 	}
+	if err != nil {
+		log.Printf("cloudbuild: could not check for global triggers, which are not imported; add global to --regions to import them")
+		if len(regions) > 0 {
+			g.CountUnread(importreport.ReasonFor(err, importreport.ReasonIncompleteDiscovery), "google_cloudbuild_trigger")
+		}
+		return
+	}
 	log.Printf("cloudbuild: global triggers are not imported; add global to --regions to import them")
-	if err == nil && len(regions) > 0 {
+	if len(regions) > 0 {
 		g.CountUnselected("google_cloudbuild_trigger")
 	}
 }
