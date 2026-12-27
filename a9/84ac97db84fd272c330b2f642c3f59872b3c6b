@@ -1,0 +1,150 @@
+docs/auth0.md
+  h_9df9c32c3f321d 22
+docs/azure.md
+  h_9df9c32c3f321d 114
+docs/datadog.md
+  h_9df9c32c3f321d 395
+docs/ibmcloud.md
+  h_9df9c32c3f321d 127,129,153
+docs/panos.md
+  h_9df9c32c3f321d 87
+docs/provider-architecture.md
+  h_9df9c32c3f321d 161
+internal/credentialtest/credentialtest.go
+  h_9df9c32c3f321d 21,23-25,35,40,48-49,51
+providers/auth0/client.go
+  h_9df9c32c3f321d 67
+providers/auth0/credentials_test.go
+  h_9df9c32c3f321d 19-21,27-28
+providers/auth0/log_stream.go
+  h_9df9c32c3f321d 95,100-103
+providers/auth0/tenant.go
+  h_9df9c32c3f321d 47-55
+providers/azure/app_service.go
+  h_9df9c32c3f321d 128-130,133-136
+providers/azure/application_gateway.go
+  h_9df9c32c3f321d 67-73
+providers/azure/cosmosdb.go
+  h_9df9c32c3f321d 35,49,171-180
+providers/azure/credentials_test.go
+  h_9df9c32c3f321d 35-39,43-49
+providers/azure/data_factory.go
+  h_9df9c32c3f321d 401-402,405-407,418-430,437-441
+providers/azure/database.go
+  h_9df9c32c3f321d 278-285
+providers/azure/disk.go
+  h_9df9c32c3f321d 68-69,71-72
+providers/azure/redis.go
+  h_9df9c32c3f321d 7,88-99
+providers/azure/storage_account.go
+  h_9df9c32c3f321d 66-77
+providers/azure/subnet.go
+  h_9df9c32c3f321d 178-179
+providers/azure/synapse.go
+  h_9df9c32c3f321d 254-263
+providers/azure/unset_test.go
+  h_9df9c32c3f321d 1-48
+providers/azure/virtual_network.go
+  h_9df9c32c3f321d 80
+providers/datadog/credentials_test.go
+  h_9df9c32c3f321d 26-46
+providers/datadog/security_monitoring_rule.go
+  h_9df9c32c3f321d 76-81
+providers/datadog/synthetics_test_.go
+  h_9df9c32c3f321d 9,92-103,108-124
+providers/digitalocean/loadbalancer.go
+  h_9df9c32c3f321d 68-74
+providers/gcp/instanceTemplates.go
+  h_9df9c32c3f321d 1-9
+providers/gcp/instances.go
+  h_9df9c32c3f321d 78
+providers/gcp/securityPolicies.go
+  h_9df9c32c3f321d 1-13
+providers/ibm/cos.go
+  h_9df9c32c3f321d 156-157
+providers/ibm/credentials_test.go
+  h_9df9c32c3f321d 7,33,83-150
+providers/ibm/ibm_cd_toolchain.go
+  h_9df9c32c3f321d 515-518,521-526,535-572,577-579,736-738
+providers/ionoscloud/application_load_balancer_forwarding_rule.go
+  h_9df9c32c3f321d 65-70
+providers/ionoscloud/target_group.go
+  h_9df9c32c3f321d 43-48
+providers/mackerel/alert_group_setting.go
+  h_9df9c32c3f321d 47-52
+providers/mackerel/monitor.go
+  h_9df9c32c3f321d 48-49,51-58,60
+providers/newrelic/alert.go
+  h_9df9c32c3f321d 124-125
+providers/newrelic/alertcondition.go
+  h_9df9c32c3f321d 84-89,91-92
+providers/newrelic/credentials_test.go
+  h_9df9c32c3f321d 6,29-51
+providers/okta/policy_password.go
+  h_9df9c32c3f321d 55-62
+providers/panos/credentials_test.go
+  h_9df9c32c3f321d 40-47
+providers/panos/firewall_device_config.go
+  h_9df9c32c3f321d 104-106,108-110
+terraformutils/headers.go
+  h_9df9c32c3f321d 1-55
+terraformutils/headers_test.go
+  h_9df9c32c3f321d 1-48
+terraformutils/remove_attribute.go
+  h_9df9c32c3f321d 7,46-64
+terraformutils/remove_attribute_test.go
+  h_9df9c32c3f321d 53-75
+terraformutils/sensitive.go
+  h_9df9c32c3f321d 40,51-54,56-58,195-198,201,210-215
+terraformutils/skip.go
+  h_9df9c32c3f321d 52-60
+tests/providers/auth0_credentials_case.py
+  h_9df9c32c3f321d 23-26,43-45,54
+tests/providers/auth0_quota_case.py
+  h_9df9c32c3f321d 1-42
+tests/providers/azurerm_cosmosdb_case.py
+  h_9df9c32c3f321d 1-35
+tests/providers/azurerm_datafactory_case.py
+  h_9df9c32c3f321d 1-29
+tests/providers/azurerm_network_case.py
+  h_9df9c32c3f321d 24
+tests/providers/azurerm_redis_case.py
+  h_9df9c32c3f321d 1-22
+tests/providers/azurerm_sql_case.py
+  h_9df9c32c3f321d 23-24,44,48-49,51
+tests/providers/azurerm_storageaccount_case.py
+  h_9df9c32c3f321d 1-33
+tests/providers/azurerm_webapp_case.py
+  h_9df9c32c3f321d 1-46
+tests/providers/datadog_synthetics_case.py
+  h_9df9c32c3f321d 1-30
+tests/providers/digitalocean_loadbalancer_case.py
+  h_9df9c32c3f321d 1-32
+tests/providers/google_armor_case.py
+  h_9df9c32c3f321d 1-23
+tests/providers/google_template_case.py
+  h_9df9c32c3f321d 1-25
+tests/providers/ionoscloud_alb_case.py
+  h_9df9c32c3f321d 1-43
+tests/providers/mackerel_alerts_case.py
+  h_9df9c32c3f321d 23-29,39,46-47
+tests/providers/mackerel_case.py
+  h_9df9c32c3f321d 12-15,23-25,30-31
+tests/providers/newrelic_nrql_case.py
+  h_9df9c32c3f321d 1-60
+tests/providers/okta_password_case.py
+  h_9df9c32c3f321d 1-42
+tests/providers/sensitive.json
+  h_9df9c32c3f321d 778,922,964-970,978-988
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a984ac97db84fd272c330b2f642c3f59872b3c6b",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
