@@ -23,6 +23,7 @@ import (
 
 	"github.com/gofrs/flock"
 
+	"github.com/chenrui333/terraformer/internal/statefile"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -350,7 +351,7 @@ func (tx *transaction) eachObject(ctx context.Context, name string, visit func(k
 		Type, Name string
 		Instances  []struct{ Attributes struct{ ID json.RawMessage } }
 	}
-	err = walkState(ctx, f, nil, func(dec *json.Decoder) error {
+	err = statefile.Walk(ctx, f, nil, func(dec *json.Decoder) error {
 		resource.Instances = nil
 		if err := dec.Decode(&resource); err != nil {
 			return errors.New("invalid Terraform state") // The error could quote a value.
@@ -388,7 +389,7 @@ func (tx *transaction) checkReplayState(ctx context.Context) error {
 			IdentitySchemaVersion *uint64 `json:"identity_schema_version"`
 		}
 	}
-	err = walkState(ctx, f, nil, func(dec *json.Decoder) error {
+	err = statefile.Walk(ctx, f, nil, func(dec *json.Decoder) error {
 		resource.Instances = resource.Instances[:0]
 		if err := dec.Decode(&resource); err != nil {
 			return err
@@ -483,7 +484,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	var err error
 	if g.RenderResources != nil {
 		resources, err = g.RenderResources(stage)
-		index.expected = len(resources)
+		index.Expected = len(resources)
 	} else {
 		state, err = g.Render(stage)
 	}
