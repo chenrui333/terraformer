@@ -1,0 +1,26 @@
+.github/workflows/probe-state.yml
+  h_9df9c32c3f321d 74-85
+internal/statecompat/check.go
+  h_9df9c32c3f321d 121-122,222-223,252
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 48-49,59-60
+internal/statecompat/plugin.go
+  h_9df9c32c3f321d 16,38-47,89
+internal/statecompat/values.go
+  h_9df9c32c3f321d 180-203,248-249,413-414,422,424,426,440,453,460
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 10,93,97,101,132,153,174-175,178,185-191,193-196,200,203-220
+tests/providers/ibm_toolchain_case.py
+  h_9df9c32c3f321d 113-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "be077aade222fe07e6bf5c9390e9c67d919a311f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
