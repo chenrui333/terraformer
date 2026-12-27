@@ -113,6 +113,32 @@ func TestDropRejectedValues(t *testing.T) {
 	}
 }
 
+func TestReportsLeftOutArgumentsWithoutValues(t *testing.T) {
+	number := &configschema.Attribute{Type: cty.Number, Optional: true}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"days": number, "size": number},
+		BlockTypes: map[string]*configschema.NestedBlock{"rule": {Nesting: configschema.NestingList, Block: configschema.Block{Attributes: map[string]*configschema.Attribute{"port": number}}}}}
+	validator := &configValidator{
+		schema: &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_thing": {Block: block}}},
+		provider: validateFunc(func(config cty.Value) (problems int) {
+			for _, rule := range config.GetAttr("rule").AsValueSlice() {
+				if !rule.GetAttr("port").IsNull() {
+					problems++
+				}
+			}
+			if !config.GetAttr("days").IsNull() {
+				problems++
+			}
+			return problems
+		}),
+	}
+	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
+	r.Item = map[string]any{"days": "0", "size": "0", "rule": []any{map[string]any{"port": "0"}, map[string]any{"port": "0"}}}
+	dropped := validator.dropRejected(t.Context(), &r)
+	if got := describe(dropped); got != "days, rule.port" || len(dropped) != 3 {
+		t.Errorf("reported %d arguments: %s", len(dropped), got)
+	}
+}
+
 func TestSearchForRejectedValuesIsBounded(t *testing.T) {
 	number := &configschema.Attribute{Type: cty.Number, Optional: true}
 	block := &configschema.Block{BlockTypes: map[string]*configschema.NestedBlock{"rule": {Nesting: configschema.NestingList, Block: configschema.Block{

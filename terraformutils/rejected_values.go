@@ -40,7 +40,11 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 	const maxWorkers = 8
 	var validator *configValidator
 	isType := func(name string) bool { return validator.schema.ResourceTypes[name].Block != nil }
-	jobs := make(chan *Resource)
+	type job struct {
+		r     *Resource
+		skips *importreport.Skips
+	}
+	jobs := make(chan job)
 	var wg sync.WaitGroup
 	for _, name := range p.GetServices() {
 		rows := p.services[name].GetResources()
@@ -53,8 +57,13 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 				validator = &configValidator{provider: wrapper.Provider, schema: wrapper.GetSchema()}
 				for range maxWorkers {
 					wg.Go(func() {
-						for r := range jobs {
-							validator.dropRejected(ctx, r)
+						for job := range jobs {
+							dropped := validator.dropRejected(ctx, job.r)
+							if len(dropped) == 0 {
+								continue
+							}
+							log.Printf("[WARN] %s.%s: left out %s, which the provider does not accept with the other values", job.r.InstanceInfo.Type, job.r.ResourceName, describe(dropped))
+							job.skips.Omitted(job.r.InstanceInfo.Type, len(dropped))
 						}
 					})
 				}
@@ -70,7 +79,7 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 				})
 				continue
 			}
-			jobs <- &rows[i]
+			jobs <- job{&rows[i], report.ServiceSkips(name)}
 		}
 	}
 	close(jobs)
@@ -225,6 +234,18 @@ func (s *valueSearch) restore(group []argument, allowed int) []argument {
 	}
 	half := len(group) / 2
 	return append(s.restore(group[:half:half], allowed), s.restore(group[half:], allowed)...)
+}
+
+// describe lists the outermost paths, without values.
+func describe(dropped []argument) string {
+	var paths []string
+	for _, c := range dropped {
+		if !slices.ContainsFunc(dropped, func(outer argument) bool { return strings.HasPrefix(c.path, outer.path+".") }) {
+			paths = append(paths, c.path)
+		}
+	}
+	slices.Sort(paths)
+	return strings.Join(slices.Compact(paths), ", ")
 }
 
 // Terraform does not call the provider for a configuration that it cannot

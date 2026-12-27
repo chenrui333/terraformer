@@ -66,6 +66,12 @@ entry in `scopes` is one region, project or account, in the order of the command
 `observed` can be larger than the other counts together. Filters on attributes,
 duplicates and an output that was not published also leave objects out.
 
+`notes` appears on a service if an imported object lacks arguments. The code
+`rejected-values` counts values that the provider returns but does not accept in
+a configuration, for example a zero for a setting that is off. The log on stderr
+names each argument. Notes do not make an import incomplete, but check the first
+plan of these objects.
+
 `status` says how far a service got: `published`, `withheld` (discovery finished,
 but nothing was written), `failed` or `not-started`.
 
