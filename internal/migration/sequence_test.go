@@ -314,6 +314,77 @@ func TestSequenceMatchesItsDefinition(t *testing.T) {
 	}
 }
 
+// A resource is free only if it is replaced, owned and decided, and nothing
+// that any inventory of either side shows still needs it.
+func TestFreeResourcesHaveNoConsumer(t *testing.T) {
+	random := rand.New(rand.NewPCG(9, 22)) //nolint:gosec // Reproducible input.
+	free, freed := 0, map[Codes]int{}
+	for round := range 3000 {
+		n := 1 + random.IntN(4)
+		r := sketch(n)
+		d := r.Destination
+		if random.IntN(3) == 0 {
+			d.Observation = r.Observation // a move within one account
+		}
+		for i := range n {
+			if random.IntN(5) > 0 {
+				r.replace(i+1, 1)
+			}
+		}
+		// Every side can show any resource: its own, the other's or a third one.
+		keys := []string{"aws/333333333333/us-east-1/aws_vpc/a", "aws/222222222222/global/aws_route53_zone/b"}
+		for i := range r.Nodes {
+			keys = append(keys, r.Nodes[i].Key)
+		}
+		for i := range d.Nodes {
+			keys = append(keys, d.Nodes[i].Key)
+		}
+		for _, side := range []*Report{r, d} {
+			for _, key := range keys {
+				if random.IntN(2) == 0 && !slices.ContainsFunc(side.Nodes, func(n Node) bool { return n.Key == key }) {
+					n := Node{Number: len(side.Nodes) + 1, Key: key, Ownership: "account", Stage: random.IntN(2)}
+					if random.IntN(4) == 0 {
+						n.Item, n.Type, n.Ownership = 100+n.Number, typeOf(&n), "external"
+					}
+					side.Nodes = append(side.Nodes, n)
+				}
+			}
+			for range random.IntN(4) {
+				side.Edges = append(side.Edges, Edge{From: 1 + random.IntN(max(1, len(side.Nodes))), To: 1 + random.IntN(max(1, len(side.Nodes))), Inferred: random.IntN(3) == 0})
+			}
+			if len(side.Nodes) == 0 {
+				side.Edges = nil
+			}
+		}
+		s := sequence(t, r)
+		for i := range n {
+			key, known, guessed := r.Nodes[i].Key, false, false
+			for _, side := range []*Report{r, d} {
+				for _, e := range side.Edges {
+					if from, to := side.Nodes[e.From-1].Key, side.Nodes[e.To-1].Key; to == key && from != key {
+						known, guessed = known || !e.Inferred, guessed || e.Inferred
+					}
+				}
+			}
+			replaced := slices.ContainsFunc(r.Matches, func(m comparison.Match) bool { return m.Left == i+1 })
+			got := s.Steps[i].Retirement
+			if (got == 0) != (replaced && !known && !guessed) {
+				t.Fatalf("round %d: node %d: reasons %016b, replaced %v, needed %v, maybe %v\nsource %+v %+v\ndestination %+v %+v", round, i+1, got, replaced, known, guessed, r.Nodes, r.Edges, d.Nodes, d.Edges)
+			}
+			if certain := got&(NeededBySource|NeededByDestination|NeededOutside) != 0; certain != known || got&PossiblyNeeded != 0 && !guessed {
+				t.Fatalf("round %d: node %d: reasons %016b, needed %v, maybe %v", round, i+1, got, known, guessed)
+			}
+			if got == 0 {
+				free++
+			}
+			freed[got]++
+		}
+	}
+	if free == 0 || len(freed) < 10 {
+		t.Errorf("the graphs cover too little: %v", freed)
+	}
+}
+
 func seq(n int) []int {
 	list := make([]int, n)
 	for i := range list {
