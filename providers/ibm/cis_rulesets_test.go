@@ -225,6 +225,68 @@ func TestCISFiltersAndRulesetsShareNoRule(t *testing.T) {
 	}
 }
 
+// CIS upgraded the old rate limits to rules. Nothing links the two forms, so
+// one of them owns all rate limits of a domain.
+func TestCISRateLimitsHaveOneOwner(t *testing.T) {
+	const limits = `{"result":[{"id":"old"}],"result_info":{"page":1,"per_page":100,"count":1,"total_count":1}}`
+	unsupported := strings.Replace(rateRules, `"requests_to_origin":false`, `"requests_to_origin":true`, 1)
+	id := "old:one:" + models.ServiceInstanceV2{}.Crn.String()
+	duplicate := func(kind string, objects int) importreport.Skip {
+		return importreport.Skip{Reason: importreport.ReasonDuplicate, Type: kind, Objects: objects}
+	}
+	lost := importreport.Skip{Reason: importreport.ReasonUnsupported, Type: "ibm_cis_ruleset_rule", Objects: 1}
+	for _, tc := range []struct {
+		name, ruleset, filter string
+		want                  []string
+		skips                 []importreport.Skip
+	}{
+		{"default", rateRules, "", []string{"ruleset_rule l1:l0"}, []importreport.Skip{duplicate("ibm_cis_rate_limit", 1), lost}},
+		{"selected", rateRules, "cis_rate_limit='" + id + "'", []string{"rate_limit old"}, []importreport.Skip{duplicate("ibm_cis_ruleset_rule", 2)}},
+		{"selected without a type", rateRules, "Name=id;Value='" + id + "'", []string{"rate_limit old"}, nil},
+		{"empty", `{"id":"l0","kind":"zone","phase":"http_ratelimit","rules":[]}`, "", []string{"rate_limit old"},
+			[]importreport.Skip{{Reason: importreport.ReasonProviderManaged, Type: "ibm_cis_ruleset", Objects: 1}}},
+		{"unsupported", unsupported, "", []string{"rate_limit old"}, []importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: "ibm_cis_ruleset_rule", Objects: 2}}},
+	} {
+		var filters []string
+		if tc.filter != "" {
+			filters = []string{tc.filter}
+		}
+		g, skips, err := importRulesets(t, filters, map[string]http.HandlerFunc{
+			rulesetsPath:             result(`[{"id":"l0","kind":"zone"}]`),
+			rulesetsPath + "/l0":     result(tc.ruleset),
+			"/zones/one/rate_limits": jsonResponse(limits),
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := slices.Sorted(maps.Keys(ofTypes(g.Resources, append([]string{"ibm_cis_rate_limit"}, rulesetTypes...)...))); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+		if !slices.Equal(skips, tc.skips) {
+			t.Errorf("%s: counted %v, want %v", tc.name, skips, tc.skips)
+		}
+	}
+}
+
+// The configuration cannot show an empty block, so the state must not have one.
+func TestCISRuleWithoutEmptyBlocks(t *testing.T) {
+	for _, parameters := range []string{`{}`, `{"overrides":{}}`, `{"response":{}}`, `{"version":"latest"}`} {
+		ruleset := cisRuleset{ID: "x", Rules: []json.RawMessage{json.RawMessage(`{"id":"a","expression":"true","action":"block","action_parameters":` + parameters + `}`)}}
+		if err := ruleset.decode(); err != nil {
+			t.Fatal(err)
+		}
+		attributes := map[string]string{}
+		if !ruleset.rules[0].write(flatBlock{attributes, ""}, true) {
+			t.Errorf("%s: refused", parameters)
+		}
+		for name, value := range attributes {
+			if strings.HasPrefix(name, "action_parameters") {
+				t.Errorf("%s: wrote %s = %s", parameters, name, value)
+			}
+		}
+	}
+}
+
 func TestCISRefusalsSkipOneType(t *testing.T) {
 	const packages, groups, filters = "/zones/one/firewall/waf/packages", "/zones/one/firewall/waf/packages/a/groups", "/zones/one/filters"
 	migrated := map[string]http.HandlerFunc{rulesetsPath: result(`[{"id":"m0","kind":"zone"}]`), rulesetsPath + "/m0": result(managedRules)}
