@@ -100,16 +100,22 @@ func dhcpClaim(item *inventory.Resource, config []types.DhcpConfiguration, regio
 	if item == nil || item.Ownership != "account" || customDHCP(config, region) {
 		return
 	}
+	if defaultDHCP(config, region) {
+		item.Ownership, item.Evidence = "external", []string{"provider-managed"}
+		return
+	}
+	item.Ownership, item.Evidence = "unknown", []string{"default-status-unknown"}
+}
+
+// defaultDHCP reports whether a set has exactly the values of the Region's
+// default set.
+func defaultDHCP(config []types.DhcpConfiguration, region string) bool {
 	domain := region + ".compute.internal"
 	if region == "us-east-1" {
 		domain = "ec2.internal"
 	}
 	fields := dhcpFields(config)
-	if len(config) == 2 && fields["domain_name"] == domain && fields["amazon_provided_dns"] == "true" {
-		item.Ownership, item.Evidence = "external", []string{"provider-managed"}
-		return
-	}
-	item.Ownership, item.Evidence = "unknown", []string{"default-status-unknown"}
+	return len(config) == 2 && fields["domain_name"] == domain && fields["amazon_provided_dns"] == "true"
 }
 
 func readDHCPAssociations(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
