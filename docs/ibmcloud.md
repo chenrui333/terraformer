@@ -99,6 +99,7 @@ resource types, not additional selectors.
     * `ibm_cis_tls_settings`
     * `ibm_cis_waf_group`
     * `ibm_cis_waf_package`
+        * IBM replaced [filters and firewall rules](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) with custom rules, and does not support the Filters API after July 30, 2025. The provider deprecates both WAF types. Terraformer does not import `ibm_cis_ruleset`, their replacement.
 *   `ibm_cloud_sysdig_monitor`
     * `ibm_resource_instance`
 *   `ibm_cloud_watson_machine_learning`
