@@ -10,10 +10,10 @@ Request these types explicitly. Use a regional scan for EC2 and RAM and a separa
 | `aws_vpc_dhcp_options_association` | `ec2:DescribeVpcs`, `ec2:DescribeDhcpOptions` | The options set and VPC of each binding, owned by the VPC owner. The state ID is `dopt-…-vpc-…`, but `terraform import` takes the VPC ID. Bindings to a default or undecided set are not account-owned. A VPC without an options set has no binding. If the options cannot be read, bindings remain visible as `unknown` and coverage is incomplete. |
 | `aws_nat_gateway`, `aws_eip` | `ec2:DescribeNatGateways`, `ec2:DescribeAddresses`, respectively | NAT state, connectivity, availability mode, address count, subnet, VPC, table, network interface and allocation references where present. The count is of reported address entries, not unique interfaces or usable IPs. NAT ownership is unknown. EIPs require allocation IDs; the attached interface's owner is not the allocation owner. Service-managed addresses are external. |
 | `aws_network_acl` | `ec2:DescribeNetworkAcls` | VPC, associated subnets, entry count and default flag. Default ACLs are external. |
-| `aws_vpc_security_group_ingress_rule`, `aws_vpc_security_group_egress_rule` | `ec2:DescribeSecurityGroupRules` | Direction-specific `sgr-…` identities, ports, protocol, CIDRs, group or prefix-list references, peer VPC and peering status. A group owner does not establish the VPC owner. Not the legacy `aws_security_group_rule` identity. A group owner cannot prove that a rule is not implicit or managed inline. |
+| `aws_vpc_security_group_ingress_rule`, `aws_vpc_security_group_egress_rule` | `ec2:DescribeSecurityGroupRules` | Direction-specific `sgr-…` identities, ports, protocol, CIDRs, group or prefix-list references, peer VPC and peering status. A group owner does not establish the VPC owner. A group owner cannot prove that a rule is not implicit or managed inline, so ownership is unknown. State of the group lists its rules whether or not they are inline. An `aws_security_group_rule` with one source [matches by its recorded rule ID](adoption.md#when-state-and-inventory-ids-differ). |
 | `aws_ec2_managed_prefix_list` | `ec2:DescribeManagedPrefixLists` | Family, capacity and state, not entries. AWS and IPAM-managed lists are protected. |
 | `aws_vpc_endpoint`, `aws_vpc_endpoint_service` | `ec2:DescribeVpcEndpoints`, `ec2:DescribeVpcEndpointServiceConfigurations`, respectively | Network interfaces, private DNS flag, service region, IP address types and service load balancer ARNs. `service` is the AWS service name without its region, such as `com.amazonaws.s3`, or `(not set)` for a private service. Requester-managed endpoints are external. A service ID in an endpoint name does not identify the publisher account. The service link is inferred only when EC2 reports a service region; otherwise the ID is an unscoped dependency. No policies or allowed principals. |
-| `aws_vpc_endpoint_service_allowed_principal` | `ec2:DescribeVpcEndpointServiceConfigurations`, `ec2:DescribeVpcEndpointServicePermissions` | Available publisher services only. Principal type, IAM account when present and reported permission type, not effective access or policy bodies. |
+| `aws_vpc_endpoint_service_allowed_principal` | `ec2:DescribeVpcEndpointServiceConfigurations`, `ec2:DescribeVpcEndpointServicePermissions` | Available publisher services only. Principal type, IAM account when present, reported permission type and the permission ID as the name, not effective access or policy bodies. |
 | `aws_vpc_peering_connection` | `ec2:DescribeVpcPeeringConnections` | Requester and accepter VPC IDs, regions and accounts. Requester ownership is distinct from acceptance. |
 | `aws_ec2_transit_gateway`, `aws_ec2_transit_gateway_vpc_attachment` | `ec2:DescribeTransitGateways`, `ec2:DescribeTransitGatewayAttachments`, respectively | Gateway ASN, DNS, ECMP, security group referencing, shared attachment acceptance and default route table settings. Default association and propagation table links. The VPC-filtered attachment list reports both owners and the table association when available. No per-subnet detail or acceptance claim. |
 | `aws_ec2_transit_gateway_route_table` | `ec2:DescribeTransitGatewayRouteTables` | State, gateway, default association and propagation flags. Neither a default nor visibility proves ownership. |
@@ -34,6 +34,26 @@ The same `not-active` safeguard covers route table bindings that are not associa
 VPCs record secondary IPv4 ranges. Subnets record IPv6 assignment, DNS64 and IPv6-only flags. VPC DNS attributes need a separate read for each VPC and are not collected. Security groups record the number of rules in each direction and `public_ingress`, which is true if any inbound rule allows exactly `0.0.0.0/0` or `::/0`. It does not detect wide ranges split into parts. Scan the rule types to compare individual rules.
 
 Route targets are dependencies, not separate route resources. Links with an explicit owner use that account. Links without owner evidence are marked `inferred` and refer to the observation visible in the scan, not necessarily the owning account. Do not infer reachability or effective policy from links or counts. Changes to destinations, ACL entries, prefix-list contents or DNS values may be invisible. Review incomplete and denied collections before interpreting missing objects. Treat snapshots as sensitive: they include DNS names, account identifiers, network topology and CIDRs.
+
+## Route 53 Resolver
+
+Resolver is regional. Scan it with the VPCs it serves:
+
+```sh
+terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws_route53_resolver_endpoint,aws_route53_resolver_rule,aws_route53_resolver_rule_association,aws_route53_resolver_query_log_config,aws_route53_resolver_query_log_config_association,aws_route53_resolver_firewall_rule_group,aws_route53_resolver_firewall_rule_group_association > resolver.json
+```
+
+| Type | Read permissions | What the scan records |
+| --- | --- | --- |
+| `aws_route53_resolver_endpoint` | `route53resolver:ListResolverEndpoints` | Status, direction, address type, protocols, number of addresses and metric flags. Links to the VPC and security groups. No addresses. |
+| `aws_route53_resolver_rule` | `route53resolver:ListResolverRules` | Status, type, domain name, sharing and number of forwarding targets, not their addresses. Rules that another account shares are external, and so are the rules that AWS defines. |
+| `aws_route53_resolver_rule_association` | `route53resolver:ListResolverRuleAssociations` | Status, with links to the rule and VPC. |
+| `aws_route53_resolver_query_log_config` | `route53resolver:ListResolverQueryLogConfigs` | Status, sharing and destination service. Links to a log group; a bucket ARN names no account or region. |
+| `aws_route53_resolver_query_log_config_association` | `route53resolver:ListResolverQueryLogConfigAssociations` | Status, with links to the configuration and VPC. |
+| `aws_route53_resolver_firewall_rule_group` | `route53resolver:ListFirewallRuleGroups`, `route53resolver:GetFirewallRuleGroup` | Status, sharing and number of rules, not the rules or domains. |
+| `aws_route53_resolver_firewall_rule_group_association` | `route53resolver:ListFirewallRuleGroupAssociations` | Status, priority and mutation protection. Links to the group and VPC. Associations that Firewall Manager creates are external. |
+
+AWS returns no owner for rule and query log associations, so their ownership is unknown. A shared rule or log configuration does not show who made the association. None of these types suggests import.
 
 ## VPN gateways, PrivateLink notifications, firewalls and DNS checks
 
