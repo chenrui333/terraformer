@@ -63,15 +63,6 @@
     "aws_route53_resolver_endpoint": {
       "untested configuration": "needs two different addresses"
     },
-    "aws_sagemaker_data_quality_job_definition": {
-      "untested configuration": "needs nested job settings"
-    },
-    "aws_sagemaker_domain": {
-      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
-    },
-    "aws_sagemaker_model": {
-      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
-    },
     "aws_ssm_default_patch_baseline": {
       "untested configuration": "needs the ID of a baseline"
     },
@@ -85,6 +76,12 @@
     }
   },
   "azurerm": {
+    "azurerm_application_gateway": {
+      "untested configuration": "needs nested gateway settings that refer to each other"
+    },
+    "azurerm_private_link_service": {
+      "untested configuration": "needs a real subnet ID in each address configuration"
+    },
     "azurerm_ssh_public_key": {
       "untested configuration": "needs a real SSH key"
     }
