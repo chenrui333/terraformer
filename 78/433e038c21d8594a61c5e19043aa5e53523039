@@ -1,0 +1,28 @@
+.github/workflows/test.yml
+  h_9df9c32c3f321d 55-56,336,338
+build/build-review.sh
+  h_9df9c32c3f321d 10
+build/internal/selection/linked_test.go
+  h_9df9c32c3f321d 62-74
+internal/hcltoken/doc.go
+  h_9df9c32c3f321d 1-13
+internal/hcltoken/module.go
+  h_9df9c32c3f321d 1-67
+internal/hcltoken/scan_tokens.go
+  h_9df9c32c3f321d 3-4
+internal/hcltoken/token.go
+  h_9df9c32c3f321d 4-5
+internal/hcltoken/token_test.go
+  h_9df9c32c3f321d 33,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "78433e038c21d8594a61c5e19043aa5e53523039",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
