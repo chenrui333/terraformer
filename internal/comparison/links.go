@@ -86,8 +86,8 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 		report.add(g, kind, field, reason)
 	}
 	if f.Type == "aws_iam_role" && len(a.Dependencies)+len(b.Dependencies) > 0 {
-		x, okX := principals(a.Dependencies, report.left.labels)
-		y, okY := principals(b.Dependencies, report.right.labels)
+		x, okX := principals(a.Dependencies, b.Dependencies, report.left.labels)
+		y, okY := principals(b.Dependencies, a.Dependencies, report.right.labels)
 		if !okX || !okY {
 			add("ambiguous", "trusted_principals", "invalid principal")
 		} else if !maps.Equal(x, y) {

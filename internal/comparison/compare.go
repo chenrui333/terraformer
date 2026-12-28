@@ -311,15 +311,16 @@ func (report *comparison) comparePair(f Finding, a, b inventory.Resource, expect
 	report.compareDependencies(f, a, b)
 }
 
-// IAM principals are literals, not inventory resources.
-func principals(ids []string, labels map[identity]string) (map[identity]bool, bool) {
+// IAM principals are literals, not inventory resources. One that both roles
+// trust stands for itself, even if the mapping gives it another counterpart.
+func principals(ids, other []string, labels map[identity]string) (map[identity]bool, bool) {
 	result := make(map[identity]bool, len(ids))
 	for _, id := range ids {
 		if strings.TrimSpace(id) == "" {
 			return nil, false
 		}
 		k := identity{"principal", id}
-		if label := labels[k]; label != "" {
+		if label := labels[k]; label != "" && !slices.Contains(other, id) {
 			k = identity{"logical", label}
 		}
 		result[k] = true
