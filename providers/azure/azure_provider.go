@@ -287,6 +287,9 @@ func (p *AzureProvider) setEnvConfig() error {
 	environment := normalizeEnvironment(rawEnvironment)
 	if environment == "" {
 		if metadataHost == "" {
+			if name := strings.ToLower(rawEnvironment); name == "german" || name == "azuregermancloud" {
+				return errors.New("unsupported ARM_ENVIRONMENT: Microsoft closed Azure Germany on October 29, 2021; use public for the German regions of global Azure")
+			}
 			return fmt.Errorf("unsupported ARM_ENVIRONMENT %q (supported: public, china, usgovernment and their Azure SDK aliases; or set ARM_METADATA_HOSTNAME for custom clouds)", os.Getenv("ARM_ENVIRONMENT"))
 		}
 		environment = rawEnvironment
@@ -414,23 +417,9 @@ func (p *AzureProvider) getClientOptions() (*arm.ClientOptions, error) {
 			opts.Cloud = cloud.AzureChina
 		case "usgovernment":
 			opts.Cloud = cloud.AzureGovernment
-		case "german":
-			opts.Cloud = azureGermanCloud()
 		}
 	}
 	return opts, nil
-}
-
-func azureGermanCloud() cloud.Configuration {
-	return cloud.Configuration{
-		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.de/",
-		Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
-			cloud.ResourceManager: {
-				Audience: "https://management.microsoftazure.de/",
-				Endpoint: "https://management.microsoftazure.de",
-			},
-		},
-	}
 }
 
 func normalizeEnvironment(env string) string {
@@ -441,8 +430,6 @@ func normalizeEnvironment(env string) string {
 		return "china"
 	case "usgovernment", "azureusgovernment", "azureusgovernmentcloud":
 		return "usgovernment"
-	case "german", "azuregermancloud":
-		return "german"
 	default:
 		return ""
 	}
@@ -494,8 +481,6 @@ func discoverCloudConfig(metadataHost, environment string) (cloud.Configuration,
 			candidates = append(candidates, "AzureChinaCloud")
 		case "usgovernment":
 			candidates = append(candidates, "AzureUSGovernmentCloud", "AzureUSGovernment")
-		case "german":
-			candidates = append(candidates, "AzureGermanCloud")
 		}
 		for i := range endpoints {
 			for _, name := range candidates {

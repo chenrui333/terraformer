@@ -205,20 +205,25 @@ func (d Diagnostics) Err() error {
 	return errors.New(strings.Join(messages, "; "))
 }
 
+// ErrPluginStopped is the cause of a refresh context that the end of the
+// plugin process canceled, not the command.
+var ErrPluginStopped = errors.New("the provider plugin stopped")
+
 // ForRefresh scopes an already configured client to one worker batch. Keep
 // plugin shutdown cancellation as well as command interrupt cancellation.
 func (p *GRPCProvider) ForRefresh(ctx context.Context) (*GRPCProvider, func()) {
-	child, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(p.ctx, cancel)
+	child, cancel := context.WithCancelCause(ctx)
+	stopped := func() { cancel(ErrPluginStopped) }
+	stop := context.AfterFunc(p.ctx, stopped)
 	if p.ctx.Err() != nil {
-		cancel()
+		stopped()
 	}
 	p.schemaMu.Lock()
 	schema := p.schema
 	p.schemaMu.Unlock()
 	return &GRPCProvider{client: p.client, ctx: child, schema: schema}, func() {
 		stop()
-		cancel()
+		cancel(nil)
 	}
 }
 

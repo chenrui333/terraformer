@@ -5,13 +5,18 @@ package cloudflare
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -671,5 +676,67 @@ func TestCloudflareDNSZoneTransferConfigured(t *testing.T) {
 				t.Fatalf("cloudflareDNSZoneTransferConfigured() = %t, want %t", got, tt.want)
 			}
 		})
+	}
+}
+
+// Cloudflare ends the endpoint that lists every zone setting on March 31, 2027.
+func TestZoneSettingsAreReadOneByOne(t *testing.T) {
+	const prefix = "/zones/zone-123/settings"
+	missing := map[string]bool{"brotli": true, "server_side_exclude": true}
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		id := strings.TrimPrefix(r.URL.Path, prefix+"/")
+		if id == r.URL.Path || missing[id] {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"success":false,"errors":[{"code":1000,"message":"not found"}]}`)
+			return
+		}
+		setting := map[string]any{"id": id, "editable": true, "modified_on": nil, "value": "on"}
+		if id == "min_tls_version" || id == "websockets" {
+			setting["modified_on"] = "2026-05-17T12:00:00Z"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": setting})
+	}))
+	defer server.Close()
+	api, err := cf.NewWithAPIToken("token", cf.BaseURL(server.URL), cf.UsingRetryPolicy(0, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(filters ...string) ([]string, []importreport.Skip) {
+		var g SettingsGenerator
+		if err := g.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
+		var skips importreport.Skips
+		g.CollectSkips(&skips)
+		if err := g.skipSetting("cloudflare_zone_setting", g.appendZoneSettingResources(t.Context(), api, cf.Zone{ID: "zone-123", Name: "example.com"})); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range g.Resources {
+			ids = append(ids, r.InstanceState.ID)
+		}
+		return ids, skips.All()
+	}
+	ids, skips := read()
+	removed := importreport.Skip{Reason: importreport.ReasonUnavailable, Type: "cloudflare_zone_setting", Lists: 2}
+	if want := []string{"min_tls_version", "websockets"}; !slices.Equal(ids, want) || !slices.Equal(skips, []importreport.Skip{removed}) {
+		t.Errorf("got %v and %v, want %v", ids, skips, want)
+	}
+	if slices.Contains(requests, prefix) {
+		t.Error("read the retired list of all settings")
+	}
+	// A setting that Cloudflare still documents cannot just be absent.
+	missing["websockets"] = true
+	ids, skips = read()
+	if !slices.Equal(ids, []string{"min_tls_version"}) || !slices.Equal(skips, []importreport.Skip{{Reason: importreport.ReasonIncompleteDiscovery, Type: "cloudflare_zone_setting", Lists: 1}, removed}) {
+		t.Errorf("got %v and %v, want one setting that was not read", ids, skips)
+	}
+	requests = nil
+	ids, skips = read("zone_setting=min_tls_version")
+	if !slices.Equal(requests, []string{prefix + "/min_tls_version"}) || len(ids) != 1 || len(skips) != 0 {
+		t.Errorf("got %v and %v after reading %v, want the filtered setting only", ids, skips, requests)
 	}
 }

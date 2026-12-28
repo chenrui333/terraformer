@@ -15,6 +15,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/hashicorp/go-azure-sdk/sdk/client/msgraph"
+	"github.com/hashicorp/go-azure-sdk/sdk/environments"
 	"golang.org/x/oauth2"
 )
 
@@ -50,7 +51,7 @@ func graphFixture(t *testing.T, handler http.HandlerFunc) *msgraph.Client {
 		handler(w, r)
 	})
 	service := &AzureADService{}
-	service.SetArgs(map[string]any{"tenant_id": "tenant", "client_id": "client", "client_secret": "fixture"})
+	service.SetArgs(map[string]any{"tenant_id": "tenant", "client_id": "client", "client_secret": "fixture", "environment": environments.AzurePublic()})
 	graph, err := service.graphClient(t.Context())
 	if err != nil {
 		t.Fatal(err)

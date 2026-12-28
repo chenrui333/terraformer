@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -120,6 +121,10 @@ func (p *DatadogProvider) Init(args []string) error {
 		})
 	}
 	configV1 := datadog.NewConfiguration()
+	// Wait when Datadog limits the request rate. The client gives up after
+	// three retries or one minute.
+	configV1.RetryConfiguration.EnableRetry = true
+	configV1.HTTPClient = &http.Client{Transport: retryAfterTransport{}, Timeout: requestTimeout}
 	// Pin refresh to the discovery origin, including the SDK default. An
 	// empty api_url lets the Terraform provider select an unrelated DD_HOST.
 	site, err := configV1.ServerURLWithContext(auth, "v2.UsersApi.GetCurrentUser")

@@ -191,6 +191,14 @@ Your `tf` and `tfstate` files are written by default to
 `generated/{provider}/{project}/{service}/{region}/`, where `{provider}` is
 `google` or `google-beta`.
 
+#### Regions
+
+`--regions` defaults to `global`, which covers global resources. Services of one
+region or its zones, such as `instances`, `disks`, `addresses`, `subnetworks`,
+`cloudFunctions` and `memoryStore`, need a concrete region, for example
+`--regions=global,us-central1`. Without one, the import reads the other services
+and reports these as not read. With `--strict` it then stops.
+
 #### Networks, DNS and load balancers
 
 - `routers` imports each router and its Cloud NAT gateways. NAT IDs use

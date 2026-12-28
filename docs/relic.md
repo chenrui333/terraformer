@@ -69,6 +69,11 @@ List of supported New Relic resources:
     * `newrelic_infra_alert_condition`
 *   `synthetics`
     * `newrelic_synthetics_monitor`
+    * `newrelic_synthetics_script_monitor`
+    * Scripted browser and API monitors use the second type. Filters take the entity GUID for it, and the monitor ID for the first. A filter for one of the types leaves the other out.
+    * The script is written to configuration and state, with a warning. Keep credentials in New Relic secure credentials. A monitor whose script has a private key or a URL with a password is skipped, or rejected if selected by exact ID.
+    * Monitors with a private location are skipped too, because the provider does not read private locations.
+    * Terraformer 0.22 and earlier found scripted monitors as `newrelic_synthetics_monitor`, which Terraform rejects. The type and the ID of these monitors are new. Import into a new directory. If your state has them under the old type, remove them with `terraform state rm`, which does not change New Relic, before you use the new configuration.
 *   `tags`
     * `newrelic_entity_tags`
     * One resource holds all tags of a synthetic monitor or alert condition. Filters take the entity GUID. `NEW_RELIC_ACCOUNT_ID` must be the account that owns them.

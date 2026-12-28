@@ -51,8 +51,10 @@ func (g *ImageGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	// Public images belong to IBM. The list has them in every account.
+	private := vpcv1.ListImagesOptionsVisibilityPrivateConst
 	allrecs, err := cursorPages(func(start *string) (page[vpcv1.Image], error) {
-		list, _, err := vpcclient.ListImages(&vpcv1.ListImagesOptions{ResourceGroupID: rg, Start: start})
+		list, _, err := vpcclient.ListImages(&vpcv1.ListImagesOptions{ResourceGroupID: rg, Start: start, Visibility: &private})
 		if err != nil || list == nil {
 			return page[vpcv1.Image]{}, pageError(err)
 		}

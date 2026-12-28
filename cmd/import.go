@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -448,6 +449,17 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 		// InitService is the provider's factory. Capture its newly selected
 		// generator before selecting the next service on this scope.
 		check, err := initServiceResources(service, provider, options, providerWrapper, report)
+		if options.context().Err() != nil && errors.Is(err, context.Canceled) {
+			// The next services never started, but this one did.
+			report.Add(importreport.ResourceEvent{
+				Service:  service,
+				Status:   importreport.StatusFailed,
+				Category: importreport.CategoryUnknown,
+				Error:    "discovery was interrupted",
+				Reason:   importreport.ReasonCancelled,
+			})
+			return
+		}
 		if err != nil {
 			cat := importreport.ClassifyError(err)
 			if cat == importreport.CategoryAuth {
@@ -622,6 +634,37 @@ func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 	}
 }
 
+// interruptGrace lets a service that takes the context end its requests.
+const interruptGrace = time.Second
+
+// interruptible stops waiting for discovery soon after an interrupt. Many
+// services and some SDKs take no context. They only read, and the command
+// publishes nothing after an interrupt, so they can be left behind until the
+// process exits.
+func interruptible(ctx context.Context, discover func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- terraformutils.CatchPanic(discover) }()
+	// Some clients answer an interrupt with an error of their own, or with the
+	// last response.
+	caused := func(err error) error {
+		if err != nil && ctx.Err() != nil {
+			return fmt.Errorf("%w: %w", ctx.Err(), err)
+		}
+		return err
+	}
+	select {
+	case err := <-done:
+		return caused(err)
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-done:
+		return caused(err)
+	case <-time.After(interruptGrace):
+		return ctx.Err()
+	}
+}
+
 func initServiceResources(service string, provider terraformutils.ProviderGenerator,
 	options ImportOptions, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) (*terraformutils.FilterCheck, error) {
 	log.Println(provider.GetName() + " importing... " + service)
@@ -638,12 +681,14 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
 	}
 	check := terraformutils.NewFilterCheck(options.Filter, selected)
-	if initializer, ok := selected.(contextResourceInitializer); ok {
-		err = initializer.InitResourcesContext(options.context())
-	} else {
-		err = selected.InitResources()
+	if service, ok := selected.(interface{ UseContext(context.Context) }); ok {
+		service.UseContext(options.context())
 	}
-	if err != nil {
+	discover := selected.InitResources
+	if initializer, ok := selected.(contextResourceInitializer); ok {
+		discover = func() error { return initializer.InitResourcesContext(options.context()) }
+	}
+	if err := interruptible(options.context(), discover); err != nil {
 		return nil, importreport.ProviderFailure("resource discovery", err)
 	}
 	if err := checkDiscoveredFilters(provider.GetName(), options.Filter, selected.GetResources()); err != nil {
