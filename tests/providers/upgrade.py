@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare the output of the last release with this source, for the same live objects.
+"""Compare the output of older releases with this source, for the same live objects.
 
-Each case imports once with the released 0.21.0 and once with the new build. It
+Each case imports once with each released version and once with the new build. It
 reviews both outputs from files, then with plans made as docs/upgrade-review.md
 says. Cases with `later` do it again after an object was deleted and another
 one changed. upgrade_expected.json has all findings and gaps.
@@ -98,7 +98,7 @@ def aws_databases():
         return ''  # no other object exists
 
     case = query_case('aws', 'rds,docdb,neptune', 'rds', respond, expected={}, discovery=[], reads=[])
-    case['programs'] = SPLIT
+    case.update(programs=SPLIT, apply=True)
     return later(case, lambda *request: None)
 
 
@@ -239,11 +239,11 @@ CASES = {
     'aws_network': aws_network,
     'aws_databases': aws_databases,
     'aws_sqs': aws_sqs,
-    'aws_instances': lambda: functional.fixture('aws_ec2_instance'),
+    'aws_instances': lambda: {**functional.fixture('aws_ec2_instance'), 'apply': True},
     'aws_rds': lambda: functional.fixture('aws_rds_instances'),
     'aws_dms': lambda: functional.fixture('aws_dms'),
     'aws_emr': lambda: functional.fixture('aws_emr'),
-    'aws_redshift': lambda: functional.fixture('aws_redshift'),
+    'aws_redshift': lambda: {**functional.fixture('aws_redshift'), 'apply': True},
     'cloudflare': cloudflare,
     'heroku_app': lambda: functional.fixture('heroku_app'),
     'kubernetes_secrets': kubernetes_secrets,
@@ -268,7 +268,7 @@ def summary(report):
     return rows
 
 
-def compare(key, case, root):
+def compare(key, version, case, root, server):
     env = functional.prepare(key.split('_')[0], case, root)
 
     def run(directory, *args):
@@ -314,14 +314,35 @@ def compare(key, case, root):
             if got.setdefault(f'{name}, plans', rows) != rows:
                 raise RuntimeError(f"{name}: {cli} plans differ: {rows} and {got[f'{name}, plans']}")
 
+    def apply_updates(new):
+        """The report calls these updates state-only. Prove that nothing but reads reaches the service."""
+        for file in sorted((root / 'old').rglob('terraform.tfstate')):
+            folder, copy = file.parent.relative_to(root / 'old'), root / 'apply'
+            shutil.copytree(root / new, copy)
+            shutil.copy(file, copy / folder)
+            run(copy / folder, 'terraform', 'init', '-input=false', '-no-color')
+            run(copy / folder, 'terraform', 'plan', '-input=false', '-no-color', '-out=plan.bin')
+            for change in json.loads(run(copy / folder, 'terraform', 'show', '-json', 'plan.bin'))['resource_changes']:
+                if change['change']['actions'] == ['update']:
+                    server.requests.clear()
+                    run(copy / folder, 'terraform', 'apply', '-auto-approve', '-input=false', '-no-color', f"-target={change['address']}")
+                    written = [name for name in server.requests if not name.startswith(('Describe', 'List', 'Get'))]
+                    if written or not server.requests:
+                        raise RuntimeError(f"an update of {change['type']} sent {written or 'nothing'}")
+                    print('APPLIED', change['type'], flush=True)
+            shutil.rmtree(copy)
+
     got = {}
-    run(root, str(BIN / f"terraformer-{key.split('_')[0]}-linux-amd64"), 'import', *case['args'], '--path-output=old')
+    run(root, str(BIN / version / f"terraformer-{key.split('_')[0]}-linux-amd64"), 'import', *case['args'], '--path-output=old')
     for world in ('same', *(['later'] if case.get('later') else [])):
         case['changed'] = world == 'later'
         run(root, 'terraformer', 'import', *case['args'], f'--path-output={world}', f'--report={world}.json', '--report-format=outcome',
             *(['--strict', '--strict-accept=' + ','.join(case['accept'])] if 'accept' in case else []))
         both(world, 'old', world)
-    if 'advice' in case:
+    if case.get('apply') and version == 'v0.21.0':  # newer state has a value for each setting
+        case['changed'] = False
+        apply_updates('same')
+    if 'advice' in case and version == 'v0.21.0':  # newer releases use the same names
         case['changed'] = False
         for source, copy in (('old', 'old-advice'), ('same', 'advice')):
             shutil.copytree(root / source, root / copy)
@@ -347,19 +368,19 @@ def main():
     if set(os.listdir('/sys/class/net')) != {'lo'}:
         raise SystemExit('Run in a network-isolated container; refusing external interfaces')
     failed, expected = [], json.loads(EXPECTED.read_text())
-    for key in args.cases:
+    for key, version in [(key, folder.name) for key in args.cases for folder in sorted(BIN.glob('v0.*'))]:
         started, case = time.monotonic(), CASES[key]()
         with tempfile.TemporaryDirectory() as work, functional.serve(case) as server:
             try:
-                got = compare(key, case, Path(work))
-                if got != expected.get(key):
-                    print('GOT', json.dumps({key: got}, indent=1), flush=True)
+                got = compare(key, version, case, Path(work), server)
+                if got != expected[version].get(key):
+                    print('GOT', json.dumps({version: {key: got}}, indent=1), flush=True)
                     raise RuntimeError('the reports are not as in upgrade_expected.json')
-                print('PASS', key, flush=True)
+                print('PASS', key, version, flush=True)
             except (RuntimeError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
-                print('FAIL', key, exc, 'unhandled:', sorted(set(server.unhandled)), flush=True)
-                failed.append(key)
-        print('SECONDS', key, f'{time.monotonic() - started:.1f}', flush=True)
+                print('FAIL', key, version, exc, 'unhandled:', sorted(set(server.unhandled)), flush=True)
+                failed.append(f'{key} {version}')
+        print('SECONDS', key, version, f'{time.monotonic() - started:.1f}', flush=True)
     if failed:
         raise SystemExit('Failed: ' + ', '.join(failed))
 

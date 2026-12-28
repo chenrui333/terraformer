@@ -518,11 +518,11 @@ provider share. A decision without a finding also fails. The check does not know
 what an API returns, so it proves neither discovery nor a refresh.
 
 The `upgrade` job checks [`upgrade-review`](upgrade-review.md) on real files.
-It imports the same synthetic objects with the released 0.21.0 binaries and with
+It imports the same synthetic objects with released binaries and with
 this source. Then it reviews both outputs, also after an object was deleted and
 another one changed, and with plans made as the guide says. Every report must be
-as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases,
-and the monthly run all of them. To run all by hand:
+as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases
+with 0.21.0. The monthly run has all of them, also with 0.22.0. To run all by hand:
 
 ```sh
 bash tests/providers/functional.sh --upgrade all

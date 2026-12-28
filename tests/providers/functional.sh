@@ -9,7 +9,7 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/functional.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/mirror"
 export GOWORK=off CGO_ENABLED=0 PYTHONDONTWRITEBYTECODE=1
-# --upgrade compares the output of the last release with this source instead.
+# --upgrade compares the output of older releases with this source instead.
 driver=functional.py
 if [[ ${1:-} == --upgrade ]]; then driver=upgrade.py; shift; fi
 # One signed installation per plugin, even if several isolated cases use it.
@@ -41,12 +41,16 @@ for plugin in "${!plugins[@]}"; do
 done
 go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
 if [[ $driver == upgrade.py ]]; then
-  release=https://github.com/chenrui333/terraformer/releases/download/v0.21.0
+  versions=(v0.21.0)
+  if [[ ${selectors[0]} != quick ]]; then versions+=(v0.22.0); fi
   for name in "${!plugins[@]}"; do
-    file=terraformer-$name-linux-amd64
-    curl --fail --silent --show-error --location --retry 3 "$release/$file" -o "$work/$file"
-    (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
-    chmod +x "$work/$file"
+    for version in "${versions[@]}"; do
+      file=$version/terraformer-$name-linux-amd64
+      curl --fail --silent --show-error --location --retry 3 --create-dirs \
+        "https://github.com/chenrui333/terraformer/releases/download/$file" -o "$work/$file"
+      (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
+      chmod +x "$work/$file"
+    done
   done
 fi
 for name in "${!plugins[@]}"; do
