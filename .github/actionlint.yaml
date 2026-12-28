@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/test.yml:
+    ignore:
+      # GitHub added this key after actionlint 1.7.12.
+      - unexpected key "cache-mode" for "job" section

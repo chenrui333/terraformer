@@ -52,8 +52,8 @@ Use this checklist when cutting a new Terraformer release.
    It names the run for each check, or the command that starts it. Wait for
    runs that have not finished. A commit that changed shared code already runs
    every functional case, so a second run adds nothing. Evidence of another
-   commit never counts, also not one with the same files. The tag workflow
-   repeats this check and stops when something is missing.
+   commit never counts, also not one with the same files. The tag workflow and
+   a recovery repeat this check and stop when something is missing.
 5. The `release` workflow with an empty `release_tag`, and with `native_smoke`
    and `review_binaries` enabled, is one of these checks. Every `Execute
    snapshot` job must succeed on its hosted platform; a local run does not
@@ -112,9 +112,9 @@ git push origin "HEAD:refs/heads/$NEW"
 ```
 
 Push the finished merge as the first commit of the branch, not `main` first.
-GitHub reports that push as a new branch, and the workflows leave it to the
-runs of `main`, because the files are the same. The next push runs everything.
-Do not start a development branch with other files in this way.
+When a push creates a branch, the full suite and the provider qualification
+compare its files with `main`. If they are the same, the runs of `main` count.
+Otherwise everything runs.
 
 ## Recover a failed tag run
 
@@ -128,8 +128,9 @@ gh workflow run release.yaml -R chenrui333/terraformer --ref main \
 ```
 
 Leave `review_binaries` enabled, so that the draft has the same files as the
-tag run. The workflow rejects a recovery without them. All build and validation
-checkouts still use that tag. The run's workflow/head
+tag run. The workflow rejects a recovery without them, and without the
+evidence of step 4. Tags up to v0.22.0 are older than that evidence check.
+All build and validation checkouts still use that tag. The run's workflow/head
 revision may therefore differ from the artifact source commit: verify the tag
 target and binary `GitCommit`, not just the run's head SHA. Recovery repeats all
 release gates and may replace a draft, but must never replace a published

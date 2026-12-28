@@ -44,11 +44,11 @@ Use the narrowest validation that matches the change, and broaden it when touchi
 
 ## Merging and Hosted Runs
 
-- Merge only the exact head that was reviewed. A review names the full SHA. Any later push, also a small fix, needs another look. Run `python3 .github/scripts/merge-guard.py check PR REVIEWED_SHA` and use the merge command that it prints. That command makes GitHub refuse any other head.
-- Green checks prove a pull request only with the base of that moment. When the base has moved, test the open pull requests together first: `python3 .github/scripts/merge-guard.py start development-NNN`. Then merge those heads one after the other, with nothing else in between.
+- Merge only the exact head that was reviewed. A review names the full SHA. Any later push, also a small fix, needs another look. Merge with `python3 .github/scripts/merge-guard.py merge PR REVIEWED_SHA`. It refuses another head, a check that did not succeed, and a result that no run tested. `check` does the same without merging.
+- Green checks prove a pull request only with the base of that moment. When the base has moved, test the merge first: `python3 .github/scripts/merge-guard.py start development-NNN PR...`. With several pull requests, name them in the order in which you will merge them. The run counts for the last one, when all the others are merged and nothing else is. Let one person or agent merge at a time: a push to the base in the second before the merge is not detected.
 - Merge one risky change at a time, and wait for the run of the integration branch before the next one. Risky means shared packages, the build, workflows, or many providers.
 - If a test needs a platform or build profile that pull requests do not run, run it there once and link the run in the pull request. [The check table](docs/ci-build-performance.md#where-each-check-runs) shows what runs where.
-- Hosted runners are scarce. Start a run only when the change is complete, name the affected providers (`-f provider=aws,okta`), and never start a second run for the same commit and options. Ask for macOS only when the change can behave differently there.
+- Hosted runners are scarce. Start a run only when the change is complete, name the affected providers, and never start a second run for the same commit and options. Ask for macOS only when the change can behave differently there. Functional cases accept a list (`-f functional=true -f provider=aws,okta`). The schema check accepts one provider (`-f provider=aws`), or all without one.
 - A temporary probe workflow needs a `concurrency` group with `cancel-in-progress`, the shared Go setup action, and Linux unless the question is about another system. Delete its branch afterwards.
 
 ## Workflow Notes

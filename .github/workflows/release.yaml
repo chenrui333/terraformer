@@ -1,4 +1,7 @@
 name: release
+# merge-guard.py reads the tested merge from here. An empty name keeps GitHub's default.
+run-name: >-
+  ${{ github.event.pull_request && format('#{0} into {1} as {2}: {3}', github.event.pull_request.number, github.event.pull_request.base.ref, github.sha, github.event.pull_request.title) || '' }}
 
 on:
   pull_request:
@@ -73,12 +76,12 @@ jobs:
       run: bash .github/scripts/check-release-tag.sh "$RELEASE_TAG"
       env:
         RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
-    # A recovery repeats a tag that already passed this.
-    - name: Require complete evidence for this commit
-      if: github.event_name == 'push'
-      run: python3 .github/scripts/release-evidence.py "$GITHUB_SHA"
+    - name: Require complete evidence for the tagged commit
+      if: github.event_name == 'push' || inputs.release_tag != ''
+      run: python3 .github/scripts/release-evidence.py "$RELEASE_TAG"
       env:
         GH_TOKEN: ${{ github.token }}
+        RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
   provider-preflight:
     name: Provider Preflight

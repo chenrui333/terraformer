@@ -1,6 +1,7 @@
 name: tests
-# An empty name keeps GitHub's default. merge-guard.py reads the heads from it.
-run-name: ${{ inputs.heads && format('integration of {0}', inputs.heads) || '' }}
+# merge-guard.py reads the tested merge from here. An empty name keeps GitHub's default.
+run-name: >-
+  ${{ github.event.pull_request && format('#{0} into {1} as {2}: {3}', github.event.pull_request.number, github.event.pull_request.base.ref, github.sha, github.event.pull_request.title) || inputs.heads && format('integration {0}: {1}', inputs.tree, inputs.heads) || '' }}
 
 on:
   push:
@@ -15,7 +16,11 @@ on:
         type: boolean
         default: false
       heads:
-        description: Only test these pull request heads together (PR:SHA PR:SHA); merge-guard.py start fills this in
+        description: Only test one merge of these pull request heads (PR:SHA PR:SHA). merge-guard.py start fills in both
+        required: false
+        type: string
+      tree:
+        description: The Git tree that this merge must have
         required: false
         type: string
   schedule:
@@ -27,7 +32,7 @@ permissions:
 concurrency:
   # A newer run replaces the same kind of run for the same pull request or
   # branch, but never one on main.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.macos }}-${{ inputs.heads }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.macos }}-${{ inputs.tree }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -188,7 +193,7 @@ jobs:
       run: |
         bash .github/scripts/test-build-full.sh
         bash .github/scripts/test-trim-go-cache.sh
-        bash .github/scripts/test-merge-heads.sh
+        bash .github/scripts/test-same-as-main.sh
         python3 .github/scripts/test-merge-guard.py
         python3 .github/scripts/test-release-evidence.py
         bash .github/scripts/test-free-disk.sh
@@ -243,6 +248,9 @@ jobs:
   # before the merge, with the checks that find most of these breaks.
   integration:
     name: pull requests together
+    # This runs code of pull requests in the context of the branch, which could
+    # otherwise replace the caches that other runs trust.
+    cache-mode: read
     if: github.event_name == 'workflow_dispatch' && inputs.heads != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -254,7 +262,10 @@ jobs:
     - name: Merge the named heads
       env:
         HEADS: ${{ inputs.heads }}
-      run: bash .github/scripts/merge-heads.sh "$HEADS"
+        TREE: ${{ inputs.tree }}
+      run: |
+        read -ra heads <<< "$HEADS"
+        python3 .github/scripts/merge-guard.py apply "$TREE" "${heads[@]}"
     - name: Check runner disk space
       run: bash .github/scripts/free-disk.sh
     - name: Install Go
@@ -301,11 +312,14 @@ jobs:
         BASE_REF: origin/main
       run: bash .github/scripts/provider-dependency-preflight.sh
 
+  new-branch:
+    if: ${{ github.event.created }}
+    uses: ./.github/workflows/new-branch.yml
+
   full:
     name: full test (${{ matrix.platform }})
-    # A new development branch starts with the files of main, which main tests.
-    # The first merge into it runs everything.
-    if: github.event_name != 'pull_request' && !inputs.heads && !github.event.created
+    needs: new-branch
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.heads && needs.new-branch.outputs.same != 'true' }}
     strategy:
       fail-fast: false
       matrix:

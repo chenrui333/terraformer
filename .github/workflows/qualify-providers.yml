@@ -7,7 +7,7 @@ on:
     branches: [main, 'development-*']
     paths:
       - 'providers/**/*.go'
-      - 'cmd/*.go'
+      - 'cmd/**'
       - 'main.go'
       - 'terraformutils/**/*.go'
       - 'internal/**/*.go'
@@ -81,9 +81,13 @@ jobs:
           fi
           echo "selected=$selected" >> "$GITHUB_OUTPUT"
 
+  new-branch:
+    if: ${{ github.event.created }}
+    uses: ./.github/workflows/new-branch.yml
+
   publication:
-    # A new development branch starts with the files of main.
-    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && !github.event.created && !inputs.functional && !inputs.provider
+    needs: new-branch
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,8 +116,8 @@ jobs:
 
   qualify:
     name: ${{ matrix.name }}
-    needs: targets
-    if: ${{ !cancelled() && !github.event.created && (needs.targets.result == 'skipped' || needs.targets.outputs.selected != '') }}
+    needs: [targets, new-branch]
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (needs.targets.result == 'skipped' || needs.targets.outputs.selected != '') }}
     strategy:
       fail-fast: false
       matrix:

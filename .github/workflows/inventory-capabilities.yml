@@ -1,4 +1,7 @@
 name: AWS inventory capabilities
+# merge-guard.py reads the tested merge from here. An empty name keeps GitHub's default.
+run-name: >-
+  ${{ github.event.pull_request && format('#{0} into {1} as {2}: {3}', github.event.pull_request.number, github.event.pull_request.base.ref, github.sha, github.event.pull_request.title) || '' }}
 on:
   pull_request:
     paths:
@@ -25,8 +28,6 @@ concurrency:
 
 jobs:
   matrix:
-    # A new development branch starts with the files of main.
-    if: ${{ !github.event.created }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:

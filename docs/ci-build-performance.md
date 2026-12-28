@@ -34,7 +34,7 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Command tests on Windows, with one provider | No: a cold build on a slow runner | Yes | Monthly, dispatch |
 | macOS full suite and publication | No: runners are scarce | No | See [macOS](#macos) |
 | Functional provider fixtures | No: over an hour of cases, on two runners | No: dispatch the affected ones | `main` runs the affected ones |
-| Several pull requests together | No: `merge-guard.py start` runs it once for all | — | — |
+| The merge of one or more pull requests with the current base | `merge-guard.py start` runs the quick checks once | — | — |
 | Binary size budgets, native binaries | No: needs six release builds | No: dispatch a [native snapshot](../RELEASE.md) | Release |
 | Build comparison | No: builds two revisions from scratch | No | Dispatch on any branch |
 
@@ -47,13 +47,13 @@ row end in one complete result. It never cancels a dispatched run. These runs
 are not required checks. They do not repeat the cgo preflight, because pull
 requests already ran it, and they do not use macOS runners.
 
-The push that creates a development branch runs nothing: the branch starts with
-the files of `main`, as [RELEASE.md](../RELEASE.md#start-the-next-development-branch)
-describes. That saves about 57 runner minutes per release. No other run is
-skipped because the same files passed before. After a squash merge that would
-save only lint (4 to 12 minutes), which also saves the facts for the next pull
-requests. It would need a job that finds the old run and compares the tree, the
-workflow file and the inputs, and an error there would skip real tests.
+When a push creates a development branch, a short job compares its files with
+`main`. If they are the same, as [RELEASE.md](../RELEASE.md#start-the-next-development-branch)
+describes, the full suite and the provider qualification do not run again. That
+saves about 42 runner minutes per release. Any other result runs everything.
+No other run is skipped because the same files passed before: after a squash
+merge that would save only lint (4 to 12 minutes), which also saves the facts
+for the next pull requests.
 
 A newer dispatched run on the same branch with the same options replaces the
 older one. On `main`, nothing cancels a dispatched run.
@@ -62,12 +62,18 @@ older one. On `main`, nothing cancels a dispatched run.
 
 GitHub tests a pull request merged into the base of that moment. Two green pull
 requests (#1344 and #1345) broke the integration branch together.
-`merge-guard.py check` refuses a head that is not the reviewed one, a check that
-is not green, and a base that moved after the checks. `merge-guard.py start`
-dispatches `tests` with the current heads of all open pull requests. One Linux
-job merges them, builds, and runs the core, provider, local-only profile and
-harness tests. Its title names the heads, and `check` accepts it only for these
-heads and only while nothing else was merged.
+
+The title of each pull request run names the pull request, its base and the
+merge commit that GitHub tested. `merge-guard.py merge` reads the last set of
+these runs. All must have succeeded for the reviewed head. It then builds the
+merge with the current base and compares the Git trees. If the base changed the
+result, only a run of `merge-guard.py start` with exactly that tree counts. This
+run merges the named heads, builds, and runs the core, provider, local-only
+profile and harness tests on one Linux runner. It cannot write caches, because
+it runs code of pull requests in the context of the base branch.
+
+The script reads the base again right before the merge, and GitHub refuses
+another head. It cannot see a push to the base in the second between them.
 
 ### macOS
 
@@ -581,7 +587,7 @@ part of it that we control.
 | Release commit on `main`, v0.22.0 without optional runs | 415 | 264 | calculated |
 | Release commit on `main`, v0.21.0 without optional runs | 270 | 201 | calculated |
 | Tag, v0.21.0 and v0.22.0 | 91, 96 | same | builds its own binaries |
-| Creation of a development branch | 57 | 0 | calculated; for 0.23 these runs were cancelled by hand |
+| Creation of a development branch | 57 | 15 | calculated; for 0.23 these runs were cancelled by hand |
 | Complete push to a development branch, median | 56 | 60 | calculated, with the Windows command tests |
 | Final head of a pull request, median | 37 | 37 | about 6 less when lint finds its facts |
 | Open pull requests tested together | — | 7 | measured in [run 52259510960](https://github.com/chenrui333/terraformer/actions/runs/52259510960) |

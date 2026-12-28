@@ -15,10 +15,11 @@ SHA = 'a' * 40
 class Evidence(unittest.TestCase):
     def setUp(self):
         self.runs, self.jobs = [], {}
-        for index, (_, workflow, jobs, _) in enumerate(release.CHECKS):
+        for index, (_, workflow, jobs, _, step) in enumerate(release.CHECKS):
             self.runs.append({'id': index, 'path': f'.github/workflows/{workflow}', 'head_sha': SHA, 'head_branch': 'main',
                               'event': 'push', 'conclusion': 'success', 'html_url': f'https://example.test/{index}'})
-            self.jobs[index] = [{'name': name, 'conclusion': 'success'} for name in jobs]
+            self.jobs[index] = [{'name': name, 'conclusion': 'success', 'steps': [
+                {'name': 'checkout', 'conclusion': 'success'}, {'name': step, 'conclusion': 'success'}]} for name in jobs]
 
     def missing(self):
         def api(path):
@@ -38,12 +39,26 @@ class Evidence(unittest.TestCase):
             self.assertEqual(self.missing(), [0], change)
 
     def test_every_job_is_needed(self):
-        for index, (_, _, jobs, _) in enumerate(release.CHECKS):
+        for index, (_, _, jobs, _, _) in enumerate(release.CHECKS):
             for position in range(len(jobs)):
                 for conclusion in ('skipped', 'cancelled'):
                     self.setUp()
                     self.jobs[index][position]['conclusion'] = conclusion
                     self.assertEqual(self.missing(), [index])
+
+    def test_native_snapshot_without_the_review_binaries(self):
+        # Their steps are skipped, but the jobs still succeed.
+        index = next(i for i, check in enumerate(release.CHECKS) if check[1] == 'release.yaml')
+        for position in range(6):
+            self.setUp()
+            self.jobs[index][position]['steps'][1]['conclusion'] = 'skipped'
+            self.assertEqual(self.missing(), [index])
+
+    def test_tags_before_the_check(self):
+        for tag in ('v0.13.17', 'v0.21.0', 'v0.22.0'):
+            self.assertTrue(release.predates(tag), tag)
+        for tag in ('v0.22.1', 'v0.23.0', 'v0.100.0', 'v1.0.0', 'a' * 40):
+            self.assertFalse(release.predates(tag), tag)
 
     def test_two_partial_runs_are_not_one(self):
         self.runs.append(self.runs[0] | {'id': 99})
