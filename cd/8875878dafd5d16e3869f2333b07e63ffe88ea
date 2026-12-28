@@ -1,0 +1,74 @@
+docs/ibmcloud.md
+  h_9df9c32c3f321d 78-121,151-152,154
+docs/provider-architecture.md
+  h_9df9c32c3f321d 567-571,575-576
+providers/aws/alb.go
+  h_9df9c32c3f321d 340-345,348-349,353,356,358,361,369
+providers/aws/appsync.go
+  h_9df9c32c3f321d 215
+providers/aws/autoscaling.go
+  h_9df9c32c3f321d 99-100
+providers/aws/aws_facade.go
+  h_9df9c32c3f321d 72-78
+providers/aws/aws_optional.go
+  h_9df9c32c3f321d 46-52,55
+providers/aws/aws_service.go
+  h_9df9c32c3f321d 23
+providers/aws/dynamodb.go
+  h_9df9c32c3f321d 270-271
+providers/aws/ebs.go
+  h_9df9c32c3f321d 111-115,177-181
+providers/aws/ecs.go
+  h_9df9c32c3f321d 388-392
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 208
+providers/aws/lambda.go
+  h_9df9c32c3f321d 61-62
+providers/aws/rds.go
+  h_9df9c32c3f321d 815-818
+providers/aws/repeated_objects_test.go
+  h_9df9c32c3f321d 1-416
+providers/aws/route53_resolver.go
+  h_9df9c32c3f321d 91-97
+providers/aws/sagemaker.go
+  h_9df9c32c3f321d 445,447,457-458,461,471,475,494,496,506-507,510,533-534,539,549-550,553
+providers/aws/skips.go
+  h_9df9c32c3f321d 5-148
+providers/aws/skips_test.go
+  h_9df9c32c3f321d 6,8,14-15,30-194
+providers/aws/sns.go
+  h_9df9c32c3f321d 105-113,116,119
+providers/aws/transit_gateway.go
+  h_9df9c32c3f321d 288,328,331
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 181-183
+providers/aws/unready_test.go
+  h_9df9c32c3f321d 156
+providers/aws/vpc_endpoint.go
+  h_9df9c32c3f321d 39-45
+providers/aws/vpc_network.go
+  h_9df9c32c3f321d 214
+providers/ibm/cis_rulesets.go
+  h_9df9c32c3f321d 14,307-309,314-326
+providers/ibm/cis_rulesets_test.go
+  h_9df9c32c3f321d 6,8,354-381
+tests/providers/case_seconds.json
+  h_9df9c32c3f321d 172
+tests/providers/functional.py
+  h_9df9c32c3f321d 99,142,404-405
+tests/providers/ibm_cis_case.py
+  h_9df9c32c3f321d 2-6,8,80-99,117-118,164-286,301
+tests/providers/test_functional.py
+  h_9df9c32c3f321d 188-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd8875878dafd5d16e3869f2333b07e63ffe88ea",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
