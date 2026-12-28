@@ -54,6 +54,23 @@ Terraformer leaves database passwords, connection URIs with a password and the
 kubeconfig of a cluster out of its output. Nothing changes in DigitalOcean. The
 next Terraform refresh reads them into state again, so protect your state.
 
+#### Certificates
+
+The ID of a `digitalocean_certificate` is its name, because the UUID changes when
+a Let's Encrypt certificate is renewed. Filter by the name:
+
+```
+./terraformer import digitalocean -r certificate --filter=certificate=NAME
+```
+
+This needs provider 2.0.0 or later. The provider takes the first certificate that
+has the name, so certificates that share a name are skipped, or rejected if
+selected by that name. Rename them first.
+
+The provider does not read the content of a custom certificate. **Do not add
+`private_key`, `leaf_certificate` or `certificate_chain` to an imported one**:
+Terraform would replace the live certificate.
+
 #### Names shared across clusters
 
 Databases, replicas, users and connection pools that share a name across

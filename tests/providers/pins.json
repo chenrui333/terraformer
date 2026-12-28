@@ -467,6 +467,7 @@
     "version": "2.111.0",
     "protocol": "5.0",
     "families": {
+      "digitalocean_certificate": "P",
       "digitalocean_database_cluster": "P",
       "digitalocean_database_connection_pool": "P",
       "digitalocean_database_replica": "P",
