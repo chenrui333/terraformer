@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
 func TestTrustPrincipalProjection(t *testing.T) {
@@ -45,5 +47,38 @@ func TestTrustPrincipalProjection(t *testing.T) {
 				t.Errorf("unbacked link appeared clean: %+v %v", r, err)
 			}
 		})
+	}
+}
+
+// A role that already trusted the new principal keeps the same trust, although
+// the mapping also uses that principal as the counterpart of an old one.
+func TestIdenticalPrincipalNeedsNoMapping(t *testing.T) {
+	const before, after = "arn:aws:iam::111111111111:role/app", "arn:aws:iam::222222222222:role/app"
+	for _, tc := range []struct {
+		name        string
+		left, right []string
+		drift       bool
+	}{
+		{"both trust the new one", []string{after}, []string{after}, false},
+		{"mapped", []string{before}, []string{after}, false},
+		{"mapped beside an identical one", []string{before, "ec2.amazonaws.com"}, []string{"ec2.amazonaws.com", after}, false},
+		{"old one dropped", []string{before, after}, []string{after}, true},
+		{"reversed", []string{after}, []string{before}, true},
+	} {
+		role := func(account string, principals []string) inventory.Snapshot {
+			return inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "global", Collections: []inventory.Collection{
+				{Type: "aws_iam_role", Status: inventory.Complete, Resources: []inventory.Resource{{ID: "reader", Ownership: "account",
+					Config: map[string]string{"path": "/", "max_session_seconds": "3600"}, Dependencies: principals}}}}}
+		}
+		rules := `{"left":{"account":"111111111111","region":"global"},"right":{"account":"222222222222","region":"global"},"pairs":[
+			{"logical_id":"reader","type":"aws_iam_role","left":"reader","right":"reader"},
+			{"logical_id":"app","type":"principal","left":"` + before + `","right":"` + after + `"}]}`
+		r, err := CompareSnapshots(role("111111111111", tc.left), role("222222222222", tc.right), strings.NewReader(rules))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if drift := len(r.Findings) > 0; drift != tc.drift {
+			t.Errorf("%s: %+v", tc.name, r.Findings)
+		}
 	}
 }

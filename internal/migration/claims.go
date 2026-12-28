@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -141,6 +142,49 @@ func (r *Report) claims(snapshot inventory.Snapshot, graph relationships.Report,
 		}
 	}
 	return list.sorted()
+}
+
+// Counterparts tells which mapped source resource a destination is missing.
+type Counterparts struct {
+	report  *Report
+	details map[int]string // of the claims, by destination node
+}
+
+// Counterparts reads the claims once.
+func (r *Report) Counterparts() Counterparts {
+	c := Counterparts{r, make(map[int]string)}
+	if o := r.Destination.Observation; o != nil {
+		for i := range o.Claims {
+			if claim := &o.Claims[i]; claim.Reason == "unexpected_destination" {
+				c.details[claim.Node] = claim.Detail
+			}
+		}
+	}
+	return c
+}
+
+// Missing reports whether a finding on a destination node says that this very
+// source resource is its missing counterpart. A mapping can name another one by
+// now, and only the claims still show that.
+func (c Counterparts) Missing(source string, n *Node) bool {
+	detail := c.details[n.Number]
+	if detail == "" || c.report.Observation == nil {
+		return false
+	}
+	end := func(o *Observation, key string) (id, owner string) {
+		parts := strings.Split(key, "/")
+		if len(parts) != 5 {
+			return "", ""
+		}
+		id, err := url.QueryUnescape(parts[4])
+		if err != nil || parts[1] == o.Account {
+			return id, ""
+		}
+		return id, parts[1]
+	}
+	left, leftOwner := end(c.report.Observation, source)
+	right, rightOwner := end(c.report.Destination.Observation, n.Key)
+	return left != "" && right != "" && detail == digest(comparison.Endpoints(left, leftOwner, right, rightOwner))
 }
 
 func (r *Report) positions() map[position]*Node {

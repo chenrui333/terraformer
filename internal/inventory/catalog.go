@@ -71,6 +71,27 @@ type Link struct {
 	Inferred bool   `json:"inferred,omitempty"`
 }
 
+// TrustLink names the resource behind a principal that a role trusts. Only an
+// exact role or OpenID Connect provider is one. A service, an account root and
+// a wildcard are not.
+func TrustLink(principal string) (Link, bool) {
+	parts := strings.SplitN(principal, ":", 6)
+	if len(parts) != 6 || parts[0] != "arn" || parts[1] == "" || parts[2] != "iam" || parts[3] != "" || len(parts[4]) != 12 || strings.Trim(parts[4], "0123456789") != "" {
+		return Link{}, false
+	}
+	link := Link{Relation: "trust_principal", Account: parts[4], Region: "global"}
+	switch {
+	case strings.HasPrefix(parts[5], "role/"):
+		link.Type, link.ID = "aws_iam_role", parts[5][strings.LastIndexByte(parts[5], '/')+1:]
+	case strings.HasPrefix(parts[5], "oidc-provider/"):
+		link.Type, link.ID = "aws_iam_openid_connect_provider", principal
+	default:
+		return Link{}, false
+	}
+	spec, _ := Lookup(link.Type)
+	return link, spec.StateID.MatchString(link.ID)
+}
+
 func compareLink(a, b Link) int {
 	if c := cmp.Or(cmp.Compare(a.Relation, b.Relation), cmp.Compare(a.Type, b.Type), cmp.Compare(a.Account, b.Account), cmp.Compare(a.Region, b.Region), cmp.Compare(a.ID, b.ID)); c != 0 {
 		return c

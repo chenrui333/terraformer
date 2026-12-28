@@ -19,15 +19,15 @@
   },
   "captures": [
     {
-      "name": "restored", "review": 3,
-      "assess": {"readiness": "incomplete", "change": "not_compared", "fail": "blockers incomplete-evidence drift"},
+      "name": "restored", "review": 6,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers drift"},
       "source": {"observed": ["primary", "replica", "snapshot"],
                  "states": {"database": ["primary", "replica"], "backup": ["snapshot"]}},
       "destination": {"observed": ["primary", "snapshot"], "states": {"database": ["primary"], "backup": ["snapshot"]},
                       "links": {"snapshot": ["copy-source:@source.snapshot"]}},
       "blocked": {"source.replica": "missing_destination", "source.snapshot": "unresolved_identity configuration_drift",
-                  "destination.snapshot": "unresolved_identity configuration_drift missing_dependency"},
-      "report": ["missing_destination", "destination_missing_dependency"]
+                  "destination.snapshot": "unresolved_identity configuration_drift"},
+      "report": ["missing_destination"]
     },
     {
       "name": "replicated", "review": 6, "diff": 2,
@@ -37,19 +37,20 @@
       "blocked": {"source.snapshot": "unresolved_identity configuration_drift",
                   "destination.snapshot": "unresolved_identity configuration_drift"},
       "report": ["unresolved_identity"],
-      "events": ["destination.replica:new_observation", "destination.snapshot:recurring_blocker", "source.replica:mapping_evidence_changed"],
-      "absent_events": ["source.replica:blocker_resolved"]
+      "events": ["destination.replica:new_observation", "destination.snapshot:recurring_blocker", "source.replica:mapping_evidence_changed",
+                 "source.replica:blocker_resolved"],
+      "absent_events": ["source.snapshot:blocker_resolved"]
     },
     {
-      "name": "retained-snapshot", "review": 3, "diff": 3,
-      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence drift"},
+      "name": "retained-snapshot", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers drift"},
       "source": {"observed": ["snapshot"], "states": {"database": [], "backup": ["snapshot"]}},
       "policy": [{"on": "source.snapshot", "as": "retained", "status": "active"}],
-      "blocked": {"source.snapshot": "policy_active unresolved_identity missing_dependency",
+      "blocked": {"source.snapshot": "policy_active unresolved_identity",
                   "destination.primary": "unexpected_destination", "destination.replica": "unexpected_destination",
-                  "destination.snapshot": "unresolved_identity blocked_dependency"},
-      "report": ["policy_active", "missing_dependency"],
-      "events": ["source.primary:missing_from_complete_scan", "source.snapshot:recurring_blocker", "source.snapshot:missing_dependency"]
+                  "destination.snapshot": "unresolved_identity"},
+      "report": ["policy_active"],
+      "events": ["source.primary:missing_from_complete_scan", "source.snapshot:recurring_blocker"]
     }
   ]
 }

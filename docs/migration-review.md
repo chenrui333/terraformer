@@ -102,6 +102,19 @@ Without detailed exits, completed comparisons return 0. Review retained or
 excluded infrastructure using `--policy`: no exception removes blockers from this
 report. Context nodes are not primary resources; inspect their graphs separately.
 
+Repeat `--before` to follow findings through a longer series, from the oldest
+review to the newest. The output then also has a `series` with the same content as
+[`progress` in `assess`](assurance.md#follow-a-migration-over-months). The events and the
+exit code always describe the last two reviews. A review with an older scan than
+the one before it, or of another account, region or partition, is an error.
+
+```sh
+terraformer migration-diff --before january.json --before february.json --after march.json
+```
+
+`blocker_resolved` means that newer and complete evidence no longer shows anything that
+held this resource back. It says nothing about other resources.
+
 To run both steps in CI and share only a redacted verdict, use
 [`terraformer assess`](assurance.md). It also proposes [an order](assurance.md#plan-the-order)
 for what still has to move, which counts only verified dependencies.
@@ -164,9 +177,9 @@ Use [the versioned JSON schema](../tests/cli/migrations/review-v1.schema.json) f
 
 `--destination` is the comparison side only. `--mapping` uses the same directed pairs and expected field values as [compare](comparison.md); names never imply cross-account identity. `--context` adds another source-side dependency snapshot, for example global roles, not another state or destination. Do not supply overlapping collections. `--kubernetes-file` and `--cluster-arn` go together and require Kubernetes support. No automatic cluster access is attempted.
 
-JSON version 1 is the default. It omits raw node keys, state addresses, account labels and configuration values. Use `--show-identities` only in a trusted review: graph keys contain identifiers and account information. Node numbers are stable **within the same inputs**, not persistent identities. `source_item` and destination positions count from one within each sorted type. `states` refers to `--state` order. `changes` separates expected differences, drift, ambiguity and unknown observations. Read the full report, not just the first outcome.
+JSON version 1 is the default. It omits raw node keys, state addresses, account labels and configuration values. Use `--show-identities` only in a trusted review: graph keys contain identifiers and account information. Node numbers are stable **within the same inputs**, not persistent identities. `source_item` and destination positions count from one within each sorted type. If both sides are the same account and region, an object that exactly one destination state took over is `handed_over` and needs no pair. `states` refers to `--state` order. `changes` separates expected differences, drift, ambiguity and unknown observations. Read the full report, not just the first outcome.
 
-`stage` is a dependency-first **review** batch, not execution order. Zero means unresolved. Equal positive stages may be reviewed together; a nonzero `cycle` groups inseparable observations. A few parents also list children that cannot exist without them: Aurora and cache members, and the default route tables of a transit gateway. When both directions were observed, a migration review keeps only the child's dependency. `graph` still shows both. Shared nodes have multiple distinct direct dependents. Dotted edges are inferred, never an ordering instruction. An external or unresolved prerequisite can block consumers. Context nodes do not receive source ownership decisions. `ready_for_review` means the supplied observations aligned, never that a change is safe.
+`stage` is a dependency-first **review** batch, not execution order. Zero means unresolved. Equal positive stages may be reviewed together; a nonzero `cycle` groups inseparable observations. A few parents also list children that cannot exist without them: Aurora and cache members, and the default route tables of a transit gateway. When both directions were observed, a migration review keeps only the child's dependency. It also leaves out what a finished database snapshot was made from, because AWS keeps the snapshot without it, and trusted principals that are not exact role or OIDC provider ARNs. `graph` still shows both. Shared nodes have multiple distinct direct dependents. Dotted edges are inferred, never an ordering instruction. An external or unresolved prerequisite can block consumers. Context nodes do not receive source ownership decisions. `ready_for_review` means the supplied observations aligned, never that a change is safe.
 
 Use a key from `--show-identities` with `--impact KEY` to return all potential reverse dependents, including inferred paths, excluding the root. An empty list does not establish disuse. Unobserved workloads, omitted APIs and incomplete snapshots can all hide dependencies. For direct exploration see [graph](relationships.md). Use `--format summary` for CI, `markdown` for a review table or `dot` / `mermaid` for ordinal-only dependency diagrams. Arrows point from consumers to prerequisites.
 

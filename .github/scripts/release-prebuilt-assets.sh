@@ -269,10 +269,12 @@ publish_release() {
     gh release delete "$tag" --yes || return 1
   fi
 
+  local source="https://github.com/${GITHUB_REPOSITORY:-chenrui333/terraformer}/tree/$tag"
   gh release create "$tag" "$ASSET_DIR"/terraformer-* "$ASSET_DIR"/terraformer_*_checksums.txt \
     --draft \
     --verify-tag \
     --title "$tag" \
+    --notes "The binaries include files under MPL-2.0. Their source: [terraformutils/tfcompat]($source/terraformutils/tfcompat) and [internal/hcltoken]($source/internal/hcltoken)." \
     --generate-notes
 }
 

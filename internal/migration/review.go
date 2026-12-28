@@ -71,7 +71,7 @@ type Change struct {
 // Blocks reports whether a finding holds a resource back from routine review.
 func Blocks(reason string) bool {
 	switch reason {
-	case "managed", "expected_difference", "shared", "ready_for_review", "context_only":
+	case "managed", "expected_difference", "shared", "ready_for_review", "context_only", handedOver:
 		return false
 	}
 	return true
@@ -254,6 +254,8 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 			r.flag("review_ownership", 2)
 		case "managed":
 			n.mark("managed")
+		case handedOver:
+			n.mark(handedOver)
 		case "controller_or_external":
 			n.mark("external")
 			r.flag("external", 6)

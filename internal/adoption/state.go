@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/hcltoken"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
 type unsupportedState string
@@ -478,7 +478,7 @@ func (c *comparison) addState(data []byte, n int) error {
 			prior := &state.Resources[i-1]
 			c.aggregate(&counted, n, prior.Module, prior.Type, prior.Name, prior.Instances)
 		}
-		if (r.Mode != "managed" && r.Mode != "data") || !hclsyntax.ValidIdentifier(r.Type) || !hclsyntax.ValidIdentifier(r.Name) || r.Instances == nil {
+		if (r.Mode != "managed" && r.Mode != "data") || !hcltoken.ValidIdentifier(r.Type) || !hcltoken.ValidIdentifier(r.Name) || r.Instances == nil {
 			return unsupportedState("invalid state resource")
 		}
 		if r.Mode == "data" {
