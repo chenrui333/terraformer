@@ -178,7 +178,9 @@ func TestTransitGatewayChildrenThatBecomeReady(t *testing.T) {
 		if err := g.ParseFilters([]string{tc.kind + "=table_moving:table_steady:table_new"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := g.getTransitGatewayRouteTableChildren(svc, types.TransitGatewayRouteTable{TransitGatewayRouteTableId: aws.String("table")}); err != nil {
+		if err := g.settleSkips(func() error {
+			return g.getTransitGatewayRouteTableChildren(svc, types.TransitGatewayRouteTable{TransitGatewayRouteTableId: aws.String("table")})
+		}); err != nil {
 			t.Fatal(err)
 		}
 		if got := awsResourceIDs(g.Resources, tc.kind); !slices.Equal(got, []string{"table_moving", "table_steady"}) {
