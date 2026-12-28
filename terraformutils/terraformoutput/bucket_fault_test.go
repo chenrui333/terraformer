@@ -265,7 +265,7 @@ func TestLostFirstUpload(t *testing.T) {
 			t.Errorf("recovery finished; the upload arrives later: %v, state %q", arrive(), remote.states())
 			return
 		}
-		if !strings.Contains(err.Error(), "outcome unknown") || !strings.Contains(err.Error(), "gs://example/"+bucket.stateKey(path[0])) || !hasJournal(path) {
+		if !strings.Contains(err.Error(), "outcome unknown") || !strings.Contains(err.Error(), "may have been sent") || !strings.Contains(err.Error(), "gs://example/"+bucket.stateKey(path[0])) || !hasJournal(path) {
 			t.Fatalf("got %v", err)
 		}
 	}
@@ -313,6 +313,56 @@ func TestLostReplacement(t *testing.T) {
 			}
 			if tc == "metadata edited" && now != before {
 				t.Errorf("overwrote the edit of another program: %+v", now)
+			}
+		})
+	}
+}
+
+// The numbers in a journal are no proof of what the object contains. Even with
+// an intact backup, recovery must not write over a state that it does not know.
+func TestLostReplacementChecksLiveState(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(record *remoteState, live *storedObject)
+	}{
+		{"numbers of a newer state", func(record *remoteState, live *storedObject) {
+			record.Prior, record.PriorMeta = int64(live.generation), int64(live.metageneration)
+		}},
+		{"newer state with edited metadata", func(record *remoteState, live *storedObject) {
+			live.metageneration++
+			record.Prior, record.PriorMeta = int64(live.generation), 1
+		}},
+		{"metageneration ahead of the object", func(record *remoteState, live *storedObject) {
+			live.data = `{"version":4,"resources":[{"type":"test_item","name":"before"}]}`
+			record.Prior, record.PriorMeta = int64(live.generation), int64(live.metageneration)+1
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remote, path, bucket := startBucket(t), stagedPaths(t, 1, false), &BucketState{Name: "example"}
+			if err := Publish(t.Context(), batch(path, "before"), bucket); err != nil {
+				t.Fatal(err)
+			}
+			remote.loseUpload(t, path[0])
+			key := bucket.stateKey(path[0])
+			live := storedObject{77, 1, "other", `{"version":4,"serial":9}`}
+			record := filepath.Join(path[0], intentFile)
+			var damaged intent
+			data, err := os.ReadFile(record)
+			if err := errors.Join(err, json.Unmarshal(data, &damaged)); err != nil {
+				t.Fatal(err)
+			}
+			tc.edit(damaged.Remote, &live)
+			remote.objects[key] = live
+			data, err = json.Marshal(damaged)
+			if err := errors.Join(err, os.WriteFile(record, data, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			files := generated(t, path)
+			if err := Recover(t.Context(), path, bucket); err == nil || !hasJournal(path) {
+				t.Errorf("recovered over an unknown state: %v", err)
+			}
+			if remote.objects[key] != live || !maps.Equal(files, generated(t, path)) {
+				t.Errorf("changed the output: %+v", remote.objects[key])
 			}
 		})
 	}

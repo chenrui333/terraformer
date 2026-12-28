@@ -100,6 +100,7 @@ The first upload of a state has nothing to write back. Deleting an object does n
 stop a lost upload that creates it. So `terraformer recover` stops with
 `GCS upload outcome unknown`, names the object and keeps the journal:
 
+- The process may have ended before it sent anything. Then the object never appears.
 - If the object appears later, run `terraformer recover` again. It checks that the
   object is from this import, and deletes it.
 - To import now, use another output folder. Its state is another object.

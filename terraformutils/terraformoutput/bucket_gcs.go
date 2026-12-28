@@ -269,7 +269,13 @@ func (remote *remoteState) confirm(ctx context.Context, attrs *storage.ObjectAtt
 	if attrs.Metageneration > 1 {
 		return errors.New("remote state metadata changed after publication")
 	}
-	cond := storage.Conditions{GenerationMatch: attrs.Generation, MetagenerationMatch: 1}
+	attrs.Metageneration = 1
+	return remote.compare(ctx, attrs, expected)
+}
+
+// compare reads exactly the inspected object, with its metadata unchanged.
+func (remote *remoteState) compare(ctx context.Context, attrs *storage.ObjectAttrs, expected string) error {
+	cond := storage.Conditions{GenerationMatch: attrs.Generation, MetagenerationMatch: attrs.Metageneration}
 	r, err := remote.object.If(cond).NewReader(ctx)
 	if err != nil {
 		return err
@@ -280,7 +286,7 @@ func (remote *remoteState) confirm(ctx context.Context, attrs *storage.ObjectAtt
 		return err
 	}
 	if r.Attrs.Generation != attrs.Generation || fmt.Sprintf("%x", h.Sum(nil)) != expected {
-		return errors.New("remote state changed despite matching publication marker")
+		return errors.New("the content of the remote state does not match the journal")
 	}
 	return nil
 }
@@ -299,7 +305,7 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 		return nil
 	}
 	if missing {
-		return remote.unknown(tx, "It can still create the object. If the object appears, recover again to undo it. "+
+		return remote.unknown(tx, "It can still create the object, or the object may never appear. If it appears, recover again to undo it. "+
 			"To import now, use another output folder, which has another object")
 	}
 	if attrs.Generation == remote.Prior {
@@ -307,8 +313,17 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 			return remote.unknown(tx, fmt.Sprintf("It can still replace generation %d, and the journal of this older version does not say "+
 				"on which condition. Compare the generations of the object manually", remote.Prior))
 		}
+		// The numbers in a journal can be damaged. Only the content proves that
+		// this is the state in the backup, and not one of another writer.
+		if attrs.Metageneration < remote.PriorMeta {
+			return errors.New("the journal does not match the remote state")
+		}
+		if err := remote.compare(ctx, attrs, tx.Old.Remote); err != nil {
+			return err
+		}
 		// A metageneration only grows. After an edit of the metadata, the
-		// upload can never succeed. Otherwise rollback competes with it.
+		// upload can never succeed. Otherwise rollback competes with it, under
+		// the same conditions as this comparison.
 		if attrs.Metageneration != remote.PriorMeta {
 			remote.Attempt = ""
 		}
@@ -341,7 +356,7 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 // request. Only a direct rejection observed by the original writer can.
 func (remote *remoteState) unknown(tx *transaction, advice string) error {
 	if !remote.rejected {
-		return fmt.Errorf("GCS upload outcome unknown: the upload to %s was sent, but its answer was not recorded. "+
+		return fmt.Errorf("GCS upload outcome unknown: the upload to %s may have been sent, and no answer was recorded. "+
 			"Keep the journal and the backup in %s. %s", remote.url(), tx.root.Name(), advice)
 	}
 	// Another destination may fail rollback, requiring recovery of this batch.
