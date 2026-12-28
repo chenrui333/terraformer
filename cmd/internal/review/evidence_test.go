@@ -723,7 +723,7 @@ func doubtful(series []moment, i int) bool {
 	quiet := func(m moment) bool {
 		return m.vpcs == "complete" && !m.undated[0] && !slices.ContainsFunc(m.listed, func(name string) bool { return m.unnamed[name] })
 	}
-	open, clear, last := false, sight{1, 1, 0}, sight{}
+	open, one, last := false, sight{1, 1, 0}, sight{}
 	for t, m := range series {
 		now := look(m)
 		if now.shown == 0 {
@@ -732,7 +732,7 @@ func doubtful(series []moment, i int) bool {
 		if now.unnamed > 0 && now.named+now.unnamed > 1 || last.unnamed > 0 && (last.named+last.unnamed > 1 || now != sight{1, 0, 1}) || now.unnamed > 0 && last.named > 0 {
 			open = true
 		}
-		if t > 0 && now == clear && look(series[t-1]) == clear && quiet(m) && quiet(series[t-1]) && m.hour > series[t-1].hour {
+		if t > 0 && now == one && look(series[t-1]) == one && quiet(m) && quiet(series[t-1]) && m.hour > series[t-1].hour {
 			open = false
 		}
 		last = now

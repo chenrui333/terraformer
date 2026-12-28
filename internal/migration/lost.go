@@ -48,7 +48,7 @@ type Memory struct {
 	states map[string]*missingState // by lineage
 	// What listed states owned before a scan stopped showing it. They may still.
 	hidden map[string]*missingState
-	nameless
+	doubt  nameless
 	first  map[string]int // the first review with each lineage
 	review int            // number of reviews before the next one
 }
@@ -95,7 +95,7 @@ func (m *Memory) Next(earlier, r *Report, supplied [2]map[string]bool) Lost {
 	}
 	o := &succession{before, after, sameScope(earlier, earlier.Destination), r.Newer(earlier)}
 	m.lostStates(&l, o)
-	m.nameless.next(&l, o)
+	m.doubt.next(&l, o)
 	m.review++
 	l.Open = len(m.scans)+len(m.states) > 0
 	return l
