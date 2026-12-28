@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -917,6 +918,9 @@ func TestAssessManifestBehindLink(t *testing.T) {
 	through := "link" + sep + ".." + sep
 	if got := run(t, 0, "assess", "--as-of", asOf, "--manifest", through+"canary-manifest.json"); got != want {
 		t.Errorf("read evidence from another directory: %s", got)
+	}
+	if runtime.GOOS == "windows" {
+		return // Windows itself removes ".." before it follows a link.
 	}
 	// The same applies to a listed path.
 	var m object

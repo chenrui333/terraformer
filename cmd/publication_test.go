@@ -109,12 +109,10 @@ func TestPlanExportLosesReservation(t *testing.T) {
 	}
 	before := savedFile(t, path)
 	lock := path + ".lock"
+	var held error
 	plan.ImportedResource["svc"][0].Item["name"] = planLockSwap(func() error {
-		if err := os.Rename(lock, lock+".moved"); err != nil {
-			if runtime.GOOS == "windows" {
-				t.Skipf("cannot rename a held lock: %v", err)
-			}
-			return err
+		if held = os.Rename(lock, lock+".moved"); held != nil {
+			return held
 		}
 		return os.Mkdir(lock, 0o700)
 	})
@@ -123,6 +121,9 @@ func TestPlanExportLosesReservation(t *testing.T) {
 	}
 	if !bytes.Equal(before, savedFile(t, path)) {
 		t.Error("replaced the previous plan")
+	}
+	if held != nil && runtime.GOOS == "windows" {
+		t.Skipf("nobody can take a held lock: %v", held)
 	}
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("lost the other writer's reservation: %v", err)
