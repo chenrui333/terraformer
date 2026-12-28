@@ -1,19 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.22.0 — 2026-12-28
 
-A new report shows what an import left out and why, and a strict mode refuses
-an incomplete result. Offline assessments propose an order for a migration.
+Imported AWS databases and instances could be replaced by a later plan. That is
+fixed, but output from earlier releases needs a change: read [the upgrade
+steps](#upgrading-from-0210) before your next plan. A new report shows what an
+import left out and why, and a strict mode refuses an incomplete result.
+
+### No more surprise replacements on AWS
+
+* Imported configuration no longer has arguments that AWS changes by itself.
+  Before, a Multi-AZ failover made the next plan **destroy and recreate** an
+  imported `aws_db_instance` or `aws_dms_replication_instance`. A new step did
+  the same to an `aws_emr_cluster`, and a stop, a start, an Elastic IP or a new
+  data volume to an `aws_instance`.
+* EC2 instances in a VPC now have a valid configuration. Before, Terraform
+  rejected it, because it described the first network interface twice.
 
 ### Know what an import left out
 
 * [`--report-format outcome`](docs/import-outcome.md) writes counts, reasons and
   required actions for each region and service. It has no names, IDs or values.
 * `--strict` checks every region or project first. If one is incomplete, it
-  publishes nothing and exits 8. `--strict-accept` names the skips that you
-  expect, such as `credential`.
+  publishes nothing and exits 8.
+* `--strict-accept` names skips that you expect, such as `credential`. The import
+  is then published and exits 0, but its report still says `complete: false`. It
+  never accepts a failed read, a list that was not read, or a missing object that
+  you select by ID. The guide has [a table of every result and exit
+  code](docs/import-outcome.md).
 * The report and `--strict` also cover an object that you select by ID and that
   does not exist.
+* An AWS object that is listed twice while its state changes is imported once. It
+  no longer counts as left out, unless AWS also says that it is being deleted.
 * Many imports no longer leave objects out silently: OpenStack, New Relic, NS1,
   Linode, Vultr, Honeycomb, Azure Data Factory, Google Cloud Build, Cloudflare,
   Keycloak, GitLab and AWS objects that are not ready.
@@ -37,7 +55,7 @@ an incomplete result. Offline assessments propose an order for a migration.
 * `--format html` writes one page with search, filters and a print view. It
   makes no network request.
 * AWS inventory covers 169 types, up from 136, and compares 595 settings, up from 480.
-* 256 importable AWS types have a provider test that plans no change, up from 238.
+* 261 importable AWS types have a provider test that plans no change, up from 238.
 * `SPLIT_SG_RULES=standalone` imports each security group rule as its own resource.
 * IBM Cloud CIS rulesets are imported. GitLab imports subgroups with
   `--include-subgroups`.
@@ -55,10 +73,17 @@ an incomplete result. Offline assessments propose an order for a migration.
 
 ### Upgrading from 0.21.0
 
-1. **Heroku: do not apply a new configuration to old state.** Terraform would
-   remove the config vars from the live app. Read [the Heroku
-   guide](docs/heroku.md#app-config-vars) first.
-2. **Do not apply a plan that destroys objects missing from a new import.**
+1. **AWS: fix output from 0.21.0 or earlier before the next plan.** Remove these
+   arguments from it, or import again: `availability_zone` of RDS instances, DMS
+   replication instances and Redshift clusters, `step` of EMR clusters, and
+   `associate_public_ip_address`, `ebs_block_device` and `host_id` of EC2
+   instances. Do not apply a plan that replaces a resource because of them. Read
+   [what a rebuilt resource loses](docs/aws.md) without them.
+2. **Heroku: check state before you add `config_vars`.** Imports no longer write
+   config vars. A configuration without them changes nothing in the live app. But
+   if your state lists them and you add only some, Terraform removes the others.
+   Read [the Heroku guide](docs/heroku.md#app-config-vars) first.
+3. **Do not apply a plan that destroys objects missing from a new import.**
    Remove them from state, or manage them by hand. These can be skipped now:
    * Kubernetes Secrets with data, unless you select them by exact ID
    * AWS DMS certificates with a wallet or private key, MWAA environments with
@@ -69,48 +94,56 @@ an incomplete result. Offline assessments propose an order for a migration.
      monitors, and Okta event hooks with a credential in a header or URL
    * GitHub webhooks whose URL can hold a token
    * AWS Backup plans that EFS or an organization policy controls
-3. **AWS databases:** `docdb` and `neptune` also wrote clusters of other engines
+4. **AWS databases:** `docdb` and `neptune` also wrote clusters of other engines
    as `aws_docdb_*` and `aws_neptune_*`. Now each service imports only its own.
    Import `rds`, `docdb` and `neptune` into empty directories. If you keep the
    old output, run `terraform state rm` for each resource of another service,
    then delete its configuration before you apply. Never destroy these
    resources. They are your real databases.
-4. Regenerate saved plans. Plans and filters that hold a credential are refused.
-5. Objects of one type that share a name get different addresses, usually with a
+5. Regenerate saved plans. Plans and filters that hold a credential are refused.
+6. Objects of one type that share a name get different addresses, usually with a
    suffix from their ID. If the output directory already has one of them under
    its old address, the import stops and explains how to move it. Terraformer
    cannot see state that you copied elsewhere.
-6. Expect more resources: Cloud Build triggers, Keycloak mappers, Linode
+7. Expect more resources: Cloud Build triggers, Keycloak mappers, Linode
    StackScripts, Data Factory Data Explorer services and New Relic tags.
-7. More imports stop instead of returning part of a list, for example
+8. More imports stop instead of returning part of a list, for example
    Cloudflare lists and OpenStack volumes.
-8. Google Cloud Build: name each region for its own triggers, and `global` for
+9. Google Cloud Build: name each region for its own triggers, and `global` for
    global ones.
-9. New Relic `tags` resources are identified by entity GUID. Update saved filters.
-10. Vultr firewall rules that share a number, and OpenStack attachments of a
-   shared volume, can get a new address. So can Opal objects that share a name,
-   which were numbered by their order.
-11. IBM Cloud toolchains are read from `--region`. Converted `ibm_cis_filter` and
+10. New Relic `tags` resources are identified by entity GUID. Update saved filters.
+11. Vultr firewall rules that share a number, and OpenStack attachments of a
+    shared volume, can get a new address. So can Opal objects that share a name,
+    which were numbered by their order.
+12. IBM Cloud toolchains are read from `--region`. Converted `ibm_cis_filter` and
     `ibm_cis_rate_limit` objects are imported as rulesets. Reconcile old state,
     or select the old objects by ID.
-12. Import again before you compare generated files, because empty and rejected
+13. Import again before you compare generated files, because empty and rejected
     values are handled differently.
-13. Grant the new read-only AWS permissions in the [AWS guide](docs/aws.md) to
+14. Grant the new read-only AWS permissions in the [AWS guide](docs/aws.md) to
     inventory the new types.
-14. `--strict` refuses a GitLab group with subgroups until you set
+15. `--strict` refuses a GitLab group with subgroups until you set
     `--include-subgroups` to `true` or `false`.
-15. The `assess` JSON report has a new `plan` property.
+16. `--strict` refuses a filter that a provider ignores, for example
+    `gitlab_group=ID` instead of `group=ID`. A regional Cloud Build import with
+    `--strict` needs permission to list global triggers.
+17. The `assess` JSON report has a new `plan` property.
 
 ### Known limits
 
 * A `complete` outcome means that Terraformer knows of nothing it left out. It
   does not prove that the provider's API listed everything.
-* The IBM Cloud provider does not read CIS rules back. A plan does not show
-  changes made in the console.
+* A plan does not show CIS rules that someone changed in the IBM Cloud console,
+  and your next edit can undo those changes. Editing a ruleset or an entry point
+  deletes rules that were added in the console. The import now warns about this.
+  Import again directly before you edit rules, and read [the IBM
+  guide](docs/ibmcloud.md#cis-rules-and-console-changes).
+* Terraformer 0.21.0 refuses an output folder in which 0.22.0 recorded objects
+  that share a name. To go back, import into an empty folder.
 * Provider behavior is tested against synthetic services with the pinned
   provider versions, not against live accounts.
 
-**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.21.0...main
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.21.0...v0.22.0
 
 ## 0.21.0 — 2026-12-27
 
