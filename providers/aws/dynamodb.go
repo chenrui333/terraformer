@@ -267,6 +267,8 @@ func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodbSDKReader, acco
 			switch summary.ContributorInsightsStatus {
 			case dynamodbtypes.ContributorInsightsStatusEnabling, dynamodbtypes.ContributorInsightsStatusFailed:
 				g.countUnready(tableName == "", "aws_dynamodb_contributor_insights", dynamodbContributorInsightsImportID(tableName, indexName, accountID), importreport.ReasonNotReady)
+			case dynamodbtypes.ContributorInsightsStatusDisabling:
+				g.countUnready(tableName == "", "aws_dynamodb_contributor_insights", dynamodbContributorInsightsImportID(tableName, indexName, accountID), importreport.ReasonDeleted)
 			}
 			if tableName == "" || !dynamodbContributorInsightsImportable(summary) {
 				continue

@@ -53,6 +53,13 @@ func (s *Service) CountUnread(reason importreport.Reason, resourceType string) {
 	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Lists: 1})
 }
 
+// CountUnselected reports a list that discovery did not ask for, because it
+// needs a filter or an option from the user. Use CountUnread for a list that
+// failed: a user can accept this one with --strict-accept.
+func (s *Service) CountUnselected(resourceType string) {
+	s.skips.Add(importreport.Skip{Reason: importreport.ReasonOperatorInput, Type: resourceType, Unselected: 1})
+}
+
 // CountFiltered explains a drop that LossCheck cannot, because a filter on one
 // type also excludes another one.
 func (s *Service) CountFiltered(resourceType string, n int) { s.skips.Filtered(resourceType, n) }

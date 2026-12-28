@@ -27,7 +27,7 @@ func (g *CloudRunGenerator) InitResources() error {
 	if region == "" {
 		regions, _ := g.GetArgs()["regions"].([]string)
 		if !slices.ContainsFunc(regions, computeRegion.MatchString) {
-			g.CountUnread(importreport.ReasonOperatorInput, "google_"+cloudRunService)
+			g.CountUnselected("google_" + cloudRunService)
 		}
 		g.Resources = nil
 		return nil

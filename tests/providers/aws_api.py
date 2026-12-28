@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Wire formats shared by the AWS service fixtures."""
 
+import json
 from urllib.parse import parse_qs
 
 import aws_case
@@ -95,3 +96,32 @@ def adoptable(result, targets, *, parents=(), moves_only=(), scan=None, inspect_
     if scan:
         result["inventory_route"] = scan["route"]
     return result
+
+
+def unchanged_after(changes):
+    """Return a hook that applies each change to an AWS object and then expects an empty plan.
+
+    A change is the object that the fixture answers with, and what AWS reports later.
+    """
+    def check_changes(cli, run, root, args):
+        state, = (root / "generated").rglob("terraform.tfstate")
+        planned = {}
+        for what, (item, later) in changes.items():
+            before = dict(item)
+            item.clear()
+            item.update(later)
+            try:
+                run(state.parent, cli, "plan", "-input=false", "-no-color", "-out=changes.plan")
+                shown = json.loads(run(state.parent, cli, "show", "-json", "changes.plan"))
+            finally:
+                item.clear()
+                item.update(before)
+                (state.parent / "changes.plan").unlink(missing_ok=True)
+            if found := {row["address"]: [row["change"]["actions"], row["change"].get("replace_paths")]
+                         for row in shown["resource_changes"] if row["change"]["actions"] != ["no-op"]}:
+                planned[what] = found
+        if planned:
+            raise RuntimeError(f"{cli} plans a change after a normal event: {json.dumps(planned)}")
+        print("CHANGES", cli, json.dumps(sorted(changes)), flush=True)
+
+    return check_changes

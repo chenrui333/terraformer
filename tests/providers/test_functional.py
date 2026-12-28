@@ -185,6 +185,17 @@ class HarnessTest(unittest.TestCase):
                 self.rejects('unhandled requests: .*' + observed, mode)
         self.qualify('probe', optional_probes={'GET 127.0.0.1 /probe': 'synthetic optional feature'})
 
+    def test_changes_run_for_each_cli(self):
+        seen = []
+
+        def check_changes(cli, run, root, args):
+            seen.append((cli, run(root / 'generated/fake', cli, 'plan', allow=(0, 2))))
+            if cli == 'tofu':
+                raise RuntimeError('lost a rule')
+
+        self.rejects('lost a rule', check_changes=check_changes)
+        self.assertEqual(seen, [('terraform', 0), ('tofu', 0)])
+
     def test_opt_outs_need_reasons(self):
         for key, name in {'deny_exempt': '/beta', 'optional_probes': 'GET 127.0.0.1 /probe'}.items():
             for value in ({name: ''}, {name: None}, [name]):

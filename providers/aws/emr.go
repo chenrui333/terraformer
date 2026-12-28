@@ -66,13 +66,17 @@ func (g *EmrGenerator) addClusters(client *emrSDKReader) error {
 				}
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			r := terraformutils.NewSimpleResource(
 				*cluster.Id,
 				*cluster.Name,
 				"aws_emr_cluster",
 				"aws",
 				emrAllowEmptyValues,
-			))
+			)
+			// The provider reads every step that ran so far, and a new one would
+			// replace the cluster.
+			r.IgnoreKeys = append(r.IgnoreKeys, "^step\\.(.*)")
+			g.Resources = append(g.Resources, r)
 		}
 	}
 	return nil

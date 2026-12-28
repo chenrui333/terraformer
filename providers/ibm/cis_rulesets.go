@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -303,10 +304,24 @@ func (g *CISGenerator) addRules(s *cisScope, ruleset *cisRuleset, covered func(*
 }
 
 func (g *CISGenerator) addRuleset(kind, id, name string, attributes map[string]string, dependsOn []string) {
-	// The provider never reads rules from CIS. Without the seeded ones, the
-	// configuration would not show them, and the next update would fail.
+	// A refresh keeps the rules of the state and ignores those of CIS. Without
+	// the seeded ones, the configuration would not show them, and the next
+	// update would fail.
 	g.Resources = append(g.Resources, terraformutils.NewResource(id, normalizeResourceName(name, false), kind, "ibm",
 		attributes, []string{}, map[string]interface{}{"depends_on": slices.Clone(dependsOn)}))
+}
+
+// PostConvertHook warns once if the output has rules. A plan without changes
+// proves little about them, because the provider keeps the rules of the state.
+func (g *CISGenerator) PostConvertHook() error {
+	if slices.ContainsFunc(g.Resources, func(r terraformutils.Resource) bool {
+		return slices.Contains(cisRulesetTypes, strings.TrimPrefix(r.InstanceInfo.Type, "ibm_"))
+	}) {
+		log.Print("[WARN] ibm_cis: the IBM provider does not compare CIS rules with your configuration. " +
+			"A plan can show no changes after someone changed rules in the console, and applying an edit can undo those changes. " +
+			"Import again directly before you edit rules. See docs/ibmcloud.md#cis-rules-and-console-changes")
+	}
+	return nil
 }
 
 // write stores the rule in the form of the provider. It returns false if an

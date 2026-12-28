@@ -205,7 +205,7 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 				continue
 			}
 			if primary == "" {
-				reason := importreport.ReasonNotReady
+				reason := awsStateReason(StringValue(globalReplicationGroup.Status))
 				// The region that has the primary imports the group.
 				if slices.ContainsFunc(globalReplicationGroup.Members, func(member elasticachetypes.GlobalReplicationGroupMember) bool {
 					other := StringValue(member.ReplicationGroupRegion)
