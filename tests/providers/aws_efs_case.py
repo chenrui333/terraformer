@@ -3,7 +3,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -173,4 +173,4 @@ def case(key):
     result.update(identity=identity, check_hcl=check_hcl, request_name=request_name, imports={
         (kind, names[0]): names[0] for kind, names in result["expected"].items()})
     result["imports"]["aws_efs_replication_configuration", incoming] = incoming
-    return result
+    return adoptable(result, {"aws_efs_file_system": [shared, zonal], "aws_efs_access_point": [root, jobs]})

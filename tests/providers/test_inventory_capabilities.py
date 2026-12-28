@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from inventory_capabilities import COLUMNS, matrix, plan_types
+from inventory_capabilities import COLUMNS, check_proposals, matrix, plan_types, proposal_types
 
 
 class InventoryCapabilitiesTest(unittest.TestCase):
@@ -33,6 +33,29 @@ class InventoryCapabilitiesTest(unittest.TestCase):
                 profile = {'aws_a': {**row, **invalid}}
                 with self.assertRaisesRegex(ValueError, '(invalid field coverage|incomplete comparison probes): aws_a'):
                     matrix(profile, profile, gap, set())
+
+    def test_proposals_and_reasons_need_current_evidence(self):
+        def row(proposed, planned):
+            return tuple({'Import proposal': proposed, 'Move proposal': proposed, 'Plan fixture': planned}.get(name, True)
+                         for name in COLUMNS)
+
+        rows = {'aws_a': row(True, True), 'aws_b': row(False, False)}
+        planned, withheld = ({'aws_a'}, {'aws_a'}), {'aws_b': {'import': ['missing_fixture', 'no_importer']}}
+        check_proposals(rows, planned, withheld, {'aws_b'})
+        for changes, message in (
+            ({'planned': (set(), {'aws_a'})}, 'Import proposal without its own functional plan'),
+            ({'planned': ({'aws_a'}, {'aws_a', 'aws_b'})}, 'Move proposal without its own functional plan'),
+            ({'withheld': {}}, 'proposal does not match its reasons: aws_b'),
+            ({'withheld': {**withheld, 'aws_a': {'import': ['identity']}}}, 'proposal does not match its reasons: aws_a'),
+            ({'withheld': {'aws_b': {'import': ['no_importer']}}}, 'stale fixture reason: aws_b'),
+            ({'not_importable': set()}, 'stale importer reason: aws_b'),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                check_proposals(**{'rows': rows, 'planned': planned, 'withheld': withheld, 'not_importable': {'aws_b'}, **changes})
+
+    def test_move_only_fixture_is_not_import_evidence(self):
+        imports, moves = proposal_types()
+        self.assertEqual(moves - imports, {'aws_autoscaling_group', 'aws_db_instance', 'aws_eks_cluster', 'aws_rds_cluster'})
 
     def test_plan_claim_cannot_borrow_opt_in_fixture(self):
         pin = {'version': '1', 'families': {'aws_sqs_queue': 'P'},

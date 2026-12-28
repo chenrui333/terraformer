@@ -10,11 +10,11 @@ func init() {
 		uuid = `[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}`
 	)
 	Register("aws_cloudwatch_event_archive", Capability{Service: "cloudwatch", StateID: lazyregexp.New(`^[A-Za-z0-9_.-]{1,48}$`), fields: "state retention_days"})
-	Register("aws_scheduler_schedule_group", Capability{Service: "scheduler", StateID: lazyregexp.New(`^` + name + `$`), fields: "state"})
+	Register("aws_scheduler_schedule_group", Capability{Service: "scheduler", StateID: lazyregexp.New(`^` + name + `$`), fields: "state", ImportByID: true})
 	Register("aws_scheduler_schedule", Capability{Service: "scheduler", StateID: lazyregexp.New(`^` + name + `/` + name + `$`), fields: "state target_service"})
 
 	// AWS services and Organizations add a prefix to the plans they manage.
-	Register("aws_backup_plan", Capability{Service: "backup", StateID: lazyregexp.New(`^(?:[a-z]+/)*` + uuid + `$`), fields: "rule_count copy_action_count continuous_backup_rule_count delete_after_days cold_storage_after_days"})
+	Register("aws_backup_plan", Capability{Service: "backup", StateID: lazyregexp.New(`^(?:[a-z]+/)*` + uuid + `$`), fields: "rule_count copy_action_count continuous_backup_rule_count delete_after_days cold_storage_after_days", ImportByID: true})
 	// AWS documents no format for selection IDs, so allow the same prefix.
 	Register("aws_backup_selection", Capability{Service: "backup", StateID: lazyregexp.New(`^(?:[a-z]+/)*` + uuid + `$`), fields: "resource_count excluded_resource_count tag_condition_count all_resources"})
 	Register("aws_backup_vault_lock_configuration", Capability{Service: "backup", StateID: lazyregexp.New(`^[A-Za-z0-9_-]{2,50}$`), fields: "min_retention_days max_retention_days compliance_mode"})

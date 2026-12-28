@@ -28,6 +28,34 @@ def plan_types(pin):
     return claimed
 
 
+def proposal_types():
+    """Types whose import and moved blocks a functional case plans."""
+    imports, moves = set(), set()
+    for case in functional.select(['aws']):
+        fixture = functional.fixture(case)
+        kinds = {kind for kind, _ in fixture.get('adopt', {})}
+        moves |= kinds
+        imports |= kinds.difference(fixture.get('adopt_moves_only', []))
+    return imports, moves
+
+
+def check_proposals(rows, planned, withheld, not_importable):
+    """Every proposal needs a planned block, and every other type a reason that holds."""
+    column = {name: COLUMNS.index(name) for name in ('Import proposal', 'Move proposal', 'Plan fixture')}
+    for name, kinds in zip(('Import proposal', 'Move proposal'), planned):
+        offered = {kind for kind, row in rows.items() if row[column[name]]}
+        if offered != kinds:
+            raise ValueError(f'{name} without its own functional plan: {sorted(offered ^ kinds)}')
+    for kind, row in rows.items():
+        reasons = withheld.get(kind, {}).get('import', [])
+        if row[column['Import proposal']] == bool(reasons):
+            raise ValueError(f'proposal does not match its reasons: {kind}')
+        if ('missing_fixture' in reasons) != (not row[column['Plan fixture']]):
+            raise ValueError(f'stale fixture reason: {kind}')
+        if ('no_importer' in reasons) != (kind in not_importable):
+            raise ValueError(f'stale importer reason: {kind}')
+
+
 def matrix(full, core, gap, plans):
     if not full or full.keys() != core.keys():
         raise ValueError('missing or inconsistent offline catalog')
@@ -60,6 +88,9 @@ def main():
     core = go_json('-tags=tfm_select,tfm_aws,tfm_local,tfm_aws_core,disable_grpc_modules,grpcnotrace,validator_novalidatefn', tool)
     gap = go_json('./tools/aws-gap-inventory', '-format', 'json')
     rows = matrix(full, core, gap, plan_types(pin))
+    unsupported = json.loads((ROOT / 'providers/aws/unsupported_resources.json').read_text())['resources']
+    check_proposals(rows, proposal_types(), json.loads((ROOT / 'internal/adoption/withheld.json').read_text())['types'],
+                    {entry['resource'] for entry in unsupported if entry['status'] == 'not-importable'})
     print('''# AWS inventory capabilities
 
 Generated with `python3 tests/providers/inventory_capabilities.py`. Do not edit by hand.
@@ -88,7 +119,10 @@ Terraformer importers or all AWS provider resources. Counts are independent.
   still have to match. A display name is not evidence of identity.
 - **Import / Move proposal**: adoption allows this type of suggestion in principle.
   [Ownership, coverage and destination checks](adoption.md) can still withhold it.
-  This neither runs Terraform nor depends on a Terraformer importer.
+  For each yes, a functional fixture scans a simulated API, asks for the block and plans
+  it with Terraform and OpenTofu without changes, except for two settings of a secret
+  that exist only in the state. For each no, the
+  [adoption guide](adoption.md#why-other-types-are-withheld) gives the reasons.
 - **Importer**: both the [AWS source scan](aws-gap-inventory.md) and [service guide](aws.md)
   list this type for Terraformer import. This is static evidence, not an upstream
   `ImportState` check or proof of a successful refresh. No means not confirmed by both.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Customer-owned gateway endpoint, with the route table and policy managed inline."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -24,7 +24,7 @@ def case(key):
                   <state>available</state><requesterManaged>false</requesterManaged>
                   <serviceRegion>{REGION}</serviceRegion><ipAddressType>ipv4</ipAddressType>
                   <policyDocument>{policy}</policyDocument><privateDnsEnabled>false</privateDnsEnabled>
-                  <routeTableIdSet><item>rtb-0123456789abcdef0</item></routeTableIdSet></item></vpcEndpointSet>"""
+                  <routeTableIdSet><item>rtb-0123456789abcdef0</item></routeTableIdSet><tagSet/></item></vpcEndpointSet>"""
         if action == "DescribePrefixLists" and params == {"Filter.1.Name": "prefix-list-name", "Filter.1.Value.1": service}:
             return f"""<prefixListSet><item><prefixListId>pl-01234567</prefixListId>
               <prefixListName>{service}</prefixListName><cidrSet><item>192.0.2.0/24</item></cidrSet></item></prefixListSet>"""
@@ -40,4 +40,4 @@ def case(key):
         discovery=["DescribeVpcEndpoints"], reads=["DescribeVpcEndpoints", "DescribePrefixLists"],
     )
     result["check_hcl"] = check_hcl
-    return result
+    return adoptable(result, {"aws_vpc_endpoint": [endpoint]})

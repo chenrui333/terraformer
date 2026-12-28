@@ -82,6 +82,9 @@ func TestAddedStateIdentities(t *testing.T) {
 		{"aws_backup_plan", "us-east-1", "aws/efs/11111111-2222-4333-8444-555555555555", "aws/efs/11111111-2222-4333-8444-555555555555", ``},
 		{"aws_backup_selection", "us-east-1", "11111111-2222-4333-8444-555555555555", "11111111-2222-4333-8444-555555555555", `,"plan_id":"99999999-2222-4333-8444-555555555555"`},
 		{"aws_route53_resolver_rule", "us-east-1", "rslvr-rr-0123456789abcdef0", "rslvr-rr-0123456789abcdef0", `,"owner_id":"` + testAccount + `"`},
+		{"aws_cloudtrail", "us-east-1", "arn:aws:cloudtrail:us-east-1:" + testAccount + ":trail/audit", "audit", `,"arn":"arn:aws:cloudtrail:us-east-1:` + testAccount + `:trail/audit"`},
+		{"aws_kinesis_stream", "us-east-1", "arn:aws:kinesis:us-east-1:" + testAccount + ":stream/orders", "orders", `,"arn":"arn:aws:kinesis:us-east-1:` + testAccount + `:stream/orders"`},
+		{"aws_kinesis_stream", "us-east-1", "arn:aws:kinesis:us-east-1:" + testAccount + ":stream/orders", "arn:aws:kinesis:us-east-1:" + testAccount + ":stream/orders", ``},
 		{"aws_iam_user", "global", "Deploy", "deploy", `,"arn":"arn:aws:iam::` + testAccount + `:user/deploy"`},
 		{"aws_iam_group_policy", "global", "Ops:read", "ops:read", ``},
 		{"aws_cloudfront_response_headers_policy", "global", "658327ea-f89d-4fab-a63d-7e88639e58f6", "658327ea-f89d-4fab-a63d-7e88639e58f6", ``},
@@ -90,7 +93,8 @@ func TestAddedStateIdentities(t *testing.T) {
 		if err != nil || r.Unsupported != 0 || len(r.Findings) != 1 || r.Findings[0].Status != "managed" {
 			t.Errorf("%s: %+v, %v", tc.kind, r, err)
 		}
-		if canImport, canMove := ProposalEligibility(tc.kind); canImport || canMove {
+		// EFS owns this plan; TestReservedProposalNames covers it.
+		if canImport, canMove := ProposalEligibility(tc.kind); (canImport || canMove) && tc.kind != "aws_backup_plan" {
 			t.Errorf("%s: unreviewed proposal", tc.kind)
 		}
 	}

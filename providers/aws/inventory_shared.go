@@ -228,6 +228,7 @@ func readTransitPeerings(ctx context.Context, cfg aws.Config, account string, c 
 			if item == nil {
 				continue
 			}
+			item.VetControllers(ec2TagMap(a.Tags))
 			networkActive(item, a.State == types.TransitGatewayAttachmentStateAvailable)
 			if !local && item.Ownership == "account" {
 				item.Ownership = "unknown"

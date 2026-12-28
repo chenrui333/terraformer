@@ -30,7 +30,7 @@ func TestCompareSnapshotProposals(t *testing.T) {
 		{"aws_subnet", "subnet-01234567", regional, true, true},
 		{"aws_security_group", "sg-01234567", regional, true, true},
 		{"aws_iam_role", "Team=Developers", "global", true, true},
-		{"aws_rds_cluster", "payments-1", regional, true, true},
+		{"aws_rds_cluster", "payments-1", regional, false, true},
 		{"aws_db_instance", db, regional, false, true},
 		{"aws_s3_bucket", "example-audit-logs", regional, false, false},
 	} {

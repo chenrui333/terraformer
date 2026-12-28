@@ -13,7 +13,8 @@ import (
 // Capability describes the public projection, not the raw API response.
 // StateID recognizes inventory keys comparable to state, including keys
 // projected from multiple state fields. Nil means no safe projection.
-// ImportByID additionally requires that the inventory key works for import.
+// ImportByID additionally requires that the inventory key works for import, or
+// that adoption derives the import ID from it alone.
 type Capability struct {
 	Service string
 	Global  bool
@@ -22,9 +23,10 @@ type Capability struct {
 	fields     string
 	StateID    *lazyregexp.Regexp
 	ImportByID bool
-	// Counted means that a complete scan rests on a count that the service
-	// reports. It proves what exists, but not that an unobserved object is gone.
-	Counted bool
+	// Partial means that a complete scan proves what exists, but not that an
+	// unobserved object is gone: the service hides some objects, or the scan
+	// rests on a count that the service reports.
+	Partial bool
 }
 
 var catalog = map[string]Capability{}

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -41,8 +41,9 @@ def case(key):
         # The first page contains only a provider-managed default group.
         "DescribeDBParameterGroups": """<DBParameterGroups><DBParameterGroup>
           <DBParameterGroupName>default.postgres16</DBParameterGroupName>
+          <DBParameterGroupArn>ARN:pg:default.postgres16</DBParameterGroupArn>
           <DBParameterGroupFamily>postgres16</DBParameterGroupFamily></DBParameterGroup></DBParameterGroups>
-          <Marker>groups-2</Marker>""",
+          <Marker>groups-2</Marker>""".replace("ARN", arn),
     }
 
     def respond(action, params):
@@ -101,4 +102,4 @@ def case(key):
                "DescribeDBClusterParameterGroups", "DescribeDBClusterParameters", "ListTagsForResource"],
     )
     result["identity"] = identity
-    return result
+    return adoptable(result, {"aws_db_parameter_group": [parameter_group], "aws_rds_cluster_parameter_group": [cluster_group]})

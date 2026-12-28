@@ -452,6 +452,7 @@ func (c *comparison) reconcile() error {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true
+			r = proveOwner(col.Type, r, &c.snapshot)
 			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Account: r.OwnerAccount}
 			if r.OwnerAccount == "" && slices.Contains(r.Evidence, "foreign-account") {
 				return ambiguousOwnership("foreign-account evidence requires an explicit owner account; rescan with this version")
@@ -532,7 +533,7 @@ func ownership(typ string, r inventory.Resource) string {
 		return r.Ownership
 	}
 	for _, code := range r.Evidence {
-		if code != "caller-account" && code != inventory.TagsInspected {
+		if code != "caller-account" && code != inventory.TagsInspected && code != inventory.StacksInspected {
 			return "unknown"
 		}
 	}
@@ -615,14 +616,14 @@ func (f *Finding) classify() {
 	}
 }
 
-// Some list responses never include tags, and older snapshots do not record
-// whether they were inspected.
+// Some list responses never include tags, and only a scan with
+// --inspect-managers reads the CloudFormation stacks.
 const managerUnverified = "manager_unverified"
 
 func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
 	defer func() {
-		if f.Block != "" && !slices.Contains(r.Evidence, inventory.TagsInspected) {
+		if f.Block != "" && !managersInspected(r) {
 			f.Note = managerUnverified
 		}
 	}()
@@ -632,17 +633,20 @@ func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, o
 		f.Withheld = "foreign_owner"
 	case mixed:
 		f.Withheld = "ambiguous_destination_scope"
-	case !canMove && !canImport:
+	case !canMove && !canImport || !reviewable(f.Type, r):
 		f.Withheld = "state_matching_only"
 	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r, s):
 		f.Withheld = "unverified_ownership_or_coverage"
+	case f.Unresolved:
+		// Another state object can mean this one, even beside a proved owner.
+		f.Withheld = "ambiguous_state_ownership"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.
 		if !canImport {
 			f.Withheld = "unproven_import_id"
 			return
 		}
-		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, r.ID)
+		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, importID(f.Type, r.ID))
 	case canMove && f.Status == "managed" && len(f.Owners) == 1:
 		o := f.Owners[0]
 		source := address.FindStringSubmatch(o.Address)

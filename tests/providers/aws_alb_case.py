@@ -3,7 +3,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 ECS = "AmazonEC2ContainerServiceV20141113."
@@ -168,4 +168,9 @@ def case(key):
         return None if data is None else (200, data, {"Content-Type": "application/x-amz-json-1.1"})
 
     result["route"] = route
-    return result
+
+    def scan(action, params):
+        return respond(action, params or ({"Marker": "web"} if action == "DescribeLoadBalancers" else params))
+
+    return adoptable(result, {"aws_lb": [lb]},
+                     scan=query_case(key, "", "elasticloadbalancing", scan, expected={}, discovery=[], reads=[]))

@@ -87,7 +87,7 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 				if c.Type == "aws_lb_listener_rule" && lb.Type == types.LoadBalancerTypeEnumNetwork && lb.IpAddressType == "ipv4" {
 					continue
 				}
-				if err := s.listeners(ctx, id, managed[id]); err != nil {
+				if err := s.listeners(ctx, id, managed[id].kubernetes()); err != nil {
 					if s.childDenied(err) {
 						continue
 					}
@@ -95,7 +95,7 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 				}
 				continue
 			}
-			r := lbObservation(id, managed[id])
+			r := lbObservation(id, false, managed[id])
 			r.Name = aws.ToString(lb.LoadBalancerName)
 			r.Config = map[string]string{"load_balancer_type": string(lb.Type), "scheme": string(lb.Scheme), "ip_address_type": string(lb.IpAddressType)}
 			var state types.LoadBalancerStateEnum
@@ -137,8 +137,8 @@ func (s *lbInventory) valid(kind, id string) bool {
 
 // Check parents too: duplicate empty parents would otherwise silently pass
 // normalization of a child-only scan. A tag response must cover the exact batch.
-func (s *lbInventory) tags(ctx context.Context, kind string, ids []string) (map[string]bool, error) {
-	managed := make(map[string]bool, len(ids))
+func (s *lbInventory) tags(ctx context.Context, kind string, ids []string) (map[string]lbTags, error) {
+	managed := make(map[string]lbTags, len(ids))
 	for _, id := range ids {
 		if !s.valid(kind, id) || s.seen[id] {
 			return nil, errLBInventory
@@ -158,22 +158,39 @@ func (s *lbInventory) tags(ctx context.Context, kind string, ids []string) (map[
 			if _, duplicate := managed[id]; duplicate || !slices.Contains(batch, id) || d.Tags == nil {
 				return nil, errLBInventory
 			}
+			tags := make(lbTags, len(d.Tags))
 			for _, tag := range d.Tags {
-				if aws.ToString(tag.Key) == "" {
+				if _, repeated := tags[aws.ToString(tag.Key)]; repeated || aws.ToString(tag.Key) == "" {
 					return nil, errLBInventory
 				}
+				tags[*tag.Key] = aws.ToString(tag.Value)
 			}
-			managed[id] = slices.ContainsFunc(d.Tags, kubernetesELBTag)
+			managed[id] = tags
 		}
 	}
 	return managed, nil
 }
 
-func lbObservation(id string, managed bool) inventory.Resource {
-	if managed {
+type lbTags map[string]string
+
+func (tags lbTags) kubernetes() bool {
+	for key, value := range tags {
+		if inventory.KubernetesTag(key, value) {
+			return true
+		}
+	}
+	return false
+}
+
+// A controller that owns the parent also owns the child. Pass nil tags for a
+// child without tags of its own.
+func lbObservation(id string, managed bool, tags lbTags) inventory.Resource {
+	if managed || tags.kubernetes() {
 		return inventory.Resource{ID: id, Ownership: "external", Evidence: []string{"kubernetes-controller-tag"}}
 	}
-	return inventory.Resource{ID: id, Ownership: "account", Evidence: []string{"caller-account"}}
+	r := inventory.Resource{ID: id, Ownership: "account", Evidence: []string{"caller-account"}}
+	r.VetControllers(tags)
+	return r
 }
 
 func lbLink(r *inventory.Resource, kind, id, relation string) {
@@ -221,7 +238,7 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 		}
 		for i, id := range ids {
 			l := &p.Listeners[i]
-			external := managed || tags[id]
+			external := managed || tags[id].kubernetes()
 			if c.Type == "aws_lb_listener_rule" {
 				if err := s.rules(ctx, id, external); err != nil {
 					if s.childDenied(err) {
@@ -231,7 +248,7 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 				}
 				continue
 			}
-			r := lbObservation(id, external)
+			r := lbObservation(id, managed, tags[id])
 			if listenerSupportsCertificates(l.Protocol) {
 				if len(l.Certificates) != 1 {
 					return nil, errLBInventory
@@ -311,7 +328,7 @@ func (s *lbInventory) rules(ctx context.Context, parent string, managed bool) er
 				continue
 			}
 			id := aws.ToString(rule.RuleArn)
-			r := lbObservation(id, managed || tags[id])
+			r := lbObservation(id, managed, tags[id])
 			lbLink(&r, "aws_lb_listener", parent, "listener")
 			priority, err := strconv.Atoi(aws.ToString(rule.Priority))
 			if err != nil || priority < 1 || priority > 50000 {
@@ -445,7 +462,7 @@ func (s *lbInventory) certificates(ctx context.Context, parent, def string, mana
 			if id == def {
 				continue
 			} // the default can also be in the SNI list
-			r := lbObservation(parent+"_"+id, managed)
+			r := lbObservation(parent+"_"+id, managed, nil)
 			lbLink(&r, "aws_lb_listener", parent, "listener")
 			if err := s.certificateLink(&r, parent, id, "certificate"); err != nil {
 				return nil, err
@@ -492,7 +509,7 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 				return nil, errLBInventory
 			}
 			if s.collection.Type == "aws_lb_target_group_attachment" {
-				if err := s.targets(ctx, id, tg.TargetType, managed[id]); err != nil {
+				if err := s.targets(ctx, id, tg.TargetType, managed[id].kubernetes()); err != nil {
 					if s.childDenied(err) {
 						continue
 					}
@@ -500,7 +517,7 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 				}
 				continue
 			}
-			r := lbObservation(id, managed[id])
+			r := lbObservation(id, false, managed[id])
 			r.Name = aws.ToString(tg.TargetGroupName)
 			r.Config = map[string]string{"target_type": string(tg.TargetType), "protocol": string(tg.Protocol), "ip_address_type": string(tg.IpAddressType)}
 			lbPort(r.Config, tg.Port)

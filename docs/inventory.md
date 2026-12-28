@@ -13,7 +13,7 @@ These examples cover the original six types. For the types available in your bui
 * [Load balancers and targets](inventory-lb.md)
 * [Databases and storage](inventory-data.md)
 * [EFS file systems and replication](inventory-efs.md)
-* [Log groups, flow logs and backup vaults](inventory-audit.md)
+* [Log groups, flow logs, backup vaults, alarms, trails and streams](inventory-audit.md)
 * [Messaging, event rules and MSK](inventory-messaging.md)
 * [IAM, encryption and certificates](inventory-identity.md)
 * [CloudFront](inventory-cloudfront.md)
@@ -29,6 +29,39 @@ A failed later page makes a collection `incomplete` even if earlier pages were e
 An optional setting that a successful read shows to be unused has the value [`(not set)`](comparison.md#settings-without-a-value). A missing field was not established or not recorded, and is not evidence that the setting is unused.
 
 Account ownership is not proof that a resource is unmanaged. Default network resources, service-linked roles, foreign-owned resources and cluster-managed database members are not independent adoption candidates. Network resources without enough evidence to rule out a default are marked `unknown` unless already known to be external. Neither a snapshot nor a comparison authorizes applying changes.
+
+## Looking for other managers
+
+[Adoption suggestions](adoption.md) for most types need a check of the region's stacks and of the object's tags for another manager. A plain scan does not include it. Many list responses have no tags. CloudFormation also did not tag every type from the start, so an object of an older stack can have no tags. Add `--inspect-managers` to look for both:
+
+```sh
+terraformer inventory aws --profile audit --region us-west-2 --types aws_s3_bucket,aws_lb --inspect-managers > review.json
+```
+
+This is a check of stacks and tags in one region, **not proof that nothing else manages the object**. It cannot find a script, a tool that leaves no tag, or a CloudFormation custom resource that [calls another region or account](https://docs.aws.amazon.com/cdk/api/v2/docs/aws-cdk-lib.custom_resources.AwsCustomResource.html) or reports an ID of its own choice.
+
+The option reads two things:
+
+- **Stacks:** all resources of all CloudFormation stacks in the region. This needs `cloudformation:ListStacks` and `cloudformation:ListStackResources`, and at least one request for each stack. An object that a stack has becomes `external`. The comparison uses the name or ID that CloudFormation documents for the type, but not the type itself, so it can also exclude an object that shares its name with one in a stack.
+- **Tags:** those of the types in this table, with one request for each account-owned object.
+
+It is off by default because of these permissions and requests. A snapshot without it stays valid, but gives no suggestion for the [types that need the proof](adoption.md#objects-that-another-tool-manages).
+
+| Type | Additional permission |
+| --- | --- |
+| `aws_s3_bucket` | `s3:GetBucketTagging` |
+| `aws_ecs_cluster` | `ecs:DescribeClusters` |
+| `aws_ecs_capacity_provider` | `ecs:DescribeCapacityProviders` |
+| `aws_backup_vault`, `aws_backup_plan` | `backup:ListTags` |
+| `aws_db_parameter_group`, `aws_rds_cluster_parameter_group` | `rds:ListTagsForResource` |
+| `aws_cloudwatch_event_bus`, `aws_cloudwatch_event_rule` | `events:ListTagsForResource` |
+| `aws_scheduler_schedule_group` | `scheduler:ListTagsForResource` |
+
+For each `aws_secretsmanager_secret` it also needs `secretsmanager:DescribeSecret`, because only that response tells whether the secret replicates one of another account. Such a replica is `external`. The list of secrets can be [up to five minutes old](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_ListSecrets.html), so a deletion, an owning service or a manager's tag in the newer response also counts. That response can only rule out a suggestion, never allow one. If it has no tag list, the tags count as not inspected.
+
+The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or throttled, or a response has no list, the whole collection is `incomplete` and the command exits nonzero. This also happens while a stack creates a resource that has no ID yet: scan again after the stack operation. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`.
+
+Other types stay out for a reason. Elastic Beanstalk and Amplify create SNS topics without a tag or a stack resource. CloudFormation does not put its system tags on SQS queues, KMS keys, CloudFront distributions, ElastiCache groups, RAM shares, IAM OIDC providers and Route 53 health checks, so their tags cannot rule it out. [Its type schemas](https://docs.aws.amazon.com/cloudformation-cli/latest/userguide/resource-type-schema.html) report this in `cloudFormationSystemTags`. [The adoption guide](adoption.md#why-other-types-are-withheld) lists the evidence for each type.
 
 ## Snapshot versions and provenance
 

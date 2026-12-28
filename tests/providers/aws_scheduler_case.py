@@ -2,7 +2,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -89,4 +89,4 @@ def case(key):
         discovery=discovery, reads=[f"/schedules/{daily}", f"/schedules/{generated}", f"/schedule-groups/{reports}"],
     )
     result["identity"] = identity
-    return result
+    return adoptable(result, {"aws_scheduler_schedule_group": [reports]})

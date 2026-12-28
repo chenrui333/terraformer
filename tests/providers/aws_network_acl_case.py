@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Custom and default network ACLs own their rules and subnet bindings inline."""
 
-from aws_api import ACCOUNT, query_case
+from aws_api import ACCOUNT, adoptable, query_case
 
 
 def case(key):
@@ -55,4 +55,4 @@ def case(key):
                         expected={"aws_network_acl": [custom], "aws_default_network_acl": [default]},
                         discovery=["DescribeNetworkAcls"], reads=["DescribeNetworkAcls"])
     result["identity"] = identity
-    return result
+    return adoptable(result, {"aws_network_acl": [custom]})
