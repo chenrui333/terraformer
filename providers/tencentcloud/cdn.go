@@ -4,6 +4,7 @@ package tencentcloud
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	cdn "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn/v20180606"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 )
@@ -59,34 +60,14 @@ func (g *CdnGenerator) InitResources() error {
 	return nil
 }
 
+// PostConvertHook skips domains with a client certificate. The provider requires
+// its content, but takes it only from earlier state. Each later change of the
+// HTTPS settings sends the certificate again, then without its content.
 func (g *CdnGenerator) PostConvertHook() error {
-	for _, resource := range g.Resources {
-		if resource.InstanceInfo.Type == "tencentcloud_cdn_domain" {
-			httpsConfigs, _ := resource.Item["https_config"].([]any)
-			if len(httpsConfigs) > 0 {
-				config := httpsConfigs[0].(map[string]interface{})
-				if config["https_switch"] == "on" &&
-					resource.InstanceState.Attributes["https_config.0.server_certificate_config.#"] == "1" {
-					serverCert := map[string]interface{}{
-						"certificate_content": "",
-						"private_key":         "",
-					}
-					serverCerts := make([]interface{}, 0, 1)
-					serverCerts = append(serverCerts, serverCert)
-					config["server_certificate_config"] = serverCerts
-				}
-				if config["verify_client"] == "on" {
-					clientCert := map[string]interface{}{
-						"certificate_content": "",
-					}
-					clientCerts := make([]interface{}, 0, 1)
-					clientCerts = append(clientCerts, clientCert)
-					config["client_certificate_config"] = clientCerts
-				}
-				httpsConfigs[0] = config
-			}
-			resource.Item["https_config"] = httpsConfigs
-		}
-	}
-	return nil
+	return g.SkipRefreshed(importreport.ReasonUnsupported, "tencentcloud_cdn_domain",
+		"the provider cannot read the content of its client certificate, and a later change of the HTTPS settings would send an empty one; manage the domain separately",
+		func(r *terraformutils.Resource) bool {
+			size := r.InstanceState.Attributes["https_config.0.client_certificate_config.#"]
+			return size != "" && size != "0"
+		})
 }

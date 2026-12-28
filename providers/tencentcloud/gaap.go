@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 	gaap "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/gaap/v20180529"
 )
@@ -348,6 +349,11 @@ func (g *GaapGenerator) loadDomain(client *gaap.Client, listenerID, protocol, re
 	return nil
 }
 
+// TencentCloud 1.83.49 requires the content and replaces the certificate if it
+// changes, but it neither reads the content nor imports a certificate.
+const certificateReason = "the provider cannot read its content, so Terraform would replace the live certificate; manage it separately and refer to it by its ID"
+
+// loadCertificate only reports the certificates.
 func (g *GaapGenerator) loadCertificate(client *gaap.Client) error {
 	request := gaap.NewDescribeCertificatesRequest()
 	var offset uint64
@@ -370,16 +376,9 @@ func (g *GaapGenerator) loadCertificate(client *gaap.Client) error {
 	}
 
 	for _, instance := range allInstances {
-		resource := terraformutils.NewResource(
-			*instance.CertificateId,
-			*instance.CertificateAlias+"_"+*instance.CertificateId,
-			"tencentcloud_gaap_certificate",
-			"tencentcloud",
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{},
-		)
-		g.Resources = append(g.Resources, resource)
+		if err := g.SkipResource(importreport.ReasonUnsupported, "tencentcloud_gaap_certificate", *instance.CertificateId, certificateReason); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -393,8 +392,6 @@ func (g *GaapGenerator) PostConvertHook() error {
 			delete(resource.Item, "realserver_certificate_id")
 		case "tencentcloud_gaap_layer7_listener":
 			delete(resource.Item, "client_certificate_id")
-		case "tencentcloud_gaap_certificate":
-			resource.Item["content"] = ""
 		}
 	}
 
