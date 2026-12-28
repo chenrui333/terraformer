@@ -1,0 +1,14 @@
+tests/providers/matrix.json
+  h_9df9c32c3f321d 1141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e3078ed96595e0d4212d61038d18f717d1a17d4",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
