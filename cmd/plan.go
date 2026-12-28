@@ -27,9 +27,10 @@ var errProviderVersion = errors.New("invalid provider version in the plan; regen
 
 // releaseVersion accepts only the full and usual form of a version, with the
 // parser that Terraform uses for constraints. Its input can be an edited plan.
+// That parser allows a tilde, but the configuration does not.
 func releaseVersion(text string) bool {
 	v, err := goversion.NewSemver(text)
-	return err == nil && len(v.Segments()) == 3 && v.Metadata() == "" && v.String() == text
+	return err == nil && len(v.Segments()) == 3 && v.Metadata() == "" && v.String() == text && !strings.Contains(text, "~")
 }
 
 type ImportPlan struct {

@@ -521,7 +521,7 @@ func TestReplayRefusesClearedProviderVersion(t *testing.T) {
 	}
 	for _, edited := range []string{
 		`"ProviderVersion":null`, `"ProviderVersion":""`, `"ProviderVersion":123`, `"ProviderVersion":"1.2"`,
-		`"ProviderVersion":"1.2.3-rc..1"`, `"ProviderVersion":"1.2.3-."`, `"ProviderVersion":"1.2.3-"`, `"ProviderVersion":"1.2.3rc1"`,
+		`"ProviderVersion":"1.2.3-rc..1"`, `"ProviderVersion":"1.2.3-."`, `"ProviderVersion":"1.2.3-"`, `"ProviderVersion":"1.2.3rc1"`, `"ProviderVersion":"1.2.3-rc~1"`,
 		`"ProviderVersion":"01.2.3"`, `"ProviderVersion":"v1.2.3"`, `"ProviderVersion":"1.2.3.4"`, `"ProviderVersion":"1.2.3+x"`,
 		`"ProviderVersion":"1.2.99999999999999999999"`, `"ProviderVersion":" 1.2.3"`,
 		`"ProviderVersion":"1.2.3","ProviderVersion":"1.2.3"`, `"ProviderVersion":"1.2.3","providerversion":null`,
