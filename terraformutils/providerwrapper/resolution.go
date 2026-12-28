@@ -180,21 +180,23 @@ func versionConstraint(version string) string {
 // excludes. Without a version it follows the installed plugin.
 func Constraint(name, converted string) (string, error) {
 	var selected string
-	path, err := getProviderFileName(name)
-	if missing, ok := errors.AsType[*notInstalled](err); ok {
-		log.Printf("No plugin to compare with: %v", err)
-		selected = missing.locked
-	} else if err != nil {
-		return "", err
-	} else {
+	var missing *notInstalled
+	switch path, err := getProviderFileName(name); {
+	case err == nil:
 		selected = packageVersion(path)
+	case errors.As(err, &missing):
+		log.Printf("No plugin to compare with: %v", err)
+		if converted == "" {
+			return "", nil
+		}
+		selected = missing.locked
+	default:
+		return "", err
 	}
-	switch {
-	case converted == "" && err != nil:
-		return "", nil
-	case converted == "":
+	if converted == "" {
 		return versionConstraint(selected), nil
-	case selected != "" && !Accepts(converted, selected):
+	}
+	if selected != "" && !Accepts(converted, selected) {
 		return "", fmt.Errorf("the configuration was made with version %s of provider %s, but %s is selected; install the same minor version with that patch or a later one, or regenerate the plan", converted, name, selected)
 	}
 	return versionConstraint(converted), nil

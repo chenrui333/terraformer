@@ -3,6 +3,8 @@
 package terraformutils
 
 import (
+	"bytes"
+	"compress/gzip"
 	_ "embed"
 	"encoding/json"
 	"strconv"
@@ -51,13 +53,18 @@ func blockRules(name, version string, block *configschema.Block) *argumentRules 
 // The old plugin SDK gives an argument that is left out its default, so an empty
 // value has to be written. The schema does not contain defaults. This file lists
 // the arguments that the check in internal/statecompat found, by type and version.
+// It is argument_defaults.json, compressed to keep small binaries small.
 //
-//go:embed argument_defaults.json
+//go:embed argument_defaults.json.gz
 var argumentDefaultsFile []byte
 
 var argumentDefaults = sync.OnceValue(func() map[string]map[string][]string {
 	var defaults map[string]map[string][]string
-	if err := json.Unmarshal(argumentDefaultsFile, &defaults); err != nil {
+	file, err := gzip.NewReader(bytes.NewReader(argumentDefaultsFile))
+	if err == nil {
+		err = json.NewDecoder(file).Decode(&defaults)
+	}
+	if err != nil {
 		panic(err) // A test reads the file, too.
 	}
 	return defaults

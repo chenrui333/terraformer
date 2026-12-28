@@ -465,8 +465,8 @@ func TestReplayKeepsProviderVersion(t *testing.T) {
 	for name, tc := range map[string]struct{ converted, installed, want, fails string }{
 		"no plugin":           {converted: "1.2.3", want: `"~> 1.2.3"`},
 		"later patch":         {converted: "1.2.3", installed: "1.2.4", want: `"~> 1.2.3"`},
-		"earlier patch":       {converted: "1.2.3", installed: "1.2.2", fails: "1.2.2 is installed"},
-		"other minor version": {converted: "1.2.3", installed: "1.3.3", fails: "1.3.3 is installed"},
+		"earlier patch":       {converted: "1.2.3", installed: "1.2.2", fails: "1.2.2 is selected"},
+		"other minor version": {converted: "1.2.3", installed: "1.3.3", fails: "1.3.3 is selected"},
 		"old plan":            {installed: "1.3.3", want: `"~> 1.3.3"`},
 		"edited version":      {converted: `1.2.3" x`, fails: "invalid provider version"},
 	} {

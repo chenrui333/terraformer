@@ -525,7 +525,8 @@ if another configuration would avoid it:
   version or a later patch release of it. Generated files select the same
   releases, so the check also asks the newest patch. The report has a new version
   of this file, which comes only from the answers of the plugins. The run fails
-  if the two differ.
+  if the two differ. Builds embed a compressed copy, so also run
+  `gzip -9nkf terraformutils/argument_defaults.json` after a change.
 
 `tests/providers/matrix.json` records the result. It has one line per type, which
 names the stages that the type does not pass and the reason for each:
