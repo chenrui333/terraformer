@@ -261,9 +261,9 @@ type comparison struct {
 	iamPartition   string
 	coverage       map[string]string
 	aggregates     bool
-	listed         map[key]bool    // variants that a complete scan always observes
-	guessed        map[key]bool    // owned through an ID that the provider guessed
-	controlled     map[string]slot // names of objects that Cloud Control types own
+	listed         map[key]bool      // variants that a complete scan always observes
+	guessed        map[key]bool      // owned through an ID that the provider guessed
+	controlled     map[string][]slot // names of objects that Cloud Control types own
 }
 
 func numbered(raw string, count int) (int, string, error) {

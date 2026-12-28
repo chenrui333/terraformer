@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 
@@ -119,33 +120,72 @@ func readStackMembers(ctx context.Context, cfg aws.Config, account string) (stac
 		o.RetryMaxAttempts = max(o.RetryMaxAttempts, 10)
 	}))
 	members := stackMembers{map[string]bool{}, map[string]bool{}}
-	seen := awsPageTokens{}
-	stacks := cloudformation.NewListStacksPaginator(client, &cloudformation.ListStacksInput{})
-	for stacks.HasMorePages() {
-		page, err := stacks.NextPage(ctx)
-		if err != nil {
-			return members, err
+	before, err := listStacks(ctx, client, cfg.Region, account)
+	if err != nil {
+		return members, err
+	}
+	for id, stack := range before {
+		if stack.status != cfntypes.StackStatusDeleteComplete {
+			if err := members.read(ctx, client, id, stack.status, false); err != nil {
+				return members, err
+			}
 		}
-		if page.StackSummaries == nil {
+	}
+	// An update can start after the list and end before its stack is read. Only
+	// a second list shows that.
+	after, err := listStacks(ctx, client, cfg.Region, account)
+	if err != nil {
+		return members, err
+	}
+	for id, stack := range before {
+		if _, ok := after[id]; !ok && stack.status != cfntypes.StackStatusDeleteComplete {
 			return members, errStackList
 		}
-		if err := seen.check("ListStacks", page.NextToken, false); err != nil {
-			return members, err
-		}
-		for i := range page.StackSummaries {
-			stack := &page.StackSummaries[i]
-			if stack.StackStatus == cfntypes.StackStatusDeleteComplete {
-				continue
-			}
-			if !strings.HasPrefix(computeARN(aws.ToString(stack.StackId), "cloudformation", cfg.Region, account), "stack/") || stack.StackStatus == "" {
-				return members, errStackList
-			}
-			if err := members.read(ctx, client, stack.StackId, stackSettled(stack.StackStatus)); err != nil {
+	}
+	for id, stack := range after {
+		if stack != before[id] && stack.status != cfntypes.StackStatusDeleteComplete {
+			if err := members.read(ctx, client, id, stack.status, true); err != nil {
 				return members, err
 			}
 		}
 	}
 	return members, nil
+}
+
+// stackVersion changes with every operation of a stack.
+type stackVersion struct {
+	status  cfntypes.StackStatus
+	updated int64
+}
+
+// listStacks returns all stacks by ARN, also the deleted ones.
+func listStacks(ctx context.Context, client *cloudformationSDKReader, region, account string) (map[string]stackVersion, error) {
+	list := map[string]stackVersion{}
+	seen := awsPageTokens{}
+	stacks := cloudformation.NewListStacksPaginator(client, &cloudformation.ListStacksInput{})
+	for stacks.HasMorePages() {
+		page, err := stacks.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if page.StackSummaries == nil {
+			return nil, errStackList
+		}
+		if err := seen.check("ListStacks", page.NextToken, false); err != nil {
+			return nil, err
+		}
+		for i := range page.StackSummaries {
+			stack := &page.StackSummaries[i]
+			id := aws.ToString(stack.StackId)
+			// A stack of another account or region, even a deleted one, shows
+			// that this is the wrong list.
+			if !strings.HasPrefix(computeARN(id, "cloudformation", region, account), "stack/") || stack.StackStatus == "" {
+				return nil, errStackList
+			}
+			list[id] = stackVersion{stack.StackStatus, aws.ToTime(stack.LastUpdatedTime).UnixMilli()}
+		}
+	}
+	return list, nil
 }
 
 // stackSettled reports whether a stack lists all its objects. An update that
@@ -163,9 +203,29 @@ func stackSettled(status cfntypes.StackStatus) bool {
 	return false
 }
 
-func (m stackMembers) read(ctx context.Context, client *cloudformationSDKReader, stack *string, settled bool) error {
+// resourceContradicts reports whether a resource shows a later operation than
+// the status of its stack, or an update that did not reach its end.
+func resourceContradicts(stack cfntypes.StackStatus, resource cfntypes.ResourceStatus) bool {
+	of, status := string(stack), string(resource)
+	operation, _, _ := strings.Cut(status, "_")
+	switch {
+	case !slices.Contains(resource.Values(), resource):
+		return true
+	case strings.HasSuffix(status, "_IN_PROGRESS") && !strings.HasSuffix(of, "_IN_PROGRESS"):
+		return true
+	case operation == "UPDATE" && (strings.HasPrefix(of, "CREATE_") || strings.HasPrefix(of, "ROLLBACK_") || strings.HasPrefix(of, "REVIEW_")):
+		return true
+	}
+	return (operation == "UPDATE" || operation == "IMPORT" || operation == "EXPORT") && !strings.HasSuffix(status, "_COMPLETE")
+}
+
+// read adds the resources of a stack. If the stack changed during the scan, or
+// one resource contradicts its status, all its types are unsettled.
+func (m stackMembers) read(ctx context.Context, client *cloudformationSDKReader, stack string, status cfntypes.StackStatus, changed bool) error {
+	unsettled := changed || !stackSettled(status)
+	kinds := map[string]bool{}
 	seen := awsPageTokens{}
-	resources := cloudformation.NewListStackResourcesPaginator(client, &cloudformation.ListStackResourcesInput{StackName: stack})
+	resources := cloudformation.NewListStackResourcesPaginator(client, &cloudformation.ListStackResourcesInput{StackName: &stack})
 	for resources.HasMorePages() {
 		page, err := resources.NextPage(ctx)
 		if err != nil {
@@ -183,8 +243,10 @@ func (m stackMembers) read(ctx context.Context, client *cloudformationSDKReader,
 			if kind == "" || r.ResourceStatus == "" {
 				return errStackList
 			}
+			kinds[kind] = true
+			unsettled = unsettled || resourceContradicts(status, r.ResourceStatus)
 			// The object can already exist while its stack creates it.
-			if !settled || id == "" && r.ResourceStatus != cfntypes.ResourceStatusCreateFailed && r.ResourceStatus != cfntypes.ResourceStatusDeleteComplete {
+			if id == "" && r.ResourceStatus != cfntypes.ResourceStatusCreateFailed && r.ResourceStatus != cfntypes.ResourceStatusDeleteComplete {
 				m.unsettled[kind] = true
 			}
 			if id == "" || r.ResourceStatus == cfntypes.ResourceStatusDeleteComplete || r.ResourceStatus == cfntypes.ResourceStatusDeleteSkipped {
@@ -194,6 +256,9 @@ func (m stackMembers) read(ctx context.Context, client *cloudformationSDKReader,
 				m.ids[name] = true
 			}
 		}
+	}
+	if unsettled {
+		maps.Copy(m.unsettled, kinds)
 	}
 	return nil
 }

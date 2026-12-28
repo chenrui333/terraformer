@@ -43,29 +43,29 @@ This is a check of stacks and tags in one region, **not proof that nothing else 
 The option reads two things:
 
 - **Stacks:** all resources of all CloudFormation stacks in the region, including nested stacks and the stacks that a stack set has there. An object that a stack has becomes `external`. The comparison uses the name or ID that CloudFormation documents for the type, but not the type itself, so it can also exclude an object that shares its name with one in a stack.
-- **Tags:** those of the types in the table below, with one request for each account-owned object.
+- **Tags:** those of the types in the table below, with at least one request for each account-owned object. AWS Backup can return the tags of one object on several pages.
 
 It is off by default because of its permissions and requests. A snapshot without it stays valid, but gives no suggestion for the [types that need the proof](adoption.md#objects-that-another-tool-manages).
 
 ### Requests for the stacks
 
-The scan first lists the objects of all selected types. Then it reads the stacks once, one request at a time. The number of requests depends on the stacks in the region, not on the selected types:
+The scan first lists the objects of all selected types. Then it reads the stacks once, one request at a time. At the end it lists the stacks again, to find those that changed in the meantime. The number of requests depends on the stacks in the region, not on the selected types:
 
 | Stacks | `ListStacks` | `ListStackResources` |
 | ---: | ---: | ---: |
-| 50 | 1 | 50 |
-| 500 | 5 | 500 |
-| 2,000 | 20 | 2,000 |
+| 50 | 2 | 50 |
+| 500 | 10 | 500 |
+| 2,000 | 40 | 2,000 |
 
-The table assumes 100 stacks on a page, and one page of resources for each stack. AWS decides the page size, and each further page is one more request. `ListStacks` also returns stacks deleted in the last 90 days. They can add pages, but no other request. So select all types that you want to review in **one command**: a second command reads all stacks again. If no selected type can use the proof, or no object needs it, the stacks are not read.
+The table assumes 100 stacks on a page, and one page of resources for each stack. AWS decides the page size, and each further page is one more request. The resources of a new or changed stack are read once more. `ListStacks` also returns stacks deleted in the last 90 days. They can add pages, but no other request. So select all types that you want to review in **one command**: a second command reads all stacks again. If no selected type can use the proof, or no object needs it, the stacks are not read.
 
-A throttled request is tried up to 10 times. If a read still fails, all inspected collections with objects are `incomplete`, and the scan does not try again. It prints the AWS error code to stderr.
+A throttled request is tried up to 10 times, or more often if your AWS configuration sets a higher number of attempts. If a read still fails, all inspected collections with objects are `incomplete`, and the scan does not try again. It prints the AWS error code to stderr.
 
 There is no faster option for a few objects. `DescribeStackResources` can look up one object, but only by the exact ID that CloudFormation recorded, which can differ from the ID in the scan. It also does not show an object that a stack is creating or replacing.
 
 ### Stacks with a running or failed update
 
-CloudFormation [creates the new object of a replacement first and deletes the old one at the end](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/view-stack-events.html). In the meantime the stack lists only the new object. The old one can also remain after a failed update or rollback. Its stack still has the same resource type, so all other objects of that type become `unknown` with the evidence `stack-operation-pending`. The same happens if a stack resource has no ID yet. Wait until the operation ends, or repair the stack, and scan again. Other types keep their proof.
+CloudFormation [creates the new object of a replacement first and deletes the old one at the end](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/view-stack-events.html). In the meantime the stack lists only the new object. The old one can also remain after a failed update or rollback. Its stack still has the same resource type, so all other objects of that type become `unknown` with the evidence `stack-operation-pending`. The same happens if a stack is new or changes during the scan, if one of its resources shows an operation that the status of the stack does not, or if a resource has no ID yet. Wait until the operation ends, or repair the stack, and scan again. Other types keep their proof.
 
 ### Permissions
 
@@ -81,8 +81,8 @@ These are all permissions that the option needs in addition to those of a plain 
         "cloudformation:ListStacks",
         "cloudformation:ListStackResources",
         "backup:ListTags",
-        "ecs:DescribeCapacityProviders",
         "ecs:DescribeClusters",
+        "events:DescribeRule",
         "events:ListTagsForResource",
         "rds:ListTagsForResource",
         "s3:GetBucketTagging",
@@ -99,15 +99,18 @@ These are all permissions that the option needs in addition to those of a plain 
 | --- | --- |
 | `aws_s3_bucket` | `s3:GetBucketTagging` |
 | `aws_ecs_cluster` | `ecs:DescribeClusters` |
-| `aws_ecs_capacity_provider` | `ecs:DescribeCapacityProviders` |
+| `aws_ecs_capacity_provider` | None. The plain scan needs `ecs:DescribeCapacityProviders` already. |
 | `aws_backup_vault`, `aws_backup_plan` | `backup:ListTags` |
 | `aws_db_parameter_group`, `aws_rds_cluster_parameter_group` | `rds:ListTagsForResource` |
-| `aws_cloudwatch_event_bus`, `aws_cloudwatch_event_rule` | `events:ListTagsForResource` |
+| `aws_cloudwatch_event_bus` | `events:ListTagsForResource` |
+| `aws_cloudwatch_event_rule` | `events:ListTagsForResource`, `events:DescribeRule` |
 | `aws_scheduler_schedule_group` | `scheduler:ListTagsForResource` |
+
+Another account can put an EventBridge rule on a bus of this account. The ARN and the list of rules then name only this account, but a stack of the other account can manage the rule. Only `events:DescribeRule` tells [who created it](https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_DescribeRule.html). A rule of another account is `external` with the evidence `foreign-creator`. A rule without a creator in the response is `unknown` with the evidence `creator-unverified`. For the other types that can get a proposal, AWS documents no way to create the object in another account. EFS access points are the least certain: AWS names their owner, but does not say that only the owner of the file system can create them.
 
 For each `aws_secretsmanager_secret` it also needs `secretsmanager:DescribeSecret`, because only that response tells whether the secret replicates one of another account. Such a replica is `external`. The list of secrets can be [up to five minutes old](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_ListSecrets.html), so a deletion, an owning service or a manager's tag in the newer response also counts. That response can only rule out a suggestion, never allow one. If it has no tag list, the tags count as not inspected.
 
-The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or still throttled, a response has no list, or a stack belongs to another account or region, the whole collection is `incomplete` and the command exits nonzero. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`. Stacks in other regions are not read, also not for an object that one of them created here through a custom resource.
+The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or still throttled, a list of stacks, stack resources or tags is missing in a response, or a stack belongs to another account or region, the whole collection is `incomplete` and the command exits nonzero. The missing tag list of a secret is the only exception, as described above. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`. Stacks in other regions are not read, also not for an object that one of them created here through a custom resource.
 
 Other types stay out for a reason. Elastic Beanstalk and Amplify create SNS topics without a tag or a stack resource. CloudFormation does not put its system tags on SQS queues, KMS keys, CloudFront distributions, ElastiCache groups, RAM shares, IAM OIDC providers and Route 53 health checks, so their tags cannot rule it out. [Its type schemas](https://docs.aws.amazon.com/cloudformation-cli/latest/userguide/resource-type-schema.html) report this in `cloudFormationSystemTags`. [The adoption guide](adoption.md#why-other-types-are-withheld) lists the evidence for each type.
 

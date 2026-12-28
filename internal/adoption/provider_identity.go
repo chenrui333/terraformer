@@ -563,10 +563,11 @@ func (c *comparison) recordControl(at slot, raw []byte) {
 		return
 	}
 	if c.controlled == nil {
-		c.controlled = make(map[string]slot)
+		c.controlled = make(map[string][]slot)
 	}
-	for _, name := range inventory.PhysicalNames(projection.Attributes.ID) {
-		c.controlled[name] = at
+	names := inventory.PhysicalNames(projection.Attributes.ID)
+	for _, name := range slices.Compact(names[:]) {
+		c.controlled[name] = append(c.controlled[name], at)
 	}
 }
 
@@ -583,8 +584,10 @@ func (c *comparison) controlClaims(col *inventory.Collection) {
 		}
 		for _, id := range inventory.PhysicalIDs(col.Type, r) {
 			for _, name := range inventory.PhysicalNames(id) {
-				if at, ok := c.controlled[name]; ok && name != "" {
-					c.unresolve(at, partial{snapshotScope(&c.snapshot), col.Type, hint("id", identity(col.Type, r.ID).id)})
+				for _, at := range c.controlled[name] {
+					if name != "" {
+						c.unresolve(at, partial{snapshotScope(&c.snapshot), col.Type, hint("id", identity(col.Type, r.ID).id)})
+					}
 				}
 			}
 		}

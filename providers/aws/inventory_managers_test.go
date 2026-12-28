@@ -148,7 +148,8 @@ func stackPages(stacks int) func(string, *http.Request) (*http.Response, error) 
 func TestManagersRequests(t *testing.T) {
 	for _, stacks := range []int{50, 500, 2000} {
 		c, requests := scanManagers(t, stackPages(stacks))
-		if got, want := requests["ListStacks"], (stacks+99)/100; got != want {
+		// The second list shows which stacks changed in the meantime.
+		if got, want := requests["ListStacks"], 2*((stacks+99)/100); got != want {
 			t.Errorf("%d stacks: %d ListStacks requests, not %d", stacks, got, want)
 		}
 		if got, want := requests["ListStackResources"], stacks+stacks/10; got != want {
@@ -163,7 +164,7 @@ func TestManagersRequests(t *testing.T) {
 // One failure is enough to know that no collection gets the proof.
 func TestManagersFailOnce(t *testing.T) {
 	answer := stackPages(500)
-	for last, pages := range map[int]int{1: 1, 300: 3} {
+	for _, last := range []int{1, 300} {
 		read := 0
 		c, requests := scanManagers(t, func(action string, r *http.Request) (*http.Response, error) {
 			if action == "ListStackResources" {
@@ -173,7 +174,7 @@ func TestManagersFailOnce(t *testing.T) {
 			}
 			return answer(action, r)
 		})
-		if requests["ListStackResources"] != last || requests["ListStacks"] != pages {
+		if requests["ListStackResources"] != last || requests["ListStacks"] != 5 {
 			t.Errorf("repeated a failed inspection: %v", requests)
 		}
 		for kind, c := range c {
@@ -207,7 +208,7 @@ func TestManagersUnsettledStacks(t *testing.T) {
 		})
 		return c
 	}
-	replaced := stackMember("AWS::EC2::VPCEndpoint", "vpce-87654321", "UPDATE_COMPLETE") + stackMember("AWS::EC2::Subnet", "subnet-12345678", "UPDATE_COMPLETE")
+	replaced := stackMember("AWS::EC2::VPCEndpoint", "vpce-87654321", "CREATE_COMPLETE") + stackMember("AWS::EC2::Subnet", "subnet-12345678", "CREATE_COMPLETE")
 	for status, unsettled := range map[string]bool{
 		"UPDATE_IN_PROGRESS": true, "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS": true, "UPDATE_FAILED": true,
 		"UPDATE_ROLLBACK_IN_PROGRESS": true, "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS": true, "UPDATE_ROLLBACK_FAILED": true,
@@ -232,16 +233,127 @@ func TestManagersUnsettledStacks(t *testing.T) {
 	}
 }
 
-// Stacks of another account or region say nothing about these objects.
-func TestManagersScope(t *testing.T) {
-	for _, change := range [][2]string{{":us-east-1:", ":us-west-2:"}, {":123456789012:", ":210987654321:"}, {"arn:aws:", "arn:aws-cn:"}, {":cloudformation:", ":ec2:"}} {
-		c, _ := scanManagers(t, func(action string, _ *http.Request) (*http.Response, error) {
-			return discoveryXML(200, strings.Replace(stackAnswers("")[action], change[0], change[1], 1))
-		})
-		for kind, c := range c {
-			if c.Status != inventory.Incomplete || independent(c) {
-				t.Errorf("%s with a stack %s: %+v", kind, change[1], c)
+// The status of a stack is older than the list of its resources. An update that
+// started in between shows in a resource, or in the next list of the stacks.
+func TestManagersStaleStacks(t *testing.T) {
+	const endpoint, subnet = "AWS::EC2::VPCEndpoint", "AWS::EC2::Subnet"
+	stacks := func(list ...string) string {
+		var body strings.Builder
+		for n := 0; n < len(list); n += 2 {
+			fmt.Fprintf(&body, "<member><StackId>arn:aws:cloudformation:us-east-1:123456789012:stack/%s</StackId>%s</member>", list[n], list[n+1])
+		}
+		return "<ListStacksResponse><ListStacksResult><StackSummaries>" + body.String() + "</StackSummaries></ListStacksResult></ListStacksResponse>"
+	}
+	const (
+		first  = "<LastUpdatedTime>2026-01-02T03:04:05Z</LastUpdatedTime>"
+		later  = "<LastUpdatedTime>2026-01-02T03:09:05Z</LastUpdatedTime>"
+		status = "<StackStatus>UPDATE_COMPLETE</StackStatus>"
+	)
+	settled := stackMember(endpoint, "vpce-87654321", "UPDATE_COMPLETE")
+	for name, tc := range map[string]struct {
+		before, after, members string
+		want                   string // The ownership of the endpoint; empty if the inspection fails.
+	}{
+		"unchanged":                  {stacks("app/1", first+status), stacks("app/1", first+status), settled, "account"},
+		"replacement is running":     {stacks("app/1", first+status), stacks("app/1", first+status), stackMember(endpoint, "vpce-87654321", "UPDATE_IN_PROGRESS"), "unknown"},
+		"another object is changing": {stacks("app/1", first+status), stacks("app/1", first+status), settled + stackMember(subnet, "subnet-87654321", "UPDATE_IN_PROGRESS"), "unknown"},
+		"another object is deleted":  {stacks("app/1", first+status), stacks("app/1", first+status), settled + stackMember(subnet, "subnet-87654321", "DELETE_IN_PROGRESS"), "unknown"},
+		"replacement failed":         {stacks("app/1", first+status), stacks("app/1", first+status), stackMember(endpoint, "vpce-87654321", "UPDATE_FAILED"), "unknown"},
+		"a later resource status":    {stacks("app/1", first+status), stacks("app/1", first+status), stackMember(endpoint, "vpce-87654321", "A_LATER_STATUS"), "unknown"},
+		"updated before any update": {strings.ReplaceAll(stacks("app/1", status), "UPDATE_COMPLETE", "CREATE_COMPLETE"),
+			strings.ReplaceAll(stacks("app/1", status), "UPDATE_COMPLETE", "CREATE_COMPLETE"), settled, "unknown"},
+		"an update began":              {stacks("app/1", first+status), stacks("app/1", later+strings.Replace(status, "COMPLETE", "IN_PROGRESS", 1)), settled, "unknown"},
+		"an update began and ended":    {stacks("app/1", first+status), stacks("app/1", later+status), settled, "unknown"},
+		"the first update":             {stacks("app/1", status), stacks("app/1", later+status), settled, "unknown"},
+		"a new stack":                  {stacks("old/1", first+status), stacks("old/1", first+status, "app/1", status), settled, "unknown"},
+		"a stack was deleted":          {stacks("app/1", first+status), stacks("app/1", first+strings.Replace(status, "UPDATE", "DELETE", 1)), settled, "account"},
+		"a stack is no longer listed":  {stacks("app/1", first+status, "old/1", status), stacks("app/1", first+status), settled, ""},
+		"the second list has no stack": {stacks("app/1", first+status), stacks(), settled, ""},
+		"the second list is missing":   {stacks("app/1", first+status), "<ListStacksResponse><ListStacksResult/></ListStacksResponse>", settled, ""},
+	} {
+		lists := 0
+		c, _ := scanManagers(t, func(action string, r *http.Request) (*http.Response, error) {
+			if action == "ListStacks" {
+				if lists++; lists == 1 {
+					return discoveryXML(200, tc.before)
+				}
+				return discoveryXML(200, tc.after)
 			}
+			members := tc.members
+			if strings.Contains(r.Form.Get("StackName"), "/old/") {
+				members = ""
+			}
+			return discoveryXML(200, stackAnswers(members)[action])
+		})
+		got := c["aws_vpc_endpoint"]
+		if tc.want == "" {
+			if got.Status != inventory.Incomplete || independent(got) || independent(c["aws_internet_gateway"]) {
+				t.Errorf("%s: %+v", name, got)
+			}
+			continue
+		}
+		if got.Status != inventory.Complete || got.Resources[0].Ownership != tc.want || independent(got) != (tc.want == "account") || !independent(c["aws_internet_gateway"]) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// Stacks of another account or region say nothing about these objects. Even a
+// deleted one shows that the list is the wrong one.
+func TestManagersScope(t *testing.T) {
+	const deleted = `<ListStacksResponse><ListStacksResult><StackSummaries><member><StackId>arn:aws:cloudformation:us-east-1:123456789012:stack/old/1</StackId><StackStatus>DELETE_COMPLETE</StackStatus></member></StackSummaries></ListStacksResult></ListStacksResponse>`
+	for _, change := range [][2]string{{":us-east-1:", ":us-west-2:"}, {":123456789012:", ":210987654321:"}, {"arn:aws:", "arn:aws-cn:"}, {":cloudformation:", ":ec2:"}} {
+		for _, list := range []string{stackAnswers("")["ListStacks"], deleted} {
+			c, _ := scanManagers(t, func(action string, _ *http.Request) (*http.Response, error) {
+				if action == "ListStacks" {
+					return discoveryXML(200, strings.Replace(list, change[0], change[1], 1))
+				}
+				return discoveryXML(200, stackAnswers("")[action])
+			})
+			for kind, c := range c {
+				if c.Status != inventory.Incomplete || independent(c) {
+					t.Errorf("%s with a stack %s: %+v", kind, change[1], c)
+				}
+			}
+		}
+	}
+}
+
+// Another account can put a rule on a bus of this one. Its stack then manages
+// the rule, but the ARN and the list name only this account.
+func TestManagersRuleCreator(t *testing.T) {
+	const events = "arn:aws:events:us-east-1:123456789012:"
+	for name, tc := range map[string]struct{ detail, status, ownership string }{
+		"own":             {`"Arn":"` + events + `rule/orders/nightly","CreatedBy":"123456789012"`, inventory.Complete, "account"},
+		"another account": {`"Arn":"` + events + `rule/orders/nightly","CreatedBy":"210987654321"`, inventory.Complete, "external"},
+		"no creator":      {`"Arn":"` + events + `rule/orders/nightly"`, inventory.Complete, "unknown"},
+		"a service":       {`"Arn":"` + events + `rule/orders/nightly","CreatedBy":"123456789012","ManagedBy":"vhs.amazonaws.com"`, inventory.Complete, "external"},
+		"another rule":    {`"Arn":"` + events + `rule/orders/other","CreatedBy":"123456789012"`, inventory.Incomplete, "account"},
+		"denied":          {"", inventory.Incomplete, "account"},
+	} {
+		c := computeFixtureWithEnrichment(t, "aws_cloudwatch_event_rule", inventoryManagers(), func(r *http.Request) (*http.Response, error) {
+			var body string
+			switch action := tagRequest(t, r); action {
+			case "ListEventBuses":
+				body = `{"EventBuses":[{"Name":"orders","Arn":"` + events + `event-bus/orders"}]}`
+			case "ListRules":
+				body = `{"Rules":[{"Name":"nightly","EventBusName":"orders","Arn":"` + events + `rule/orders/nightly","State":"ENABLED","ScheduleExpression":"rate(1 day)"}]}`
+			case "ListTagsForResource " + events + "rule/orders/nightly":
+				body = `{"Tags":[]}`
+			case "DescribeRule":
+				if tc.detail == "" {
+					res, err := discoveryXML(400, `{"__type":"AccessDeniedException","message":"no"}`)
+					res.Header.Set("X-Amzn-Errortype", "AccessDeniedException")
+					return res, err
+				}
+				body = `{"Name":"nightly","EventBusName":"orders",` + tc.detail + `}`
+			default:
+				body = unrelatedStack[action]
+			}
+			return discoveryXML(200, body)
+		})
+		if c.Status != tc.status || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership || independent(c) != (name == "own") {
+			t.Errorf("%s: %+v", name, c)
 		}
 	}
 }
