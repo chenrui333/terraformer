@@ -259,11 +259,17 @@ func TestInventoryInactive(t *testing.T) {
 			continue
 		}
 		covered++
-		c, _ := v.scan(t, inventoryManagers(), func() (*http.Response, error) {
-			return discoveryXML(200, strings.NewReplacer("%t", "", `"ACTIVE"`, `"INACTIVE"`).Replace(v.body))
-		})
-		if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" {
-			t.Fatalf("%+v", c)
+		states := []string{`"INACTIVE"`}
+		if v.kind == "aws_ecs_capacity_provider" {
+			states = append(states, `"ACTIVE","updateStatus":"DELETE_IN_PROGRESS"`)
+		}
+		for _, state := range states {
+			c, _ := v.scan(t, inventoryManagers(), func() (*http.Response, error) {
+				return discoveryXML(200, strings.NewReplacer("%t", "", `"ACTIVE"`, state).Replace(v.body))
+			})
+			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" {
+				t.Fatalf("%s: %+v", state, c)
+			}
 		}
 	}
 	if covered != 2 {
@@ -307,14 +313,23 @@ const (
 )
 
 // Only DescribeSecret tells that another account owns the primary of a secret.
-func TestInventorySecretReplicas(t *testing.T) {
+// It is also newer than the list, so it can veto what the list allowed.
+func TestInventorySecretDetails(t *testing.T) {
+	tagged := func(rest string) string { return `{"ARN":"` + replicaARN + `"` + rest + `}` }
 	for name, tc := range map[string]struct{ body, status, ownership string }{
-		"own":           {`{"ARN":"` + replicaARN + `"}`, inventory.Complete, "account"},
-		"replica":       {`{"ARN":"` + replicaARN + `","CrossAccountPrimary":{"PrimaryArn":"arn:aws:secretsmanager:us-east-1:222222222222:secret:app-Ab12Cd"}}`, inventory.Complete, "external"},
-		"bare replica":  {`{"ARN":"` + replicaARN + `","CrossAccountPrimary":{}}`, inventory.Complete, "external"},
-		"another one":   {`{"ARN":"` + replicaARN + `x"}`, inventory.Incomplete, "account"},
-		"without ARN":   {`{}`, inventory.Incomplete, "account"},
-		"access denied": {"", inventory.Incomplete, "account"},
+		"own":            {tagged(`,"Tags":[]`), inventory.Complete, "account"},
+		"own region":     {tagged(`,"Tags":[],"PrimaryRegion":"us-east-1"`), inventory.Complete, "account"},
+		"deleted":        {tagged(`,"Tags":[],"DeletedDate":1800000000`), inventory.Complete, "unknown"},
+		"service":        {tagged(`,"Tags":[],"OwningService":"rds"`), inventory.Complete, "external"},
+		"other region":   {tagged(`,"Tags":[],"PrimaryRegion":"us-west-2"`), inventory.Complete, "external"},
+		"controller tag": {tagged(`,"Tags":[{"Key":"aws:cloudformation:stack-id","Value":"x"}]`), inventory.Complete, "external"},
+		"no tag list":    {tagged(""), inventory.Complete, "account"},
+		"unknown tag":    {tagged(`,"Tags":[{"Key":"managed-by","Value":"platform-team"}]`), inventory.Complete, "account"},
+		"replica":        {`{"ARN":"` + replicaARN + `","CrossAccountPrimary":{"PrimaryArn":"arn:aws:secretsmanager:us-east-1:222222222222:secret:app-Ab12Cd"}}`, inventory.Complete, "external"},
+		"bare replica":   {`{"ARN":"` + replicaARN + `","CrossAccountPrimary":{}}`, inventory.Complete, "external"},
+		"another one":    {`{"ARN":"` + replicaARN + `x"}`, inventory.Incomplete, "account"},
+		"without ARN":    {`{}`, inventory.Incomplete, "account"},
+		"access denied":  {"", inventory.Incomplete, "account"},
 	} {
 		c := computeFixtureWithEnrichment(t, "aws_secretsmanager_secret", inventoryManagers(), func(r *http.Request) (*http.Response, error) {
 			switch action := tagRequest(t, r); action {
@@ -331,6 +346,9 @@ func TestInventorySecretReplicas(t *testing.T) {
 		})
 		if (c.Status == inventory.Complete) != (tc.status == inventory.Complete) || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership ||
 			slices.Contains(c.Resources[0].Evidence, inventory.StacksInspected) != (tc.status == inventory.Complete && tc.ownership == "account") {
+			t.Errorf("%s: %+v", name, c)
+		}
+		if slices.Contains(c.Resources[0].Evidence, inventory.TagsInspected) != (strings.HasPrefix(name, "own") || c.Status != inventory.Complete) {
 			t.Errorf("%s: %+v", name, c)
 		}
 	}

@@ -57,7 +57,7 @@ It is off by default because of these permissions and requests. A snapshot witho
 | `aws_cloudwatch_event_bus`, `aws_cloudwatch_event_rule` | `events:ListTagsForResource` |
 | `aws_scheduler_schedule_group` | `scheduler:ListTagsForResource` |
 
-For each `aws_secretsmanager_secret` it also needs `secretsmanager:DescribeSecret`, because only that response tells whether the secret replicates one of another account. Such a replica is `external`.
+For each `aws_secretsmanager_secret` it also needs `secretsmanager:DescribeSecret`, because only that response tells whether the secret replicates one of another account. Such a replica is `external`. The list of secrets can be [up to five minutes old](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_ListSecrets.html), so a deletion, an owning service or a manager's tag in the newer response also counts. That response can only rule out a suggestion, never allow one. If it has no tag list, the tags count as not inspected.
 
 The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or throttled, or a response has no list, the whole collection is `incomplete` and the command exits nonzero. This also happens while a stack creates a resource that has no ID yet: scan again after the stack operation. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`.
 

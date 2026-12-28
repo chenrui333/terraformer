@@ -379,6 +379,10 @@ func identityEncryption(r *inventory.Resource, partition, field, value string) e
 	return nil
 }
 
+func secretTagMap(list []secretstypes.Tag) map[string]string {
+	return tagMap(list, func(t *secretstypes.Tag) (*string, *string) { return t.Key, t.Value })
+}
+
 func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := secretsmanager.NewFromConfig(cfg)
 	partition := inventory.AWSPartition(cfg.Region)
@@ -418,7 +422,7 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 					c.Status = inventory.Incomplete
 				}
 			}
-			r.VetControllers(tagMap(secret.Tags, func(t *secretstypes.Tag) (*string, *string) { return t.Key, t.Value }))
+			r.VetControllers(secretTagMap(secret.Tags))
 			if secret.DeletedDate != nil && r.Ownership == "account" {
 				r.Ownership, r.Evidence = "unknown", []string{"pending-deletion"}
 			}

@@ -278,7 +278,7 @@ The reservation covers every module instance at the same configuration address, 
 
 An exact state match alone is not enough. Defaults, service-linked and Identity Center reserved roles, cluster-managed DB instances, DocumentDB and Neptune engines, and conflicting controller evidence preclude proposals. For IAM roles and RDS clusters, verify that the named object has not been replaced or renamed since discovery. No other catalog type gains import or move support just because its state ID is also a valid importer ID.
 
-Other `withheld` reasons are `unverified_ownership_or_coverage`, `unproven_import_id`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block.
+Other `withheld` reasons are `unverified_ownership_or_coverage`, `unproven_import_id`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block. `ambiguous_state_ownership` also applies to an object with a proved owner, if another state object could be the same one.
 
 ### Why other types are withheld
 

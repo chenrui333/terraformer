@@ -637,6 +637,9 @@ func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, o
 		f.Withheld = "state_matching_only"
 	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r, s):
 		f.Withheld = "unverified_ownership_or_coverage"
+	case f.Unresolved:
+		// Another state object can mean this one, even beside a proved owner.
+		f.Withheld = "ambiguous_state_ownership"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.
 		if !canImport {

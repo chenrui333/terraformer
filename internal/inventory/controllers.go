@@ -46,6 +46,19 @@ func (r *Resource) VetControllers(tags map[string]string) {
 	}
 }
 
+// VetControllersAgain adds what a later response says about the tags. It can
+// only add doubt: it never proves what an earlier response left open, and an
+// omitted tag list withdraws the proof.
+func (r *Resource) VetControllersAgain(tags map[string]string) {
+	proven := slices.Contains(r.Evidence, TagsInspected)
+	inspected := func(code string) bool { return code == TagsInspected }
+	r.Evidence = slices.DeleteFunc(r.Evidence, inspected)
+	r.VetControllers(tags)
+	if !proven {
+		r.Evidence = slices.DeleteFunc(r.Evidence, inspected)
+	}
+}
+
 // VetStacks records whether a complete list of all stack resources in the region
 // names the resource. Only VetControllers can show that no other tool does.
 func (r *Resource) VetStacks(member bool) {

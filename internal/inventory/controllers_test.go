@@ -62,3 +62,28 @@ func TestVetControllers(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestVetControllersAgain(t *testing.T) {
+	clean, doubt, managed := map[string]string{"team": "data"}, map[string]string{"managed-by": "platform-team"}, map[string]string{"managed-by": "helm"}
+	for _, tc := range []struct {
+		name, ownership string
+		first, second   map[string]string
+		evidence        []string
+	}{
+		{"both clean", "account", clean, map[string]string{}, []string{"caller-account", TagsInspected}},
+		{"later doubt", "account", clean, doubt, []string{"caller-account"}},
+		{"later omission", "account", clean, nil, []string{"caller-account"}},
+		{"later manager", "external", clean, managed, []string{"managed-by-tag"}},
+		{"earlier doubt", "account", doubt, clean, []string{"caller-account"}},
+		{"earlier omission", "account", nil, clean, []string{"caller-account"}},
+		{"manager after an omission", "external", nil, managed, []string{"managed-by-tag"}},
+		{"earlier manager", "external", managed, clean, []string{"managed-by-tag"}},
+	} {
+		r := Resource{Ownership: "account", Evidence: []string{"caller-account"}}
+		r.VetControllers(tc.first)
+		r.VetControllersAgain(tc.second)
+		if r.Ownership != tc.ownership || !slices.Equal(r.Evidence, tc.evidence) {
+			t.Errorf("%s: %+v", tc.name, r)
+		}
+	}
+}

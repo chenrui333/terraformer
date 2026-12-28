@@ -378,11 +378,31 @@ func TestStandaloneOwnerOfClusterMember(t *testing.T) {
 			got = unmanaged
 		case f.Block == "" && f.Status == "unsupported":
 			got = uncertain
-		case f.Block != "" || f.Status != "managed" || f.Withheld != "different_resource_type":
+		case f.Block != "" || f.Status != "managed" || f.Withheld != "different_resource_type" && f.Withheld != "ambiguous_state_ownership":
 			t.Fatalf("%s: %+v", label, f)
 		}
 		if got != tc.want {
 			t.Errorf("%s: %+v", label, f)
+		}
+	}
+}
+
+// A second state object that could be the same one also forbids a move, for
+// which the state of the first proves an owner.
+func TestUnresolvedClaimForbidsMove(t *testing.T) {
+	const kind = "aws_rds_cluster_instance"
+	member := inventory.Resource{ID: "orders-reader", Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}
+	s := identitySnapshot(t, "us-east-1", inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{member}})
+	owner := kind + ` "attributes":{"id":"orders-reader","identifier":"orders-reader","arn":"arn:aws:rds:us-east-1:123456789012:db:orders-reader"}`
+	for engine, moves := range map[string]bool{"aurora-mysql": false, "": false, "postgres": true} {
+		standalone := `aws_db_instance "attributes":{"id":"db-ABCDEFGHIJKLMNOPQRSTUVWXYZ","identifier":"orders-reader-1","engine":"` + engine + `","arn":"arn:aws:rds:us-east-1:123456789012:db:orders-reader-1"}`
+		r, err := CompareSnapshot(s, []string{identityState(t, "", owner, standalone)}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + kind + ".new=orders-reader"}, "")
+		n := slices.IndexFunc(r.Findings, func(f Finding) bool { return f.Type == kind })
+		if err != nil || n < 0 {
+			t.Fatalf("%q: %+v, %v", engine, r, err)
+		}
+		if f := r.Findings[n]; f.Status != "managed" || f.Unresolved == moves || strings.HasPrefix(f.Block, "moved {") != moves || !moves && (f.Block != "" || f.Withheld != "ambiguous_state_ownership") {
+			t.Errorf("%q: %+v", engine, f)
 		}
 	}
 }

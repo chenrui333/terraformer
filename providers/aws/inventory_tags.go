@@ -66,7 +66,7 @@ func inventoryManagers() inventoryRead {
 		if err := inventoryTags(ctx, cfg, account, c); err != nil {
 			return err
 		}
-		if err := inventorySecretReplicas(ctx, cfg, c); err != nil {
+		if err := inventorySecretDetails(ctx, cfg, c); err != nil {
 			return err
 		}
 		if stacks == nil {
@@ -84,9 +84,11 @@ func inventoryManagers() inventoryRead {
 	}
 }
 
-// inventorySecretReplicas finds the secrets that replicate one of another
-// account, which only that account can change. ListSecrets does not say so.
-func inventorySecretReplicas(ctx context.Context, cfg aws.Config, c *inventory.Collection) error {
+// inventorySecretDetails finds the secrets that replicate one of another
+// account, which only that account can change. ListSecrets does not say so, and
+// its answer can be minutes old, so all other reasons against a proposal count
+// here too.
+func inventorySecretDetails(ctx context.Context, cfg aws.Config, c *inventory.Collection) error {
 	if c.Type != "aws_secretsmanager_secret" {
 		return nil
 	}
@@ -104,8 +106,19 @@ func inventorySecretReplicas(ctx context.Context, cfg aws.Config, c *inventory.C
 			c.Status = inventory.Incomplete
 			return err
 		}
-		if out.CrossAccountPrimary != nil {
+		primary := aws.ToString(out.PrimaryRegion)
+		switch {
+		case out.CrossAccountPrimary != nil:
 			r.Ownership, r.Evidence = "external", []string{"cross-account-replica"}
+		case aws.ToString(out.OwningService) != "":
+			r.Ownership, r.Evidence = "external", []string{"provider-managed"}
+		case primary != "" && primary != cfg.Region:
+			r.Ownership, r.Evidence = "external", []string{"regional-replica"}
+		default:
+			r.VetControllersAgain(secretTagMap(out.Tags))
+			if out.DeletedDate != nil && r.Ownership == "account" {
+				r.Ownership, r.Evidence = "unknown", []string{"pending-deletion"}
+			}
 		}
 	}
 	return nil
@@ -189,10 +202,12 @@ func ecsCapacityProviderTags(ctx context.Context, cfg aws.Config, _, id string) 
 	if len(out.Failures) != 0 || aws.ToString(out.NextToken) != "" || len(out.CapacityProviders) != 1 || aws.ToString(out.CapacityProviders[0].CapacityProviderArn) != id {
 		return nil, errComputeMetadata
 	}
-	if out.CapacityProviders[0].Status != ecstypes.CapacityProviderStatusActive {
+	// A provider stays active until its deletion ends.
+	provider := &out.CapacityProviders[0]
+	if provider.Status != ecstypes.CapacityProviderStatusActive || provider.UpdateStatus == ecstypes.CapacityProviderUpdateStatusDeleteInProgress || provider.UpdateStatus == ecstypes.CapacityProviderUpdateStatusDeleteComplete {
 		return nil, errNotActive
 	}
-	return ecsTags(out.CapacityProviders[0].Tags), nil
+	return ecsTags(provider.Tags), nil
 }
 
 func backupTags(prefix string) inventoryTagRead {
