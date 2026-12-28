@@ -95,7 +95,7 @@ func TestWithheldProposals(t *testing.T) {
 	}
 	want := withheld.markdown() + tagEvidence(t)
 	if *updateDocs {
-		if err := os.WriteFile(withheldDocs, []byte(before+withheldBegin+want+withheldEnd+after), 0o600); err != nil {
+		if err := os.WriteFile(withheldDocs, []byte(before+withheldBegin+want+withheldEnd+after), 0o600); err != nil { //nolint:gosec // a constant path
 			t.Fatal(err)
 		}
 	} else if table != want {

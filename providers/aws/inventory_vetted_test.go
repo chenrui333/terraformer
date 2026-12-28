@@ -213,7 +213,7 @@ func TestInventoryServiceNames(t *testing.T) {
 			if reader.kind != kind {
 				continue
 			}
-			c := dataScan(t, kind, func(r *http.Request) (*http.Response, error) {
+			c := dataScan(t, kind, func(_ *http.Request) (*http.Response, error) {
 				body := strings.ReplaceAll(strings.Replace(reader.responses[""], "%t", reader.empty, 1), names[0], names[1])
 				return discoveryXML(200, body)
 			})

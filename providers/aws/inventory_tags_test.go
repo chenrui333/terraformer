@@ -141,7 +141,7 @@ func TestInventoryTags(t *testing.T) {
 		}
 		t.Run(v.kind, func(t *testing.T) {
 			// Without the flag there is no request and no claim about tags.
-			c, read := v.scan(t, nil, respond(""))
+			c, read := v.scan(t, nil, respond("")) //nolint:bodyclose // The SDK closes the body.
 			want := inventory.Resource{Ownership: "account", Evidence: []string{"caller-account"}}
 			if v.unowned {
 				want = inventory.Resource{Ownership: "unknown"}
@@ -163,7 +163,7 @@ func TestInventoryTags(t *testing.T) {
 				if tc.key != "" {
 					tag = strings.Replace(v.tag, "%k", tc.key, 1)
 				}
-				c, read := v.scan(t, inventoryTags, respond(tag))
+				c, read := v.scan(t, inventoryTags, respond(tag)) //nolint:bodyclose // The SDK closes the body.
 				if !read || c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership || !slices.Equal(c.Resources[0].Evidence, tc.evidence) {
 					t.Fatalf("tag %q: %+v", tc.key, c)
 				}
