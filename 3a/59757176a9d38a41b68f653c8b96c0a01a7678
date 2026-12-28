@@ -1,0 +1,54 @@
+.github/workflows/cli-regression.yml
+  h_9df9c32c3f321d 87-89
+CHANGELOG.md
+  h_9df9c32c3f321d 3,5-18,25-30,33-34,58,76-86,97,103-104,108,110,112,114-118,121,123,125,127-130,136-142,146
+cmd/outcome_docs_test.go
+  h_9df9c32c3f321d 1-54
+docs/aws.md
+  h_9df9c32c3f321d 435-439,1148-1172
+docs/provider-architecture.md
+  h_9df9c32c3f321d 336
+go.mod
+  h_9df9c32c3f321d 426,430,434,436,441
+go.sum
+  h_9df9c32c3f321d 886-887,905-906,914-915,918-919,928-929
+providers/aws/dms.go
+  h_9df9c32c3f321d 364,370-374
+providers/aws/ec2.go
+  h_9df9c32c3f321d 8,14,83-88,143-195,197-205,210-213,226-228
+providers/aws/ec2_test.go
+  h_9df9c32c3f321d 50-65
+providers/aws/emr.go
+  h_9df9c32c3f321d 7,43-53,81,87-91
+providers/aws/rds.go
+  h_9df9c32c3f321d 493-495
+providers/aws/redshift.go
+  h_9df9c32c3f321d 31,37-41
+tests/providers/aws_api.py
+  h_9df9c32c3f321d 4,56,80-108
+tests/providers/aws_dms_case.py
+  h_9df9c32c3f321d 6,22,113-115
+tests/providers/aws_ec2_instance_case.py
+  h_9df9c32c3f321d 1-218
+tests/providers/aws_emr_case.py
+  h_9df9c32c3f321d 1-64
+tests/providers/aws_rds_instances_case.py
+  h_9df9c32c3f321d 4,54,188-191
+tests/providers/aws_redshift_case.py
+  h_9df9c32c3f321d 1-72
+tests/providers/case_seconds.json
+  h_9df9c32c3f321d 19,24,34,56,59
+tests/providers/pins.json
+  h_9df9c32c3f321d 146,164,206-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a59757176a9d38a41b68f653c8b96c0a01a7678",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
