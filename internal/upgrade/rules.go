@@ -68,7 +68,8 @@ func leftOut(typ, argument string, old []string) string {
 	return ""
 }
 
-// providerSettings lists arguments that no AWS object has. Old state has no
+// providerSettings lists the types for which an update of only timeouts or these
+// arguments changes nothing live. No AWS object has them. Old state has no
 // value for them, and the provider then plans to write false to state. Add one
 // only with a case in tests/providers/upgrade.py that applies the change and
 // sees no request except reads.
@@ -117,6 +118,7 @@ var ruled = map[[2]string]meaning{
 	{"duplicate-owner", "keep"}:             {"Several resources manage the same object. This one has the right type.", "Keep this one. Run terraform state rm for the copies with the rule wrong-service, then remove their configuration."},
 	{"duplicate-owner", "wrong-service"}:    {"Several resources manage the same object. This one belongs to another service.", "Do not keep this one. Run terraform state rm for its address, then remove its configuration. Never destroy it: it is the real object."},
 	{"planned-destroy", "still-imported"}:   {"Terraform plans to delete an object that the new output still has, so it is in use.", "Stop. If only its address changed, add a moved block. If it belongs to another folder or type, import it there and run terraform state rm for the old address."},
+	{"planned-update", "timeouts-only"}:     {"Terraform plans to change only the timeouts, which it keeps in state.", "Usually nothing live changes, but the provider can still send an update."},
 	{"planned-update", "state-only"}:        {"Terraform plans to change only settings that it keeps in state, such as timeouts.", "Nothing to do. The live object does not change."},
 }
 

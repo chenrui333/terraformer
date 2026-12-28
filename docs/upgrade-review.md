@@ -97,7 +97,7 @@ The report has two lists that never mix:
 |---|---|
 | `planned-destroy` | The plan deletes an object. The rule `still-imported` means that the new output still has the same object, so it exists and is in use. Add a `moved` block if only its address changed. |
 | `planned-replace` | The plan deletes an object and creates it again. The argument is the one that forces it. |
-| `planned-update` | The plan changes an object. The rule `state-only` means that only settings in state change, such as `timeouts` or `skip_final_snapshot` without a value, and nothing live. |
+| `planned-update` | The plan changes an object. The rule `state-only` means that only settings in state change, such as `timeouts` or `skip_final_snapshot` without a value, and nothing live. Tests prove this for four AWS types. For others, the rule `timeouts-only` means that only `timeouts` change: usually nothing live changes, but the provider can still send an update. |
 | `planned-argument` | The update clears an argument that state has. |
 | `planned-entries` | The update removes some entries of a map, such as config vars or tags. |
 | `planned-create` | The plan creates an object. If it exists already, import it instead. |

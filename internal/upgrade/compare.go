@@ -511,9 +511,6 @@ func (r *review) single(o, n *object, g group) {
 
 func (r *review) comparePair(o, n *object, pair int32, homes []int32, tied map[[2]int32]bool) {
 	detail := retirement(o.typ)
-	settled := func(at int32) bool {
-		return r.new.removed[place{at, o.base}] && r.new.imports[place{at, n.address}]
-	}
 	before, _ := r.old.block(o.root, o.base)
 	after, _ := r.new.block(n.root, n.base)
 	at := n.root // of the configuration
@@ -525,7 +522,7 @@ func (r *review) comparePair(o, n *object, pair int32, homes []int32, tied map[[
 	}
 	proven := o.proves(n)
 	switch {
-	case settled(at): // forgotten at the old address and imported at the new one
+	case o.forgotten && r.new.imports[place{at, n.address}]: // forgotten at the old address and imported at the new one
 		r.accepted++
 	case o.foreign:
 		r.single(o, n, group{code: "wrong-service", effect: Destroy})

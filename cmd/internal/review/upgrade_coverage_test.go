@@ -448,6 +448,30 @@ func TestUpgradeUnclearAddress(t *testing.T) {
 	}
 }
 
+// The removed block belongs to the folder that had the object, and the import
+// block to the one that has it now.
+func TestUpgradeImportInAnotherFolder(t *testing.T) {
+	const id = "sg-0123456789abcdef0"
+	group := func() *output { return (&output{}).add("aws_security_group", "canary", object{"id": id}) }
+	const removed = "removed {\n  from = aws_security_group.canary\n  lifecycle {\n    destroy = false\n  }\n}\n"
+	const imported = "import {\n  to = aws_security_group.canary\n  id = \"" + id + "\"\n}\n"
+	review := func(exit int, first, second string) upgrade.Report {
+		both := vpc("canary", 0).add("aws_security_group", "canary", object{"id": id})
+		a, b := vpc("canary", 0), group().add("aws_vpc", "canary_b", object{"id": "vpc-0123456789abcde01"}, "cidr_block")
+		a.config.WriteString(first)
+		b.config.WriteString(second)
+		return reviewUpgrade(t, exit, "--old", tree(t, map[string]*output{"a": both, "b": vpc("canary_b", 1)}), "--new", tree(t, map[string]*output{"a": a, "b": b}))
+	}
+	r := review(0, removed, imported)
+	if expect(t, &r.Inferred); r.Declared != 1 {
+		t.Errorf("declared %d", r.Declared)
+	}
+	for _, blocks := range [][2]string{{"", ""}, {removed, ""}, {"", imported}, {"", removed + imported}} {
+		r = review(2, blocks[0], blocks[1])
+		expect(t, &r.Inferred, "changed-folder destroy aws_security_group x1")
+	}
+}
+
 // An object that is forgotten under its old type and imported under the new one
 // is settled. The import alone is not: the old address is still there.
 func TestUpgradeImportUnderNewType(t *testing.T) {
@@ -749,7 +773,7 @@ func TestUpgradeTimeoutsOnly(t *testing.T) {
 		after, unknown object
 		want           []string
 	}{
-		"only":    {now, object{"tags": object{}}, []string{"planned-update none aws_vpc state-only x1"}},
+		"only":    {now, object{"tags": object{}}, []string{"planned-update update aws_vpc timeouts-only x1"}},
 		"more":    {object{"id": id, "cidr_block": "canary-b", "timeouts": nil}, object{}, []string{"planned-argument update aws_vpc timeouts x1", "planned-update update aws_vpc x1"}},
 		"unknown": {now, object{"cidr_block": true}, []string{"planned-argument update aws_vpc timeouts x1", "planned-update update aws_vpc x1"}},
 		"none":    {was, object{}, []string{"planned-update update aws_vpc x1"}},
@@ -778,7 +802,10 @@ func TestUpgradeProviderSettings(t *testing.T) {
 		r := reviewUpgrade(t, 2, "--old", old, "--new", next, "--plan", e.write("canary.json", planOf(nil, update)))
 		expect(t, r.Planned, want)
 	}
+	proven := change("aws_instance.canary", "aws_instance", "canary", object{"id": id, "timeouts": object{"create": nil}}, object{"id": id, "timeouts": nil}, "update")
+	r := reviewUpgrade(t, 2, "--old", old, "--new", next, "--plan", e.write("canary.json", planOf(nil, proven)))
+	expect(t, r.Planned, "planned-update none aws_instance state-only x1")
 	update := change("aws_instance.canary", "aws_instance", "canary", object{"id": id, "monitoring": nil}, object{"id": id, "monitoring": false}, "update")
-	r := reviewUpgrade(t, 2, "--old", old, "--new", next, "--plan", e.write("canary.json", planOf(nil, update)))
+	r = reviewUpgrade(t, 2, "--old", old, "--new", next, "--plan", e.write("canary.json", planOf(nil, update)))
 	expect(t, r.Planned, "planned-update update aws_instance x1")
 }
