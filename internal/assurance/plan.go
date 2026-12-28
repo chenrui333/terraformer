@@ -8,6 +8,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"iter"
 	"slices"
+	"strings"
 
 	"github.com/chenrui333/terraformer/internal/migration"
 	"github.com/chenrui333/terraformer/internal/sorting"
@@ -38,6 +39,8 @@ type Plan struct {
 
 	Coordination []Reason    `json:"manual_coordination"`
 	Retirement   []Reason    `json:"retirement_blockers"`
+	Conditions   []Condition `json:"retirement_conditions"`
+	NotVisible   []Blind     `json:"not_visible"`
 	Ownership    *[]Transfer `json:"ownership_changes"` // nil unless compared
 
 	Explanations []Explanation `json:"explanations"`
@@ -82,6 +85,32 @@ type Group struct {
 	LastWave          int `json:"last_wave"`
 	// Inferred dependencies that would connect it to another group.
 	InferredLinks int `json:"inferred_links"`
+	// What a review of the move would find first.
+	Review string `json:"review"`
+}
+
+// A group is as far along as its worst resource left to move, including what
+// that one needs from outside the group.
+const (
+	GroupFinished     = "nothing_left"
+	GroupUnverified   = "evidence_missing"
+	GroupFindings     = "open_findings"
+	GroupCoordination = "needs_coordination"
+	GroupReviewable   = "reviewable"
+)
+
+// Condition is something that must hold before the source can be retired.
+type Condition struct {
+	Code   string `json:"code"`
+	Result string `json:"result"` // met, not_met or unknown
+	Count  int    `json:"count"`  // source resources that stand against it
+}
+
+// Blind names something that no inventory or state shows about the source
+// resources of some services.
+type Blind struct {
+	Code  string `json:"code"`
+	Count int    `json:"count"`
 }
 
 type Together struct {
@@ -259,6 +288,42 @@ var planCodes = [...]Explanation{
 	{Code: "possibly_needed",
 		Meaning: "Something may need it. That was only guessed from a reference.",
 		Action:  "Confirm or rule out the dependency."},
+	{Code: "needed_by_kept",
+		Meaning: "A resource that a decision keeps needs it, directly or through others.",
+		Action:  "Keep it for as long as that decision applies. Without its key, for example, a kept backup cannot be read."},
+}
+
+// conditions turn the reasons above into what a person has to check off.
+var conditions = []struct {
+	code  string
+	codes migration.Codes
+	text  string
+}{
+	{"replaced_and_owned", migration.NoReplacement | migration.ReplacementUnseen | migration.ReplacementNotOwned | migration.ReplacementFindings,
+		"Every resource that does not stay has a replacement with one owner and no open findings"},
+	{"one_source_owner", migration.UnclearOwner, "Every resource has exactly one clear owner"},
+	{"not_claimed_by_destination", migration.OwnedByDestination, "No destination state claims a resource of the source"},
+	{"not_needed_elsewhere", migration.NeededByDestination | migration.NeededOutside | migration.PossiblyNeeded, "Nothing outside the source needs it"},
+	{"no_decision", migration.RecordedDecision | migration.NeededByKept, "No recorded decision keeps a resource, or something that it needs"},
+}
+
+const (
+	Met    = "met"
+	NotMet = "not_met" // or Unknown, if missing evidence can hide something
+)
+
+// blindSpots lists what no scan or state shows, by the services it matters for.
+var blindSpots = []struct{ code, services, text string }{
+	{"clients", " alb dynamodb ecs efs eks elasticache lambda msk opensearch rds secretsmanager sns sqs ssm ",
+		"which applications still connect or call"},
+	{"permissions", " backup ecr iam kms lambda s3 secretsmanager sns sqs ",
+		"what policies, trust conditions and grants allow, and which other accounts rely on that"},
+	{"data", " backup dynamodb efs elasticache logs msk opensearch rds s3 ",
+		"whether both sides hold the same data, objects and recovery points"},
+	{"encrypted_data", " kms ", "what else the keys encrypt, such as backups and objects"},
+	{"name_resolution", " route53 route53_resolver ", "where the registrar and the parent zone point, and which old answers are still cached"},
+	{"traffic", " eip igw nat networkfirewall route_table sg subnet transit_gateway vpc vpc_endpoint vpc_endpoint_service vpc_peering vpn_gateway ",
+		"whether traffic still flows, and what is connected outside AWS"},
 }
 
 func codeNames(codes migration.Codes) []string {
@@ -271,14 +336,20 @@ func codeNames(codes migration.Codes) []string {
 	return list
 }
 
-// explainPlan never advises to create what missing evidence may still show.
-func explainPlan(lost migration.Lost) [len(planCodes)]Explanation {
+// explainPlan never advises to create what missing evidence may still show, or
+// what already exists because both sides are the same account and region.
+func explainPlan(current *migration.Report, lost migration.Lost) [len(planCodes)]Explanation {
 	codes := planCodes
+	action := ""
+	if x, y := current.Observation, current.Destination.Observation; x != nil && y != nil && x.Account == y.Account && x.Region == y.Region {
+		action = "If only its workspace changes, bring it under the new one and do not create it again. Otherwise create the replacement and add the pair to mapping."
+	}
 	if lost.Any() || lost.Unlisted {
-		for i := range codes {
-			if codes[i].Code == "no_replacement" {
-				codes[i].Action = "List the missing inventories and states of the previous review first. One of them may already have the replacement."
-			}
+		action = "List the missing inventories and states of the previous review first. One of them may already have the replacement."
+	}
+	for i := range codes {
+		if action != "" && codes[i].Code == "no_replacement" {
+			codes[i].Action = action
 		}
 	}
 	return codes
@@ -339,16 +410,17 @@ func tally(nodes []migration.Node, s *migration.Sequence, lost map[int]bool) Tal
 func (r *Report) sequence(in *Input) {
 	p := &r.Plan
 	nodes, s := in.Current.Nodes, &in.Sequence
-	p.EvidenceComplete = in.Current.ExitCode != 3 && r.outdated == 0 && !in.Lost.Any()
+	p.EvidenceComplete = in.Current.ExitCode != 3 && r.outdated == 0 && !in.Progress.Lost.Incomplete()
 	p.Waves, p.Groups = make([]Wave, s.Waves), make([]Group, s.Groups)
 	p.Together, p.Inferred = []Together{}, make([]Guess, 0, len(s.Inferences))
 	p.VerifiedBoundary, p.InferredBoundary = []Boundary{}, []Boundary{}
 	p.Coordination, p.Retirement, p.Explanations = []Reason{}, []Reason{}, []Explanation{}
+	p.Conditions, p.NotVisible = []Condition{}, []Blind{}
 	if in.Resources {
-		p.Resources = Resources{nodes, s.Steps, in.Lost.Owners[0]}
+		p.Resources = Resources{nodes, s.Steps, in.Progress.Lost.Owners[0]}
 	}
 	p.Omitted = s.Omitted
-	p.Now = tally(nodes, s, in.Lost.Owners[0])
+	p.Now = tally(nodes, s, in.Progress.Lost.Owners[0])
 	for i := range p.Waves {
 		p.Waves[i].Wave = i + 1
 	}
@@ -359,10 +431,28 @@ func (r *Report) sequence(in *Input) {
 		}
 	}
 	types := make([]map[string]int, s.Waves)
+	against := make([]int, len(conditions))
+	unseen := make([]int, len(blindSpots))
+	concerns := make([]migration.Concern, s.Groups)
+	// Another type can hold a dependency that a gap in its scan hides.
+	gaps := r.outdated > 0 || in.Progress.Lost.Incomplete() || slices.ContainsFunc(r.Evidence.Coverage, func(c Coverage) bool { return c.Side == "source" })
 	var coordination, retirement [len(planCodes)]int
 	for i := range s.Steps {
 		step := &s.Steps[i]
-		kind, _ := describe(&nodes[i])
+		kind, service := describe(&nodes[i])
+		for j := range conditions {
+			if step.Retirement&conditions[j].codes != 0 {
+				against[j]++
+			}
+		}
+		// Roles of a regional review come from a context, which is never compared.
+		if step.Status != migration.Outside && step.Status != migration.External || service == "iam" && nodes[i].Stage > 0 {
+			for j := range blindSpots {
+				if strings.Contains(blindSpots[j].services, " "+service+" ") {
+					unseen[j]++
+				}
+			}
+		}
 		coordinated := 0
 		if step.Coordinate != 0 {
 			coordinated = 1
@@ -386,6 +476,7 @@ func (r *Report) sequence(in *Input) {
 			if step.Wave != 0 {
 				g.Remaining++
 				g.LastWave = max(g.LastWave, int(step.Wave))
+				concerns[step.Group-1] |= step.Inherited
 			}
 		}
 		if set := int(step.Together); set != 0 {
@@ -410,7 +501,7 @@ func (r *Report) sequence(in *Input) {
 			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Type, b.Type))
 		})
 	}
-	for bit, e := range explainPlan(in.Lost) {
+	for bit, e := range explainPlan(&in.Current, in.Progress.Lost) {
 		if coordination[bit]+retirement[bit] == 0 {
 			continue
 		}
@@ -425,9 +516,41 @@ func (r *Report) sequence(in *Input) {
 	}
 	// A large source has many groups of one resource that has already moved.
 	open := []Group{}
-	for _, g := range p.Groups {
-		if g.Remaining > 0 {
-			open = append(open, g)
+	for i := range p.Groups {
+		g := &p.Groups[i]
+		switch {
+		case g.Remaining == 0:
+			g.Review = GroupFinished
+			continue
+		case gaps || concerns[i]&migration.Unverified != 0:
+			g.Review = GroupUnverified
+		case concerns[i]&migration.OpenFindings != 0:
+			g.Review = GroupFindings
+		case g.NeedsCoordination > 0 || g.InferredLinks > 0 || concerns[i] != 0:
+			g.Review = GroupCoordination
+		default:
+			g.Review = GroupReviewable
+		}
+		open = append(open, *g)
+	}
+	condition := func(code string, count int, holds bool) {
+		c := Condition{code, Met, count}
+		switch {
+		case !holds:
+			c.Result = NotMet
+		case !p.EvidenceComplete:
+			c.Result = Unknown
+		}
+		p.Conditions = append(p.Conditions, c)
+	}
+	condition("evidence_complete", 0, p.EvidenceComplete)
+	condition("nothing_left_to_move", p.Now.Remaining, p.Now.Remaining == 0)
+	for j, c := range conditions {
+		condition(c.code, against[j], against[j] == 0)
+	}
+	for j, b := range blindSpots {
+		if unseen[j] > 0 {
+			p.NotVisible = append(p.NotVisible, Blind{b.code, unseen[j]})
 		}
 	}
 	p.Finished = len(p.Groups) - len(open)
@@ -486,15 +609,19 @@ func (r *Report) sequence(in *Input) {
 		return
 	}
 	before := tally(in.Previous.Nodes, &in.Before, nil)
-	p.Comparable = r.comparable && !in.Lost.Added && !incomparable(in.Previous) && !incomparable(&in.Current)
+	p.Comparable = r.measurable
+	if r.Progress != nil {
+		reviews := r.Progress.Reviews
+		before = reviews[len(reviews)-2].Source // knows what an older review had
+	}
 	p.Before = &before
 	changes := []Transfer{}
 	for _, t := range in.Progress.Transfers(in.Previous, &in.Current) {
-		side, lost := "source", in.Lost.Owners[0]
+		side, lost := "source", in.Progress.Lost.Owners[0]
 		before, after := in.Previous.Nodes, nodes
 		var old, now *migration.Step
 		if t.Destination {
-			side, lost = "destination", in.Lost.Owners[1]
+			side, lost = "destination", in.Progress.Lost.Owners[1]
 			before, after = in.Previous.Destination.Nodes, in.Current.Destination.Nodes
 		} else {
 			old, now = &in.Before.Steps[t.Before], &s.Steps[t.After]

@@ -135,9 +135,87 @@
       "$ref": "#/$defs/explanations",
       "description": "Plain words for missing evidence, its age and decisions that lapse."
     },
-    "plan": {"$ref": "#/$defs/plan"}
+    "plan": {"$ref": "#/$defs/plan"},
+    "progress": {
+      "anyOf": [{"$ref": "#/$defs/progress"}, {"type": "null"}],
+      "description": "Every finding since the first listed review. Null unless a previous review was compared. Reports before 0.23.0 do not have it."
+    }
   },
   "$defs": {
+    "progress": {
+      "type": "object",
+      "description": "Reviews are numbered from 1, oldest first. The last one is this assessment.",
+      "required": ["reviews", "states", "disappeared_resources", "findings"],
+      "properties": {
+        "reviews": {
+          "type": "array", "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["review", "evidence_complete", "comparable", "findings", "source_gone", "source_unseen", "source"],
+            "properties": {
+              "review": {"$ref": "#/$defs/review"},
+              "evidence_complete": {"type": "boolean"},
+              "comparable": {"type": "boolean", "description": "Whether a difference from the review before can mean progress."},
+              "findings": {"$ref": "#/$defs/count"},
+              "source_gone": {"$ref": "#/$defs/count", "description": "Source resources of earlier reviews that a newer and complete scan does not show."},
+              "source_unseen": {"$ref": "#/$defs/count", "description": "Source resources of earlier reviews whose absence nothing proves."},
+              "source": {"$ref": "#/$defs/tally"}
+            }
+          }
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side", "state", "count"],
+            "properties": {"side": {"$ref": "#/$defs/side"}, "state": {"$ref": "#/$defs/state"}, "count": {"$ref": "#/$defs/count"}}
+          }
+        },
+        "disappeared_resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side", "type", "service", "proven", "count"],
+            "properties": {
+              "side": {"$ref": "#/$defs/side"},
+              "type": {"$ref": "#/$defs/type"},
+              "service": {"$ref": "#/$defs/code"},
+              "proven": {"type": "boolean", "description": "If false, the scan is missing, old or incomplete, and the resources may still exist."},
+              "count": {"$ref": "#/$defs/count"},
+              "replaced": {"$ref": "#/$defs/count", "description": "Source resources that had a destination owner when they were last seen."}
+            }
+          }
+        },
+        "findings": {
+          "type": "array",
+          "description": "One entry for each reason on a resource or on a whole side.",
+          "items": {
+            "type": "object",
+            "required": ["side", "reason", "state", "first_review", "last_review", "since_review"],
+            "properties": {
+              "side": {"$ref": "#/$defs/side"},
+              "node": {"$ref": "#/$defs/node", "description": "Absent if the resource is not in this review, or for a whole side."},
+              "type": {"$ref": "#/$defs/type"},
+              "service": {"$ref": "#/$defs/code"},
+              "reason": {"$ref": "#/$defs/code"},
+              "state": {"$ref": "#/$defs/state"},
+              "first_review": {"$ref": "#/$defs/review"},
+              "last_review": {"$ref": "#/$defs/review", "description": "The last review that reports it."},
+              "since_review": {"$ref": "#/$defs/review", "description": "The review in which its present state began."},
+              "last_confirmed_review": {"$ref": "#/$defs/review", "description": "The last review that proved an absence which is unverified now."},
+              "details_changed_in_review": {"$ref": "#/$defs/review", "description": "The last review with other details, such as another field or owner."},
+              "source_gone": {"const": true, "description": "The mapped source resource is gone, which explains the finding."},
+              "key": {"type": "string", "description": "Never in assess. Only migration-diff --show-identities writes it."}
+            }
+          }
+        }
+      }
+    },
+    "review": {"type": "integer", "minimum": 1, "description": "A review of the series, 1 for the oldest."},
+    "state": {
+      "enum": ["new", "returned", "recurring", "unverified", "solved", "accepted", "resource_gone"],
+      "description": "unverified: not reported any more, but the evidence cannot show why. accepted: the mapping expects the difference."
+    },
     "explanations": {
       "type": "array",
       "items": {
@@ -217,6 +295,10 @@
               "inferred_links": {
                 "$ref": "#/$defs/count",
                 "description": "Above 0, the independence of the group is not confirmed."
+              },
+              "review": {
+                "enum": ["evidence_missing", "open_findings", "needs_coordination", "reviewable", "nothing_left"],
+                "description": "What a review of the move finds first, also in prerequisites outside the group. Reports before 0.23.0 do not have it."
               }
             }
           }
@@ -271,6 +353,31 @@
         "inferred_boundary_dependencies": {"$ref": "#/$defs/boundary"},
         "manual_coordination": {"$ref": "#/$defs/reasons"},
         "retirement_blockers": {"$ref": "#/$defs/reasons"},
+        "retirement_conditions": {
+          "type": "array",
+          "description": "Necessary, never sufficient, to retire the source. Reports before 0.23.0 do not have it.",
+          "items": {
+            "type": "object",
+            "required": ["code", "result", "count"],
+            "properties": {
+              "code": {"$ref": "#/$defs/code"},
+              "result": {"enum": ["met", "not_met", "unknown"], "description": "unknown: nothing stands against it, but evidence is missing."},
+              "count": {"$ref": "#/$defs/count", "description": "Source resources that stand against it."}
+            }
+          }
+        },
+        "not_visible": {
+          "type": "array",
+          "description": "What no inventory or state shows. Reports before 0.23.0 do not have it.",
+          "items": {
+            "type": "object",
+            "required": ["code", "count"],
+            "properties": {
+              "code": {"enum": ["clients", "permissions", "data", "encrypted_data", "name_resolution", "traffic"]},
+              "count": {"$ref": "#/$defs/count", "description": "Resources that it concerns."}
+            }
+          }
+        },
         "ownership_changes": {
           "anyOf": [{"$ref": "#/$defs/transfers"}, {"type": "null"}],
           "description": "Null unless a previous review was compared."

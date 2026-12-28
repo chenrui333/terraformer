@@ -67,6 +67,8 @@ type Progress struct {
 	Version  int     `json:"version"`
 	ExitCode int     `json:"exit_code"`
 	Events   []Event `json:"events"`
+	// Evidence that only earlier reviews had.
+	Lost Lost `json:"-"`
 }
 
 type position struct {
@@ -477,17 +479,54 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 	if err != nil {
 		return Progress{}, err
 	}
-	return old.Compare(current, show)
+	p, err := old.Compare(current, current.Report.Settled(new(Memory).Next(&old.Report, &current.Report, [2]map[string]bool{}), false))
+	if !show {
+		p.Redact()
+	}
+	return p, err
 }
 
-// Compare reports what changed from r to the later review.
-func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error) {
+// Redact drops the identities.
+func (p *Progress) Redact() {
+	for i := range p.Events {
+		p.Events[i].Key = ""
+	}
+}
+
+// SameScopes reports whether two reviews cover the same accounts and regions.
+func SameScopes(a, b *Report) bool {
+	for i, x := range []*Report{a, a.Destination} {
+		y := [2]*Report{b, b.Destination}[i]
+		if x.Observation.Account != y.Observation.Account || x.Observation.Region != y.Observation.Region || x.Observation.Partition != y.Observation.Partition {
+			return false
+		}
+	}
+	return true
+}
+
+// Newer reports for each side whether its main scan ended after an earlier one.
+func (r *Report) Newer(earlier *Report) (newer [2]bool) {
+	for i, side := range []*Report{r, r.Destination} {
+		before := [2]*Report{earlier, earlier.Destination}[i].Observation.Completed
+		newer[i] = !before.IsZero() && side.Observation.Completed.After(before)
+	}
+	return newer
+}
+
+// ErrScopes rejects reviews of different places.
+var ErrScopes = errors.New("review scopes changed; compare the same accounts, regions and partitions")
+
+// Compare reports what changed from r to the later review, whose judge knows
+// what else is missing. The events carry identities.
+func (r PrivateReview) Compare(after PrivateReview, settled *Settled) (Progress, error) {
 	p := Progress{Version: 1, Events: []Event{}}
+	if !SameScopes(&r.Report, &after.Report) {
+		return Progress{}, ErrScopes
+	}
+	p.Lost = settled.Lost
+	newer := after.Report.Newer(&r.Report)
 	for i, side := range []string{"source", "destination"} {
 		a, b := &r.sides[i], &after.sides[i]
-		if a.scope.Account != b.scope.Account || a.scope.Region != b.scope.Region || a.scope.Partition != b.scope.Partition {
-			return Progress{}, errors.New("review scopes changed; compare the same accounts, regions and partitions")
-		}
 		add := func(kind string, n *Node, code int) {
 			e := Event{Side: side, Kind: kind, code: code}
 			if n != nil {
@@ -495,14 +534,12 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 				e.Stage = n.Stage
 				spec, _ := inventory.Lookup(n.Type)
 				e.Service = spec.Service
-				if show {
-					e.Key = n.Key
-				}
+				e.Key = n.Key
 			}
 			p.Events = append(p.Events, e)
 			p.ExitCode = max(p.ExitCode, code)
 		}
-		stale := a.scope.Completed.IsZero() || !b.scope.Completed.After(a.scope.Completed)
+		stale := !newer[i]
 		if stale {
 			add("freshness_unverified", nil, 3)
 		}
@@ -561,7 +598,7 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 			case x == nil:
 				add("new_observation", y, 2)
 			case y == nil:
-				if !stale && b.coverage[x.Type] == inventory.Complete {
+				if settled.Absent(i, key, x.Type, !stale) {
 					add("missing_from_complete_scan", x, 2)
 				} else {
 					add("observation_unavailable", x, 3)
@@ -576,7 +613,7 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 				if x.Ownership != y.Ownership || !unknownLineage && !slices.Equal(before, now) {
 					add("ownership_changed", y, 2)
 				}
-				if x.Blocked && !y.Blocked && !stale && !unknownLineage && b.outcome == 0 && b.coverage[y.Type] == inventory.Complete && slices.Contains(y.Reasons, "ready_for_review") {
+				if x.Blocked && !y.Blocked && settled.Resolved(i, &r.Report, x, y, Blocks) {
 					add("blocker_resolved", y, 2)
 				}
 				if x.Blocked && y.Blocked {
