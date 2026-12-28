@@ -198,7 +198,7 @@ func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, 
 	}
 	settled := r.Settled(lost, outdated)
 	at := len(s.points) + 1
-	point := ReviewPoint{Review: at, EvidenceComplete: r.ExitCode != 3 && !outdated && !lost.Any(), Source: tally(r.Nodes, &now.sequence, lost.Owners[0])}
+	point := ReviewPoint{Review: at, EvidenceComplete: r.ExitCode != 3 && !outdated && !lost.Incomplete(), Source: tally(r.Nodes, &now.sequence, lost.Owners[0])}
 	s.latest = comparison{}
 	if at > 1 {
 		progress, err := s.last.Compare(next, settled)
@@ -342,7 +342,6 @@ func (s *Series) report(r *migration.Report, found *[2]findings, nodes [2]map[st
 				t.node = n.Number
 				t.kind, _ = describe(n)
 				t.primary = n.Item != 0
-				t.vague = t.primary && r.Nameless(i, n)
 			}
 		}
 	}

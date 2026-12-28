@@ -141,7 +141,7 @@ of one run. Never match numbers between runs.
 | `manual_migration` | Its state is tainted, deposed or otherwise needs a manual step. |
 | `unverified_partition` | A version 1 global inventory does not record its AWS partition. |
 | `blocked_dependency`, `cycle` | It depends on a blocked resource, or on itself through others. |
-| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `scan_no_longer_supplied` | Evidence is missing. The report explains each one that occurs. |
+| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `scan_no_longer_supplied`, `owner_without_lineage` | Evidence is missing. The report explains each one that occurs. |
 | `policy_active`, `policy_expired`, `policy_ambiguous` | A recorded decision applies. See below. |
 
 ### Missing or old evidence
@@ -188,8 +188,8 @@ but cannot be called resolved. The causes are:
   or moved out of the scan.
 * The evidence for this finding is incomplete now. For example, the scan of its
   type on either side, or a state that claimed it.
-* The inventories are not newer than the previous ones, or a state that owns or
-  owned the resource has no lineage.
+* The inventories are not newer than the previous ones, or a state that owns the
+  resource has no lineage. In a handover, that can be a state of the other side.
 * An earlier review had a scan or a state that is not listed now.
 
 Otherwise, only the evidence for the finding itself counts. Problems of other
@@ -348,6 +348,19 @@ stays the same, it does not affect the numbers.
 "new state" has a lineage that the previous review did not have. To retire a workspace,
 list its empty state in one review and use that review as the next `previous`.
 
+### States without a lineage
+
+Such a state never proves anything across reviews, because nothing shows that it is the
+same one as before. If it owned a resource together with, before or after another state,
+that resource stays in doubt: its owner is unknown, the limit is `owner_without_lineage`,
+and `blockers`, `new-blockers` and `ownership-conflicts` are `not_evaluable`. The doubt ends
+when two complete reviews in a row show exactly one owner that has a lineage, and that side
+has no state without one in either review. A resource that no scan ever showed cannot meet
+this. Confirm it by hand and start a new `history`.
+
+A state without a lineage that is the only owner in every review causes no doubt. It also
+never replaces a state that is not listed any more.
+
 ### Limits
 
 "Limits" (`limits` in JSON) lists why finding nothing would prove nothing:
@@ -361,6 +374,7 @@ list its empty state in one review and use that review as the next `previous`.
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
 | `state_no_longer_supplied`, `scan_no_longer_supplied` | An earlier review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
+| `owner_without_lineage` | A state without a lineage touched a conflict or a change of owner. See [States without a lineage](#states-without-a-lineage). |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
 | Others, such as `freshness_unverified` or `incomplete_coverage` | The same evidence gaps that `migration-diff` reports. |
 
@@ -368,7 +382,8 @@ With an age limit (the first two rows), no gate can pass, because every gate
 reads both sides. A gate that finds a definite problem still fails. No blocker is
 confirmed as resolved either. The limits
 `state_only_without_coverage` and `unresolved_state_claims` affect only
-`ownership-conflicts`. Any other limit stops `new-blockers` and `unreviewed-changes` from passing. Evidence
+`ownership-conflicts`. `owner_without_lineage` affects every gate that needs to know the
+owner, but not `drift` and `stale-evidence`. Any other limit stops `new-blockers` and `unreviewed-changes` from passing. Evidence
 gaps that were already in the previous review do not limit `new-blockers`.
 
 ## Plan the order

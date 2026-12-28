@@ -464,7 +464,7 @@ func compareReviews(earlier, later *migration.Report, before, now *[2]findings, 
 		}
 		d.changed = d.changed || h.details > 0 || len(gained)+len(lost) > 0
 	}
-	d.comparable = !outdated && len(d.limits) == 0 && !progress.Lost.Any()
+	d.comparable = !outdated && len(d.limits) == 0 && !progress.Lost.Incomplete()
 	d.measurable = d.comparable && !progress.Lost.Added && !incomparable(earlier) && !incomparable(later)
 	return d
 }

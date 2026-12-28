@@ -294,6 +294,7 @@ func conflict(reason string) bool {
 const (
 	stateLost = "state_no_longer_supplied"
 	scanLost  = "scan_no_longer_supplied"
+	doubtful  = "owner_without_lineage"
 )
 
 func newBucket() Bucket { return Bucket{Items: []Item{}} }
@@ -350,6 +351,10 @@ func Assess(in Input) Report {
 			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, scanLost, 0})
 			limits[Change{Side: current[i].name, Kind: scanLost}] = n
 		}
+		if n := in.Progress.Lost.Doubts[i]; n > 0 {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, doubtful, n})
+			limits[Change{Side: current[i].name, Kind: doubtful}] = n
+		}
 	}
 	r.addDecisions(&in.Current, current, in.AsOf)
 	if in.Current.ExitCode == 3 && len(r.Evidence.Incomplete) == 0 {
@@ -359,7 +364,7 @@ func Assess(in Input) Report {
 		r.Evidence.Freshness = freshness(in)
 	}
 	switch {
-	case in.Current.ExitCode == 3 || r.outdated > 0 || in.Progress.Lost.Any():
+	case in.Current.ExitCode == 3 || r.outdated > 0 || in.Progress.Lost.Incomplete():
 		r.Readiness = Incomplete
 	// Without an active decision to explain it, trust the review's outcome.
 	case r.Blockers.Count > 0 || in.Current.ExitCode != 0 && !slices.ContainsFunc(r.Decisions, func(d Decision) bool { return d.Status == "active" }):

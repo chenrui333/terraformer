@@ -89,8 +89,7 @@ type Former struct {
 	Key, Type string // of its resource, or empty for a side as a whole
 	Primary   bool   // the resource was under review, not only in a context
 	Reason    string
-	// Nothing in a later review could be recognized as the same finding, for
-	// example because Nameless holds for its resource.
+	// Nothing in a later review could be recognized as the same finding.
 	Vague bool
 	Newer [2]bool // whether each main scan is newer than that review
 }
@@ -105,6 +104,8 @@ type Settled struct {
 	stateful [2]bool
 	paired   [2]map[position]bool
 	context  [2]map[string]bool // keys of resources that only a context shows
+	nameless map[string]bool    // what a state without a lineage owns, also on the opposite side
+	objects  *succession        // of this review alone, to name them
 	decided  bool
 }
 
@@ -126,6 +127,13 @@ func (r *Report) Settled(lost Lost, outdated bool) *Settled {
 			return reason == "insufficient_discovery" || reason == "state_not_supplied" || reason == "no_observations"
 		})
 	}
+	s.objects = &succession{same: sameScope(r, r.Destination)}
+	s.nameless = make(map[string]bool)
+	eachOwner(s.sides, func(side int, n *Node, _ int, lineage string) {
+		if lineage == "" {
+			s.nameless[s.objects.key(side, n.Key)] = true
+		}
+	})
 	for _, m := range r.Matches {
 		s.paired[0][position{m.Type, m.Left}] = true
 		s.paired[1][position{m.Type, m.Right}] = true
@@ -141,7 +149,7 @@ func (s *Settled) Absent(side int, key, kind string, newer bool) bool {
 // Resolved reports whether every finding that counts and that a resource had in
 // an earlier report of the same side is solved.
 func (s *Settled) Resolved(side int, earlier *Report, former, now *Node, counts func(reason string) bool) bool {
-	f := Former{Side: side, Key: former.Key, Type: former.Type, Primary: true, Vague: earlier.Nameless(side, former), Newer: s.sides[0].Newer(earlier)}
+	f := Former{Side: side, Key: former.Key, Type: former.Type, Primary: true, Newer: s.sides[0].Newer(earlier)}
 	return !slices.ContainsFunc(former.Reasons, func(reason string) bool {
 		f.Reason = reason
 		return counts(reason) && s.Judge(f, now) != Solved
@@ -169,7 +177,7 @@ func (s *Settled) whole(side int, reason string) bool {
 	if needed == fromPolicy {
 		return s.decided
 	}
-	return needed != unknownReason && !s.gaps[side] && (needed == fromScan || !s.gaps[1-side]) && s.identified(side, reason)
+	return needed != unknownReason && (needed == fromScan || needed == fromBothScans || s.Lost.Doubts == [2]int{}) && !s.gaps[side] && (needed == fromScan || !s.gaps[1-side]) && s.identified(side, reason)
 }
 
 // resource judges a finding of a resource that the review still shows.
@@ -182,7 +190,7 @@ func (s *Settled) resource(side int, n *Node, reason string) bool {
 		return false // without any decision, the file with them may only be missing
 	case n.Item == 0:
 		return !s.gaps[side] && !n.any("missing_dependency", "insufficient_discovery")
-	case s.sides[0].Nameless(side, n):
+	case s.nameless[s.objects.key(side, n.Key)]:
 		return false
 	case reason == "missing_destination" || reason == "unexpected_destination":
 		return s.paired[side][position{n.Type, n.Item}] // both were seen
@@ -198,28 +206,16 @@ func (s *Settled) resource(side int, n *Node, reason string) bool {
 		return s.owned(side, n, reason)
 	case fromEverything:
 		// Whatever it needs may no longer be visible.
-		return !n.any("missing_dependency") && s.stateful[side] && s.identified(side, reason)
+		return s.Lost.Doubts == [2]int{} && !n.any("missing_dependency") && s.stateful[side] && s.identified(side, reason)
 	}
 	return true
 }
 
 func (s *Settled) owned(side int, n *Node, reason string) bool {
-	if !s.stateful[side] || reason != "unsupported" && n.any("unsupported") || reason == "review_ownership" && len(n.States) == 0 && !n.any(handedOver) {
+	if s.Lost.Owners[side][n.Number] || !s.stateful[side] || reason != "unsupported" && n.any("unsupported") || reason == "review_ownership" && len(n.States) == 0 && !n.any(handedOver) {
 		return false
 	}
 	return s.identified(side, reason)
-}
-
-// Nameless reports whether a state without a lineage owns a resource. It could
-// be any state. The report is the one of the source.
-func (r *Report) Nameless(side int, n *Node) bool {
-	for i, states := range [2][]int{n.States, n.OtherStates} {
-		o := [2]*Report{r, r.Destination}[(side+i)%2].Observation
-		if o != nil && slices.ContainsFunc(states, func(state int) bool { return o.Lineages[state-1] == "" }) {
-			return true
-		}
-	}
-	return false
 }
 
 // identified is false if a state holds a claim that could be another owner.

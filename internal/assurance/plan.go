@@ -410,7 +410,7 @@ func tally(nodes []migration.Node, s *migration.Sequence, lost map[int]bool) Tal
 func (r *Report) sequence(in *Input) {
 	p := &r.Plan
 	nodes, s := in.Current.Nodes, &in.Sequence
-	p.EvidenceComplete = in.Current.ExitCode != 3 && r.outdated == 0 && !in.Progress.Lost.Any()
+	p.EvidenceComplete = in.Current.ExitCode != 3 && r.outdated == 0 && !in.Progress.Lost.Incomplete()
 	p.Waves, p.Groups = make([]Wave, s.Waves), make([]Group, s.Groups)
 	p.Together, p.Inferred = []Together{}, make([]Guess, 0, len(s.Inferences))
 	p.VerifiedBoundary, p.InferredBoundary = []Boundary{}, []Boundary{}
@@ -435,7 +435,7 @@ func (r *Report) sequence(in *Input) {
 	unseen := make([]int, len(blindSpots))
 	concerns := make([]migration.Concern, s.Groups)
 	// Another type can hold a dependency that a gap in its scan hides.
-	gaps := r.outdated > 0 || in.Progress.Lost.Any() || slices.ContainsFunc(r.Evidence.Coverage, func(c Coverage) bool { return c.Side == "source" })
+	gaps := r.outdated > 0 || in.Progress.Lost.Incomplete() || slices.ContainsFunc(r.Evidence.Coverage, func(c Coverage) bool { return c.Side == "source" })
 	var coordination, retirement [len(planCodes)]int
 	for i := range s.Steps {
 		step := &s.Steps[i]

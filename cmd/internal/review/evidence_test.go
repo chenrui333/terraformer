@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -117,7 +119,7 @@ func TestMissingStateSurvivesDeniedScan(t *testing.T) {
 }
 
 // Nothing tells two states without a lineage apart, but there were two.
-func TestOneNewStateReplacesOneNamelessState(t *testing.T) {
+func TestNewStatesDoNotReplaceNamelessOnes(t *testing.T) {
 	for replacements, want := range map[int]string{1: "unverified", 2: "recurring"} {
 		first, now := newWorld(t, "2027-03-08"), newWorld(t, "2027-03-10")
 		first.leftStates = []object{state("a", leftIDs...), state("b", leftIDs[0])}
@@ -126,8 +128,97 @@ func TestOneNewStateReplacesOneNamelessState(t *testing.T) {
 		}
 		now.leftStates = []object{state("new", leftIDs...), state("other", leftIDs[0])}[:replacements]
 		r := followed(t, now, first.private())
-		if got := stateOf(r, "source", "aws_vpc", "duplicate_ownership"); got != want || (r.Readiness == "incomplete") != (replacements == 1) {
+		if got := stateOf(r, "source", "aws_vpc", "duplicate_ownership"); got != want || r.Readiness != "incomplete" {
 			t.Errorf("%d new states: %s, readiness %s, limits %+v", replacements, got, r.Readiness, r.Limits)
+		}
+	}
+}
+
+// ownership returns the result of the gate, and what became of two owners.
+func ownership(t *testing.T, w *world, reviews ...string) (gate, finding string) {
+	t.Helper()
+	var out strings.Builder
+	if code, diagnostic := execute(&out, "assess", "--as-of", asOf, "--manifest", listed(t, w, reviews...), "--fail-on", "ownership-conflicts"); code != 0 && code != 7 {
+		t.Fatal(diagnostic)
+	}
+	r := decodeReport(t, out.String())
+	return r.Gates[0].Result, stateOf(r, "source", "aws_vpc", "duplicate_ownership")
+}
+
+// B goes missing while a state without a lineage claims its network, and that
+// one makes room for another without a lineage.
+func TestNamelessStatesHideNoOwner(t *testing.T) {
+	for _, tc := range []struct {
+		b    bool // still listed, without any claim
+		want []string
+	}{
+		{false, []string{"not_evaluable unverified", "not_evaluable unverified", "not_evaluable unverified", "not_evaluable unverified"}},
+		{true, []string{"not_evaluable unverified", "not_evaluable unverified", "not_evaluable unverified", "pass solved"}},
+	} {
+		empty, network := []string{}, leftIDs[:1]
+		var reviews []string
+		for i, claims := range [][]([]string){{network, network, nil}, {empty, nil, network}, {network, nil, empty}, {network, nil, nil}, {network, nil, nil}} {
+			w := newWorld(t, fmt.Sprintf("2027-03-%02d", 6+i))
+			w.leftStates = []object{state("a", claims[0]...)}
+			if claims[1] != nil || tc.b {
+				w.leftStates = append(w.leftStates, state("b", claims[1]...))
+			}
+			if claims[2] != nil {
+				anonymous := state("", claims[2]...)
+				delete(anonymous, "lineage")
+				w.leftStates = append(w.leftStates, anonymous)
+			}
+			if i > 0 {
+				if gate, finding := ownership(t, w, reviews...); gate+" "+finding != tc.want[i-1] {
+					t.Errorf("b listed %v, review %d: %s, %s", tc.b, i+1, gate, finding)
+				}
+			}
+			reviews = append(reviews, w.private())
+		}
+	}
+	// Without any conflict, it does not matter who the only owner is.
+	lone := func(day string) *world {
+		w := newWorld(t, day)
+		w.noLineage = true
+		return w
+	}
+	if gate, _ := ownership(t, lone("2027-03-10"), lone("2027-03-08").private()); gate != "pass" {
+		t.Errorf("one owner without a lineage: %s", gate)
+	}
+}
+
+// In a handover, only the opposite side shows the new owner.
+func TestHandoverToNamelessStateIsUnverified(t *testing.T) {
+	for _, named := range []bool{true, false} {
+		private := filepath.Join(t.TempDir(), "canary-private.json")
+		dated := func(day string) func(object) {
+			return func(s object) {
+				p := s["provenance"].(object)
+				p["started_at"], p["completed_at"] = day+"T10:00:00Z", day+"T10:05:00Z"
+			}
+		}
+		run(t, 0, "assess", "--as-of", asOf, "--private-report", private, "--manifest",
+			handover(t, []object{state("old")}, []object{state("new")}, dated("2027-03-08"), dated("2027-03-08")))
+		owner := state("new", leftIDs...)
+		if !named {
+			delete(owner, "lineage")
+		}
+		path := handover(t, []object{state("old")}, []object{owner})
+		var m object
+		data, err := os.ReadFile(path)
+		if err == nil {
+			err = json.Unmarshal(data, &m)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		m["previous"] = private
+		r := decodeReport(t, run(t, 0, "assess", "--as-of", asOf, "--manifest", evidence{t, filepath.Dir(path)}.write("canary-manifest.json", m)))
+		want := map[bool]string{true: "solved solved", false: "unverified unverified"}[named]
+		for _, side := range []string{"source", "destination"} {
+			if got := stateOf(r, side, "aws_vpc", "review_ownership"); got != want {
+				t.Errorf("named %v: %s is %s", named, side, got)
+			}
 		}
 	}
 }
@@ -562,41 +653,36 @@ func (m moment) next(random *rand.Rand) moment {
 	return m
 }
 
-// contested reports whether more than one state can still own a network. A
-// state that is not listed keeps what it had, unless as many states that are
-// new since then claim the network in its place.
+// contested reports whether more than one state with a lineage can still own a
+// network. One that is not listed keeps what it had, unless as many states that
+// are new since then claim the network in its place.
 func contested(series []moment, id string) bool {
-	identity := func(m moment, name string) string {
-		if m.unnamed[name] {
-			return ""
-		}
-		return name
-	}
-	owns := func(m moment, name string) bool {
-		return slices.Contains(m.listed, name) && slices.Contains(m.claims[name], id)
-	}
+	named := func(m moment, name string) bool { return slices.Contains(m.listed, name) && !m.unnamed[name] }
+	owns := func(m moment, name string) bool { return named(m, name) && slices.Contains(m.claims[name], id) }
 	first := make(map[string]int)
 	missing := make(map[string]int) // the last review with each state
 	for t, m := range series {
-		fresh, last := 0, -1
 		for _, name := range m.listed {
-			delete(missing, name)
-			if _, seen := first[identity(m, name)]; !seen {
-				first[identity(m, name)] = t
+			if named(m, name) {
+				delete(missing, name)
+				if _, seen := first[name]; !seen {
+					first[name] = t
+				}
 			}
 		}
 		if t > 0 {
 			for _, name := range series[t-1].listed {
-				if owns(series[t-1], name) && !slices.Contains(m.listed, name) {
+				if owns(series[t-1], name) && !named(m, name) {
 					missing[name] = t - 1
 				}
 			}
 		}
+		fresh, last := 0, -1
 		for _, at := range missing {
 			last = max(last, at)
 		}
 		for _, name := range m.listed {
-			if owns(m, name) && first[identity(m, name)] > last {
+			if owns(m, name) && first[name] > last {
 				fresh++
 			}
 		}
@@ -613,19 +699,45 @@ func contested(series []moment, id string) bool {
 	return owners > 1
 }
 
-// indistinct reports two reviews in a row that both have states without a
-// lineage. Nobody can say then whether these are the same states. The report has
-// the limit lineage_unverified, and never calls the finding solved.
-func indistinct(series []moment) bool {
-	before := false
-	for _, m := range series {
-		now := slices.ContainsFunc(m.listed, func(name string) bool { return m.unnamed[name] })
-		if before && now {
-			return true
+// doubtful reports whether a state without a lineage touched a conflict or a
+// change of owner, and no two reviews in a row have shown one clear owner since.
+func doubtful(series []moment, i int) bool {
+	type sight struct{ shown, named, unnamed int }
+	look := func(m moment) (s sight) {
+		first := slices.Index(m.exists[:], true)
+		if !m.exists[i] || m.vpcs == "denied" || m.vpcs == "incomplete" && i == first {
+			return s
 		}
-		before = now
+		s.shown = 1
+		for _, name := range m.listed {
+			if slices.Contains(m.claims[name], leftIDs[i]) {
+				if m.unnamed[name] {
+					s.unnamed++
+				} else {
+					s.named++
+				}
+			}
+		}
+		return s
 	}
-	return false
+	quiet := func(m moment) bool {
+		return m.vpcs == "complete" && !m.undated[0] && !slices.ContainsFunc(m.listed, func(name string) bool { return m.unnamed[name] })
+	}
+	open, clear, last := false, sight{1, 1, 0}, sight{}
+	for t, m := range series {
+		now := look(m)
+		if now.shown == 0 {
+			continue
+		}
+		if now.unnamed > 0 && now.named+now.unnamed > 1 || last.unnamed > 0 && (last.named+last.unnamed > 1 || now != sight{1, 0, 1}) || now.unnamed > 0 && last.named > 0 {
+			open = true
+		}
+		if t > 0 && now == clear && look(series[t-1]) == clear && quiet(m) && quiet(series[t-1]) && m.hour > series[t-1].hour {
+			open = false
+		}
+		last = now
+	}
+	return open
 }
 
 // Whatever a random series lacks, only what is really solved or gone may look
@@ -667,7 +779,7 @@ func randomSeries(t *testing.T, seed uint64, count func(state string)) {
 		series = append(series, m)
 		name := fmt.Sprintf("seed %d, review %d", seed, len(series))
 		var out strings.Builder
-		code, diagnostic := execute(&out, "assess", "--resources", "--as-of", asOf, "--manifest", listed(t, w, files...))
+		code, diagnostic := execute(&out, "assess", "--resources", "--as-of", asOf, "--fail-on", "ownership-conflicts", "--manifest", listed(t, w, files...))
 		older := false
 		for side := range 2 {
 			last := 0
@@ -683,7 +795,7 @@ func randomSeries(t *testing.T, seed uint64, count func(state string)) {
 			}
 			break
 		}
-		if code != 0 {
+		if code != 0 && code != 7 {
 			t.Fatalf("%s: %s", name, diagnostic)
 		}
 		r := decodeReport(t, out.String())
@@ -716,15 +828,21 @@ func randomSeries(t *testing.T, seed uint64, count func(state string)) {
 				}
 			case f.State != assurance.FindingSolved || index < 0:
 			case f.Reason == "configuration_drift" && m.drift[index],
-				f.Reason == "duplicate_ownership" && contested(series, leftIDs[index]),
+				f.Reason == "duplicate_ownership" && (contested(series, leftIDs[index]) || doubtful(series, index)),
 				f.Reason == "unresolved_identity" && !m.mapped[index]:
 				t.Errorf("%s: %+v is not solved, in %+v", name, f, series)
 			}
 		}
 		for _, p := range r.Plan.Resources {
-			if i := slices.Index(leftIDs, node("source", p.Node)); i >= 0 && contested(series, leftIDs[i]) && !slices.Contains(p.Retirement, "unclear_owner") && r.Readiness != "incomplete" && !indistinct(series) {
-				// A claim that no scan ever showed is private, and has no node.
-				t.Errorf("%s: %+v can have another owner, in %+v", name, p, series)
+			i := slices.Index(leftIDs, node("source", p.Node))
+			if i < 0 {
+				continue
+			}
+			unclear := slices.Contains(p.Retirement, "unclear_owner")
+			// A claim that no scan ever showed is private, and has no node.
+			if contested(series, leftIDs[i]) && !unclear && r.Readiness != "incomplete" ||
+				doubtful(series, i) && (!unclear || r.Readiness != "incomplete" || r.Gates[0].Result == "pass") {
+				t.Errorf("%s: %+v can have another owner, gate %+v, in %+v", name, p, r.Gates, series)
 			}
 		}
 		for _, d := range r.Progress.Disappeared {
@@ -752,7 +870,9 @@ func compareWithPair(t *testing.T, name string, series, pair planned) {
 	t.Helper()
 	n := len(series.Progress.Reviews)
 	lost := func(r planned) bool {
-		return slices.ContainsFunc(r.Limits, func(c assurance.Change) bool { return strings.HasSuffix(c.Kind, "_no_longer_supplied") })
+		return slices.ContainsFunc(r.Limits, func(c assurance.Change) bool {
+			return strings.HasSuffix(c.Kind, "_no_longer_supplied") || c.Kind == "owner_without_lineage"
+		})
 	}
 	more := lost(series) && !lost(pair) || series.Progress.Reviews[n-1].EvidenceComplete != pair.Progress.Reviews[1].EvidenceComplete
 	if c := series.Progress.Reviews[n-1].Comparable; c != series.Plan.Comparable || c && !pair.Plan.Comparable || c != pair.Plan.Comparable && !lost(series) {
