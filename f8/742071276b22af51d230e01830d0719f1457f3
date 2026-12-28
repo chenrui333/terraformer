@@ -1,0 +1,42 @@
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 266-267
+README.md
+  h_9df9c32c3f321d 252-253
+cmd/plan.go
+  h_9df9c32c3f321d 26-27,211,240-248,377
+cmd/plan_replay_test.go
+  h_9df9c32c3f321d 11,511-531
+cmd/state_compat_test.go
+  h_9df9c32c3f321d 90
+providers/azure/azure_provider.go
+  h_9df9c32c3f321d 578-582
+providers/azure/azure_provider_test.go
+  h_9df9c32c3f321d 179-190
+providers/okta/okta_provider.go
+  h_9df9c32c3f321d 22-25,29
+providers/okta/okta_provider_test.go
+  h_9df9c32c3f321d 285-291
+terraformutils/base_provider.go
+  h_9df9c32c3f321d 16-17
+terraformutils/providerwrapper/resolution.go
+  h_9df9c32c3f321d 83-87,149-157,165-174,179-180,182-190,192-198,200,203,205-210,212-215
+terraformutils/providerwrapper/resolution_test.go
+  h_9df9c32c3f321d 88-118
+terraformutils/terraformoutput/hcl.go
+  h_9df9c32c3f321d 61
+tests/providers/qualify.py
+  h_9df9c32c3f321d 4,83-84,89-97,308,311,315,321-335,348-354,362-370,424-425,432-439,443
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 105,107,112-114,123,125,129,131,133,135-146,155-157,163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f8742071276b22af51d230e01830d0719f1457f3",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
