@@ -76,6 +76,8 @@ Use this checklist when cutting a new Terraformer release.
 8. Verify the published release:
    - the tag points at the intended `main` commit
    - the release notes match [CHANGELOG.md](CHANGELOG.md)
+   - they still have the line of the draft that links the tagged source of the
+     MPL-2.0 files, for people who download only a binary
    - expected artifacts and checksums are attached
    - install snippets still match the published artifact names
 
