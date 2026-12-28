@@ -49,13 +49,13 @@ parallel changes, use the artifact from the combined revision, not either branch
 
 | Type | Offline | Full | Core | Empty | Compare | Drift fields | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 191 | 191 | 6 | 191 | 191 | 752 | 191 | 46 | 49 | 190 | 190 |
+| **Total** | 191 | 191 | 6 | 191 | 191 | 752 | 191 | 44 | 48 | 190 | 190 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_api_gateway_rest_api` | yes | yes | no | yes | yes | 6 | yes | yes | yes | yes | yes |
 | `aws_apigatewayv2_api` | yes | yes | no | yes | yes | 6 | yes | yes | yes | yes | yes |
 | `aws_appautoscaling_policy` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_appautoscaling_target` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
-| `aws_autoscaling_group` | yes | yes | no | yes | yes | 7 | yes | yes | yes | yes | yes |
+| `aws_autoscaling_group` | yes | yes | no | yes | yes | 7 | yes | no | yes | yes | yes |
 | `aws_autoscaling_policy` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_autoscaling_schedule` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_backup_plan` | yes | yes | no | yes | yes | 5 | yes | yes | yes | yes | yes |
@@ -223,7 +223,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_secretsmanager_secret` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_security_group` | yes | yes | yes | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_sfn_state_machine` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
-| `aws_sns_topic` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
+| `aws_sns_topic` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_sns_topic_subscription` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_sqs_queue` | yes | yes | no | yes | yes | 9 | yes | no | no | yes | yes |
 | `aws_ssm_parameter` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
