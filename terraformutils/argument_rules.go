@@ -3,14 +3,12 @@
 package terraformutils
 
 import (
-	"bytes"
-	"compress/gzip"
 	_ "embed"
-	"encoding/json"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/chenrui333/terraformer/internal/compressed"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
@@ -60,11 +58,7 @@ var argumentDefaultsFile []byte
 
 var argumentDefaults = sync.OnceValue(func() map[string]map[string][]string {
 	var defaults map[string]map[string][]string
-	file, err := gzip.NewReader(bytes.NewReader(argumentDefaultsFile))
-	if err == nil {
-		err = json.NewDecoder(file).Decode(&defaults)
-	}
-	if err != nil {
+	if err := compressed.Decode(argumentDefaultsFile, &defaults); err != nil {
 		panic(err) // A test reads the file, too.
 	}
 	return defaults

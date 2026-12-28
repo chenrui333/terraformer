@@ -157,6 +157,10 @@ are checked against it again, so a plan cannot publish what an import leaves
 out. The provider qualification workflow fails if a supported resource gets a
 sensitive value without a decision.
 
+Builds embed a compressed copy, so run
+`gzip -9nkf internal/credentials/sensitive.json` after a change. A test compares
+the two.
+
 | Decision | Meaning |
 |---|---|
 | `cleared` | An import removes the value, and the next plan is still empty. |
