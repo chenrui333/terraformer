@@ -191,7 +191,7 @@ Use only non-secret identifiers. No destination is inferred from tags, names, ev
 
 EKS pod association, KMS alias, IAM policy, Route 53 zone and the regional targets below require a bound destination, explicit `caller-account` evidence and no conflicting controller evidence. The association's recorded cluster must agree with the ID. Add-on ownership, reserved `alias/aws/` names and missing or malformed target key IDs prevent proposals. Check that the alias has not been retargeted or recreated since discovery. A state instance with an unsupported identity of the same type also blocks proposals.
 
-Secrets, internet gateways and EFS file systems support import and same-type moves with further checks:
+The types below support import and same-type moves only if discovery recorded that their tags name no other manager. An `aws_eks_cluster` can only move. Most of them need one more check:
 
 | Target | Import key | Required evidence |
 | --- | --- | --- |
@@ -199,11 +199,43 @@ Secrets, internet gateways and EFS file systems support import and same-type mov
 | [`aws_internet_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_internet_gateway.go) | `igw-…` | Exactly one attached VPC that the **same inventory** shows as account-owned in a complete `aws_vpc` collection. This excludes a default VPC's gateway, which EC2 does not label. Check for a separate `aws_internet_gateway_attachment`. |
 | [`aws_efs_file_system`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/efs/file_system.go) | `fs-…` | EFS reports the caller as owner and the file system is available. Replicas are excluded. Mount targets, access points, file system policies, backup policies and replication are separate resources. |
 
-A supplied ARN must name the same object, not only the same account and region.
+| [`aws_nat_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_nat_gateway.go), [`aws_egress_only_internet_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_egress_only_internet_gateway.go) | `nat-…`, `eigw-…` | EC2 does not name the owner. The **same inventory** must show the VPC as account-owned in a complete `aws_vpc` collection: [only the VPC owner can create these gateways](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-share-limitations.html), also in a shared VPC. A NAT gateway must be available and zonal. The provider plans a change right after it imports a regional one. |
+| [`aws_flow_log`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_flow_log.go) | `fl-…` | An active log of a whole VPC, with the same proof that the VPC is account-owned. Participants can create logs only for their own network interfaces. Logs of subnets, interfaces and transit gateways are not proposed. |
+| [`aws_ec2_transit_gateway_route_table`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/transitgateway_route_table.go) | `tgw-rtb-…` | The **same inventory** must show the transit gateway as account-owned in a complete `aws_ec2_transit_gateway` collection. A default association or propagation table is excluded, because the gateway creates one. |
+| [`aws_vpc_endpoint`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint.go) | `vpce-…` | The endpoint is available, is not requester-managed and serves a public AWS service. GuardDuty [creates its own endpoints](https://docs.aws.amazon.com/guardduty/latest/ug/using-iac-with-gdu-automated-agents-runtime-monitoring.html), so endpoints for that service are excluded. So are endpoints for private services, for which inventory records no name. |
+| [`aws_vpc_endpoint_service`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_service.go) | `vpce-svc-…` | The service is available. Check for separate `aws_vpc_endpoint_service_allowed_principal` resources. |
+| [`aws_route_table`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_route_table.go), [`aws_network_acl`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_network_acl.go) | `rtb-…`, `acl-…` | Main route tables and default ACLs are excluded. State of `aws_default_route_table` and `aws_default_network_acl` counts as an owner. Check for separate `aws_route` and `aws_network_acl_rule` resources. |
+| [`aws_vpc_dhcp_options`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_dhcp_options.go) | `dopt-…` | Recognizably custom settings. The association with a VPC is a separate resource. |
+| [`aws_vpc_peering_connection`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_peering_connection.go), [`aws_ec2_transit_gateway_peering_attachment`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/transitgateway_peering_attachment.go) | `pcx-…`, `tgw-attach-…` | An active connection that this account requested from this region. The accepter's side has its own resource. |
+| [`aws_ec2_transit_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/transitgateway_.go), [`aws_ec2_transit_gateway_vpc_attachment`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/transitgateway_vpc_attachment.go), [`aws_ec2_managed_prefix_list`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_managed_prefix_list.go) | `tgw-…`, `tgw-attach-…`, `pl-…` | EC2 names the caller as owner, and the object is available. Prefix lists of AWS and IPAM are excluded. |
+| [`aws_networkfirewall_firewall`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/networkfirewall/firewall.go), [`aws_networkfirewall_firewall_policy`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/networkfirewall/firewall_policy.go) | Full ARN | Those that Firewall Manager creates are excluded by name and tag. |
+| [`aws_lb`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elbv2/load_balancer.go) | Full ARN | Active load balancers. Listeners, rules and target groups are separate resources. |
+| [`aws_autoscaling_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/autoscaling/group.go) | Group name | Groups that EKS, ECS, Batch, CodeDeploy or an EC2 operator manage are excluded. Decide who changes the desired capacity before you apply a configuration. |
+| [`aws_rds_cluster_instance`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/cluster_instance.go) | Instance identifier | Available Aurora members. Readers that [Aurora Auto Scaling](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Integrating.AutoScaling.html) adds are excluded. Verify that the instance has not been renamed since discovery. |
+| [`aws_eks_node_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/node_group.go), [`aws_eks_fargate_profile`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/fargate_profile.go) | `cluster:name` | The group or profile is active. An autoscaler can change the desired size of a node group. |
+| [`aws_eks_cluster`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/cluster.go) (move only) | None | The importer assumes that the cluster has the default add-ons. A wrong assumption replaces the cluster, so no import is proposed. |
+| [`aws_api_gateway_rest_api`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apigateway/rest_api.go), [`aws_apigatewayv2_api`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apigatewayv2/api.go) | API ID | APIs that another service manages are excluded. Resources, routes, stages and a separate resource policy are not part of the API. |
+| [`aws_efs_access_point`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/efs/access_point.go) | `fsap-…` | Available access points that the EFS CSI driver did not provision. |
+| [`aws_s3_bucket`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/s3/bucket.go) † | Bucket name | Elastic Beanstalk [creates one bucket per region](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.S3.html). Names that start with `elasticbeanstalk-` are excluded. Bucket settings are separate resources. |
+| [`aws_sns_topic`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sns/topic.go) † | Topic ARN | Policies and subscriptions are separate resources. |
+| [`aws_ecs_cluster`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ecs/cluster.go) † | Cluster name | Clusters that AWS Batch runs are excluded by name. The state ID is the ARN. |
+| [`aws_ecs_capacity_provider`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ecs/capacity_provider.go) † | Provider ARN | Active providers. ECS changes the desired capacity of the Auto Scaling group. |
+| [`aws_backup_vault`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/backup/vault.go), [`aws_backup_plan`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/backup/plan.go) † | Vault name, plan ID | The default vault, vaults named `aws-…` or `aws/…` and the plan of EFS automatic backups are excluded. |
+| [`aws_db_parameter_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/parameter_group.go), [`aws_rds_cluster_parameter_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/cluster_parameter_group.go) † | Group name | Default groups are excluded. |
+| [`aws_cloudwatch_event_bus`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/events/bus.go), [`aws_cloudwatch_event_rule`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/events/rule.go) † | Bus name, `bus/rule` or `rule` | The default bus, partner buses and rules that a service manages are excluded. Targets are separate resources. |
+| [`aws_scheduler_schedule_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/scheduler/schedule_group.go) † | Group name | Active groups other than `default`. |
+
+† The list response has no tags. Scan with [`--inspect-tags`](inventory.md#reading-tags-for-adoption), or no block is proposed.
+
+A supplied ARN must name the same object, not only the same account and region. Every import and move in this section is also [planned without changes](../tests/providers/functional.py) by Terraform and OpenTofu with the pinned provider and a simulated AWS API.
+
+Three types have settings that only Terraform state holds. After any import, the first plan is an update that records them: `skip_final_snapshot` of an `aws_rds_cluster`, `recovery_window_in_days` and `force_overwrite_replica_secret` of an `aws_secretsmanager_secret`, and `force_delete`, `force_delete_warm_pool`, `ignore_failed_scaling_activities` and `wait_for_capacity_timeout` of an `aws_autoscaling_group`. The tests require that nothing else differs. This update leaves the object as it is.
 
 ### Objects that another tool manages
 
-Importing an object that CloudFormation or a controller still reconciles gives it two owners. Where the discovery response already contains tags, inventory records **which kind of manager** they name, never the tags. No additional AWS calls or permissions are used.
+Importing an object that CloudFormation or a controller still reconciles gives it two owners. Where the discovery response already contains tags, inventory records **which kind of manager** they name, never the tags. A plain scan uses no additional AWS calls or permissions for this.
+
+A missing tag is evidence only if the usual managers do tag that type. [A table below](#why-other-types-are-withheld) shows this for each type whose tags are required. For example, ACK does not tag its load balancer target groups, so those are not proposed. A snapshot from an earlier release has no record of tags and gives the same result as before.
 
 | Type | Response with tags | Earlier exclusions | Now |
 | --- | --- | --- | --- |
@@ -213,20 +245,23 @@ Importing an object that CloudFormation or a controller still reconciles gives i
 | `aws_db_instance` (move only) | `DescribeDBInstances` | Cluster members, DocumentDB, Neptune | Plus tags |
 | `aws_rds_cluster` | `DescribeDBClusters` | DocumentDB, Neptune | Plus tags |
 | `aws_eks_pod_identity_association` | `DescribePodIdentityAssociation` | EKS add-on owner | Plus tags |
-| `aws_secretsmanager_secret` | `ListSecrets` | New proposal | Tags **required**; also owning service and replicas |
-| `aws_internet_gateway` | `DescribeInternetGateways` | New proposal | Tags **required**; also the VPC check |
-| `aws_efs_file_system` | `DescribeFileSystems` | New proposal | Tags **required**; also SageMaker domains and replicas |
+| `aws_secretsmanager_secret` | `ListSecrets` | Owning service and replicas | Tags **required** |
+| `aws_internet_gateway`, `aws_nat_gateway`, `aws_egress_only_internet_gateway`, `aws_flow_log`, `aws_vpc_endpoint`, `aws_vpc_endpoint_service`, `aws_route_table`, `aws_network_acl`, `aws_vpc_dhcp_options`, `aws_vpc_peering_connection`, `aws_ec2_managed_prefix_list`, `aws_ec2_transit_gateway` and its route tables and attachments | The EC2 `Describe` call that lists the type | See the previous table | Tags **required** |
+| `aws_efs_file_system`, `aws_efs_access_point` | `DescribeFileSystems`, `DescribeAccessPoints` | Replicas | Tags **required** |
+| `aws_lb`, `aws_autoscaling_group`, `aws_rds_cluster_instance`, `aws_api_gateway_rest_api`, `aws_apigatewayv2_api` | `DescribeTags`, or the call that lists the type | See the previous table | Tags **required** |
+| `aws_eks_cluster` (move only), `aws_eks_node_group`, `aws_eks_fargate_profile`, `aws_networkfirewall_firewall`, `aws_networkfirewall_firewall_policy` | The `Describe` call for each object | See the previous table | Tags **required** |
+| Types marked † in the previous table | None: a scan with [`--inspect-tags`](inventory.md#reading-tags-for-adoption) reads them | See the previous table | Tags **required** |
 | `aws_iam_role` | None: [`ListRoles`](https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListRoles.html) omits tags | Service-linked and reserved paths and names | Unchanged, always with a note |
 | `aws_iam_policy` | None: [`ListPolicies`](https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListPolicies.html) omits tags | AWS-managed policies, service and reserved paths | Unchanged, always with a note |
 | `aws_kms_alias` | None: `ListAliases` has no tags | `alias/aws/` | Unchanged, always with a note |
 | `aws_route53_zone` | None: `ListHostedZones` has no tags | Linked services, private zones | Unchanged, always with a note |
 
-Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling, load balancer and other Kubernetes controllers, ACK, Cluster API, Crossplane, Karpenter, External Secrets, SageMaker domains, and `managed-by` tags naming Pulumi, Helm or the CDK. A `managed-by` tag is compatible with a proposal only if its whole value names Terraform, OpenTofu, Terragrunt, HCP Terraform, Terraform Cloud or Terraform Enterprise. The object becomes `external` and **no block is proposed**, including for types that earlier releases proposed regardless of tags. If the manager no longer exists, remove its tags and scan again. Reserved `aws:` tags cannot be removed by hand; detach the resource from its stack first.
+Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling, load balancer and other Kubernetes controllers, ACK, Cluster API, Crossplane, Karpenter, the EFS CSI driver, External Secrets, SageMaker domains, AWS Batch, Firewall Manager, Network Firewall endpoints, and `managed-by` tags naming Pulumi, Helm or the CDK. A `managed-by` tag is compatible with a proposal only if its whole value names Terraform, OpenTofu, Terragrunt, HCP Terraform, Terraform Cloud or Terraform Enterprise. The object becomes `external` and **no block is proposed**, including for types that earlier releases proposed regardless of tags. If the manager no longer exists, remove its tags and scan again. Reserved `aws:` tags cannot be removed by hand; detach the resource from its stack first.
 
 `note: manager_unverified` accompanies every other proposal for which discovery did not rule out a manager. The text output prints it before the block. Before using the block, check for a CloudFormation stack or controller that owns the object. The note appears when:
 
 - the API does not report tags. These proposals existed before and have a stable identity and their own service exclusions, so they remain available. One extra call per role, policy, alias or zone would need new permissions for every scan;
-- the response omitted the tag list, or the snapshot predates this check. Scan again. Secrets, gateways and file systems have no such exception and are withheld instead;
+- the response omitted the tag list, or the snapshot predates this check. Scan again. Types marked **required** have no such exception and are withheld instead;
 - a tag hints at a manager without identifying one, such as `managed-by=platform-team`, `kubernetes.io/cluster/…=owned` (which Terraform modules also set) or an unfamiliar `aws:` tag.
 
 Inspected tags never establish the owner. Every proposal with recorded evidence also needs `caller-account`. Management without tags, for example by a script, cannot be detected. An omitted tag list on a secret is not treated as "no tags": the [Secrets Manager API reference](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretListEntry.html) makes the field optional without defining its absence.
@@ -242,7 +277,213 @@ An exact state match alone is not enough. Defaults, service-linked and Identity 
 
 Other `withheld` reasons are `unverified_ownership_or_coverage`, `unproven_import_id`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block.
 
-### Why other valid import IDs are withheld
+### Why other types are withheld
+
+Each inventory type without a proposal has at least one of these reasons. The list is also available as [JSON](../internal/adoption/withheld.json), and a test compares it with the code.
+
+<!-- withheld proposals: generated from internal/adoption/withheld.json -->
+
+| Reason | Meaning | Imports | Moves |
+| --- | --- | ---: | ---: |
+| `composite_ownership` | Another resource type, or a block of the parent resource, can manage the same configuration. | 31 | 31 |
+| `configuration` | The importer cannot recover a setting, or the scan cannot tell a chosen setting from a default. | 12 | 0 |
+| `external_controller` | Another tool or an AWS service can manage the object without a sign of it: the scan reads no tags, a known manager does not tag this type, or a service changes it without a tag. | 105 | 105 |
+| `identity` | The scan does not record the owner account, or its key is not the import ID. | 27 | 12 |
+| `missing_fixture` | No fixture plans this type without changes with the pinned provider. | 17 | 7 |
+| `no_importer` | The pinned provider cannot import this type. | 1 | 0 |
+| `partial_discovery` | A complete scan can miss objects of this type, or the scan is never complete. | 22 | 3 |
+| `sensitive_field` | The configuration can need a secret that AWS does not return. | 7 | 0 |
+
+| Type | Import | Move |
+| --- | --- | --- |
+| `aws_acm_certificate` | `external_controller`, `sensitive_field` | `external_controller` |
+| `aws_appautoscaling_policy` | `external_controller` | `external_controller` |
+| `aws_appautoscaling_target` | `external_controller` | `external_controller` |
+| `aws_autoscaling_policy` | `external_controller`, `identity` | `external_controller` |
+| `aws_autoscaling_schedule` | `external_controller`, `identity` | `external_controller` |
+| `aws_backup_selection` | `external_controller`, `identity` | `external_controller` |
+| `aws_backup_vault_lock_configuration` | `configuration`, `external_controller` | `external_controller` |
+| `aws_cloudfront_cache_policy` | `external_controller` | `external_controller` |
+| `aws_cloudfront_distribution` | `external_controller` | `external_controller` |
+| `aws_cloudfront_origin_access_control` | `external_controller`, `identity` | `external_controller`, `identity` |
+| `aws_cloudfront_origin_request_policy` | `external_controller` | `external_controller` |
+| `aws_cloudfront_response_headers_policy` | `external_controller` | `external_controller` |
+| `aws_cloudtrail` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_cloudwatch_composite_alarm` | `external_controller` | `external_controller` |
+| `aws_cloudwatch_event_archive` | `external_controller` | `external_controller` |
+| `aws_cloudwatch_log_group` | `external_controller` | `external_controller` |
+| `aws_cloudwatch_metric_alarm` | `external_controller` | `external_controller` |
+| `aws_customer_gateway` | `identity` | `identity` |
+| `aws_db_cluster_snapshot` | `external_controller` | `external_controller` |
+| `aws_db_event_subscription` | `external_controller` | `external_controller` |
+| `aws_db_instance` | `identity` | proposed |
+| `aws_db_instance_role_association` | `external_controller` | `external_controller` |
+| `aws_db_option_group` | `external_controller`, `sensitive_field` | `external_controller` |
+| `aws_db_proxy` | `external_controller` | `external_controller` |
+| `aws_db_proxy_endpoint` | `external_controller` | `external_controller` |
+| `aws_db_proxy_target` | `external_controller` | `external_controller` |
+| `aws_db_snapshot` | `external_controller` | `external_controller` |
+| `aws_db_subnet_group` | `composite_ownership`, `external_controller` | `composite_ownership`, `external_controller` |
+| `aws_dms_event_subscription` | `external_controller` | `external_controller` |
+| `aws_dms_replication_config` | `external_controller` | `external_controller` |
+| `aws_dms_replication_instance` | `external_controller` | `external_controller` |
+| `aws_dms_replication_subnet_group` | `external_controller` | `external_controller` |
+| `aws_docdb_cluster` | `missing_fixture` | `missing_fixture` |
+| `aws_docdb_cluster_instance` | `missing_fixture` | `missing_fixture` |
+| `aws_dynamodb_global_table` | `composite_ownership`, `identity` | `composite_ownership`, `identity` |
+| `aws_dynamodb_table` | `composite_ownership`, `external_controller` | `composite_ownership`, `external_controller` |
+| `aws_ebs_snapshot` | `composite_ownership`, `missing_fixture` | `composite_ownership` |
+| `aws_ebs_volume` | `composite_ownership`, `missing_fixture` | `composite_ownership` |
+| `aws_ec2_fleet` | `external_controller`, `identity`, `missing_fixture`, `partial_discovery` | `external_controller`, `identity` |
+| `aws_ec2_transit_gateway_route` | `composite_ownership`, `identity`, `partial_discovery` | `composite_ownership`, `identity` |
+| `aws_ec2_transit_gateway_route_table_association` | `composite_ownership`, `identity` | `composite_ownership`, `identity` |
+| `aws_ec2_transit_gateway_route_table_propagation` | `composite_ownership`, `identity`, `partial_discovery` | `composite_ownership`, `identity` |
+| `aws_ecr_lifecycle_policy` | `external_controller` | `external_controller` |
+| `aws_ecr_replication_configuration` | `external_controller` | `external_controller` |
+| `aws_ecr_repository` | `external_controller` | `external_controller` |
+| `aws_ecs_cluster_capacity_providers` | `composite_ownership` | `composite_ownership` |
+| `aws_ecs_service` | `external_controller`, `identity` | `external_controller` |
+| `aws_ecs_task_definition` | `external_controller` | `external_controller` |
+| `aws_efs_mount_target` | `external_controller` | `external_controller` |
+| `aws_efs_replication_configuration` | `external_controller` | `external_controller` |
+| `aws_eip` | `external_controller` | `external_controller` |
+| `aws_eks_access_entry` | `external_controller` | `external_controller` |
+| `aws_eks_access_policy_association` | `external_controller` | `external_controller` |
+| `aws_eks_addon` | `external_controller` | `external_controller` |
+| `aws_eks_cluster` | `configuration` | proposed |
+| `aws_eks_identity_provider_config` | `external_controller` | `external_controller` |
+| `aws_elasticache_cluster` | `composite_ownership`, `external_controller` | `composite_ownership`, `external_controller` |
+| `aws_elasticache_global_replication_group` | `external_controller` | `external_controller` |
+| `aws_elasticache_parameter_group` | `external_controller` | `external_controller` |
+| `aws_elasticache_replication_group` | `external_controller` | `external_controller` |
+| `aws_elasticache_serverless_cache` | `external_controller` | `external_controller` |
+| `aws_elasticache_subnet_group` | `external_controller` | `external_controller` |
+| `aws_elasticache_user` | `external_controller`, `sensitive_field` | `external_controller` |
+| `aws_elasticache_user_group` | `composite_ownership`, `external_controller` | `composite_ownership`, `external_controller` |
+| `aws_elb` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_iam_account_password_policy` | `missing_fixture` | `missing_fixture` |
+| `aws_iam_group` | `external_controller` | `external_controller` |
+| `aws_iam_group_policy` | `composite_ownership` | `composite_ownership` |
+| `aws_iam_group_policy_attachment` | `composite_ownership` | `composite_ownership` |
+| `aws_iam_instance_profile` | `external_controller` | `external_controller` |
+| `aws_iam_openid_connect_provider` | `external_controller` | `external_controller` |
+| `aws_iam_role_policy` | `composite_ownership` | `composite_ownership` |
+| `aws_iam_role_policy_attachment` | `composite_ownership` | `composite_ownership` |
+| `aws_iam_user` | `external_controller` | `external_controller` |
+| `aws_iam_user_policy` | `composite_ownership` | `composite_ownership` |
+| `aws_iam_user_policy_attachment` | `composite_ownership` | `composite_ownership` |
+| `aws_instance` | `missing_fixture` | `missing_fixture` |
+| `aws_kinesis_stream` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_kms_key` | `external_controller` | `external_controller` |
+| `aws_lambda_alias` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
+| `aws_lambda_event_source_mapping` | `external_controller` | `external_controller` |
+| `aws_lambda_function` | `configuration`, `external_controller`, `partial_discovery` | `external_controller`, `partial_discovery` |
+| `aws_lambda_function_url` | `external_controller`, `partial_discovery` | `external_controller` |
+| `aws_launch_configuration` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_launch_template` | `identity` | `identity` |
+| `aws_lb_listener` | `external_controller`, `sensitive_field` | `external_controller` |
+| `aws_lb_listener_certificate` | `external_controller` | `external_controller` |
+| `aws_lb_listener_rule` | `external_controller`, `sensitive_field` | `external_controller` |
+| `aws_lb_target_group` | `external_controller` | `external_controller` |
+| `aws_lb_target_group_attachment` | `composite_ownership`, `external_controller`, `partial_discovery` | `composite_ownership`, `external_controller` |
+| `aws_msk_cluster` | `external_controller`, `partial_discovery` | `external_controller`, `partial_discovery` |
+| `aws_msk_configuration` | `external_controller` | `external_controller` |
+| `aws_msk_serverless_cluster` | `external_controller`, `partial_discovery` | `external_controller`, `partial_discovery` |
+| `aws_neptune_cluster` | `missing_fixture` | `missing_fixture` |
+| `aws_neptune_cluster_instance` | `missing_fixture` | `missing_fixture` |
+| `aws_network_interface` | `composite_ownership`, `missing_fixture` | `composite_ownership` |
+| `aws_networkfirewall_rule_group` | `external_controller` | `external_controller` |
+| `aws_opensearch_domain` | `external_controller`, `identity`, `sensitive_field` | `external_controller` |
+| `aws_opensearch_outbound_connection` | `external_controller` | `external_controller` |
+| `aws_placement_group` | `external_controller` | `external_controller` |
+| `aws_ram_principal_association` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
+| `aws_ram_resource_association` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
+| `aws_ram_resource_share` | `external_controller` | `external_controller` |
+| `aws_rds_cluster_endpoint` | `external_controller` | `external_controller` |
+| `aws_rds_cluster_role_association` | `composite_ownership` | `composite_ownership` |
+| `aws_rds_global_cluster` | `external_controller` | `external_controller` |
+| `aws_redshift_cluster` | `missing_fixture` | `missing_fixture` |
+| `aws_route53_delegation_set` | `external_controller` | `external_controller` |
+| `aws_route53_health_check` | `external_controller` | `external_controller` |
+| `aws_route53_query_log` | `external_controller` | `external_controller` |
+| `aws_route53_record` | `external_controller`, `identity` | `external_controller` |
+| `aws_route53_resolver_endpoint` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_firewall_rule_group` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_firewall_rule_group_association` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_query_log_config` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_query_log_config_association` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_rule` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_rule_association` | `external_controller` | `external_controller` |
+| `aws_route_table_association` | `external_controller`, `identity` | `external_controller` |
+| `aws_s3_access_point` | `external_controller`, `partial_discovery` | `external_controller` |
+| `aws_s3_bucket_cors_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_lifecycle_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_logging` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_notification` | `external_controller`, `partial_discovery` | `external_controller` |
+| `aws_s3_bucket_object_lock_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_ownership_controls` | `configuration`, `external_controller` | `external_controller` |
+| `aws_s3_bucket_policy` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_public_access_block` | `configuration`, `external_controller` | `external_controller` |
+| `aws_s3_bucket_replication_configuration` | `composite_ownership` | `composite_ownership` |
+| `aws_s3_bucket_server_side_encryption_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_versioning` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_scheduler_schedule` | `external_controller` | `external_controller` |
+| `aws_sfn_state_machine` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_sns_topic_subscription` | `external_controller`, `partial_discovery` | `external_controller` |
+| `aws_sqs_queue` | `external_controller`, `identity` | `external_controller` |
+| `aws_ssm_parameter` | `external_controller`, `sensitive_field` | `external_controller` |
+| `aws_vpc_dhcp_options_association` | `external_controller`, `identity` | `external_controller` |
+| `aws_vpc_endpoint_connection_notification` | `identity` | `identity` |
+| `aws_vpc_endpoint_service_allowed_principal` | `composite_ownership`, `missing_fixture`, `no_importer`, `partial_discovery` | `composite_ownership` |
+| `aws_vpc_security_group_egress_rule` | `composite_ownership`, `identity` | `composite_ownership`, `identity` |
+| `aws_vpc_security_group_ingress_rule` | `composite_ownership`, `identity` | `composite_ownership`, `identity` |
+| `aws_vpn_gateway` | `identity` | `identity` |
+| `aws_wafv2_ip_set` | `external_controller`, `identity` | `external_controller` |
+| `aws_wafv2_web_acl` | `external_controller`, `identity` | `external_controller` |
+
+| Type vetted by tags | CloudFormation type with system tags | ACK resource with default tags |
+| --- | --- | --- |
+| `aws_api_gateway_rest_api` | `AWS::ApiGateway::RestApi` | `apigateway/rest_api` |
+| `aws_apigatewayv2_api` | `AWS::ApiGatewayV2::Api` | `apigatewayv2/api` |
+| `aws_autoscaling_group` | `AWS::AutoScaling::AutoScalingGroup` | `autoscaling/auto_scaling_group` |
+| `aws_backup_plan` | `AWS::Backup::BackupPlan` | `backup/backup_plan` |
+| `aws_backup_vault` | `AWS::Backup::BackupVault` | `backup/backup_vault` |
+| `aws_cloudwatch_event_bus` | `AWS::Events::EventBus` | `eventbridge/event_bus` |
+| `aws_cloudwatch_event_rule` | `AWS::Events::Rule` | `eventbridge/rule` |
+| `aws_db_parameter_group` | `AWS::RDS::DBParameterGroup` | `rds/db_parameter_group` |
+| `aws_ec2_managed_prefix_list` | `AWS::EC2::PrefixList` | `ec2/managed_prefix_list` |
+| `aws_ec2_transit_gateway` | `AWS::EC2::TransitGateway` | `ec2/transit_gateway` |
+| `aws_ec2_transit_gateway_peering_attachment` | `AWS::EC2::TransitGatewayPeeringAttachment` | none |
+| `aws_ec2_transit_gateway_route_table` | `AWS::EC2::TransitGatewayRouteTable` | none |
+| `aws_ec2_transit_gateway_vpc_attachment` | `AWS::EC2::TransitGatewayVpcAttachment` | `ec2/transit_gateway_vpc_attachment` |
+| `aws_ecs_capacity_provider` | `AWS::ECS::CapacityProvider` | `ecs/capacity_provider` |
+| `aws_ecs_cluster` | `AWS::ECS::Cluster` | `ecs/cluster` |
+| `aws_efs_access_point` | `AWS::EFS::AccessPoint` | `efs/access_point` |
+| `aws_efs_file_system` | `AWS::EFS::FileSystem` | `efs/file_system` |
+| `aws_egress_only_internet_gateway` | `AWS::EC2::EgressOnlyInternetGateway` | `ec2/egress_only_internet_gateway` |
+| `aws_eks_cluster` | `AWS::EKS::Cluster` | `eks/cluster` |
+| `aws_eks_fargate_profile` | `AWS::EKS::FargateProfile` | `eks/fargate_profile` |
+| `aws_eks_node_group` | `AWS::EKS::Nodegroup` | `eks/nodegroup` |
+| `aws_flow_log` | `AWS::EC2::FlowLog` | `ec2/flow_log` |
+| `aws_internet_gateway` | `AWS::EC2::InternetGateway` | `ec2/internet_gateway` |
+| `aws_lb` | `AWS::ElasticLoadBalancingV2::LoadBalancer` | `elbv2/load_balancer` |
+| `aws_nat_gateway` | `AWS::EC2::NatGateway` | `ec2/nat_gateway` |
+| `aws_network_acl` | `AWS::EC2::NetworkAcl` | `ec2/network_acl` |
+| `aws_networkfirewall_firewall` | `AWS::NetworkFirewall::Firewall` | `networkfirewall/firewall` |
+| `aws_networkfirewall_firewall_policy` | `AWS::NetworkFirewall::FirewallPolicy` | `networkfirewall/firewall_policy` |
+| `aws_rds_cluster_instance` | `AWS::RDS::DBInstance` | `rds/db_instance` |
+| `aws_rds_cluster_parameter_group` | `AWS::RDS::DBClusterParameterGroup` | `rds/db_cluster_parameter_group` |
+| `aws_route_table` | `AWS::EC2::RouteTable` | `ec2/route_table` |
+| `aws_s3_bucket` | `AWS::S3::Bucket` | `s3/bucket` |
+| `aws_scheduler_schedule_group` | `AWS::Scheduler::ScheduleGroup` | none |
+| `aws_secretsmanager_secret` | `AWS::SecretsManager::Secret` | `secretsmanager/secret` |
+| `aws_sns_topic` | `AWS::SNS::Topic` | `sns/topic` |
+| `aws_vpc_dhcp_options` | `AWS::EC2::DHCPOptions` | `ec2/dhcp_options` |
+| `aws_vpc_endpoint` | `AWS::EC2::VPCEndpoint` | `ec2/vpc_endpoint` |
+| `aws_vpc_endpoint_service` | `AWS::EC2::VPCEndpointService` | `ec2/vpc_endpoint_service_configuration` |
+| `aws_vpc_peering_connection` | `AWS::EC2::VPCPeeringConnection` | `ec2/vpc_peering_connection` |
+
+<!-- end of withheld proposals -->
 
 The [AWS 6.75.0 importers](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service) accept the following keys. That does not resolve these ownership and configuration gaps:
 
@@ -250,8 +491,6 @@ The [AWS 6.75.0 importers](https://github.com/hashicorp/terraform-provider-aws/t
 | --- | --- |
 | ECR repository and lifecycle policy | Both use the full repository name. `DescribeRepositories` does not say whether a creation template, replication or a pull-through cache rule created the repository, and inventory reads neither those rules nor repository tags. The policy observation includes a rule count, not the retention rules to review. |
 | IAM instance profile | The profile name imports the current role binding. `ListInstanceProfiles` omits tags, so a path and role do not show whether EKS or a node controller such as Karpenter reconciles the profile. |
-| NAT and egress-only gateways | Neither API returns the owner of a `nat-…` or `eigw-…`, so ownership stays unknown. Associated EIPs, network interfaces and subnets cannot supply it: a participant can create a NAT gateway in a shared subnet. |
-| VPC endpoint and endpoint service | `vpce-…` identifies the endpoint. The requester-managed flag does not cover every service: GuardDuty [creates endpoints in the account](https://docs.aws.amazon.com/guardduty/latest/ug/using-iac-with-gdu-automated-agents-runtime-monitoring.html), and inventory records neither tags nor the service name to exclude them. Route table, subnet and security group associations can be managed separately. For `vpce-svc-…`, the provider also reads allowed principals, which can be managed separately. |
 | DynamoDB table and legacy global table | Both import by name. A caller-owned table without replicas can still be created and used at run time by an application, such as a stream consumer's lease table; `DescribeTable` returns no creator and inventory does not read tags. Provisioned capacity can also belong to Application Auto Scaling. A regional observation does not establish ownership of the global replica set. |
 | SQS queue | The importer needs the queue URL, not the inventory ARN. Queue attributes identify no creator, and inventory does not read tags that could reveal a service or controller. |
 | S3 bucket | The name imports, and `ListBuckets` returns only caller-owned buckets. It does not identify buckets that CloudFormation, Elastic Beanstalk or other services created. |
@@ -265,9 +504,10 @@ The [AWS 6.75.0 importers](https://github.com/hashicorp/terraform-provider-aws/t
 | KMS key | The key ID is immutable, and inventory excludes AWS-managed keys, replicas and pending deletion. `DescribeKey` does not return tags, so a key created by CloudFormation or a controller looks the same as any other customer-managed key. |
 | DB and cluster parameter groups | Both import by name. The describe responses omit tags, so inventory cannot identify a CloudFormation or controller owner. Names can be reused after deletion. |
 | DB subnet group | The name imports as an RDS, DocumentDB or Neptune resource, and the observation identifies neither the service nor, without tags, a controller. |
-| Aurora cluster instance | The identifier imports but can be changed. Inventory does not identify readers that Application Auto Scaling adds and removes. |
-| EKS cluster and node group | The cluster importer uses its name but [assumes bootstrap settings](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/cluster.go) that reads cannot fully recover. `cluster:group` identifies a node group, not who reconciles its desired capacity or launch template. |
+| EKS cluster | The importer uses its name but [assumes bootstrap settings](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/cluster.go) that reads cannot fully recover. A move needs no import. |
 | EKS add-on and identity provider config | `cluster:addon` and `cluster:config` identify children. Listing names does not establish ownership of add-on configuration, pod associations or OIDC settings. |
-| EKS access entry and policy association | `cluster:principal-arn` and `cluster#principal-arn#policy-arn` do not distinguish automatic grants from deliberate access management. A principal and access scope do not prove ownership. |
-| ELBv2 load balancer, target group, listener and rule | Each uses its ARN under either provider spelling. Controller tags can veto a proposal, but missing tags do not prove independent ownership. Listener and rule authentication can also require an unrecoverable client secret. |
+| EKS access entry and policy association | `cluster:principal-arn` and `cluster#principal-arn#policy-arn` do not distinguish automatic grants from deliberate access management. EKS creates entries for the cluster creator and for some of its own features. A principal and access scope do not prove ownership. |
+| ELBv2 listener and rule | Each uses its ARN under either provider spelling. Controller tags can veto a proposal, but CodeDeploy and ECS deployments rewrite forwarding without leaving a tag. Authentication can also require an unrecoverable client secret. |
 | ELBv2 listener certificate and target attachment | `listener-arn_certificate-arn` does not prove separate ownership from the listener controller. A registration can belong to ECS, Auto Scaling or a controller, and its ownership stays unknown even when state matches. |
+| EC2 fleet | `fleet-…` imports, but the API names no owner, and a list omits `instant` fleets. |
+| Endpoint service allowed principal | The [provider defines no importer](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_service_allowed_principal.go), and `allowed_principals` of the service can grant the same principal. |

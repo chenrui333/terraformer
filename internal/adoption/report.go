@@ -452,6 +452,7 @@ func (c *comparison) reconcile() error {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true
+			r = proveOwner(col.Type, r, &c.snapshot)
 			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Account: r.OwnerAccount}
 			if r.OwnerAccount == "" && slices.Contains(r.Evidence, "foreign-account") {
 				return ambiguousOwnership("foreign-account evidence requires an explicit owner account; rescan with this version")
@@ -632,7 +633,7 @@ func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, o
 		f.Withheld = "foreign_owner"
 	case mixed:
 		f.Withheld = "ambiguous_destination_scope"
-	case !canMove && !canImport:
+	case !canMove && !canImport || !reviewable(f.Type, r):
 		f.Withheld = "state_matching_only"
 	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r, s):
 		f.Withheld = "unverified_ownership_or_coverage"
@@ -642,7 +643,7 @@ func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, o
 			f.Withheld = "unproven_import_id"
 			return
 		}
-		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, r.ID)
+		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, importID(f.Type, r.ID))
 	case canMove && f.Status == "managed" && len(f.Owners) == 1:
 		o := f.Owners[0]
 		source := address.FindStringSubmatch(o.Address)
