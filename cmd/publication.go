@@ -157,7 +157,7 @@ func (run *importRun) checkReportFile(cmd *cobra.Command) error {
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err := terraformoutput.CheckWritable(dir); err != nil {
+	if err := terraformoutput.CheckFiles(dir); err != nil {
 		return fmt.Errorf("the report could not be written: %w", err)
 	}
 	return nil

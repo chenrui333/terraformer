@@ -106,24 +106,35 @@ func existingFolder(path string) string {
 
 // tryWrite does once what publication does with each file. Permission bits
 // alone do not show access lists, read-only mounts or missing hard links.
-func tryWrite(dir string) (err error) {
+func tryWrite(dir string) error {
 	private, err := os.MkdirTemp(dir, ".terraformer-check-*")
 	if err != nil {
 		return err
 	}
-	file, link := filepath.Join(private, "file"), filepath.Join(private, "link")
+	return errors.Join(CheckFiles(private), os.Remove(private))
+}
+
+// CheckFiles tries to create a file and a hard link in a folder, like the
+// writer of a report. It creates no folder and leaves nothing behind.
+func CheckFiles(dir string) (err error) {
+	f, err := os.CreateTemp(dir, ".terraformer-check-*")
+	if err != nil {
+		return err
+	}
+	link := f.Name() + ".link"
 	defer func() {
-		for _, name := range []string{link, file, private} {
+		for _, name := range []string{link, f.Name()} {
 			if removeErr := os.Remove(name); !errors.Is(removeErr, fs.ErrNotExist) {
 				err = errors.Join(err, removeErr)
 			}
 		}
 	}()
-	if err := os.WriteFile(file, []byte("terraformer\n"), 0o600); err != nil {
+	_, err = f.WriteString("terraformer\n")
+	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	if err := os.Link(file, link); err != nil {
-		return fmt.Errorf("the file system does not support hard links, which protect your files during an import; use another folder: %w", err)
+	if err := os.Link(f.Name(), link); err != nil {
+		return fmt.Errorf("the file system does not support hard links, which protect existing files; use another folder: %w", err)
 	}
 	return nil
 }

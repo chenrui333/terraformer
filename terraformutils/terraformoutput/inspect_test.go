@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -162,5 +163,32 @@ func TestSimultaneousPublications(t *testing.T) {
 		if filepath.Base(name) == "same.tf" && !strings.Contains(data, fmt.Sprintf("writer%d", winner)) {
 			t.Errorf("%s is not from writer %d: %s", name, winner, data)
 		}
+	}
+}
+
+// Access lists can allow files, but no folders. That is enough for a report.
+func TestCheckFilesNeedsNoFolder(t *testing.T) {
+	dir := t.TempDir()
+	deny := map[string][]string{
+		"darwin":  {"/bin/chmod", "+a", "everyone deny add_subdirectory", dir},
+		"windows": {"icacls", dir, "/deny", "*S-1-1-0:(AD)"},
+	}[runtime.GOOS]
+	if deny == nil {
+		t.Skip("no such access list here")
+	}
+	if out, err := exec.Command(deny[0], deny[1:]...).CombinedOutput(); err != nil { // #nosec G204 -- the commands above
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err == nil {
+		t.Skip("this user can create folders anyway")
+	}
+	if err := CheckWritable(dir); err == nil {
+		t.Error("an import needs folders")
+	}
+	if err := CheckFiles(dir); err != nil {
+		t.Errorf("refused a folder for files: %v", err)
+	}
+	if files := directory(t, dir); len(files) != 0 {
+		t.Errorf("left %v", files)
 	}
 }
