@@ -161,7 +161,7 @@ def container(command, mounts=(), env=None, hosts=(), stdout=None, stderr=None):
     if unknown := sorted(env.keys() - ALLOWED):
         stop(f'unexpected environment variables {unknown}; see {HERE.with_name("variables.txt")}')
     options = [f'--add-host={host}:127.0.0.1' for host in hosts]
-    for spec in [f'{HERE.parent}:/terraformer/tests/isolation', *mounts]:
+    for spec in [f'{HERE.parent}:/src/tests/isolation', *mounts]:
         options += ['--mount', bind(spec)]
     name = f'{LABEL}-{uuid.uuid4().hex}'
     # The settings of the Docker client can add proxies to the environment.
@@ -185,7 +185,7 @@ def container(command, mounts=(), env=None, hosts=(), stdout=None, stderr=None):
                     '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--user', f'{os.getuid()}:{os.getgid()}',
                     '--workdir', '/tmp', '--tmpfs', '/tmp:rw,exec,nosuid,size=512m', '--tmpfs', '/home/test:rw,nosuid,size=64m,mode=1777',
                     *options, IMAGE, 'env', '-i', *(f'{key}={value}' for key, value in env.items()),
-                    '/usr/local/bin/python3', '-I', '-B', '/terraformer/tests/isolation/run.py', '--inside', '--', *command, timeout=120)
+                    '/usr/local/bin/python3', '-I', '-B', '/src/tests/isolation/run.py', '--inside', '--', *command, timeout=120)
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, previous)
             if created.returncode:
@@ -202,6 +202,8 @@ def container(command, mounts=(), env=None, hosts=(), stdout=None, stderr=None):
             if process:
                 process.stdin.close()
                 process.wait()
+                if process.stdout:
+                    process.stdout.close()
 
 
 def native(command, mounts=()):

@@ -54,7 +54,7 @@ print("SEEN" + json.dumps({"names": sorted(os.environ), "values": [name for name
 
 
 def containers():
-    listed = subprocess.check_output(['docker', 'ps', '--all', '--no-trunc', '--format', '{{.Image}} {{.Command}}'], text=True)
+    listed = subprocess.check_output(['docker', 'ps', '--all', '--no-trunc', '--format', '{{.Image}} {{.ID}} {{.Command}}'], text=True)
     return [line for line in listed.splitlines() if line.startswith(run.IMAGE)]
 
 
@@ -72,6 +72,7 @@ hosted = unittest.skipUnless(LINUX, 'needs Linux with Docker and sudo; every pul
 @unittest.skipUnless(LINUX or sys.platform == 'darwin', 'needs Linux or macOS')
 class ParentTest(unittest.TestCase):
     """A parent with credentials in its environment and in its home."""
+    maxDiff = None
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -279,13 +280,16 @@ os.chmod(target, 0o755)
     def test_functional_teardown(self):
         script = self.functional('import time\ntime.sleep(600)')
         try:
-            until(lambda: 'functional.py' in str(containers()), 'the start of the case', 120)
+            until(lambda: not subprocess.run(['pgrep', '--full', 'python3 /tools/terraformer import'], stdout=subprocess.DEVNULL).returncode,
+                  'the start of the program', 120)
             script.terminate()
             output, _ = script.communicate(timeout=60)
             self.assertNotEqual(script.returncode, 0, output)
             self.assertEqual((containers(), list(self.work.glob('functional.*'))), ([], []))
         finally:
             script.kill()
+            for line in containers():
+                subprocess.run(['docker', 'rm', '--force', line.split()[1]], check=True, stdout=subprocess.DEVNULL)
 
 
 class PolicyTest(unittest.TestCase):

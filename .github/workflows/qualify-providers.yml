@@ -106,7 +106,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check recovery on the native filesystem
-        run: go test -count=1 ./terraformutils/terraformoutput
+        run: ${{ runner.os == 'Linux' && 'bash tests/isolation/go-test.sh' || 'go test' }} -count=1 ./terraformutils/terraformoutput
       - name: Check shared state and publication races
         if: runner.os == 'Linux'
         run: bash tests/isolation/go-test.sh -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
