@@ -14,6 +14,7 @@
   "aws_budgets": 14,
   "aws_cloudfront": 24,
   "aws_cloudfront_distribution": 27,
+  "aws_cloudfront_edge": 20,
   "aws_cloudtrail": 15,
   "aws_cloudwatch": 27,
   "aws_cognito_client": 22,
