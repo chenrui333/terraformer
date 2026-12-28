@@ -649,6 +649,62 @@ func TestSettingsGeneratorOnlyHTTPS(t *testing.T) {
 	}
 }
 
+// The provider reads a setting that the level does not store as false, zero or
+// empty. Only available_attributes tells it from a stored one.
+func TestSettingsHaveOnlyWhatTheLevelStores(t *testing.T) {
+	typ := cty.Object(map[string]cty.Type{
+		"id": cty.String, "subdomain_name": cty.String, "domain_id": cty.Number, "available_attributes": cty.Set(cty.String),
+		"access_log": cty.Bool, "only_https": cty.Bool, "rate_limit": cty.Number, "host_header": cty.String,
+		"keep_image_metadata": cty.Set(cty.String), "http_methods": cty.Set(cty.String),
+	})
+	read := func(stored []string, values map[string]string) map[string]string {
+		attributes := map[string]string{
+			"id": "8", "subdomain_name": "www.example.com", "available_attributes.#": strconv.Itoa(len(stored)),
+			"access_log": "false", "only_https": "false", "rate_limit": "0", "host_header": "", "keep_image_metadata.#": "0", "http_methods.#": "0",
+		}
+		for i, name := range stored {
+			attributes["available_attributes."+strconv.Itoa(i)] = name
+		}
+		for name, value := range values {
+			attributes[name] = value
+		}
+		return attributes
+	}
+	older := read(nil, map[string]string{"access_log": "true"})
+	delete(older, "available_attributes.#")
+	for _, tc := range []struct {
+		name       string
+		attributes map[string]string
+		want       map[string]any
+	}{
+		{"nothing", read(nil, nil), map[string]any{}},
+		{"on", read([]string{"access_log"}, map[string]string{"access_log": "true"}), map[string]any{"access_log": "true"}},
+		{"off", read([]string{"access_log"}, nil), map[string]any{"access_log": "false"}},
+		{"zero", read([]string{"rate_limit"}, nil), map[string]any{"rate_limit": "0"}},
+		{"text", read([]string{"host_header"}, map[string]string{"host_header": "a.example.com"}), map[string]any{"host_header": "a.example.com"}},
+		{"set", read([]string{"http_methods"}, map[string]string{"http_methods.#": "1", "http_methods.0": "GET"}), map[string]any{"http_methods": []any{"GET"}}},
+		// An empty set overrides the set of the parent level.
+		{"empty set", read([]string{"keep_image_metadata"}, nil), map[string]any{"keep_image_metadata": []any{}}},
+		{"provider without the list", older, map[string]any{"access_log": "true", "only_https": "false", "rate_limit": "0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := terraformutils.NewResource("8", "www", "myrasec_settings", "myrasec", tc.attributes, nil, nil)
+			if err := r.ParseTFstate(terraformutils.NewFlatmapParser(tc.attributes, []*regexp.Regexp{regexp.MustCompile("^(id|domain_id|available_attributes)$")}, nil), typ); err != nil {
+				t.Fatal(err)
+			}
+			g := &SettingsGenerator{}
+			g.SetResources([]terraformutils.Resource{r})
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			tc.want["subdomain_name"] = "www.example.com"
+			if got := g.Resources[0].Item; !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("configuration = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestDNSGeneratorPropagatesAPIError(t *testing.T) {
 	api := newTestMyrasecAPI(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeMyrasecError(t, w, "dns list failed")
