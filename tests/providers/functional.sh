@@ -39,7 +39,11 @@ for plugin in "${!plugins[@]}"; do
     *) tags+=",tfm_$plugin" ;;
   esac
 done
-go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
+# Qualify the code that we ship, although no cache has objects with these flags.
+# They do not change output, so --upgrade uses the cache.
+flags=()
+if [[ $driver == functional.py ]]; then read -ra flags < build/internal/selection/release-flags; fi
+go build -mod=readonly -tags="$tags" "${flags[@]}" -ldflags='-s -w' -o "$work/terraformer" .
 if [[ $driver == upgrade.py ]]; then
   versions=(v0.21.0)
   if [[ ${selectors[0]} != quick ]]; then versions+=(v0.22.0); fi

@@ -2,6 +2,8 @@
 # Catch growth of the single-provider binaries before a release snapshot does.
 # DigitalOcean is close to their median. Its Windows binary is 0.70 MiB larger
 # and may have 24 MiB, so stop here at 23.3 MiB. AWS has its release limit.
+# Published binaries are smaller: see ReleaseFlags. No cache has objects with
+# those flags, and compiling them here would take longer than all other steps.
 set -euo pipefail
 output="$(mktemp -d)"
 trap 'rm -rf "$output"' EXIT

@@ -4,10 +4,11 @@ package terraformutils
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // EscapeResourceLiterals protects API strings in converted configuration, not
@@ -52,7 +53,7 @@ func rewriteStrings(value any, rewrite func(string) (string, bool)) (string, boo
 	return "", false
 }
 
-var resourceReference = regexp.MustCompile(`^\{([a-z][a-z0-9_]*)\.([0-9A-Za-z_-]+)[.\[][^{}]*\}`)
+var resourceReference = lazyregexp.New(`^\{([a-z][a-z0-9_]*)\.([0-9A-Za-z_-]+)[.\[][^{}]*\}`)
 
 // A referenceCheck knows the addresses in one folder of the output.
 type referenceCheck struct {

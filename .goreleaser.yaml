@@ -22,6 +22,15 @@ builds:
       - disable_grpc_modules
       - grpcnotrace
       - validator_novalidatefn
+    flags:
+      - -trimpath
+      - -gcflags=all=-l
+      - -gcflags=std=
+      - -gcflags=github.com/aws/...=
+      - -gcflags=github.com/aws/aws-sdk-go-v2/service/.../types=-l
+      - -gcflags=github.com/chenrui333/terraformer/cmd/...=
+      - -gcflags=github.com/chenrui333/terraformer/internal/...=
+      - -gcflags=github.com/chenrui333/terraformer/terraformutils/...=
     env:
       - CGO_ENABLED=0
     ldflags:

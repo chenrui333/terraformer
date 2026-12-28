@@ -5,7 +5,6 @@ package providerproto
 import (
 	"testing"
 
-	"github.com/chenrui333/terraformer/terraformutils/tfcompat/internal/tfplugin5"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/internal/tfplugin6"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/msgpack"
@@ -25,13 +24,9 @@ func TestDecodeMixedOptionalPanels(t *testing.T) {
 	for _, payload := range []struct {
 		packed, json []byte
 	}{{packed, nil}, {nil, []byte(`[{"text":null},{"text":[{"caption":"example"}]}]`)}} {
-		got, err := decodeDynamicValue(&tfplugin5.DynamicValue{Msgpack: payload.packed, Json: payload.json}, schema)
+		got, err := decodeDynamicValue(&tfplugin6.DynamicValue{Msgpack: payload.packed, Json: payload.json}, schema)
 		if err != nil || !got.RawEquals(want) {
-			t.Errorf("protocol 5 lost nested optional values: %s, %v", got.GoString(), err)
-		}
-		got, err = decodeDynamicValue6(&tfplugin6.DynamicValue{Msgpack: payload.packed, Json: payload.json}, schema)
-		if err != nil || !got.RawEquals(want) {
-			t.Errorf("protocol 6 lost nested optional values: %s, %v", got.GoString(), err)
+			t.Errorf("lost nested optional values: %s, %v", got.GoString(), err)
 		}
 	}
 }
