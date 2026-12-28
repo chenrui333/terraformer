@@ -39,7 +39,8 @@
         "retirement_blockers": {
           "net": "no_replacement needed_by_source", "firewall": "no_replacement", "orders": "no_replacement",
           "alerts": "no_replacement"
-        }
+        },
+        "reviews": "open_findings open_findings open_findings"
       }
     },
     {
@@ -64,7 +65,8 @@
           "net": "unclear_owner owned_by_destination needed_by_source", "firewall": "unclear_owner owned_by_destination",
           "orders": "unclear_owner owned_by_destination", "alerts": "no_replacement"
         },
-        "ownership_changes": ["destination.firewall: none > both", "destination.orders: none > both", "destination.net: none > both"]
+        "ownership_changes": ["destination.firewall: none > both", "destination.orders: none > both", "destination.net: none > both"],
+        "reviews": "open_findings open_findings open_findings"
       }
     },
     {
@@ -78,7 +80,8 @@
           "net": "owned_by_destination needed_by_source", "firewall": "owned_by_destination", "orders": "owned_by_destination",
           "alerts": "no_replacement"
         },
-        "ownership_changes": ["source.firewall: both > destination", "source.orders: both > destination", "source.net: both > destination"]
+        "ownership_changes": ["source.firewall: both > destination", "source.orders: both > destination", "source.net: both > destination"],
+        "reviews": "nothing_left open_findings nothing_left"
       },
       "progress": {
         "solved": "destination.firewall:blocked_dependency destination.firewall:cross_state_conflict destination.firewall:review_ownership destination.firewall:unresolved_identity destination.net:cross_state_conflict destination.net:review_ownership destination.net:unresolved_identity destination.orders:cross_state_conflict destination.orders:review_ownership destination.orders:unresolved_identity source.firewall:blocked_dependency source.firewall:cross_state_conflict source.firewall:unresolved_identity source.net:cross_state_conflict source.net:unresolved_identity source.orders:cross_state_conflict source.orders:unresolved_identity"
@@ -99,7 +102,7 @@
           "net": "owned_by_destination needed_by_source", "firewall": "owned_by_destination", "orders": "owned_by_destination",
           "alerts": "unclear_owner no_replacement"
         },
-        "ownership_changes": ["source.alerts: source > unknown"]
+        "ownership_changes": ["source.alerts: source > unknown"], "reviews": "nothing_left evidence_missing nothing_left"
       },
       "progress": {
         "solved": "destination.firewall:unresolved_identity destination.net:unresolved_identity destination.orders:unresolved_identity source.firewall:unresolved_identity source.net:unresolved_identity source.orders:unresolved_identity",
@@ -118,7 +121,7 @@
           "net": "owned_by_destination needed_by_source", "firewall": "owned_by_destination", "orders": "owned_by_destination",
           "alerts": "owned_by_destination"
         },
-        "ownership_changes": ["destination.alerts: none > destination"]
+        "ownership_changes": ["destination.alerts: none > destination"], "reviews": "nothing_left nothing_left nothing_left"
       },
       "progress": {
         "solved": "destination.alerts:review_ownership destination.alerts:unresolved_identity destination.firewall:blocked_dependency destination.firewall:cross_state_conflict destination.firewall:review_ownership destination.firewall:unresolved_identity destination.net:cross_state_conflict destination.net:review_ownership destination.net:unresolved_identity destination.orders:cross_state_conflict destination.orders:review_ownership destination.orders:unresolved_identity source.alerts:review_ownership source.alerts:unresolved_identity source.firewall:blocked_dependency source.firewall:cross_state_conflict source.firewall:unresolved_identity source.net:cross_state_conflict source.net:unresolved_identity source.orders:cross_state_conflict source.orders:unresolved_identity"

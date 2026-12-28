@@ -433,6 +433,7 @@ func (r *Report) sequence(in *Input) {
 	types := make([]map[string]int, s.Waves)
 	against := make([]int, len(conditions))
 	unseen := make([]int, len(blindSpots))
+	concerns := make([]migration.Concern, s.Groups)
 	// Another type can hold a dependency that a gap in its scan hides.
 	gaps := r.outdated > 0 || in.Progress.Lost.Any() || slices.ContainsFunc(r.Evidence.Coverage, func(c Coverage) bool { return c.Side == "source" })
 	var coordination, retirement [len(planCodes)]int
@@ -475,12 +476,7 @@ func (r *Report) sequence(in *Input) {
 			if step.Wave != 0 {
 				g.Remaining++
 				g.LastWave = max(g.LastWave, int(step.Wave))
-				switch {
-				case step.Unverified || gaps:
-					g.Review = GroupUnverified
-				case step.Open && g.Review != GroupUnverified:
-					g.Review = GroupFindings
-				}
+				concerns[step.Group-1] |= step.Inherited
 			}
 		}
 		if set := int(step.Together); set != 0 {
@@ -526,8 +522,11 @@ func (r *Report) sequence(in *Input) {
 		case g.Remaining == 0:
 			g.Review = GroupFinished
 			continue
-		case g.Review != "":
-		case g.NeedsCoordination > 0 || g.InferredLinks > 0:
+		case gaps || concerns[i]&migration.Unverified != 0:
+			g.Review = GroupUnverified
+		case concerns[i]&migration.OpenFindings != 0:
+			g.Review = GroupFindings
+		case g.NeedsCoordination > 0 || g.InferredLinks > 0 || concerns[i] != 0:
 			g.Review = GroupCoordination
 		default:
 			g.Review = GroupReviewable

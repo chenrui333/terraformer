@@ -59,26 +59,13 @@ func (in *Input) Order() (err error) {
 	if in.History == nil {
 		in.History = NewSeries()
 	}
-	defer func() {
-		if err == nil {
-			err = in.follow()
-		}
-	}()
-	if in.Previous == nil {
-		return nil
-	}
-	if in.Before, err = in.Previous.Sequence(); err != nil {
-		return err
-	}
-	before := collect(sides(in.Previous))
-	in.before = &before
-	in.Sequence.Forget(&in.Progress.Lost)
-	return nil
-}
-
-// follow ends the series with the previous and the current review.
-func (in *Input) follow() error {
 	if in.Previous != nil {
+		if in.Before, err = in.Previous.Sequence(); err != nil {
+			return err
+		}
+		before := collect(sides(in.Previous))
+		in.before = &before
+		in.Sequence.Forget(&in.Progress.Lost)
 		e := Entry{Report: in.Previous, found: in.before}
 		if in.History.last == nil {
 			e.Sequence = &in.Before // nothing before it changes its tally

@@ -211,6 +211,8 @@ def check_plan(capture, plan, label):
                               for c in plan['ownership_changes'] or []],
     }
     actual = {field: value for field, value in actual.items() if value}
+    if 'reviews' in capture.step['plan']:
+        actual['reviews'] = ' '.join(g['review'] for g in plan['groups'])
     if os.environ.get('PRINT_PLANS'):
         print(label, json.dumps(actual, indent=1))
     assert actual == capture.step['plan'], (label, 'expected', capture.step['plan'], 'got', actual)

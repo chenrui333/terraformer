@@ -66,12 +66,21 @@ type Step struct {
 	Counterpart int32
 	// Destination owners of this very resource, not of a replacement.
 	NewOwners int32
-	// Findings and missing evidence of the resource itself and of everything
-	// that it needs. That it has not moved yet is not a finding here.
-	Open, Unverified bool
-	Coordinate       Codes
-	Retirement       Codes
+	// What concerns the resource itself or anything that it needs.
+	Inherited  Concern
+	Coordinate Codes
+	Retirement Codes
 }
+
+// Concern is a set of obstacles to the review of a move. That a resource has not
+// moved yet is none.
+type Concern uint8
+
+const (
+	NeedsContact Concern = 1 << iota // manual coordination
+	OpenFindings
+	Unverified
+)
 
 // Effect says what an inferred dependency would change if it were real.
 type Effect string
@@ -704,27 +713,33 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, ahead map[int32]
 // come first in the components.
 func (s *Sequence) inherit(r *Report, g digraph, c components) {
 	for i := range c.count() {
-		open, unverified := false, false
+		var all Concern
 		for _, v := range c.at(i) {
 			step := &s.Steps[v]
 			for _, w := range g.at(v) {
-				open, unverified = open || s.Steps[w].Open, unverified || s.Steps[w].Unverified
+				all |= s.Steps[w].Inherited
 			}
 			if step.Status.outside() {
 				continue
 			}
-			open = open || step.Retirement&(ReplacementNotOwned|ReplacementFindings) != 0
+			if step.Coordinate != 0 {
+				all |= NeedsContact
+			}
+			if step.Retirement&(ReplacementNotOwned|ReplacementFindings) != 0 {
+				all |= OpenFindings
+			}
 			for _, reason := range r.Nodes[v].Reasons {
 				switch {
 				case MissingEvidence(reason):
-					unverified = true
+					all |= Unverified
+				case reason == "unresolved_identity" && step.Status == Stays: // it needs no pair
 				case reason != "missing_destination" && reason != "blocked_dependency" && reason != "cycle" && reason != "policy_active" && Blocks(reason):
-					open = true
+					all |= OpenFindings
 				}
 			}
 		}
 		for _, v := range c.at(i) {
-			s.Steps[v].Open, s.Steps[v].Unverified = open, unverified
+			s.Steps[v].Inherited = all
 		}
 	}
 }

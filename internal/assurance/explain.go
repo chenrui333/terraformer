@@ -41,7 +41,7 @@ var explanations = []Explanation{
 		Action:  "Look under Coverage gaps, fix the read permissions, select every needed type and scan this side again."},
 	{Code: "missing_dependency",
 		Meaning: "A resource depends on another one that no supplied inventory contains.",
-		Action:  "Add an inventory that covers it under context, or confirm it by hand."},
+		Action:  "Add an inventory that covers it under context. If the other side holds it, use the inventory of that side. Otherwise confirm it by hand."},
 	{Code: "inferred_dependency",
 		Meaning: "A dependency was guessed from a reference that names no account, region or type.",
 		Action:  "Confirm by hand what the resource depends on."},

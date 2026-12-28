@@ -53,7 +53,8 @@
         "retirement_blockers": {
           "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
           "orders": "recorded_decision", "alerts": "unclear_owner", "audit": "recorded_decision"
-        }
+        },
+        "reviews": "nothing_left nothing_left nothing_left nothing_left nothing_left"
       }
     },
     {
@@ -78,7 +79,8 @@
         "retirement_blockers": {
           "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
           "alerts": "unclear_owner", "audit": "no_replacement"
-        }
+        },
+        "reviews": "nothing_left nothing_left nothing_left nothing_left open_findings"
       }
     },
     {
@@ -100,7 +102,8 @@
         "retirement_blockers": {
           "key": "needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision", "alerts": "unclear_owner",
           "audit": "no_replacement"
-        }
+        },
+        "reviews": "nothing_left nothing_left nothing_left evidence_missing"
       },
       "progress": {"solved": "source.audit:policy_expired", "unverified": "source.orders:policy_expired"}
     },
@@ -126,7 +129,8 @@
           "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
           "alerts": "unclear_owner", "audit": "no_replacement"
         },
-        "ownership_changes": ["source.alerts: several > unknown"]
+        "ownership_changes": ["source.alerts: several > unknown"],
+        "reviews": "nothing_left nothing_left nothing_left nothing_left evidence_missing"
       },
       "progress": {
         "solved": "destination.orders:insufficient_discovery source.audit:policy_expired source.orders:policy_expired source:insufficient_discovery",
@@ -150,7 +154,8 @@
         "retirement_blockers": {
           "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
           "audit": "no_replacement"
-        }
+        },
+        "reviews": "nothing_left nothing_left nothing_left nothing_left open_findings"
       },
       "progress": {
         "solved": "destination.orders:insufficient_discovery source.alerts:duplicate_ownership source.alerts:manual_migration source.audit:policy_expired source.orders:policy_expired source:insufficient_discovery source:state_only"
@@ -170,12 +175,14 @@
       },
       "plan": {
         "destination_owned": "key", "stays": "archive vault", "groups": ["key vault", "archive"],
-        "retirement_blockers": {"key": "needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision"}
+        "retirement_blockers": {"key": "needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision"},
+        "reviews": "nothing_left nothing_left"
       },
       "progress": {
         "resource_gone": "source.alerts:duplicate_ownership source.alerts:manual_migration source.audit:policy_expired source.audit:unresolved_identity source.orders:policy_expired",
-        "solved": "source:insufficient_discovery source:state_only", "unverified": "destination.orders:insufficient_discovery",
-        "source_gone": "destination.alerts:unexpected_destination destination.orders:unexpected_destination"
+        "solved": "source:insufficient_discovery source:state_only",
+        "source_gone": "destination.alerts:unexpected_destination destination.orders:unexpected_destination",
+        "unverified": "destination.orders:insufficient_discovery"
       }
     }
   ]

@@ -70,7 +70,8 @@
           "key": "needed_by_source", "orders": "no_replacement needed_by_source needed_outside", "reports": "no_replacement",
           "shop-proxy": "no_replacement"
         },
-        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"]
+        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"],
+        "reviews": "needs_coordination needs_coordination"
       }
     },
     {
@@ -86,7 +87,8 @@
           "key": "needed_by_source needed_by_kept", "orders": "recorded_decision needed_by_source needed_outside",
           "reports": "no_replacement"
         },
-        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"]
+        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"],
+        "reviews": "reviewable nothing_left"
       }
     },
     {
@@ -102,7 +104,7 @@
           "key": "needed_by_source needed_by_kept", "orders": "recorded_decision needed_by_source needed_outside",
           "reports": "no_replacement", "shop-proxy": "no_replacement"
         },
-        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"]
+        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"], "reviews": "reviewable reviewable"
       },
       "progress": {
         "returned": "source.shop-proxy:missing_destination",
@@ -124,7 +126,8 @@
       },
       "plan": {
         "destination_owned": "key orders", "stays": "final", "shared": "key", "groups": ["orders", "final"],
-        "retirement_blockers": {"key": "needed_by_source needed_by_kept", "final": "recorded_decision"}
+        "retirement_blockers": {"key": "needed_by_source needed_by_kept", "final": "recorded_decision"},
+        "reviews": "nothing_left nothing_left"
       },
       "progress": {
         "resource_gone": "source.reports:blocked_dependency source.reports:missing_destination source.shop-proxy:blocked_dependency source.shop-proxy:missing_destination",
@@ -143,7 +146,7 @@
       },
       "plan": {
         "destination_owned": "key", "stays": "final", "groups": ["key final"],
-        "retirement_blockers": {"key": "needed_by_kept", "final": "recorded_decision"}
+        "retirement_blockers": {"key": "needed_by_kept", "final": "recorded_decision"}, "reviews": "nothing_left"
       },
       "progress": {
         "resource_gone": "source.orders:missing_destination source.reports:blocked_dependency source.reports:missing_destination source.shop-proxy:blocked_dependency source.shop-proxy:missing_destination",

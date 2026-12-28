@@ -79,7 +79,8 @@
         "verified_boundary": [
           "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
           "source: aws_security_group > aws_vpc: stays (1)"
-        ]
+        ],
+        "reviews": "needs_coordination reviewable reviewable nothing_left"
       }
     },
     {
@@ -108,7 +109,8 @@
           "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
           "source: aws_security_group > aws_vpc: stays (1)",
           "destination: aws_security_group > aws_vpc: other_side, cross-account (1)"
-        ]
+        ],
+        "reviews": "nothing_left nothing_left reviewable nothing_left"
       }
     },
     {
@@ -138,7 +140,8 @@
         "verified_boundary": [
           "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
           "destination: aws_security_group > aws_vpc: other_side, cross-account (1)"
-        ]
+        ],
+        "reviews": "reviewable nothing_left"
       },
       "progress": {
         "resource_gone": "source.firewall:blocked_dependency source.firewall:missing_destination source.firewall:unresolved_identity source.jobs:missing_destination",
@@ -170,7 +173,8 @@
         "verified_boundary": [
           "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
           "destination: aws_security_group > aws_vpc: other_side, cross-account (1)"
-        ]
+        ],
+        "reviews": "reviewable open_findings"
       },
       "progress": {
         "resource_gone": "source.firewall:blocked_dependency source.firewall:missing_destination source.firewall:unresolved_identity source.jobs:missing_destination",
