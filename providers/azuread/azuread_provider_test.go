@@ -43,6 +43,12 @@ func TestAzureADUsesTheSelectedCloud(t *testing.T) {
 	if err := new(AzureADProvider).Init(nil); err == nil {
 		t.Error("accepted an unknown cloud")
 	}
+	// The plugin prefers this host to the name of a cloud.
+	t.Setenv("ARM_ENVIRONMENT", "")
+	t.Setenv("ARM_METADATA_HOSTNAME", "management.example.test")
+	if err := new(AzureADProvider).Init(nil); err == nil || !strings.Contains(err.Error(), "ARM_METADATA_HOSTNAME") {
+		t.Errorf("custom metadata host: got %v", err)
+	}
 }
 
 func TestAzureADImportScope(t *testing.T) {

@@ -27,6 +27,9 @@ func (p *AzureADProvider) setEnvConfig() error {
 	p.clientSecret = ""
 	p.environment = nil
 
+	if os.Getenv("ARM_METADATA_HOSTNAME") != "" {
+		return errors.New("azuread: ARM_METADATA_HOSTNAME is not supported, because the provider plugin could then read another cloud than discovery; unset it and select the cloud with ARM_ENVIRONMENT")
+	}
 	// The provider plugin reads the same variable with the same names.
 	environment, err := environments.FromName(cmp.Or(os.Getenv("ARM_ENVIRONMENT"), "global"))
 	if err != nil {
