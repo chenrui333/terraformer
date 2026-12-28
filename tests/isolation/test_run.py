@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Start real containers and namespaces, and look for the parent in them.
 
-Every program here is a stand-in: no Terraform, OpenTofu or plugin starts.
+Every program here is a stand-in: no Terraform, OpenTofu or plugin starts, and
+nothing is downloaded. A test removes only what it started itself.
 """
 import errno
+import hashlib
+import inspect
+import io
 import json
 import os
 from pathlib import Path
@@ -11,24 +15,31 @@ import pwd
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from unittest import mock
+import zipfile
 
 import run
 
 sys.path.insert(0, str(run.ROOT / 'tests/providers'))
+import fetch
 import qualify
 
-RUN = [sys.executable, '-B', str(run.HERE)]
+PYTHON = os.path.realpath(sys.executable)
+RUN = [PYTHON, '-B', str(run.HERE)]
 SENTINEL = 'sentinel-of-the-parent'
 NAMES = ('DD_API_KEY', 'CLOUDFLARE_API_TOKEN', 'AWS_PROFILE', 'AWS_CONFIG_FILE', 'GOOGLE_APPLICATION_CREDENTIALS', 'CLOUDSDK_CONFIG',
          'KUBECONFIG', 'HTTP_PROXY', 'https_proxy', 'XDG_CONFIG_HOME', 'GIT_ASKPASS', 'TF_CLI_CONFIG_FILE', 'SSH_AUTH_SOCK', 'UNLISTED_NAME')
 LINUX = sys.platform == 'linux'
 MODES = ([], ['--native']) if LINUX else (['--native'],)
+# A socket like the one of an SSH agent, next to the folder of an invocation.
+MARK = f'agent-of-{os.getpid()}'
+AGENT = Path(os.path.realpath('/tmp'), MARK)
 # Prints what a workload can see. 192.0.2.1 is an address for documentation.
 DIAL = '''
 import socket
@@ -46,16 +57,12 @@ def names(folder):
         return []
 # The caches of Go stay visible below the home of the account.
 files = names(os.environ["HOME"]) + [name for name in names(ACCOUNT) if os.path.basename(name).startswith(".") and not name.endswith("/.cache")]
+files += [name for folder in ("/tmp", "/var/tmp") for name in names(folder) if MARK in name]
 print("SEEN" + json.dumps({"names": sorted(os.environ), "values": [name for name, value in os.environ.items() if SENTINEL in value],
     "uid": os.getuid(), "files": files, "dial": dial(socket.AF_INET, ("192.0.2.1", 80)),
     "child": int(subprocess.check_output([sys.executable, "-c", DIAL + 'print(dial(socket.AF_INET, ("192.0.2.1", 80)))'])),
-    "docker": dial(socket.AF_UNIX, "/var/run/docker.sock") == 0}))
-'''.replace('ACCOUNT', repr(pwd.getpwuid(os.getuid()).pw_dir)).replace('SENTINEL', repr(SENTINEL)).replace('DIAL +', f'{DIAL!r} +')
-
-
-def containers():
-    listed = subprocess.check_output(['docker', 'ps', '--all', '--no-trunc', '--format', '{{.Image}} {{.ID}} {{.Command}}'], text=True)
-    return [line for line in listed.splitlines() if line.startswith(run.IMAGE)]
+    "sockets": [path for path in ("/var/run/docker.sock", AGENT) if dial(socket.AF_UNIX, path) == 0]}))
+'''.replace('ACCOUNT', repr(pwd.getpwuid(os.getuid()).pw_dir)).replace('SENTINEL', repr(SENTINEL)).replace('MARK', repr(MARK)).replace('AGENT', repr(str(AGENT))).replace('DIAL +', f'{DIAL!r} +')
 
 
 def until(condition, what, seconds=60):
@@ -77,7 +84,12 @@ class ParentTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.work = Path(folder.name)
+        self.work = Path(folder.name).resolve()
+        agent = socket.socket(socket.AF_UNIX)
+        self.addCleanup(AGENT.unlink)
+        self.addCleanup(agent.close)
+        agent.bind(str(AGENT))
+        agent.listen()
         home = self.work / 'home'
         for name, text in {'.aws/credentials': SENTINEL, '.config/gcloud/application_default_credentials.json': SENTINEL,
                            '.kube/config': SENTINEL, '.gitconfig': SENTINEL, '.netrc': SENTINEL, '.terraformrc': SENTINEL,
@@ -89,6 +101,15 @@ class ParentTest(unittest.TestCase):
         go = json.loads(subprocess.check_output(['go', 'env', '-json', 'GOCACHE', 'GOMODCACHE', 'GOPATH']))
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'TMPDIR': str(self.work), 'GOFLAGS': os.environ.get('GOFLAGS', ''),
                     **go, **dict.fromkeys(NAMES, SENTINEL)}
+
+    def containers(self):
+        """The containers of this test: they mount its folder."""
+        found = []
+        for name in subprocess.check_output(['docker', 'ps', '--all', '--quiet'], text=True).split():
+            shown = subprocess.run(['docker', 'inspect', name], capture_output=True, text=True)
+            if not shown.returncode and any(Path(mount.get('Source', '/')).is_relative_to(self.work) for mount in json.loads(shown.stdout)[0]['Mounts']):
+                found.append(name)
+        return found
 
     def script(self, name, text):
         path = self.work / name
@@ -102,7 +123,7 @@ class ParentTest(unittest.TestCase):
         denied = errno.ENETUNREACH if LINUX else errno.EPERM
         self.assertEqual(
             {**seen, 'names': set(seen['names']) - run.ALLOWED - {'__CF_USER_TEXT_ENCODING'}},
-            {'names': set(), 'values': [], 'files': [], 'dial': denied, 'child': denied, 'docker': False, 'uid': os.getuid()})
+            {'names': set(), 'values': [], 'files': [], 'dial': denied, 'child': denied, 'sockets': [], 'uid': os.getuid()})
         self.assertNotIn(SENTINEL, output)
 
     def launch(self, *args, **options):
@@ -113,7 +134,7 @@ class IsolationTest(ParentTest):
     def test_the_parent_is_not_visible(self):
         for mode in MODES:
             with self.subTest(mode=mode):
-                done = self.launch(*RUN, *mode, '--', sys.executable if mode else 'python3', '-c', PROBE)
+                done = self.launch(*RUN, *mode, '--', PYTHON if mode else 'python3', '-c', PROBE)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.hidden(done.stdout)
 
@@ -128,6 +149,30 @@ class IsolationTest(ParentTest):
         done = self.launch('bash', 'tests/isolation/go-test.sh', '-count=1', '-v', './tests/isolation')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('--- PASS: TestInsideHarness', done.stdout)
+
+    @hosted
+    def test_go_tests_in_unusual_folders(self):
+        (self.work / 'a folder').symlink_to(run.ROOT)
+        with tempfile.TemporaryDirectory(dir=pwd.getpwuid(os.getuid()).pw_dir) as temporary:
+            for launcher, variable in (('a folder/tests/isolation/go-test.sh', {}), (run.HERE.with_name('go-test.sh'), {'GOTMPDIR': temporary})):
+                with self.subTest(launcher=launcher):
+                    self.env |= variable
+                    # Without -count, a test binary writes a log next to itself.
+                    done = self.launch('bash', self.work / launcher, '-run=TestInsideHarness', '-v', './tests/isolation')
+                    self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                    self.assertIn('--- PASS: TestInsideHarness', done.stdout)
+
+    def test_go_test_keeps_its_launcher(self):
+        (self.work / 'go').write_text('#!/bin/sh\n[ "$1" = env ] && echo "$GOFLAGS" || echo started\n')
+        (self.work / 'go').chmod(0o755)
+        self.env['PATH'] = f'{self.work}:{self.env["PATH"]}'
+        script = str(run.HERE.with_name('go-test.sh'))
+        for flags, args, refused in (('', ['-exec', 'env'], True), ('', ['--exec=env'], True), ('', ['-c'], True), ('-p=2 -toolexec=env', [], True),
+                                     ('-exec=env', [], True), ('-p=2', ['-count=1', '.', '-args', '-c'], False)):
+            with self.subTest(flags=flags, args=args):
+                self.env['GOFLAGS'] = flags
+                done = self.launch('bash', script, *args)
+                self.assertEqual((done.returncode, done.stdout), (64, '') if refused else (0, 'started\n'), done.stderr)
 
     @hosted
     def test_refuses_an_unsafe_command(self):
@@ -168,59 +213,67 @@ class IsolationTest(ParentTest):
         self.assertIn('nothing was started: missing sudo', done.stderr)
         self.assertEqual((done.returncode, done.stdout), (1, ''))
 
-    def beats(self, *mode, number=signal.SIGTERM):
-        """Kill a launcher and see that its workload stops too."""
+    def workload(self, mode, script):
+        """Start a launcher whose workload writes the time into a file, also from a child that ignores signals."""
         beat = self.work / 'beat'
-        beat.mkdir(exist_ok=True)
-        target = '/beat' if not mode else str(beat)
-        mount = [f'{beat}:/beat:rw'] if not mode else [str(beat)]
-        # The grandchild ignores signals and would survive its parent.
-        loop = f"trap '' TERM HUP INT; while :; do date +%s%N > {target}/now; sleep 0.1; done"
-        launcher = subprocess.Popen([*RUN, *mode, '--mount', *mount, '--', 'sh', '-c', f'({loop}) & wait'], env=self.env, cwd=run.ROOT)
-        try:
-            until((beat / 'now').exists, 'the start')
-            launcher.send_signal(number)
-            self.assertNotEqual(launcher.wait(30), 0)
-            if number == signal.SIGKILL:  # nobody waited for the workload
-                time.sleep(3)
-            last = (beat / 'now').read_text()
-            time.sleep(1)
-            self.assertEqual((beat / 'now').read_text(), last, 'the workload still runs')
-        finally:
-            launcher.kill()
-            launcher.wait()
+        shutil.rmtree(beat, ignore_errors=True)
+        beat.mkdir()
+        loop = f"(trap '' TERM HUP INT; while :; do date +%s%N > {beat if mode else '/beat'}/now; sleep 0.1; done) & {script}"
+        launcher = subprocess.Popen([*RUN, *mode, '--mount', str(beat) if mode else f'{beat}:/beat:rw', '--', 'sh', '-c', loop],
+                                    env=self.env, cwd=run.ROOT)
+        self.addCleanup(launcher.wait)
+        self.addCleanup(launcher.kill)
+        until((beat / 'now').exists, 'the start')
+        return launcher, beat / 'now'
+
+    def ended(self, launcher, now):
+        """Nothing that this launcher started or made is left."""
+        last = now.read_text()
+        time.sleep(1.5)
+        self.assertEqual(now.read_text(), last, 'the workload still runs')
+        self.assertEqual(self.containers() if LINUX else [], [])
+        return [path for root in ('/tmp', self.work) for path in Path(root).glob(f'isolated-{launcher.pid}-*')]
 
     def test_teardown(self):
         for mode in MODES:
             for number in (signal.SIGTERM, signal.SIGINT, signal.SIGKILL):
                 with self.subTest(mode=mode, number=number):
-                    def folders():
-                        return {path for root in ('/tmp', self.work) for path in Path(root).glob('isolated-*')}
+                    launcher, now = self.workload(mode, 'wait')
+                    launcher.send_signal(number)
+                    self.assertNotEqual(launcher.wait(30), 0)
+                    if number == signal.SIGKILL:  # nobody waited for the workload, and nobody can remove the folder
+                        time.sleep(3)
+                        for path in self.ended(launcher, now):
+                            shutil.rmtree(path)
+                    else:
+                        self.assertEqual(self.ended(launcher, now), [])
 
-                    before = folders()
-                    self.beats(*mode, number=number)
-                    self.assertEqual(containers() if LINUX else [], [])
-                    left = folders() - before
-                    for path in left:
-                        shutil.rmtree(path)
-                    if number != signal.SIGKILL:  # nothing can clean up after that
-                        self.assertEqual(left, set())
-                shutil.rmtree(self.work / 'beat', ignore_errors=True)
+    def test_a_child_ends_with_its_parent(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                launcher, now = self.workload(mode, 'sleep 1; exit 0')
+                self.assertEqual(launcher.wait(30), 0)
+                self.assertEqual(self.ended(launcher, now), [])
 
 
-# Terraform for qualify.py: it "installs" a plugin and answers with what it sees.
+# Stands in for Terraform. It must never run with a network, whatever it is asked.
 TERRAFORM = '''
-import pathlib, sys
-if sys.argv[1] == "init":
-    folder = pathlib.Path(".terraform/providers/registry.terraform.io/hashicorp/random/1.0.0/linux_amd64")
-    folder.mkdir(parents=True)
-    (folder / "terraform-provider-random_v1.0.0").write_text("")
-elif sys.argv[1] == "providers":
-    import contextlib, io, json
+import contextlib, io, json, sys
+if [line.split(":")[0].strip() for line in open("/proc/net/dev").readlines()[2:]] != ["lo"]:
+    sys.exit("started with a network: " + " ".join(sys.argv[1:]))
+if sys.argv[1] == "providers":
     with contextlib.redirect_stdout(io.StringIO()) as out:
         exec(PROBE)
-    print(json.dumps({"provider_schemas": {"registry.terraform.io/hashicorp/random": {"seen": out.getvalue()}}}))
+    print(json.dumps({"provider_schemas": {"registry.terraform.io/SOURCE": {"seen": out.getvalue()}}}))
 '''.replace('PROBE', repr(PROBE))
+
+
+def fake_provider(source, version, mirror):
+    """Stands in for the download."""
+    folder = Path(mirror, 'registry.terraform.io', source, version)
+    (folder / 'linux_amd64').mkdir(parents=True)
+    (folder / f'linux_amd64/terraform-provider-{source.split("/")[1]}_v{version}').write_text('')
+    return folder
 
 
 @hosted
@@ -228,8 +281,8 @@ class HarnessTest(ParentTest):
     """The scripts of tests/providers, with stand-ins for everything they download or build."""
 
     def test_schema(self):
-        terraform = self.script('terraform', TERRAFORM)
-        with mock.patch.dict(os.environ, self.env, clear=True):
+        terraform = self.script('terraform', TERRAFORM.replace('SOURCE', 'hashicorp/random'))
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(fetch, 'provider', fake_provider):
             schema = qualify.exported_schema(terraform, 'hashicorp/random', '1.0.0')
         self.hidden(schema['seen'])
 
@@ -253,8 +306,12 @@ open(os.environ["TERRAFORMER_STATE_REPORT"], "w").write(json.dumps({{"connection
         """functional.sh with one real case, but no real program."""
         tools = self.work / 'bin'
         tools.mkdir()
-        self.script('bin/terraform', TERRAFORM.replace('hashicorp/random', 'vultr/vultr').replace('-random_v', '-vultr_v')
-                    .replace('1.0.0', json.loads(qualify.PINS.read_text())['vultr']['version']))
+        self.script('bin/terraform', TERRAFORM.replace('SOURCE', 'vultr/vultr'))
+        # Python imports this first, so functional.sh gets the stand-in for the download too.
+        (self.work / 'sitecustomize.py').write_text(
+            f'import sys; sys.path.insert(0, {str(run.HERE.parent)!r}); import fetch\n'
+            f'from pathlib import Path\n{inspect.getsource(fake_provider)}\nfetch.provider = fake_provider\n')
+        self.env['PYTHONPATH'] = str(self.work)
         shutil.copy(tools / 'terraform', tools / 'tofu')
         real, program = shutil.which('go'), '#!/usr/local/bin/python3\n' + terraformer
         self.script('bin/go', f'''
@@ -275,37 +332,110 @@ os.chmod(target, 0o755)
         output, _ = self.functional(PROBE.replace('sorted(os.environ)', '[]').replace('"files": files', '"files": []') + '\nraise SystemExit(3)').communicate(timeout=300)
         self.assertIn('terraformer import exited 3', output)
         self.hidden(output)  # without the variables and files that the case itself adds
-        self.assertEqual((containers(), list(self.work.glob('functional.*'))), ([], []))
+        self.assertEqual((self.containers(), list(self.work.glob('functional.*'))), ([], []))
 
     def test_functional_teardown(self):
         script = self.functional('import time\ntime.sleep(600)')
         try:
-            until(lambda: not subprocess.run(['pgrep', '--full', 'python3 /tools/terraformer import'], stdout=subprocess.DEVNULL).returncode,
-                  'the start of the program', 120)
+            until(lambda: any('/tools/terraformer import' in subprocess.run(['docker', 'top', name], capture_output=True, text=True).stdout
+                              for name in self.containers()), 'the start of the program', 120)
             script.terminate()
             output, _ = script.communicate(timeout=60)
             self.assertNotEqual(script.returncode, 0, output)
-            self.assertEqual((containers(), list(self.work.glob('functional.*'))), ([], []))
+            self.assertEqual((self.containers(), list(self.work.glob('functional.*'))), ([], []))
         finally:
             script.kill()
-            for line in containers():
-                subprocess.run(['docker', 'rm', '--force', line.split()[1]], check=True, stdout=subprocess.DEVNULL)
+            for name in self.containers():
+                subprocess.run(['docker', 'rm', '--force', name], stdout=subprocess.DEVNULL)
+
+
+class FetchTest(unittest.TestCase):
+    def test_only_signed_plugins(self):
+        with zipfile.ZipFile(archive := io.BytesIO(), 'w') as files:
+            files.writestr('terraform-provider-demo_v1.0.0', 'plugin')
+        archive, name = archive.getvalue(), 'demo.zip'
+        sums = f'{hashlib.sha256(archive).hexdigest()}  {name}\n'.encode()
+        package = {'shasums_url': 'sums', 'shasums_signature_url': 'signature', 'download_url': 'archive', 'filename': name,
+                   'shasum': hashlib.sha256(archive).hexdigest(), 'signing_keys': {'gpg_public_keys': [{'ascii_armor': 'key'}]}}
+        for change, valid, message in (({}, True, None), ({}, False, 'no valid signature'), ({'archive': archive + b'x'}, True, 'wrong checksum'),
+                                       ({'sums': sums.replace(b'demo', b'other')}, True, 'wrong checksum')):
+            answers = {'sums': sums, 'signature': b'', 'archive': archive, **change}
+            with (self.subTest(message=message), tempfile.TemporaryDirectory() as mirror, mock.patch.object(fetch, 'signed', return_value=valid),
+                  mock.patch.object(fetch, 'read', side_effect=lambda url: answers.get(url) or json.dumps(package).encode())):
+                if message:
+                    self.assertRaisesRegex(ValueError, message, fetch.provider, 'Example/demo', '1.0.0', mirror)
+                    self.assertEqual(os.listdir(mirror), [])
+                else:
+                    folder = fetch.provider('Example/demo', '1.0.0', mirror)
+                    plugin, = folder.glob('linux_*/terraform-provider-demo_v1.0.0')
+                    self.assertTrue(os.access(plugin, os.X_OK))
+                    self.assertEqual(folder, Path(mirror, 'registry.terraform.io/example/demo/1.0.0'))
+
+    @hosted
+    def test_signature(self):
+        with tempfile.TemporaryDirectory() as home:
+            gpg = ['gpg', '--batch', '--homedir', home, '--pinentry-mode', 'loopback', '--passphrase', '']
+            keys = []
+            for user in ('publisher', 'other'):
+                subprocess.run([*gpg, '--quick-gen-key', user, 'ed25519', 'sign'], check=True, capture_output=True)
+                keys.append(subprocess.check_output([*gpg, '--armor', '--export', user], text=True))
+            signature = subprocess.run([*gpg, '--local-user', 'publisher', '--detach-sign'], input=b'sums', check=True, capture_output=True).stdout
+            subprocess.run(['gpgconf', '--homedir', home, '--kill', 'all'], check=True)
+        self.assertTrue(fetch.signed(b'sums', signature, keys))
+        self.assertFalse(fetch.signed(b'other', signature, keys))
+        self.assertFalse(fetch.signed(b'sums', signature, keys[1:]))
+        self.assertFalse(fetch.signed(b'sums', signature, []))
+
+
+# Every file for tests that can start a process, and what it starts.
+STARTS = {
+    'containers and namespaces': ['tests/isolation/run.py', 'tests/isolation/test_run.py'],
+    'gpg, which reads a signature': ['tests/isolation/fetch.py'],
+    'programs inside a container': ['tests/providers/functional.py', 'tests/providers/upgrade.py', 'tests/providers/yandex_case.py', 'tests/cli/workflow.py',
+                                    'tests/cli/migration_scenarios.py', 'tests/cli/migrations/captures/run.py', 'tests/cli/migrations/lifecycle/run.py',
+                                    'tests/kubernetes/import_test.go', 'tests/isolation/isolation.go', 'internal/statecompat/plugin.go'],
+    'run.py, git and go build': ['tests/providers/qualify.py', 'tests/providers/parallel.py', 'tests/providers/affected.py',
+                                 'tests/providers/inventory_capabilities.py', 'tests/providers/test_affected.py', 'tests/providers/test_matrix.py'],
+    'go list, go build and shells': ['build/internal/selection/linked_test.go', 'build/internal/selection/release_tags_test.go',
+                                     'build/internal/selection/selection.go', 'cmd/inventory_test.go', 'cmd/internal/review/assess_schema_test.go',
+                                     'cmd/internal/review/assess_workflow_test.go', 'internal/hcltoken/token_test.go', 'internal/listcheck/load.go',
+                                     'internal/statecompat/check_test.go', 'terraformutils/providerwrapper/provider_test.go',
+                                     'terraformutils/terraformoutput/inspect_test.go', 'terraformutils/terraformoutput/unfinished_test.go'],
+    'its own test binary': ['cmd/canary_test.go', 'cmd/internal/review/assess_test.go', 'cmd/outcome_test.go', 'terraformutils/terraformoutput/fault_test.go'],
+    'version, help, saved plans and review commands': ['.github/scripts/compare-replay.py', '.github/scripts/smoke-review.py'],
+    'go, git, gh and scripts of this repository': ['.github/scripts/build-metrics.py', '.github/scripts/release-evidence.py',
+                                                   '.github/scripts/test-compare-replay.py', '.github/scripts/test-release-evidence.py'],
+}
 
 
 class PolicyTest(unittest.TestCase):
-    def test_one_launcher(self):
-        """Tests and scripts start containers and interpreters only through this folder."""
-        starts = re.compile(r"""\bdocker (run|create|exec)\b|['"]docker['"], |\bunshare\b|Command(Context)?\([^)]*"(terraform|tofu|docker)"|"""
-                            r"""LookPath\("(terraform|tofu|docker)"\)|statecompat\.Start\(|-chdir=|\bterraform (init|plan|apply)\b.*&&""")
-        files = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '--', 'tests', 'tools', 'cmd', 'internal', 'terraformutils', 'build', '.github', 'providers/**/*_test.go'],
+    def tracked(self, *patterns):
+        names = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '--', *patterns],
                                cwd=run.ROOT, check=True, capture_output=True, text=True).stdout.split()
-        found = {name for name in files if Path(name).suffix in ('.go', '.py', '.sh', '.yml', '.yaml') and (run.ROOT / name).is_file()
-                 and starts.search((run.ROOT / name).read_text())}
+        return {name: (run.ROOT / name).read_text() for name in names if (run.ROOT / name).is_file()}
+
+    def test_known_starters(self):
+        """A new file that starts a process needs a decision: does it start an interpreter, a plugin or a cloud SDK?"""
+        starts = re.compile(r'^\s*(import|from) .*\bsubprocess\b|\bos\.(exec|spawn|posix_spawn|system|popen|StartProcess)|"os/exec"', re.M)
+        found = {name for name, text in self.tracked('*.py', '*_test.go', 'tests/*.go', 'tools/*.go', 'internal/*.go', 'build/*.go').items() if starts.search(text)}
+        self.assertEqual(found, {name for names in STARTS.values() for name in names})
+
+    def test_scripts_use_the_launcher(self):
+        starts = re.compile(r'\bdocker\b|\bunshare\b|\bsandbox-exec\b|\bterraform (version|init|validate|plan|apply|providers|show|state)\b'
+                            r'|\btofu (version|init|validate|plan|apply|providers|show|state)\b|\bgo run (?!\./build |build/multi-build/main\.go)')
+        texts = self.tracked('.github/**', 'build/*.sh', 'tests/*.sh', 'tools/*.sh', '.goreleaser.yaml')
+        found = {f'{name}: {line.strip()}' for name, text in texts.items() for line in text.splitlines()
+                 if starts.search(line) and not line.lstrip().startswith('#')}
+        self.assertEqual(found, set())
+
+    def test_go_tests_use_the_launcher(self):
+        """Only Windows runs plain go test. Compiling is fine."""
+        found = {f'{name}: {line.strip()}' for name, text in self.tracked('.github/workflows/*', '*.sh', '.github/scripts/*.py').items()
+                 for line in text.splitlines() if re.search(r'\bgo test\b|"go", "test"', line) and not re.search(r'^\s*#|go test -c |time_phase|echo', line)}
         self.assertEqual(found, {
-            'tests/isolation/run.py', 'tests/isolation/test_run.py',
-            'cmd/state_compat_test.go',  # statecompat.Start checks the isolation
-            'tests/kubernetes/import_test.go',  # links in its own folder, after the same check
-        })
+            'tests/isolation/go-test.sh: exec go test -exec "\'$(cd "$(dirname "$0")" && pwd)/run.py\' --native --" "$@"',
+            ".github/workflows/qualify-providers.yml: run: ${{ runner.os == 'Windows' && 'go test' || 'bash tests/isolation/go-test.sh' }} -count=1 ./terraformutils/terraformoutput",
+            '.github/workflows/qualify-providers.yml: run: go test -count=1 "-tags=tfm_select,tfm_github,tfm_local" ./cmd/...'})
 
 
 if __name__ == '__main__':

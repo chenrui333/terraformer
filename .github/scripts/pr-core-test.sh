@@ -33,7 +33,7 @@ write_step_summary() {
     printf '## PR Core Test Timing\n\n'
     printf -- '- Result: %s\n' "$([[ "$exit_code" -eq 0 ]] && printf success || printf failed)"
     printf -- '- Total duration seconds: %s\n' "$total_duration"
-    printf -- '- Command: go test %s -count=1\n\n' "${packages[*]}"
+    printf -- '- Command: tests/isolation/go-test.sh %s -count=1\n\n' "${packages[*]}"
     printf '| Package | Duration seconds |\n'
     printf '| --- | ---: |\n'
     if [[ -n "$package_rows" ]]; then
@@ -68,7 +68,7 @@ else
 fi
 
 printf 'pr-core-test: timing phase=%q status=%s duration=%ss notes=%q\n' \
-  "Test core packages" "$status" "$total_duration" "go test selected PR packages"
+  "Test core packages" "$status" "$total_duration" "isolated tests of selected PR packages"
 write_step_summary "$test_status" "$total_duration"
 
 exit "$test_status"

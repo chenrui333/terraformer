@@ -106,7 +106,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check recovery on the native filesystem
-        run: ${{ runner.os == 'Linux' && 'bash tests/isolation/go-test.sh' || 'go test' }} -count=1 ./terraformutils/terraformoutput
+        run: ${{ runner.os == 'Windows' && 'go test' || 'bash tests/isolation/go-test.sh' }} -count=1 ./terraformutils/terraformoutput
       - name: Check shared state and publication races
         if: runner.os == 'Linux'
         run: bash tests/isolation/go-test.sh -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
@@ -147,11 +147,11 @@ jobs:
         if: env.FUNCTIONAL != 'true'
         run: |
           go test -c -o "$RUNNER_TEMP/cmd.test" -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd
-          (cd cmd && python3 -B ../tests/isolation/run.py --native --mount "$RUNNER_TEMP/cmd.test" \
-            -- "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
+          (cd cmd && python3 -B ../tests/isolation/run.py --native -- \
+            "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
       - name: Test the provider scripts
         if: env.FUNCTIONAL != 'true' && strategy.job-index == 0
-        run: python3 -m unittest discover -s tests/providers -p 'test_*.py'
+        run: python3 -B tests/isolation/run.py --native -- python3 -B -m unittest discover -s tests/providers -p 'test_*.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.FUNCTIONAL != 'true' && strategy.job-index == 0
         with:

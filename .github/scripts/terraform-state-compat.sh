@@ -31,9 +31,11 @@ case "$(uname -m)" in
   *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
 esac
 
+# No settings, proxies or keys of the user.
+fetch() { env -i PATH="$PATH" HOME=/nonexistent curl -q --fail --silent --show-error --location --retry 3 "$@"; }
 download() { # URL FILE DIGEST
   [[ "$3" =~ ^[0-9a-f]{64}$ ]] || { echo "missing checksum for $1" >&2; return 1; }
-  curl -fsSL --retry 3 "$1" -o "$2"
+  fetch "$1" -o "$2"
   if command -v sha256sum >/dev/null; then
     printf '%s  %s\n' "$3" "$2" | sha256sum -c -
   else
@@ -43,7 +45,7 @@ download() { # URL FILE DIGEST
 
 mkdir -p "$work_dir/tools/mirror/registry.terraform.io/hashicorp/random"
 releases=https://releases.hashicorp.com
-curl -fsSL --retry 3 "$releases/terraform/index.json" -o "$work_dir/terraform-index.json"
+fetch "$releases/terraform/index.json" -o "$work_dir/terraform-index.json"
 versions=()
 for minor in $minors; do
   version=$(
@@ -63,7 +65,7 @@ for minor in $minors; do
     exit 1
   fi
   archive=terraform_${version}_linux_$arch.zip
-  curl -fsSL --retry 3 "$releases/terraform/$version/terraform_${version}_SHA256SUMS" -o "$work_dir/sums"
+  fetch "$releases/terraform/$version/terraform_${version}_SHA256SUMS" -o "$work_dir/sums"
   download "$releases/terraform/$version/$archive" "$work_dir/$archive" "$(awk -v f="$archive" '$2 == f {print $1}' "$work_dir/sums")"
   unzip -q "$work_dir/$archive" terraform -d "$work_dir"
   mv "$work_dir/terraform" "$work_dir/tools/terraform-$version"

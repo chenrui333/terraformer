@@ -13,6 +13,8 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+# No settings, proxies or keys of the user.
+fetch() { env -i PATH="$PATH" HOME=/nonexistent curl -q --fail --silent --show-error --location --retry 3 "$@"; }
 mkdir "$work/mirror"
 export GOWORK=off CGO_ENABLED=0 PYTHONDONTWRITEBYTECODE=1
 # --upgrade compares the output of older releases with this source instead.
@@ -56,7 +58,7 @@ if [[ $driver == upgrade.py ]]; then
   for name in "${!plugins[@]}"; do
     for version in "${versions[@]}"; do
       file=$version/terraformer-$name-linux-amd64
-      curl --fail --silent --show-error --location --retry 3 --create-dirs \
+      fetch --create-dirs \
         "https://github.com/chenrui333/terraformer/releases/download/$file" -o "$work/$file"
       (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
       chmod +x "$work/$file"

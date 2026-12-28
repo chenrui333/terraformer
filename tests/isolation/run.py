@@ -13,6 +13,7 @@ loopback interface. It ends when this launcher ends, for whatever reason.
 Nothing switches this off: without isolation, the command does not start.
 """
 import argparse
+import contextlib
 import errno
 import json
 import os
@@ -36,17 +37,24 @@ FIXED = {'LANG': 'C.UTF-8', 'CHECKPOINT_DISABLE': '1'}
 SYSTEM = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 SOCKET = 'unix:///var/run/docker.sock'
 # The last matching rule wins. "allow network* (local ip ...)" would also allow
-# connections to other machines, because they start at a local address.
+# connections to other machines, because they start at a local address. Sockets
+# with a path can belong to the SSH agent or to Docker, and securityd has the
+# keychain. crypto/x509 still needs trustd.
 SANDBOX = """(version 1)
 (allow default)
 (deny network*)
 (allow network-bind network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))
-(allow network-bind network-inbound (local unix-socket))
-(allow network-outbound (remote unix-socket (subpath "/private/tmp")))
-(deny file-read-data (subpath {home}))
-(allow file-read-data {keep})
+(allow network-bind network-inbound (local unix-socket (subpath {work})))
+(allow network-outbound (remote unix-socket (subpath {work})))
+(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.secd"))
+(deny file-read* file-write* {hidden})
+(allow file-read* file-write* {kept})
+(allow file-read-metadata {parents})
 """
+# Folders of users: homes, temporary files with sockets, keychains and other disks.
+HIDDEN = {'linux': ('/run', '/tmp', '/var/tmp'),
+          'darwin': ('/Users', '/private/tmp', '/private/var/tmp', '/Library/Keychains', '/Volumes')}
 SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
 
 
@@ -109,24 +117,27 @@ def supervise(command):
 
     threading.Thread(target=watch, daemon=True).start()
     status = child.wait()
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS reports the second for a group of zombies
+        os.killpg(child.pid, signal.SIGKILL)
     return 128 - status if status < 0 else status
 
 
 def enter(plan):
-    """As root in new namespaces: start loopback and hide the home and the sockets of the host."""
+    """As root in new namespaces: start loopback and hide the folders of users, with their sockets."""
     def mount(*args):
         subprocess.run(['mount', *args], check=True)
 
     subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
-    mount('-t', 'tmpfs', 'tmpfs', '/run')  # for example the socket of Docker
-    kept = Path('/run/kept')
+    kept = Path('/mnt/kept')
+    mount('-t', 'tmpfs', 'tmpfs', '/mnt')
     kept.mkdir()
     paths = [Path(path) for path in plan['keep']]
     for index, path in enumerate(paths):
         copy = kept / str(index)
         copy.mkdir() if path.is_dir() else copy.touch()
         mount('--bind', str(path), str(copy))
-    mount('-t', 'tmpfs', '-o', 'mode=755', 'tmpfs', plan['home'])
+    for folder in plan['hidden']:
+        mount('-t', 'tmpfs', '-o', f"mode={'1777' if folder.endswith('tmp') else '755'}", 'tmpfs', folder)
     for index, path in enumerate(paths):
         copy = kept / str(index)
         if not path.exists():
@@ -134,6 +145,7 @@ def enter(plan):
             if not copy.is_dir():
                 path.touch()
         mount('--bind', str(copy), str(path))
+    mount('-t', 'tmpfs', 'tmpfs', '/mnt')
     os.chdir(plan['directory'])
     return supervise(plan['command'])
 
@@ -165,7 +177,7 @@ def container(command, mounts=(), env=None, hosts=(), stdout=None, stderr=None):
         options += ['--mount', bind(spec)]
     name = f'{LABEL}-{uuid.uuid4().hex}'
     # The settings of the Docker client can add proxies to the environment.
-    with tempfile.TemporaryDirectory(prefix='isolated-') as empty:
+    with tempfile.TemporaryDirectory(prefix=f'isolated-{os.getpid()}-') as empty:
         client = {'PATH': '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin', 'HOME': empty, 'DOCKER_CONFIG': empty}
         docker = ['docker', '--host', SOCKET]
 
@@ -219,26 +231,38 @@ def native(command, mounts=()):
         bind(f'{path}:{path}')
     go = json.loads(subprocess.check_output(['go', 'env', '-json', 'GOROOT', 'GOCACHE', 'GOMODCACHE', 'GOPATH'], stdin=subprocess.DEVNULL))
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
-    keep = {str(Path(path).resolve()) for path in (ROOT, Path.cwd(), go['GOROOT'], go['GOCACHE'], go['GOMODCACHE'], sys.base_prefix, *mounts)}
-    # A parent folder already contains the others.
-    keep = sorted(path for path in keep if Path(path).exists() and not any(str(parent) in keep for parent in Path(path).parents))
+    keep = {Path(path).resolve() for path in (ROOT, Path.cwd(), go['GOROOT'], go['GOCACHE'], go['GOMODCACHE'], sys.base_prefix, *mounts)}
+    if (binary := Path(command[0]).absolute()).is_file():
+        # Next to a test binary, go test wants files such as its log.
+        keep.add((binary.parent if binary.parent.parent.name.startswith('go-build') else binary).resolve())
     if any(home.is_relative_to(path) for path in keep):
         stop(f'a mount contains {home}')
-    with tempfile.TemporaryDirectory(prefix='isolated-', dir=os.path.realpath('/tmp')) as work:
+    hidden = [str(home), *HIDDEN[sys.platform]]
+    # Short, because the path of a socket has a limit. Others see only that it exists.
+    with tempfile.TemporaryDirectory(prefix=f'isolated-{os.getpid()}-', dir=os.path.realpath('/tmp')) as work:
         for name in ('home', 'tmp'):
             Path(work, name).mkdir()
+        keep.add(Path(work))
+        # A parent folder already contains the others.
+        keep = sorted(str(path) for path in keep if path.exists() and not keep.intersection(path.parents))
         env = {name: value for name, value in os.environ.items() if name in ALLOWED} | FIXED | {
             'HOME': f'{work}/home', 'TMPDIR': f'{work}/tmp', 'PATH': f"{go['GOROOT']}/bin:{SYSTEM}",
             'GOCACHE': go['GOCACHE'], 'GOMODCACHE': go['GOMODCACHE'], 'GOPATH': go['GOPATH'], 'GOPROXY': 'off', 'GOTOOLCHAIN': 'local'}
         python = os.path.realpath(sys.executable)
         inside = ['env', '-i', *(f'{key}={value}' for key, value in env.items()), python, '-I', '-B', str(HERE)]
         if sys.platform == 'darwin':
-            profile = SANDBOX.format(home=json.dumps(str(home)), keep=' '.join(f'(subpath {json.dumps(path)})' for path in keep))
+            def rules(kind, paths):
+                return ' '.join(f'({kind} {json.dumps(str(path))})' for path in paths)
+
+            parents = {parent for path in keep for parent in Path(path).parents}
+            profile = SANDBOX.format(work=json.dumps(work), hidden=rules('subpath', hidden), kept=rules('subpath', keep),
+                                     parents=rules('literal', sorted(parents)))
             launch = ['sandbox-exec', '-p', profile, *inside, '--inside', '--', *command]
         else:
-            plan = {'home': str(home), 'keep': [path for path in keep if Path(path).is_relative_to(home)], 'directory': os.getcwd(), 'command': [
-                'setpriv', '--reuid', str(os.getuid()), '--regid', str(os.getgid()), '--clear-groups', '--no-new-privs',
-                '--bounding-set=-all', '--inh-caps=-all', '--', *inside, '--exec', '--', *command]}
+            plan = {'hidden': hidden, 'directory': os.getcwd(),
+                    'keep': [path for path in keep if any(Path(path).is_relative_to(folder) for folder in hidden)], 'command': [
+                        'setpriv', '--reuid', str(os.getuid()), '--regid', str(os.getgid()), '--clear-groups', '--no-new-privs',
+                        '--bounding-set=-all', '--inh-caps=-all', '--', *inside, '--exec', '--', *command]}
             launch = ['sudo', '-n', 'env', '-i', f'PATH={SYSTEM}', 'unshare', '--net', '--mount', '--pid', '--fork', '--kill-child',
                       '--mount-proc', '--', python, '-I', '-B', str(HERE), '--enter', '--', json.dumps(plan)]
         process = subprocess.Popen(launch, stdin=subprocess.PIPE)

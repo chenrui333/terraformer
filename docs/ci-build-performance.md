@@ -98,8 +98,9 @@ and failed, and jobs that a person or a newer run cancelled.
 
 ### Go tests without a network
 
-Linux jobs run Go tests with `tests/isolation/go-test.sh`. Go compiles with a
-network, then each test binary runs [without one](provider-architecture.md#isolation).
+Linux and macOS jobs run Go tests with `tests/isolation/go-test.sh`. Go compiles
+with a network, then each test binary runs [without one](provider-architecture.md#isolation).
+Windows jobs cannot do this. Their tests also run on Linux.
 The cost is lost in the difference between runners: the tests of the full Linux
 suite took 262 seconds [with it](https://github.com/chenrui333/terraformer/actions/runs/52395563736)
 and 306 [without](https://github.com/chenrui333/terraformer/actions/runs/52357546553).
@@ -414,7 +415,7 @@ paginator can retain hundreds of unrelated methods if reflection becomes
 reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
 at that boundary; do not embed the full client. After changing SDK operation
 inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
-`go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
+`bash tests/isolation/go-test.sh ./providers/aws/internal/genreaders -count=1` regenerates in memory
 and compares bytes without changing the checkout. This runs in
 `provider dependency tests` and the full provider tests.
 

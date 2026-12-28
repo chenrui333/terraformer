@@ -460,8 +460,17 @@ gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH \
   -f functional=true -f provider=vultr
 ```
 
-It runs `tests/providers/functional.sh`, which first downloads and builds
-everything and then uses `tests/isolation/run.py`. That launcher gives a command:
+It runs `tests/providers/functional.sh`. Do not run the harness scripts by hand.
+They have three steps:
+
+1. **Fetch.** `tests/isolation/fetch.py` downloads plugins and checks their
+   signature and checksum. The scripts download interpreters and older releases
+   with fixed checksums. This is the only step with a network. It starts nothing
+   that it downloaded, and uses no key, proxy or setting of the user.
+2. **Build.** Go compiles Terraformer and the tests.
+3. **Run.** `tests/isolation/run.py` starts everything in containers.
+
+The launcher `run.py` gives a command:
 
 - only the loopback interface, and names of simulated services that point to it
 - only the variables that its caller lists. Each name must be in
@@ -485,39 +494,52 @@ each test binary with loopback only, an empty home and the listed variables:
 bash tests/isolation/go-test.sh ./providers/aws
 ```
 
-It uses new namespaces on Linux, which needs `sudo`, and `sandbox-exec` on macOS.
-The sandbox denies the network and the files of your home. It cannot stop a child
-process that leaves the process group. On other systems the command refuses. All hosted Linux jobs use it. Do not use plain
-`go test` for packages with a cloud SDK.
+- On Linux it uses new namespaces, which needs `sudo`. Tests also get new empty
+  folders for `/tmp`, `/var/tmp`, `/run` and all of your home except the checkout
+  and the caches of Go.
+- On macOS it uses `sandbox-exec`. The sandbox denies the network, other sockets,
+  the keychain, homes, temporary folders and other disks, with the same exceptions.
+  Tests can still ask `trustd` to verify certificates. The sandbox cannot stop a
+  child process that leaves the process group.
+- On other systems it refuses. Do not use plain `go test` instead.
+
+Jobs on Windows runners use plain `go test`: they have **no isolation**. These
+runners hold no credentials, and every test that they run also runs isolated on
+Linux. A test that misses its fake endpoint fails there.
 
 | Entry point | Starts | Isolation |
 | --- | --- | --- |
+| `tests/isolation/fetch.py` | `gpg`, to check a signature | Needs a network. No variables, no home |
 | `tests/providers/functional.sh`: `functional.py`, `upgrade.py`, `tests/kubernetes` | Terraformer, old releases, Terraform, OpenTofu, plugins, fake services | One container for each case |
-| `qualify.py`: schemas | `terraform init`, which downloads and verifies but starts no plugin | Fixed variables and an empty home; needs a network |
-| | `terraform validate` and `providers schema` with the plugin | Container |
+| `qualify.py`: schemas | Terraform with one plugin | Container |
 | `qualify.py --state`: `TestStateCompatibility` | The plugin, through `statecompat.Start` | Container. `Start` itself refuses any other machine |
 | `.github/scripts/terraform-state-compat.sh`: tests in `cmd` and `terraformutils` | Terraform 1.9 to 1.14, OpenTofu, the random plugin | Container. The tests never look for an interpreter in `PATH` |
 | `tests/cli/workflow.sh` | Terraformer with a fake AWS service | Container |
 | `tests/providers/inventory_capabilities.py` | `tools/inventory-capabilities`, with the AWS SDK, and `tools/aws-gap-inventory` | Container |
 | `build/check-review.sh` in CLI regression | Terraformer review commands | `run.py --native` |
-| Hosted Go tests on Linux, also with the race detector | Test binaries. `cmd/canary_test.go` starts itself as CLI and as plugin | `go-test.sh` |
-| Hosted Go tests on macOS and Windows | The same tests. No interpreter, no plugin | None. Pull requests run the same tests on Linux first |
-| `terraform-provider-compat.sh` | A test that reads public version lists from the registry | No variables, no home; needs a network |
-| `compare-replay.py`, `smoke-review.py`, `check-profiles.sh`, native snapshot | `version`, help, `import plan` without an installed plugin, review commands | No plugin and no discovery |
+| Hosted Go tests on Linux and macOS, benchmarks, race detector | Test binaries. `cmd/canary_test.go` starts itself as CLI and as plugin | `go-test.sh` |
+| `terraform-provider-compat.sh` | A test that compares downloaded version lists of the registry | `run.py --native` |
+| Python tests in `tests/providers` | Stand-ins and `git` | `run.py --native` |
+| `build/check-profiles.sh` | `version` and `import aws list` | `run.py --native` |
+| `compare-replay.py`, `smoke-review.py`, native snapshot | `version`, help, `import plan` without an installed plugin, review commands | None: no plugin and no discovery |
+| Hosted Go tests on Windows | Command and publication tests | None, see above |
 
 `tests/isolation/test_run.py` puts made-up keys into the environment and the
-home of a parent process and looks for them from inside, through these scripts.
-It also fails when a new file starts a container or an interpreter by itself.
+home of a parent process, opens a socket next to the work folder, and looks for
+all of them from inside, through these scripts. It also has the list of files that
+can start a process. A new one fails the test until someone decides how it is
+isolated.
 
 ### Check documented resources against an installed provider
 
 Run **Provider qualification** for one provider, as described below. Its
-`state-report` artifact has the exported schema in `schemas/`. From the
-Terraformer repository root, run:
+`state-report` artifact has the exported schema in `schemas/`. Put the file into
+your checkout, because the test cannot read other folders. From the Terraformer
+repository root, run:
 
 ```sh
-TERRAFORMER_PROVIDER_SCHEMA=/absolute/path/to/schema.json \
-  go test ./cmd -run '^TestProviderSchemaCompatibility$' -count=1
+TERRAFORMER_PROVIDER_SCHEMA="$PWD/schema.json" \
+  bash tests/isolation/go-test.sh ./cmd -run '^TestProviderSchemaCompatibility$' -count=1
 ```
 
 The check runs offline. It audits each provider in the export against the
@@ -535,14 +557,14 @@ lifecycle constraints and stronger evidence for individual managed types.
 Resource names come from provider guides. A legacy entry assigns a type to
 another explicit version; it never exempts that resource from the check.
 
+Use the **Provider qualification** workflow. It checks one provider, or all if
+you leave out `provider`:
+
 ```sh
-# Use a clean checkout on Linux. Export refuses to replace an existing inventory.json.
-TERRAFORMER_EXPORT_INVENTORY=1 bash tests/isolation/go-test.sh -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
-python3 tests/providers/qualify.py inventory.json --provider google-beta
+gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH -f provider=google-beta
 ```
 
-Use the **Provider qualification** workflow for a clean runner. Select a
-registry type and `candidate` version before upgrading a pin. It reports
+Select a registry type and a `candidate` version before upgrading a pin. It reports
 removed types, changed attribute types, lost configuration inputs, nested
 shape changes and new requirements. A blank selection checks every pin.
 The monthly run exports the resource/version map and the evidence file.
@@ -559,13 +581,7 @@ claims to another version.
 The same run checks generated state and configuration without an API. For each
 type it builds states from the schema and passes them through the import code and
 the hooks of the services that own the type. It then asks the pinned plugin
-whether it can read the state and accepts the configuration. Run it for one
-provider with Docker:
-
-```sh
-CGO_ENABLED=0 go test -c -o cmd.test ./cmd
-python3 tests/providers/qualify.py inventory.json --provider auth0 --state cmd.test
-```
+whether it can read the state and accepts the configuration.
 
 The check also plans these files. Providers of the old plugin SDK often need a
 configured client for this, so each provider gets the synthetic settings from
@@ -643,11 +659,7 @@ It imports the same synthetic objects with released binaries and with
 this source. Then it reviews both outputs, also after an object was deleted and
 another one changed, and with plans made as the guide says. Every report must be
 as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases
-with 0.21.0. The monthly run has all of them, also with 0.22.0. To run all by hand:
-
-```sh
-bash tests/providers/functional.sh --upgrade all
-```
+with 0.21.0. The monthly run has all of them, also with 0.22.0.
 
 If an import changes on purpose, a failed case prints the new reports. Check that
 each line is true before you record it. To compare with a newer release, change

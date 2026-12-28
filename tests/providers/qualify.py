@@ -10,11 +10,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 
 import matrix
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'isolation'))
+import fetch
 import run as isolation
 
 PINS = Path(__file__).with_name('pins.json')
@@ -28,34 +28,34 @@ OFFLINE = Path(__file__).with_name('offline.json')
 
 
 def catalog(source):
-    with urllib.request.urlopen(f'https://registry.terraform.io/v1/providers/{source}/versions', timeout=60) as response:
-        return {entry['version']: entry['protocols'] for entry in json.load(response)['versions']}
+    return {entry['version']: entry['protocols'] for entry in fetch.versions(source)}
 
 
 def exported_schema(terraform, source, version, mirror=None, inspect=None):
-    """Download and verify a plugin, which does not start it. Then ask it in a container."""
+    """Download a signed plugin, into the mirror if there is one. Then start it in a container."""
     name = source.split('/')[1]
     with tempfile.TemporaryDirectory() as work:
-        root = Path(work)
-        # Neither a user provider cache nor a user CLI configuration belongs in this test.
-        env = dict(HOME=work, PATH='/usr/bin:/bin', CHECKPOINT_DISABLE='1', TF_IN_AUTOMATION='1')
-        config = {'terraform': {'required_providers': {name: {'source': source, 'version': '=' + version}}}}
-        (root / 'main.tf.json').write_text(json.dumps(config))
-        subprocess.run([terraform, 'init', '-backend=false', '-input=false', '-no-color'], check=True, env=env, cwd=root,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=300)
-        asked = isolation.container(
-            ['timeout', '300', 'sh', '-ec', 'cd /work; /terraform validate -no-color >&2; exec /terraform providers schema -json'],
-            [f'{root}:/work', f'{terraform}:/terraform'], stdout=subprocess.PIPE)
+        config = Path(work, 'config')
+        config.mkdir()
+        mirror = mirror or Path(work, 'mirror')
+        package = fetch.provider(source, version, mirror)
+        (config / 'main.tf.json').write_text(json.dumps(
+            {'terraform': {'required_providers': {name: {'source': source, 'version': '=' + version}}}}))
+        (config / 'terraform.rc').write_text('provider_installation {\n  filesystem_mirror { path = "/mirror" }\n}\n')
+        asked = isolation.container(['timeout', '300', 'sh', '-ec', '''
+            cp -r /config /tmp/work; cd /tmp/work
+            export TF_CLI_CONFIG_FILE=/config/terraform.rc TF_IN_AUTOMATION=1
+            /terraform init -backend=false -input=false -no-color >&2
+            /terraform validate -no-color >&2
+            exec /terraform providers schema -json'''],
+            [f'{config}:/config', f'{mirror}:/mirror', f'{terraform}:/terraform'], stdout=subprocess.PIPE)
         asked.check_returncode()
         schema = json.loads(asked.stdout)['provider_schemas']
         address = 'registry.terraform.io/' + source.lower()
         if set(schema) != {address}:
             raise ValueError(f'{source}: wrong registry publisher')
-        if mirror:
-            directory = Path(address) / version
-            shutil.copytree(root / '.terraform/providers' / directory, mirror / directory)
         if inspect:
-            inspect(root / '.terraform/providers' / address / version)
+            inspect(package)
         return schema[address]
 
 

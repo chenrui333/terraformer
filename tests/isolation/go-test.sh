@@ -4,4 +4,14 @@
 # with only the variables in variables.txt. Go compiles before that. It needs
 # Linux with sudo, or macOS.
 set -euo pipefail
-exec go test -exec "$(cd "$(dirname "$0")" && pwd)/run.py --native --" "$@"
+for argument in $(go env GOFLAGS) "$@"; do
+  case "$argument" in
+    -args|--args) break ;;
+    -exec|-exec=*|--exec|--exec=*|-toolexec|-toolexec=*|--toolexec|--toolexec=*|-c|-c=*|--c|--c=*)
+      echo "go-test.sh: $argument could run a test without isolation" >&2
+      exit 64
+      ;;
+  esac
+done
+# Go splits the value like a shell, so quote the path.
+exec go test -exec "'$(cd "$(dirname "$0")" && pwd)/run.py' --native --" "$@"

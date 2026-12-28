@@ -53,7 +53,7 @@ jobs:
     - name: Test the qualification harness and its evidence claims
       run: |
         python3 -m unittest discover -s tests/isolation -v
-        python3 -m unittest discover -s tests/providers -p 'test_*.py'
+        python3 -B tests/isolation/run.py --native -- python3 -B -m unittest discover -s tests/providers -p 'test_*.py'
     - name: Exercise release-profile storage, provider transport and HCL scanner
       run: bash tests/isolation/go-test.sh -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto ./internal/hcltoken ./internal/upgrade -count=1
     - name: Check fixture allocation budgets
@@ -328,7 +328,7 @@ jobs:
     - name: Build
       run: python3 .github/scripts/build-metrics.py build bash .github/scripts/build-full.sh
     - name: Test
-      run: python3 .github/scripts/build-metrics.py test ${{ runner.os == 'Linux' && 'bash tests/isolation/go-test.sh' || 'go test' }} ./... -count=1
+      run: python3 .github/scripts/build-metrics.py test bash tests/isolation/go-test.sh ./... -count=1
     - name: Vet
       run: python3 .github/scripts/build-metrics.py vet go vet ./...
     - name: Test selected local-only profile
