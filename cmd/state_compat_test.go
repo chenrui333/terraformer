@@ -30,7 +30,7 @@ import (
 func TestStateCompatibility(t *testing.T) {
 	path := os.Getenv("TERRAFORMER_STATE_PLUGIN")
 	if path == "" {
-		t.Skip("run tests/providers/qualify.py with --state")
+		t.Skip("run the Provider qualification workflow")
 	}
 	name := os.Getenv("TERRAFORMER_STATE_PROVIDER")
 	load := func(variable string, target any) {

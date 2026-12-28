@@ -54,7 +54,7 @@ SANDBOX = """(version 1)
 """
 # Folders of users: homes, temporary files with sockets, keychains and other disks.
 HIDDEN = {'linux': ('/run', '/tmp', '/var/tmp'),
-          'darwin': ('/Users', '/private/tmp', '/private/var/tmp', '/Library/Keychains', '/Volumes')}
+          'darwin': ('/Users', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/Library/Keychains', '/Volumes')}
 SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
 
 
@@ -124,28 +124,20 @@ def supervise(command):
 
 def enter(plan):
     """As root in new namespaces: start loopback and hide the folders of users, with their sockets."""
-    def mount(*args):
-        subprocess.run(['mount', *args], check=True)
+    def mount(*args, **options):
+        subprocess.run(['mount', *args], check=True, **options)
 
     subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
-    kept = Path('/mnt/kept')
-    mount('-t', 'tmpfs', 'tmpfs', '/mnt')
-    kept.mkdir()
-    paths = [Path(path) for path in plan['keep']]
-    for index, path in enumerate(paths):
-        copy = kept / str(index)
-        copy.mkdir() if path.is_dir() else copy.touch()
-        mount('--bind', str(path), str(copy))
+    # An open file still leads to a folder that a mount hides later.
+    kept = [(Path(path), os.open(path, os.O_PATH), os.path.isdir(path)) for path in plan['keep']]
     for folder in plan['hidden']:
         mount('-t', 'tmpfs', '-o', f"mode={'1777' if folder.endswith('tmp') else '755'}", 'tmpfs', folder)
-    for index, path in enumerate(paths):
-        copy = kept / str(index)
-        if not path.exists():
-            (path if copy.is_dir() else path.parent).mkdir(parents=True, exist_ok=True)
-            if not copy.is_dir():
-                path.touch()
-        mount('--bind', str(copy), str(path))
-    mount('-t', 'tmpfs', 'tmpfs', '/mnt')
+    for path, file, folder in kept:
+        (path if folder else path.parent).mkdir(parents=True, exist_ok=True)
+        if not folder:
+            path.touch()
+        mount('--no-canonicalize', '--bind', f'/proc/self/fd/{file}', str(path), pass_fds=[file])
+        os.close(file)
     os.chdir(plan['directory'])
     return supervise(plan['command'])
 
@@ -237,7 +229,11 @@ def native(command, mounts=()):
         keep.add((binary.parent if binary.parent.parent.name.startswith('go-build') else binary).resolve())
     if any(home.is_relative_to(path) for path in keep):
         stop(f'a mount contains {home}')
-    hidden = [str(home), *HIDDEN[sys.platform]]
+    hidden, programs = [str(home), *HIDDEN[sys.platform]], [f"{go['GOROOT']}/bin"]
+    if sys.platform == 'darwin':
+        # git and python3 in /usr/bin only look for these, and want a cache in a hidden folder.
+        found = subprocess.run(['xcode-select', '--print-path'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        programs += [f'{found.stdout.strip()}/usr/bin'] if found.returncode == 0 else []
     # Short, because the path of a socket has a limit. Others see only that it exists.
     with tempfile.TemporaryDirectory(prefix=f'isolated-{os.getpid()}-', dir=os.path.realpath('/tmp')) as work:
         for name in ('home', 'tmp'):
@@ -246,7 +242,7 @@ def native(command, mounts=()):
         # A parent folder already contains the others.
         keep = sorted(str(path) for path in keep if path.exists() and not keep.intersection(path.parents))
         env = {name: value for name, value in os.environ.items() if name in ALLOWED} | FIXED | {
-            'HOME': f'{work}/home', 'TMPDIR': f'{work}/tmp', 'PATH': f"{go['GOROOT']}/bin:{SYSTEM}",
+            'HOME': f'{work}/home', 'TMPDIR': f'{work}/tmp', 'PATH': ':'.join([*programs, SYSTEM]),
             'GOCACHE': go['GOCACHE'], 'GOMODCACHE': go['GOMODCACHE'], 'GOPATH': go['GOPATH'], 'GOPROXY': 'off', 'GOTOOLCHAIN': 'local'}
         python = os.path.realpath(sys.executable)
         inside = ['env', '-i', *(f'{key}={value}' for key, value in env.items()), python, '-I', '-B', str(HERE)]
