@@ -13,15 +13,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/chenrui333/terraformer/internal/compressed"
 )
 
 // The hosted schema check compares this table with the pinned providers.
-// docs/provider-architecture.md describes the decisions. The file is
-// sensitive.json, compressed to keep small binaries small.
+// docs/provider-architecture.md describes the decisions.
 //
-//go:embed sensitive.json.gz
+//go:embed sensitive.json
 var decisions []byte
 
 const (
@@ -45,7 +42,7 @@ type Rule struct {
 
 var rules = sync.OnceValue(func() map[string]*Rule {
 	var table map[string]map[string]map[string]map[string]string // by group, provider, type and path
-	if err := compressed.Decode(decisions, &table); err != nil {
+	if err := json.Unmarshal(decisions, &table); err != nil {
 		panic(fmt.Sprintf("invalid credential decisions: %v", err))
 	}
 	rules := make(map[string]*Rule)

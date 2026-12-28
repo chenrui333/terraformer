@@ -157,10 +157,6 @@ are checked against it again, so a plan cannot publish what an import leaves
 out. The provider qualification workflow fails if a supported resource gets a
 sensitive value without a decision.
 
-Builds embed a compressed copy, so run
-`gzip -9nkf internal/credentials/sensitive.json` after a change. A test compares
-the two.
-
 | Decision | Meaning |
 |---|---|
 | `cleared` | An import removes the value, and the next plan is still empty. |
@@ -529,8 +525,7 @@ if another configuration would avoid it:
   version or a later patch release of it. Generated files select the same
   releases, so the check also asks the newest patch. The report has a new version
   of this file, which comes only from the answers of the plugins. The run fails
-  if the two differ. Builds embed a compressed copy, so also run
-  `gzip -9nkf terraformutils/argument_defaults.json` after a change.
+  if the two differ.
 
 `tests/providers/matrix.json` records the result. It has one line per type, which
 names the stages that the type does not pass and the reason for each:
