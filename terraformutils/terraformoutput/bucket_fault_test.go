@@ -5,7 +5,10 @@
 package terraformoutput
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,8 +20,8 @@ import (
 )
 
 type storedObject struct {
-	generation   int
-	marker, data string
+	generation, metageneration int
+	marker, data               string
 }
 
 // fakeBucket keeps objects with generations and honors preconditions.
@@ -27,6 +30,7 @@ type fakeBucket struct {
 	last    int
 	objects map[string]storedObject
 	uploads int
+	arrival func() // runs once before the next upload
 }
 
 func startBucket(t *testing.T) *fakeBucket {
@@ -39,6 +43,10 @@ func startBucket(t *testing.T) *fakeBucket {
 }
 
 func (b *fakeBucket) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	if arrival := b.arrival; arrival != nil && r.Method == http.MethodPost {
+		b.arrival = nil
+		arrival()
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	name := r.URL.Query().Get("name")
@@ -51,7 +59,8 @@ func (b *fakeBucket) serve(t *testing.T, w http.ResponseWriter, r *http.Request)
 	if match == "" {
 		match = r.Header.Get("x-goog-if-generation-match")
 	}
-	if match != "" && match != strconv.Itoa(object.generation) {
+	metadata := r.URL.Query().Get("ifMetagenerationMatch")
+	if match != "" && match != strconv.Itoa(object.generation) || metadata != "" && metadata != strconv.Itoa(object.metageneration) {
 		http.Error(w, "generation", http.StatusPreconditionFailed)
 		return
 	}
@@ -60,7 +69,7 @@ func (b *fakeBucket) serve(t *testing.T, w http.ResponseWriter, r *http.Request)
 		marker, data := readBucketUpload(t, r)
 		b.uploads++
 		b.last++
-		b.objects[name] = storedObject{b.last, marker, data}
+		b.objects[name] = storedObject{b.last, 1, marker, data}
 		fmt.Fprintf(w, `{"generation":"%d","metageneration":"1"}`, b.last)
 	case http.MethodDelete:
 		delete(b.objects, name)
@@ -71,11 +80,11 @@ func (b *fakeBucket) serve(t *testing.T, w http.ResponseWriter, r *http.Request)
 			return
 		}
 		if strings.Contains(r.URL.Path, "/b/") {
-			fmt.Fprintf(w, `{"generation":"%d","metageneration":"1","metadata":{%q:%q}}`, object.generation, publicationKey, object.marker)
+			fmt.Fprintf(w, `{"generation":"%d","metageneration":"%d","metadata":{%q:%q}}`, object.generation, object.metageneration, publicationKey, object.marker)
 			return
 		}
 		w.Header().Set("X-Goog-Generation", strconv.Itoa(object.generation))
-		w.Header().Set("X-Goog-Metageneration", "1")
+		w.Header().Set("X-Goog-Metageneration", strconv.Itoa(object.metageneration))
 		fmt.Fprint(w, object.data)
 	default:
 		t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -93,37 +102,30 @@ func (b *fakeBucket) states() string {
 	return strings.Join(states, "\n")
 }
 
-// decide runs the printed gcloud command. The lost upload can arrive before it.
-func (b *fakeBucket) decide(t *testing.T, text string, arrives bool) {
+// arrive completes the uploads that the journals say were sent.
+func (b *fakeBucket) arrive(t *testing.T, paths []string) {
 	t.Helper()
-	_, command, _ := strings.Cut(text, "gcloud storage cp --if-generation-match=")
-	var generation int
-	var marker, file, url string
-	if n, err := fmt.Sscanf(command, "%d --custom-metadata="+publicationKey+"=%s %s %s", &generation, &marker, &file, &url); n != 4 {
-		t.Fatalf("no command in %q: %v", text, err)
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	name := strings.TrimPrefix(url, "gs://example/")
-	store := func(marker, file string) {
-		data, err := os.ReadFile(file)
+	for _, path := range paths {
+		var record intent
+		data, err := os.ReadFile(filepath.Join(path, intentFile))
+		if err := errors.Join(err, json.Unmarshal(data, &record)); err != nil {
+			t.Fatal(err)
+		}
+		if record.Remote.Attempt == "" || record.Remote.Written != 0 {
+			continue
+		}
+		state, err := os.ReadFile(filepath.Join(path, staged, stateName))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if b.objects[name].generation == generation { // else 412
-			b.last++
-			b.objects[name] = storedObject{b.last, marker, string(data)}
-		}
+		b.last++
+		b.objects[record.Remote.Key] = storedObject{b.last, 1, record.Remote.Attempt, string(state)}
 	}
-	if arrives {
-		store(strings.TrimPrefix(marker, "undo-"), filepath.Join(filepath.Dir(file), "..", "new", stateName))
-	}
-	store(marker, file)
 }
 
 // With bucket state, a killed import leaves the old output, the new one, or a
 // refusal that keeps all evidence. Only an upload whose answer was not recorded
-// may end in the last way: it could still arrive. The printed command decides.
+// may end in the last way, and only if it creates the state.
 func TestBucketPublicationKilled(t *testing.T) {
 	bucket := &BucketState{Name: "example"}
 	if paths := victim(t); paths != nil {
@@ -152,9 +154,9 @@ func TestBucketPublicationKilled(t *testing.T) {
 						t.Fatalf("change %d: %v", step, err)
 					}
 					results["unknown"]++
-					remote.decide(t, err.Error(), results["unknown"] == 1)
+					remote.arrive(t, paths)
 					if err := Recover(t.Context(), paths, bucket); err != nil {
-						t.Fatalf("change %d: recovery after the decision: %v", step, err)
+						t.Fatalf("change %d: recovery after the arrival: %v", step, err)
 					}
 				}
 				files := generated(t, paths)
@@ -183,8 +185,12 @@ func TestBucketPublicationKilled(t *testing.T) {
 					states = 2
 				}
 			}
-			// One for each upload, between its two records in the journal.
-			if results["unknown"] != 2 || results["old"] == 0 || results["new"] == 0 {
+			// One for each new state, between the two records of its upload.
+			unknown := 2
+			if existing {
+				unknown = 0
+			}
+			if results["unknown"] != unknown || results["old"] == 0 || results["new"] == 0 {
 				t.Errorf("results: %v", results)
 			}
 		})
@@ -207,15 +213,107 @@ func TestPreflightReadsBucket(t *testing.T) {
 		}
 	}
 	check("")
-	remote.objects[key] = storedObject{generation: 7, data: "{}"}
+	remote.objects[key] = storedObject{generation: 7, metageneration: 1, data: "{}"}
 	check("unmanaged state")
 	delete(remote.objects, key)
 	if err := Publish(t.Context(), batch(paths, "before"), bucket); err != nil {
 		t.Fatal(err)
 	}
 	check("")
-	remote.objects[key] = storedObject{generation: 99, data: "{}"}
+	remote.objects[key] = storedObject{generation: 99, metageneration: 1, data: "{}"}
 	check("modified remote state")
 	delete(remote.objects, key)
 	check("doesn't exist")
+}
+
+// loseUpload stops an import after its upload was sent. The returned function
+// lets the upload arrive, with the preconditions of the request.
+func (b *fakeBucket) loseUpload(t *testing.T, path string) (arrive func() bool) {
+	t.Helper()
+	transactions, closeWriter := interruptPublication(t, &BucketState{Name: "example"}, stagedGeneration(path, "after"))
+	remote := transactions[0].Remote
+	remote.Attempt = "lost"
+	if err := transactions[0].save(); err != nil {
+		t.Fatal(err)
+	}
+	closeWriter()
+	data, err := os.ReadFile(filepath.Join(path, staged, stateName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := b.objects[remote.Key]
+	return func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if now := b.objects[remote.Key]; now.generation != sent.generation || now.metageneration != sent.metageneration {
+			return false
+		}
+		b.last++
+		b.objects[remote.Key] = storedObject{b.last, 1, remote.Attempt, string(data)}
+		return true
+	}
+}
+
+// Nothing proves that the first upload of a state will not arrive. Recovery
+// must not finish and then see it create a state that nobody knows.
+func TestLostFirstUpload(t *testing.T) {
+	remote, path, bucket := startBucket(t), stagedPaths(t, 1, false), &BucketState{Name: "example"}
+	arrive := remote.loseUpload(t, path[0])
+	for range 2 {
+		err := Recover(t.Context(), path, bucket)
+		if err == nil {
+			t.Errorf("recovery finished; the upload arrives later: %v, state %q", arrive(), remote.states())
+			return
+		}
+		if !strings.Contains(err.Error(), "outcome unknown") || !strings.Contains(err.Error(), "gs://example/"+bucket.stateKey(path[0])) || !hasJournal(path) {
+			t.Fatalf("got %v", err)
+		}
+	}
+	if !arrive() {
+		t.Fatal("something else holds the object")
+	}
+	if err := Recover(t.Context(), path, bucket); err != nil || remote.states() != "" || hasJournal(path) {
+		t.Errorf("after the arrival: %v, %q", err, remote.states())
+	}
+}
+
+// Recovery takes the generation that a lost replacement expects. It can then
+// arrive before, but never after.
+func TestLostReplacement(t *testing.T) {
+	for _, tc := range []string{"arrives after recovery", "arrives before recovery", "arrives during recovery", "metadata edited"} {
+		t.Run(tc, func(t *testing.T) {
+			remote, path, bucket := startBucket(t), stagedPaths(t, 1, false), &BucketState{Name: "example"}
+			if err := Publish(t.Context(), batch(path, "before"), bucket); err != nil {
+				t.Fatal(err)
+			}
+			key := bucket.stateKey(path[0])
+			before, files := remote.objects[key], generated(t, path)
+			before.metageneration = 3
+			remote.objects[key] = before
+			arrive := remote.loseUpload(t, path[0])
+			if strings.HasPrefix(tc, "arrives before") && !arrive() {
+				t.Fatal("did not arrive")
+			}
+			if strings.HasSuffix(tc, "edited") {
+				before.metageneration++
+				remote.objects[key] = before
+			}
+			if tc == "arrives during recovery" {
+				remote.arrival = func() { arrive() }
+			}
+			if err := Recover(t.Context(), path, bucket); err != nil || hasJournal(path) || remote.arrival != nil {
+				t.Fatal(err)
+			}
+			if arrive() {
+				t.Error("the lost upload arrived after recovery")
+			}
+			now := remote.objects[key]
+			if now.data != before.data || !maps.Equal(files, generated(t, path)) {
+				t.Errorf("did not restore the old output: %+v", now)
+			}
+			if tc == "metadata edited" && now != before {
+				t.Errorf("overwrote the edit of another program: %+v", now)
+			}
+		})
+	}
 }

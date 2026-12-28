@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -36,10 +35,10 @@ type remoteState struct {
 	Bucket    string `json:"bucket"`
 	Key       string `json:"key"`
 	Prior     int64  `json:"prior_generation"`
+	PriorMeta int64  `json:"prior_metageneration,omitempty"` // Unknown before v0.23.0.
 	Attempt   string `json:"attempt"`
 	Written   int64  `json:"written_generation"`
 	object    *storage.ObjectHandle
-	priorMeta int64
 	rejected  bool
 }
 
@@ -152,7 +151,7 @@ func (remote *remoteState) backup(ctx context.Context, root outputRoot, expected
 		return errModifiedRemote
 	}
 	remote.Prior = reader.Attrs.Generation
-	remote.priorMeta = reader.Attrs.Metageneration
+	remote.PriorMeta = reader.Attrs.Metageneration
 	if remote.Prior <= 0 {
 		return errors.New("cannot replace state without a prior generation")
 	}
@@ -213,7 +212,7 @@ func (remote *remoteState) upload(ctx context.Context, tx *transaction) error {
 		retried.Store(true)
 		return true
 	}))
-	cond := storage.Conditions{DoesNotExist: remote.Prior == 0, GenerationMatch: remote.Prior, MetagenerationMatch: remote.priorMeta}
+	cond := storage.Conditions{DoesNotExist: remote.Prior == 0, GenerationMatch: remote.Prior, MetagenerationMatch: remote.PriorMeta}
 	var err error
 	remote.Written, err = remote.writeObject(ctx, tx, cond, staged+stateName, tx.Next.Remote, remote.Attempt)
 	if err != nil {
@@ -236,7 +235,7 @@ func (b BucketState) prepareRecovery(ctx context.Context, transactions []*transa
 		dir := tx.root.Name()
 		legacyKey := strings.TrimSuffix(dir, "/") + "/default.tfstate"
 		if remote == nil || remote.Bucket != b.BucketName() || (remote.Key != b.stateKey(dir) && remote.Key != legacyKey) ||
-			remote.Prior < 0 || (remote.Prior == 0) != (tx.Old.Remote == "") ||
+			remote.Prior < 0 || remote.PriorMeta < 0 || (remote.Prior == 0) != (tx.Old.Remote == "") ||
 			remote.Written < 0 || (remote.Written != 0 && (remote.Attempt == "" || remote.Written == remote.Prior)) {
 			return nil, fmt.Errorf("invalid or mismatched GCS recovery target for %s", tx.root.Name())
 		}
@@ -299,8 +298,21 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 		remote.Attempt = "" // The confirmed creation has already been undone.
 		return nil
 	}
-	if missing || attrs.Generation == remote.Prior {
-		return remote.noCandidate(tx, remote.decide(tx))
+	if missing {
+		return remote.unknown(tx, "It can still create the object. If the object appears, recover again to undo it. "+
+			"To import now, use another output folder, which has another object")
+	}
+	if attrs.Generation == remote.Prior {
+		if remote.PriorMeta == 0 || remote.rejected {
+			return remote.unknown(tx, fmt.Sprintf("It can still replace generation %d, and the journal of this older version does not say "+
+				"on which condition. Compare the generations of the object manually", remote.Prior))
+		}
+		// A metageneration only grows. After an edit of the metadata, the
+		// upload can never succeed. Otherwise rollback competes with it.
+		if attrs.Metageneration != remote.PriorMeta {
+			remote.Attempt = ""
+		}
+		return nil
 	}
 	marker := attrs.Metadata[publicationKey]
 	if remote.Prior != 0 && marker == "undo-"+remote.Attempt && attrs.Generation != remote.Written {
@@ -312,8 +324,7 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 	}
 	if marker != remote.Attempt || (remote.Written != 0 && remote.Written != attrs.Generation) {
 		if remote.Written == 0 {
-			return remote.noCandidate(tx, fmt.Sprintf("another writer replaced the state. Compare its generations manually: "+
-				"gcloud storage ls --all-versions --full %s", shellWord(remote.url())))
+			return remote.unknown(tx, fmt.Sprintf("Another program wrote generation %d. Compare the generations of the object manually", attrs.Generation))
 		}
 		return errors.New("remote state changed; refusing to undo another writer's generation")
 	}
@@ -326,11 +337,12 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 	return nil
 }
 
-// Absence or an unchanged prior generation cannot rule out an in-flight
+// Absence of an object, or a generation of another writer, cannot rule out the
 // request. Only a direct rejection observed by the original writer can.
-func (remote *remoteState) noCandidate(tx *transaction, advice string) error {
+func (remote *remoteState) unknown(tx *transaction, advice string) error {
 	if !remote.rejected {
-		return errors.New("GCS upload outcome unknown; keep the journals and backups: " + advice)
+		return fmt.Errorf("GCS upload outcome unknown: the upload to %s was sent, but its answer was not recorded. "+
+			"Keep the journal and the backup in %s. %s", remote.url(), tx.root.Name(), advice)
 	}
 	// Another destination may fail rollback, requiring recovery of this batch.
 	remote.Attempt = ""
@@ -338,21 +350,6 @@ func (remote *remoteState) noCandidate(tx *transaction, advice string) error {
 }
 
 func (remote *remoteState) url() string { return "gs://" + remote.Bucket + "/" + remote.Key }
-
-// decide returns the command that ends the uncertainty about an upload. It
-// competes for the generation that the upload expects, so only one of them can
-// succeed. If the command does, recovery finds what it knows: a completed undo,
-// or for a new object the upload itself. If not, the upload has arrived.
-func (remote *remoteState) decide(tx *transaction) string {
-	file, marker := backup+stateName, "undo-"+remote.Attempt
-	if remote.Prior == 0 {
-		file, marker = staged+stateName, remote.Attempt
-	}
-	return fmt.Sprintf("the upload can still arrive. Decide it manually with this command, then recover again. "+
-		"It is decided if the command succeeds, and also if it reports a failed precondition: "+
-		"gcloud storage cp --if-generation-match=%d --custom-metadata=%s=%s %s %s",
-		remote.Prior, publicationKey, marker, shellWord(filepath.Join(tx.root.Name(), file)), shellWord(remote.url()))
-}
 
 // A failed conditional undo must not let a later recovery adopt a newer
 // copy with identical metadata and bytes. Pin the observed generation first.
@@ -424,6 +421,12 @@ func (remote *remoteState) rollback(ctx context.Context, tx *transaction) error 
 		return err
 	}
 	cond := storage.Conditions{GenerationMatch: remote.Written, MetagenerationMatch: 1}
+	competing := remote.Written == 0
+	if competing {
+		// Nobody knows if the upload will arrive. It expects this generation,
+		// so only one of the two writes can succeed.
+		cond = storage.Conditions{GenerationMatch: remote.Prior, MetagenerationMatch: remote.PriorMeta}
+	}
 	var err error
 	if remote.Prior == 0 {
 		err = remote.object.If(cond).Delete(ctx)
@@ -440,6 +443,9 @@ func (remote *remoteState) rollback(ctx context.Context, tx *transaction) error 
 	// Accept only verified absence or a matching restored generation.
 	if checkErr := remote.inspect(ctx, tx); checkErr != nil {
 		return errors.Join(err, checkErr)
+	}
+	if competing && remote.Written != 0 {
+		return remote.rollback(ctx, tx) // The upload arrived first.
 	}
 	if remote.Attempt != "" {
 		return err
