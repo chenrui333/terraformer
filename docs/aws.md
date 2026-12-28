@@ -432,6 +432,11 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_placement_group`
 *   `ec2_instance`
     * `aws_instance`
+      * An instance keeps `primary_network_interface` if its first interface was created separately and has source/destination checking on. Otherwise the configuration has the subnet, security groups and addresses instead, because the provider does not accept both.
+      * If the configuration keeps `primary_network_interface`, the subnet, security groups and addresses belong to an `aws_network_interface`. Import it with `--resources=eni`.
+      * Some arguments are left out on purpose. See [Arguments that would replace a healthy resource](#arguments-that-would-replace-a-healthy-resource).
+      * An instance whose launch template version was deleted counts as unsupported. The provider would compare it with the default version and replace it.
+      * The provider does not read an Elastic Fabric Adapter or additional interfaces. The import log names the instances that have them. A rebuilt instance would not get them back.
 *   `ecr`
     * `aws_ecr_account_setting`
     * `aws_ecr_lifecycle_policy`
@@ -1139,6 +1144,31 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * Includes registered directories without a WorkSpace, and pool directories.
 *   `xray`
     * `aws_xray_sampling_rule`
+
+#### Arguments that would replace a healthy resource
+
+AWS can change some settings by itself, and the provider replaces the resource if the configuration has another value.
+Terraformer leaves these arguments out. The plan after an import stays empty, and the setting stays as it is.
+
+| Type | Left out | What changes it | What a rebuilt resource gets |
+|---|---|---|---|
+| `aws_db_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
+| `aws_dms_replication_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
+| `aws_redshift_cluster` | `availability_zone` | A failover or relocation. Terraform would move the cluster back or refuse the plan. | A zone that AWS selects |
+| `aws_emr_cluster` | `step` | Every new step | No steps, and it keeps running. Set `keep_job_flow_alive_when_no_steps = false` if it should end by itself. |
+| `aws_instance` | `associate_public_ip_address` | A stop, a start or an Elastic IP | The default of its subnet |
+| `aws_instance` | `host_id` | A start on another dedicated host, or a host that AWS recovers or maintains | A host that AWS selects. The import log names the instances with host affinity. |
+| `aws_instance` | `ebs_block_device` | A data volume that is detached, or attached next to another one | Only the volumes of its image |
+
+Import data volumes and their attachments with `--resources=ebs`. The import log names the instances that have them.
+A replacement deletes the data volumes that are set to be deleted with their instance.
+
+One setting stays in the configuration. If an `aws_emr_cluster` uses instance fleets and managed scaling, AWS can resize the core fleet, and the next plan replaces the cluster.
+Add `lifecycle { ignore_changes = [core_instance_fleet] }` to such a cluster. The import log names every cluster with a core fleet.
+
+Terraformer 0.21.0 and earlier wrote these arguments. Before you plan with such a configuration again, remove them or import again.
+Do not apply a plan that replaces one of these resources because of them.
+An `aws_instance` whose launch template version was deleted needs `lifecycle { ignore_changes = [launch_template] }` instead.
 
 #### Recover organization state
 
