@@ -490,7 +490,9 @@ func newRDSInstanceResource(db rdstypes.DBInstance) terraformutils.Resource {
 		attributes["replicate_source_db_cluster"] = source
 	}
 	r := terraformutils.NewResource(name, name, "aws_db_instance", "aws", attributes, RDSAllowEmptyValues, map[string]interface{}{})
-	r.IgnoreKeys = append(r.IgnoreKeys, "^identifier_prefix$")
+	// A failover moves a Multi-AZ instance to another zone, and any instance can
+	// become Multi-AZ. A configured zone would then replace the database.
+	r.IgnoreKeys = append(r.IgnoreKeys, "^identifier_prefix$", "^availability_zone$")
 	return r
 }
 
@@ -812,7 +814,10 @@ func rdsGlobalClusterSkip(cluster rdstypes.GlobalCluster, region string) importr
 	if rdsForeignEngine(cluster.Engine) {
 		return importreport.ReasonUnsupported // no service imports these
 	}
-	if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
+	if status := StringValue(cluster.Status); status != "available" {
+		return awsStateReason(status)
+	}
+	if cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
 		return importreport.ReasonNotReady
 	}
 	for _, member := range cluster.GlobalClusterMembers {

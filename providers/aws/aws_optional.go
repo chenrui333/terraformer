@@ -43,10 +43,16 @@ func (s *AWSService) skipResource(reason importreport.Reason, kind, id, detail s
 		exact = true
 	}
 	if exact {
-		return importreport.WithReason(reason, importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, detail)))
+		refusal := importreport.WithReason(reason, importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, detail)))
+		if s.ledger == nil || !stateReason(reason) {
+			return refusal
+		}
+		// A later page can still show that the object is ready.
+		s.ledger.add(awsObject{"aws_" + kind, id}, id, reason, refusal)
+		return nil
 	}
 	log.Printf("Skipping aws_%s %q: %s", kind, id, detail)
-	s.CountObjects(reason, "aws_"+kind, 1)
+	s.CountSkipped(reason, "aws_"+kind, id)
 	return nil
 }
 

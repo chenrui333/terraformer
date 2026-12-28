@@ -9,6 +9,35 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
+// Service names say nothing about the types that a service returns. Children
+// that refer to a requested object do not show that it was read.
+func TestChildrenDoNotAnswerForARequestedParent(t *testing.T) {
+	for _, service := range []string{"disk", "sample_disk", "storage", "snapshots"} {
+		s := &Service{ProviderName: "sample", Resources: []Resource{
+			NewResource("canary/1", "one", "sample_snapshot", "sample", map[string]string{"disk_id": "canary"}, nil, nil),
+		}}
+		filters := []string{"disk=canary"}
+		if err := s.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
+		report := importreport.New()
+		report.BeginScope("sample", 1, importreport.Output{})
+		skips := report.RecognizeService(service)
+		check := NewFilterCheck(filters, s)
+		check.Discovered(s, skips)
+		s.InitialCleanup()
+		check.Kept(s)
+		requests := check.Requests()
+		requests[0].FullType = "sample_disk"
+		report.Requested(service, requests, check.Types())
+		report.ServiceDiscovered(service, 1, len(s.Resources))
+		o := report.Outcome(importreport.Options{Strict: true})
+		if o.Complete || !o.Blocked() || o.NotFound != 1 {
+			t.Errorf("%s: complete %v, %d missing IDs", service, o.Complete, o.NotFound)
+		}
+	}
+}
+
 func TestFilterCheck(t *testing.T) {
 	object := func(typ, id string, attributes map[string]string) Resource {
 		return NewResource(id, id, "sample_"+typ, "sample", attributes, nil, nil)
@@ -19,9 +48,10 @@ func TestFilterCheck(t *testing.T) {
 		found   []Resource
 		rewrite func(*Service)
 		want    []string // IDs that something matched
-		parents []string
 	}{
 		{name: "typed", filters: []string{"disk=a:b"}, found: []Resource{object("disk", "a", nil), object("disk", "c", nil)}, want: []string{"a"}},
+		// A service that does not know the full type imports every disk.
+		{name: "full type", filters: []string{"sample_disk=a"}, found: []Resource{object("disk", "a", nil)}},
 		{name: "other type", filters: []string{"disk=a"}, found: []Resource{object("pool", "a", nil)}},
 		{name: "global", filters: []string{"Name=id;Value=a:b"}, found: []Resource{object("pool", "b", nil)}, want: []string{"b"}},
 		{name: "case", filters: []string{"disk=/Groups/A"}, found: []Resource{object("disk", "/groups/a", nil)}, rewrite: func(s *Service) {
@@ -48,7 +78,7 @@ func TestFilterCheck(t *testing.T) {
 		{name: "similar name", filters: []string{"disk=app"}, found: []Resource{object("disk", "my-app", nil)}, rewrite: func(s *Service) {
 			s.Filter[0].AcceptableValues = append(s.Filter[0].AcceptableValues, "my-app")
 		}},
-		{name: "parent", filters: []string{"pool=p:q:r"}, found: []Resource{object("disk", "p/a", nil), object("disk", "b", map[string]string{"pool": "q"}), object("disk", "rs", nil)}, parents: []string{"p", "q"}},
+		{name: "parent", filters: []string{"pool=p:q:r"}, found: []Resource{object("disk", "p/a", nil), object("disk", "b", map[string]string{"pool": "q"}), object("disk", "rs", nil)}},
 	} {
 		s := &Service{ProviderName: "sample"}
 		if err := s.ParseFilters(tc.filters); err != nil {
@@ -62,17 +92,14 @@ func TestFilterCheck(t *testing.T) {
 		check.Discovered(s, nil)
 		s.InitialCleanup()
 		check.Kept(s)
-		var found, parents []string
+		var found []string
 		for _, request := range check.Requests() {
 			if request.Found {
 				found = append(found, request.ID)
 			}
-			if request.Parent {
-				parents = append(parents, request.ID)
-			}
 		}
-		if !slices.Equal(found, tc.want) || !slices.Equal(parents, tc.parents) {
-			t.Errorf("%s: found %v, parents %v; want %v, %v", tc.name, found, parents, tc.want, tc.parents)
+		if !slices.Equal(found, tc.want) {
+			t.Errorf("%s: found %v, want %v", tc.name, found, tc.want)
 		}
 	}
 

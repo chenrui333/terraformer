@@ -28,13 +28,17 @@ func (g *RedshiftGenerator) loadClusters(svc *redshiftSDKReader) error {
 		}
 		for _, db := range page.Clusters {
 			resourceName := StringValue(db.ClusterIdentifier)
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			r := terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
 				"aws_redshift_cluster",
 				"aws",
 				RedshiftAllowEmptyValues,
-			))
+			)
+			// A failover or relocation moves the cluster to another zone, and a
+			// configured zone would move it back or fail the plan.
+			r.IgnoreKeys = append(r.IgnoreKeys, "^availability_zone$")
+			g.Resources = append(g.Resources, r)
 		}
 	}
 	return nil
