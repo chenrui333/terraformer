@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -180,6 +181,51 @@ func TestGitLabSubgroups(t *testing.T) {
 	}
 	if err := (&GitLabProvider{}).Init([]string{"team", "fixture", "", "yes"}); err == nil {
 		t.Error("accepted an unknown choice")
+	}
+}
+
+// GitLab returns 20 objects in a page unless a request asks for more, up to 100.
+func TestGitLabListsUseFullPages(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		size, page := 20, 1
+		if n, err := strconv.Atoi(r.URL.Query().Get("per_page")); err == nil {
+			size = n
+		}
+		if n, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil {
+			page = n
+		}
+		items := []map[string]any{}
+		for i := (page - 1) * size; i < min(page*size, 100); i++ {
+			items = append(items, map[string]any{"id": i + 1, "name": fmt.Sprint(i), "username": fmt.Sprint(i)})
+		}
+		if page*size < 100 {
+			w.Header().Set("X-Next-Page", strconv.Itoa(page+1))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(items)
+	}))
+	defer server.Close()
+	client, err := gitlab.NewClient("token", gitlab.WithBaseURL(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, group := &gitlab.Project{ID: 1, PathWithNamespace: "root/app"}, &gitlab.Group{ID: 1, FullPath: "root"}
+	for name, list := range map[string]func() ([]terraformutils.Resource, error){
+		"branches": func() ([]terraformutils.Resource, error) {
+			return createBranchProtections(t.Context(), client, project)
+		},
+		"tags": func() ([]terraformutils.Resource, error) { return createTagProtections(t.Context(), client, project) },
+		"project": func() ([]terraformutils.Resource, error) {
+			return createProjectMembership(t.Context(), client, project)
+		},
+		"group": func() ([]terraformutils.Resource, error) { return createGroupMembership(t.Context(), client, group) },
+	} {
+		requests = 0
+		if found, err := list(); err != nil || len(found) != 100 || requests != 1 {
+			t.Errorf("%s: got %d objects in %d requests, %v", name, len(found), requests, err)
+		}
 	}
 }
 

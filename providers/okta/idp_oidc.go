@@ -41,6 +41,9 @@ func (g *IdpOIDCGenerator) InitResources() error {
 	return nil
 }
 
+// Okta returns 20 identity providers unless a request asks for more.
+const idpPageSize = 200
+
 func getIdpOIDC(ctx context.Context, client *okta.APIClient) ([]okta.IdentityProvider, error) {
-	return collectPages(client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("OIDC").Limit(1).Execute())
+	return collectPages(client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("OIDC").Limit(idpPageSize).Execute())
 }

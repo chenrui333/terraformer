@@ -305,8 +305,9 @@ func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderW
 	// A canceled command must not drain a large discovery backlog. Auth
 	// aborts are different: account for every skipped resource in the report.
 	interrupted := func() error {
-		if !authAbort.Load() && provider != nil {
-			if err := provider.Wait(0); err != nil && !authAbort.Load() {
+		// After a crash, too, each resource needs a row in the report.
+		if !authAbort.Load() && provider != nil && !provider.Crashed() {
+			if err := provider.Wait(0); err != nil && !authAbort.Load() && !provider.Crashed() {
 				return err
 			}
 		}
@@ -459,6 +460,10 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 	return nil
 }
 
+func pluginStopped(text string) error {
+	return importreport.WithReason(importreport.ReasonInternal, importreport.ProviderFailure("resource refresh", importreport.Guidance(text)))
+}
+
 func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panicked *sync.Map, authAbort *atomic.Bool) {
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -478,9 +483,18 @@ func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panicked
 		r.RefreshError = errAuthAborted
 		return
 	}
+	if provider.Crashed() {
+		r.InstanceState = nil
+		r.RefreshError = pluginStopped("not read, because the provider plugin stopped")
+		return
+	}
 	log.Println("Refreshing state...", r.InstanceInfo.Id)
 	r.Refresh(provider)
 	if r.RefreshError == nil {
+		return
+	}
+	if provider.Crashed() {
+		r.RefreshError = pluginStopped("the provider plugin stopped during this read; it can have a bug")
 		return
 	}
 	if importreport.ClassifyError(r.RefreshError) == importreport.CategoryAuth {

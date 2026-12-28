@@ -42,5 +42,5 @@ func (g *IdpSAMLGenerator) InitResources() error {
 }
 
 func getIdpSAML(ctx context.Context, client *okta.APIClient) ([]okta.IdentityProvider, error) {
-	return collectPages(client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("SAML2").Limit(1).Execute())
+	return collectPages(client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("SAML2").Limit(idpPageSize).Execute())
 }

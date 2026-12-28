@@ -30,6 +30,7 @@ Terraformer refuses only the ones that it recognizes.
 - `cloudflare_pages_project` plain text variables
 - `datadog_synthetics_global_variable` values that are not secure
 - `github_organization_webhook` and `github_repository_webhook` URLs
+- `newrelic_synthetics_script_monitor` scripts
 - connection strings of `azurerm_data_factory_linked_service_*` without a password
 
 Terraformer still skips the resource if one of these values has a private key or

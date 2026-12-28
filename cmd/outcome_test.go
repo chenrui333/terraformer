@@ -650,6 +650,93 @@ func TestCancelledImportOutcome(t *testing.T) {
 	}
 }
 
+// Both reports must tell the interrupted service from the next one, also if its
+// client answers the interrupt with an error of its own.
+func TestInterruptedServiceIsReported(t *testing.T) {
+	quietLog(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	run, dir := &importRun{ctx: ctx}, t.TempDir()
+	err := importSample(t, run, dir, "one", map[string]*outcomeService{
+		"a": {discover: func(*terraformutils.Service) error {
+			cancel()
+			return errors.New("429 Too Many Requests")
+		}},
+		"b": disks("b"),
+	})
+	var events []string
+	for _, e := range run.report.Events {
+		events = append(events, fmt.Sprintf("%s %s %s", e.Service, e.Status, e.Error))
+	}
+	if !slices.Equal(events, []string{"a failed discovery was interrupted"}) {
+		t.Errorf("events = %q", events)
+	}
+	o, err := readOutcome(t, run, err)
+	if code, _ := ExitStatus(err); code != 1 || !errors.Is(err, context.Canceled) {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	scope := o.Scopes[0]
+	a, b := scope.Services[0], scope.Services[1]
+	if a.Status != importreport.ServiceFailed || len(a.Reasons) != 1 || a.Reasons[0].Code != importreport.ReasonCancelled ||
+		b.Status != importreport.ServiceNotStarted || scope.Output.Status != importreport.OutputWithheld {
+		t.Errorf("%+v", scope)
+	}
+}
+
+// Discovery has its own goroutine, where a crash would end the process without
+// a report and leave the plugin running.
+func TestDiscoveryCrashIsReported(t *testing.T) {
+	quietLog(t)
+	run, dir := &importRun{ctx: t.Context()}, t.TempDir()
+	err := importSample(t, run, dir, "one", map[string]*outcomeService{
+		"a": {discover: func(*terraformutils.Service) error { panic("canary") }},
+		"b": disks("b"),
+	})
+	o, err := readOutcome(t, run, err)
+	if code, _ := ExitStatus(err); code != 1 || strings.Contains(err.Error(), "canary") {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	if service := o.Scopes[0].Services[0]; files(t, dir) != 0 || o.Published || len(service.Reasons) != 1 || service.Reasons[0].Code != importreport.ReasonInternal ||
+		o.Scopes[0].Output.Status != importreport.OutputFailed {
+		t.Errorf("%+v", o)
+	}
+}
+
+// Most services and some SDKs take no context, so an interrupt must not wait
+// until their current list ends.
+func TestInterruptStopsBlockedDiscovery(t *testing.T) {
+	quietLog(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	release := make(chan struct{})
+	defer close(release)
+	run, dir := &importRun{ctx: ctx}, t.TempDir()
+	done := make(chan error, 1)
+	go func() {
+		done <- importSample(t, run, dir, "one", map[string]*outcomeService{
+			"a": {discover: func(*terraformutils.Service) error {
+				cancel()
+				<-release
+				return nil
+			}},
+			"b": disks("b"),
+		})
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("still waiting for discovery after the interrupt")
+	}
+	o, err := readOutcome(t, run, err)
+	if code, _ := ExitStatus(err); code != 1 || !errors.Is(err, context.Canceled) {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	services := o.Scopes[0].Services
+	if files(t, dir) != 0 || o.Complete || o.Published || services[0].Reasons[0].Code != importreport.ReasonCancelled || services[1].Status != importreport.ServiceNotStarted ||
+		services[0].Status != importreport.ServiceFailed || o.Scopes[0].Output.Status != importreport.OutputWithheld {
+		t.Errorf("%+v", o)
+	}
+}
+
 // A region that lacks an ID says nothing until every region has answered.
 func TestImportFindsRequestedIDs(t *testing.T) {
 	quietLog(t)

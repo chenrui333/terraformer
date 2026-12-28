@@ -82,6 +82,8 @@ terraformer import datadog --resources=integration_aws_account --filter='integra
 
 For existing Terraform workspaces, back up state and follow the [v4 upgrade guide](https://github.com/DataDog/terraform-provider-datadog/blob/v4.33.0/docs/guides/v4-upgrade-guide.md) to replace legacy state bindings without destroying integrations. Do not manage both forms. Remove `application_key` from import selections: v4 removed its importer, not management of keys already in state. `service_account_application_key` is a separate resource, not a replacement for user keys.
 
+Terraformer waits when Datadog limits the request rate. It repeats a request up to three times within one minute, and then the import fails. One request can take up to two minutes.
+
 ### 4. Inspect the imported Terraform files
 
 You should now see a `generated/` subdirectory with generated files.

@@ -5,10 +5,13 @@
     "protocol": "5.0",
     "lifecycle": "Hooks end 2027-04-30; Rules and rule configs end 2028-01-31.",
     "families": {
+      "auth0_action": "P",
       "auth0_client": "P",
+      "auth0_hook": "P",
       "auth0_log_stream": "P",
       "auth0_resource_server": "P",
       "auth0_role": "P",
+      "auth0_rule": "P",
       "auth0_tenant": "P"
     }
   },
@@ -356,6 +359,7 @@
       "azurerm_subnet_nat_gateway_association": "P",
       "azurerm_subnet_network_security_group_association": "P",
       "azurerm_subnet_route_table_association": "P",
+      "azurerm_synapse_managed_private_endpoint": "P",
       "azurerm_user_assigned_identity": "P",
       "azurerm_virtual_network": "P"
     },
@@ -599,6 +603,7 @@
       "ibm_cis_ruleset_rule": "P",
       "ibm_cos_bucket": "I",
       "ibm_is_ike_policy": "P",
+      "ibm_is_image": "P",
       "ibm_is_ipsec_policy": "P"
     },
     "lifecycle": "Satellite discovery uses IBM core. The external IBM plugin still uses the archived Container Services client."
@@ -733,7 +738,9 @@
     "protocol": "5.0",
     "families": {
       "newrelic_alert_policy": "P",
-      "newrelic_nrql_alert_condition": "P"
+      "newrelic_nrql_alert_condition": "P",
+      "newrelic_synthetics_monitor": "P",
+      "newrelic_synthetics_script_monitor": "P"
     }
   },
   "ns1": {
@@ -763,6 +770,7 @@
       "okta_event_hook": "I",
       "okta_group": "P",
       "okta_group_rule": "P",
+      "okta_idp_saml": "P",
       "okta_policy_password": "P",
       "okta_policy_password_default": "P",
       "okta_policy_signon": "P",
