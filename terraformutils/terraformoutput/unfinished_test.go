@@ -90,6 +90,29 @@ func TestUnfinishedMovedFolder(t *testing.T) {
 	}
 }
 
+// The name of the first folder is no proof that its journal is from the same
+// import. A command for another import would undo the wrong one.
+func TestUnfinishedUnrelatedLeader(t *testing.T) {
+	t.Chdir(t.TempDir())
+	crashWriting(t, "first", "second")
+	if err := os.Rename("first", "moved"); err != nil {
+		t.Fatal(err)
+	}
+	crashWriting(t, "first")
+	e, ok := errors.AsType[*UnfinishedError](inspected([]string{"second", "first"}))
+	if !ok || e.Command() != "" || !strings.Contains(e.Error(), "every folder of that import") {
+		t.Errorf("got %v", e)
+	}
+	// Moving a member makes its recorded name wrong, too.
+	crashWriting(t, "a", "b")
+	if err := os.Rename("b", "c"); err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := errors.AsType[*UnfinishedError](inspected([]string{"c", "a"})); !ok || e.Command() != "" {
+		t.Errorf("moved member: %v", e)
+	}
+}
+
 // The status of an import depends on the type of this error. So a journal that
 // cannot be read must have it, too, but no command.
 func TestUnfinishedDamagedJournal(t *testing.T) {

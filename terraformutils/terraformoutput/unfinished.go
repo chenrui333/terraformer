@@ -25,6 +25,8 @@ type UnfinishedError struct {
 	path    string
 	changed bool     // Some files may already be replaced.
 	damaged bool     // The journal cannot be read.
+	id      string   // Of the batch, if known.
+	member  string   // This destination as the journal spells it, if it still leads here.
 	leader  string   // The first destination of the batch, if known.
 	batch   []string // All destinations as the journal spells them, if known.
 	bucket  string
@@ -136,11 +138,11 @@ func (tx *transaction) idle() error {
 	if tx.phase == "" && !tx.unrecorded {
 		return nil
 	}
-	e := &UnfinishedError{path: tx.root.Name(), Live: tx.phase == committedFile, changed: tx.phase == intentFile, leader: tx.Leader}
+	e := &UnfinishedError{path: tx.root.Name(), Live: tx.phase == committedFile, changed: tx.phase == intentFile, id: tx.ID, leader: tx.Leader}
 	// The journal names the folder as its import did. That name is only useful
 	// if it still leads here.
 	if tx.record != nil && sameFolder(tx.Path, e.path) {
-		e.batch = tx.Paths
+		e.member, e.batch = tx.Path, tx.Paths
 	}
 	if tx.Remote != nil {
 		var remote struct{ Bucket string }
@@ -176,7 +178,8 @@ func locate(err error, paths []string, bucket *BucketState) error {
 	}
 	if i := slices.IndexFunc(paths, func(path string) bool { return sameFolder(path, e.leader) }); i >= 0 {
 		if tx, openErr := open(paths[i]); openErr == nil {
-			if tx.load() == nil && tx.Leader == e.leader {
+			// Another import may have used the first folder since.
+			if tx.load() == nil && tx.ID == e.id && tx.Leader == e.leader && slices.Contains(tx.Paths, e.member) {
 				e.batch = tx.Paths
 			}
 			_ = tx.close()
