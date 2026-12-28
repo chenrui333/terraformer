@@ -15,18 +15,22 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
+	goversion "github.com/hashicorp/go-version"
 	"github.com/spf13/cobra"
 )
 
 var errProviderVersion = errors.New("invalid provider version in the plan; regenerate the plan")
 
-// Terraform allows no other version in the folder of a plugin.
-var releaseVersion = lazyregexp.New(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$`)
+// releaseVersion accepts only the full and usual form of a version, with the
+// parser that Terraform uses for constraints. Its input can be an edited plan.
+func releaseVersion(text string) bool {
+	v, err := goversion.NewSemver(text)
+	return err == nil && len(v.Segments()) == 3 && v.Metadata() == "" && v.String() == text
+}
 
 type ImportPlan struct {
 	Version          string
@@ -241,7 +245,7 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 				return nil, errProviderVersion
 			}
 			var value *string // Only an older plan has no version at all.
-			if err := dec.Decode(&value); err != nil || value == nil || !releaseVersion.MatchString(*value) {
+			if err := dec.Decode(&value); err != nil || value == nil || !releaseVersion(*value) {
 				return nil, errProviderVersion
 			}
 			versioned, plan.ProviderVersion = true, *value
@@ -373,7 +377,7 @@ func (plan *ImportPlan) checkCompatibility() error {
 	if (requiresSource || plan.ProviderSource != "") && !strings.EqualFold(plan.ProviderSource, want) {
 		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
 	}
-	if plan.ProviderVersion != "" && !releaseVersion.MatchString(plan.ProviderVersion) {
+	if plan.ProviderVersion != "" && !releaseVersion(plan.ProviderVersion) {
 		return errProviderVersion
 	}
 	if plan.Version != terraformerVersion.Version {

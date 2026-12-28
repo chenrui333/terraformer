@@ -117,3 +117,23 @@ func TestConstraintOfConvertedOutput(t *testing.T) {
 	check("1.2.3-beta.1", "")
 	check("1.2.3", "")
 }
+
+// A folder that cannot be read could hold the plugin that Terraform selects.
+func TestConstraintWithUnreadableFolder(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TF_DATA_DIR", ".terraform")
+	// A file instead of a folder fails for every user, also for root.
+	parent := filepath.Join(".terraform", "providers", registryHost, "datadog")
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, "datadog"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, converted := range []string{"1.2.3", ""} {
+		if got, err := Constraint("datadog", converted); err == nil {
+			t.Errorf("%q: got %q without an error", converted, got)
+		}
+	}
+}

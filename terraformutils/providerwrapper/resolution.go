@@ -80,11 +80,11 @@ func getProviderFileName(name string) (string, error) {
 			return file, err
 		}
 	}
-	missing := &notInstalled{locked, fmt.Sprintf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))}
+	// The search is not complete, so the plugin can still be there.
 	if readErr != nil {
-		return "", errors.Join(missing, readErr)
+		return "", fmt.Errorf("cannot look for provider %q: %w", name, readErr)
 	}
-	return "", missing
+	return "", &notInstalled{locked, fmt.Sprintf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))}
 }
 
 func findPackage(root, namespace, typ, locked string) (string, error) {

@@ -138,6 +138,13 @@ class JudgeTest(unittest.TestCase):
         del files['later']
         self.assertIn('test 2.0.1: test_a: no result', self.judge(asked, **files))
 
+    def test_runners_have_to_ask_the_same_patch(self):
+        parts = ({'provider': 'test', 'version': '2.0.0', 'connection': '', 'exit': 0, 'later': later,
+                  'types': [{'type': kind, 'stages': {}, 'defaults': ['name']}]} for kind, later in (('test_a', '2.0.1'), ('test_b', None)))
+        files = {'one': ('2.0.0', []), 'two': ('2.0.0', []), 'old': ('1.0.0', ['test_old']), 'later': ('2.0.1', ['test_a'])}
+        errors = self.judge(*zip(('one', 'two'), parts), **files)
+        self.assertIn('test 2.0.0: the runners saw different newest patches: 2.0.1, none; run the check again', errors)
+
     def test_a_result_that_nothing_asked_for(self):
         old = ('1.0.0', ['test_old'])
         errors = self.judge(old=old, one=('2.0.0', ['test_a', 'test_b']), two=('2.0.0', ['test_b']))

@@ -319,10 +319,11 @@ def judge(pins, inventory, decisions, names, directory):
             evidence.append((name, version, results))
             everything.extend(results)
             # The runners note which patch they had to ask about these types, too.
-            if later := {part['later'] for part in parts} - {None}:
-                patch, expected = max(later), {result['type'] for part in parts if part['later'] for result in with_defaults(part)}
-                if len(later) > 1:
-                    yield f'{name} {version}: the runners asked different patches: {sorted(later)}; run it again'
+            later = {part['later'] for part in parts if with_defaults(part)}
+            if len(later) > 1:
+                yield f"{name} {version}: the runners saw different newest patches: {', '.join(sorted(patch or 'none' for patch in later))}; run the check again"
+            if later := later - {None}:
+                patch, expected = max(later), {result['type'] for part in parts for result in with_defaults(part)}
                 parts = reports.pop((name, patch), [])
                 yield from report_errors(name, patch, expected, parts)
                 newer = {'connection': max((part['connection'] for part in parts), default='the state check did not finish'),
