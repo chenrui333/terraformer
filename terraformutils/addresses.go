@@ -6,10 +6,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"log"
-	"regexp"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
-var referencedAddress = regexp.MustCompile(`\$\{([a-z][a-z0-9_]*\.[0-9A-Za-z_-]+)[.\[]`)
+var referencedAddress = lazyregexp.New(`\$\{([a-z][a-z0-9_]*\.[0-9A-Za-z_-]+)[.\[]`)
 
 // SeparateAddresses adds a digest of the import ID to the names of different
 // objects that share an address, which would stop the import. An address that

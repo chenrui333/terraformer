@@ -299,6 +299,55 @@ count.
 `newrelic` imports only the SDK services it uses. Do not import the SDK's
 aggregate `newrelic` package, which links the `robertkrimen/otto` interpreter.
 
+**Compiler flags.** Published binaries also use `ReleaseFlags` in
+`build/internal/selection`. The flag `-l` turns off inlining for dependencies,
+because an inlined function is copied, with its line tables, into each caller.
+The standard library, our shared packages and most of the AWS SDK keep it:
+without it, the AWS binary grew from 84 to 138 MiB
+([run 52174964787](https://github.com/chenrui333/terraformer/actions/runs/52174964787)).
+`-trimpath` shortens source paths.
+Stack traces show module paths instead of the build machine's directories.
+The flags are in `build/internal/selection/release-flags`. Release, comparison
+and functional qualification read that file from the revision that they build:
+a recovered tag older than v0.23 has no file and gets no flags.
+
+[Run 52180562353](https://github.com/chenrui333/terraformer/actions/runs/52180562353)
+built the same source with and without these flags, in MiB:
+
+| Target | all | AWS | DigitalOcean |
+| --- | ---: | ---: | ---: |
+| linux/amd64 | 174.40 to 163.91 | 84.04 to 80.31 | 23.11 to 22.54 |
+| linux/arm64 | 163.56 to 152.81 | 78.63 to 74.69 | 21.50 to 20.81 |
+| darwin/amd64 | 182.78 to 172.35 | 87.73 to 84.01 | 23.96 to 23.40 |
+| windows/amd64 | not published | 86.48 to 82.79 | 23.81 to 23.25 |
+| windows/arm64 | not published | 79.99 to 76.12 | 21.81 to 21.17 |
+
+The cost is more elapsed time in the benchmark that refreshes resources. `BenchmarkRefreshRPC` took
+13 to 17% longer, 19 to 41 µs for each resource
+([nine alternating rounds](https://github.com/chenrui333/terraformer/actions/runs/52183604663)).
+Its test server runs in the same process and was compiled with the same flags,
+so this is the cost of both sides together. The client alone, and imports with
+real plugins, were not timed.
+Replay, state writing and startup did not change beyond noise. Keeping inlining
+in cty, HCL, msgpack and protobuf halves that difference, but then a typical provider
+binary shrinks by only 0.13 MiB.
+
+Pull request jobs do not use these flags: no cache has objects compiled with
+them. The linux/amd64 release job repeats the AWS linkage check with them. `check-provider-size.sh` therefore measures larger binaries than the
+release, with the same limits.
+
+Measured and not adopted:
+
+- `-funcalign=16` on amd64 saves 0.19 MiB for each provider and 1.5 MiB for
+  `all`, but replay of 100,000 resources took 0.3 to 2.3% longer. It changes
+  nothing on arm64.
+- Startup under 20 ms: the first garbage collection takes about 3 ms and 4 MiB
+  ([run 52174416826](https://github.com/chenrui333/terraformer/actions/runs/52174416826)).
+  To avoid it, package initialization must allocate about 2 MiB less, almost
+  all of it in SDKs.
+- Peak RSS at startup varies by up to 10 MiB for one unchanged binary, with the
+  way its file is cached. Compare fresh copies in alternating rounds.
+
 **AWS readers.** Passing a full SDK client through an interface such as a
 paginator can retain hundreds of unrelated methods if reflection becomes
 reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
@@ -655,10 +704,9 @@ spent 861 seconds on the non-fixture preflight build with the generic cache;
 the main preflight at the same SHA spent 84 seconds with the native cache.
 Release preflight reads the latter when the tag supports it. Full-suite jobs,
 release preflight, scans and producers run `go mod verify` after setup, even
-when a restore did not report an exact cache hit. Only the Linux
-amd64 producer on a non-publishing snapshot can reuse the Ubuntu compiled
-graph. Tag producers build fresh objects; no release job saves a validation
-cache or reuses a previously linked release executable.
+when a restore did not report an exact cache hit. No producer reuses
+objects from the full suite, which compiles with other flags; no release job
+saves a validation cache or reuses a previously linked release executable.
 Six target jobs now each use one Go cache: Linux and Darwin build the default
 `all` first, then link singles; Windows builds singles only. Go can build two
 packages at once in preflight and the target jobs, but each target runs just
