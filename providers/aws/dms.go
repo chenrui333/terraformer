@@ -361,13 +361,17 @@ func newDMSReplicationInstanceResource(instance dmstypes.ReplicationInstance) (t
 	if identifier == "" || !dmsReplicationInstanceImportable(instance) {
 		return terraformutils.Resource{}, false
 	}
-	return terraformutils.NewSimpleResource(
+	r := terraformutils.NewSimpleResource(
 		identifier,
 		dmsResourceName("replication-instance", identifier),
 		dmsReplicationInstanceResourceType,
 		"aws",
 		dmsAllowEmptyValues,
-	), true
+	)
+	// A failover moves a Multi-AZ instance to another zone, and a configured
+	// zone would then replace it.
+	r.IgnoreKeys = append(r.IgnoreKeys, "^availability_zone$")
+	return r, true
 }
 
 func newDMSReplicationSubnetGroupResource(group dmstypes.ReplicationSubnetGroup) (terraformutils.Resource, bool) {

@@ -8,25 +8,27 @@ reads several of them into two arguments that may not be configured together.
 import re
 from base64 import b64encode
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, XML, query_case, unchanged_after
 from aws_xml import items, xml
 
 
 def case(key):
-    web, public, cluster, appliance, router = nodes = [f"i-0123456789abcdef{digit}" for digit in range(5)]
+    web, public, cluster, appliance, router, idle, roaming, pinned, orphan = nodes = [f"i-0123456789abcdef{digit}" for digit in range(9)]
     vpc, default_vpc = "vpc-0123456789abcdef0", "vpc-0123456789abcdef1"
     template = {"id": "lt-0123456789abcdef0", "version": "3"}
     request = "sir-abcdefgh"
     kms = f"arn:aws:kms:{REGION}:{ACCOUNT}:key/c780d554-9980-4c7a-8ebd-39b3765d2baf"
     # The provider must not read the shell variable as an expression.
     script = b64encode(b"#!/bin/sh\necho ${HOSTNAME} ready\n").decode()
-    kinds = {web: "m7g.large", public: "t3.micro", cluster: "c7i.large", appliance: "m7g.large", router: "m7g.large"}
+    kinds = {**dict.fromkeys(nodes, "m7g.large"), public: "t3.micro", cluster: "c7i.large"}
 
     def volume(index, data=False):
-        return f"vol-0123456789abcdef{index + (5 if data else 0)}"
+        return f"vol-0123456789abcde{'a' if data else 'f'}{index}"
 
-    disks = {volume(index): {"size": 30, "volumeType": "gp3", "iops": 3000, "throughput": 125} for index in range(5)}
-    disks[volume(0, data=True)] = {"size": 100, "volumeType": "io2", "iops": 5000}
+    disks = {volume(index): {"size": 30, "volumeType": "gp3", "iops": 3000, "throughput": 125} for index in range(len(nodes))}
+    data = volume(0, data=True)
+    disks[data] = {"size": 100, "volumeType": "io2", "iops": 5000}
+    disks[volume(1, data=True)] = {"size": 50, "volumeType": "gp3", "iops": 3000, "throughput": 125}
 
     def groups(index):
         return items("item", {"groupId": f"sg-0123456789abcdef{index}", "groupName": f"fixture-{index}"})
@@ -43,11 +45,14 @@ def case(key):
             "ipv6AddressesSet": items("item", {"ipv6Address": ipv6, "isPrimaryIpv6": False}) if ipv6 else [],
             "privateIpAddressesSet": items("item", *({"privateIpAddress": address, "primary": address == addresses[0]} for address in addresses))}
 
-    def instance(index, interfaces, **fields):
+    def on_host(host, affinity):
+        return {"availabilityZone": f"{REGION}a", "groupName": "", "tenancy": "host", "hostId": f"h-0123456789abcdef{host}", "affinity": affinity}
+
+    def instance(index, interfaces, state="running", volumes=None, **fields):
         primary = interfaces[0]
-        attached = [volume(index), *([volume(0, data=True)] if index == 0 else [])]
+        attached = volumes or [volume(index)]
         return {
-            "instanceId": nodes[index], "imageId": "ami-0123456789abcdef0", "instanceState": {"code": 16, "name": "running"},
+            "instanceId": nodes[index], "imageId": "ami-0123456789abcdef0", "instanceState": {"code": 16 if state == "running" else 80, "name": state},
             "instanceType": kinds[nodes[index]], "privateDnsName": f"ip-10-0-0-{10 + index}.example.test",
             "privateIpAddress": primary["privateIpAddress"], "subnetId": primary["subnetId"], "vpcId": vpc, "keyName": "fixture",
             "launchTime": "2024-01-02T03:04:05.000Z", "architecture": "arm64", "rootDeviceType": "ebs", "rootDeviceName": "/dev/xvda",
@@ -63,13 +68,13 @@ def case(key):
             "iamInstanceProfile": {"arn": f"arn:aws:iam::{ACCOUNT}:instance-profile/fixture-web", "id": "AIPAEXAMPLE0123456789"},
             "groupSet": groups(index), "tagSet": items("item", {"key": "Name", "value": f"fixture-{index}"}),
             "blockDeviceMapping": items("item", *({
-                "deviceName": "/dev/xvda" if identity == volume(index) else "/dev/sdf",
+                "deviceName": "/dev/xvda" if identity == volume(index) else "/dev/sdf" if identity == data else "/dev/sdg",
                 "ebs": {"volumeId": identity, "status": "attached", "deleteOnTermination": identity == volume(index)}} for identity in attached)),
             "networkInterfaceSet": items("item", *interfaces), **fields}
 
     address = {"publicIp": "198.51.100.7", "ipOwnerId": "amazon", "publicDnsName": "ec2-198-51-100-7.example.test"}
     instances = {
-        web: instance(0, [interface(0)]),
+        web: instance(0, [interface(0, association=address)], volumes=[volume(0), data], ipAddress=address["publicIp"], dnsName=address["publicDnsName"]),
         # A Spot instance from a launch template, in the default VPC.
         public: instance(1, [interface(1, association=address)], vpcId=default_vpc, ipAddress=address["publicIp"], dnsName=address["publicDnsName"],
                          instanceLifecycle="spot", spotInstanceRequestId=request),
@@ -77,7 +82,13 @@ def case(key):
                           placement={"availabilityZone": f"{REGION}a", "groupName": "fixture-rack", "groupId": "pg-0123456789abcdef0", "tenancy": "default"}),
         appliance: instance(3, [interface(3, created=True), interface(3, device=1, created=True)]),
         router: instance(4, [interface(4, created=True, check=False)]),
+        idle: instance(5, [interface(5)], state="stopped"),
+        roaming: instance(6, [interface(6)], placement=on_host(6, "default")),
+        pinned: instance(7, [interface(7)], placement=on_host(7, "host")),
+        # Its template still exists, but not the version that it was started from.
+        orphan: instance(8, [interface(8)]),
     }
+    started_from = {public: template, orphan: {**template, "version": "1"}}
     attributes = {
         "userData": {"userData": {"value": script}}, "disableApiStop": {"disableApiStop": {"value": False}},
         "disableApiTermination": {"disableApiTermination": {"value": True}},
@@ -94,7 +105,7 @@ def case(key):
             if params == running:
                 return reservations(web, public) + "<nextToken>page-2</nextToken>"
             if params == {**running, "NextToken": "page-2"}:
-                return reservations(cluster, appliance, router)
+                return reservations(cluster, appliance, router, idle, roaming, pinned, orphan)
             if set(params) == {"InstanceId.1"} and params["InstanceId.1"] in instances:
                 return reservations(params["InstanceId.1"])
         if action == "DescribeInstanceAttribute" and params.get("InstanceId") in instances and params.get("Attribute") in attributes:
@@ -110,13 +121,17 @@ def case(key):
         if action == "DescribeTags":
             wanted = set(params.values())
             tag = next((name for name in template if f"aws:ec2launchtemplate:{name}" in wanted), None)
-            if public not in wanted or tag is None:
+            node = next((node for node in started_from if node in wanted), None)
+            if node is None or tag is None:
                 return "<tagSet/>"
-            return xml(tagSet=items("item", {"resourceId": public, "resourceType": "instance", "key": f"aws:ec2launchtemplate:{tag}", "value": template[tag]}))
+            return xml(tagSet=items("item", {"resourceId": node, "resourceType": "instance", "key": f"aws:ec2launchtemplate:{tag}", "value": started_from[node][tag]}))
         if action == "DescribeLaunchTemplates" and params.get("LaunchTemplateId.1") == template["id"]:
             return xml(launchTemplates=items("item", {"launchTemplateId": template["id"], "launchTemplateName": "fixture-template",
                                                       "defaultVersionNumber": 2, "latestVersionNumber": 4}))
         if action == "DescribeLaunchTemplateVersions" and params.get("LaunchTemplateId") == template["id"]:
+            if template["version"] not in params.values():
+                return 400, ("<Response><Errors><Error><Code>InvalidLaunchTemplateId.VersionNotFound</Code><Message>Deleted</Message></Error></Errors>"
+                             "<RequestID>fixture</RequestID></Response>"), XML
             return xml(launchTemplateVersionSet=items("item", {"launchTemplateId": template["id"], "launchTemplateName": "fixture-template",
                                                                "versionNumber": template["version"], "defaultVersion": False,
                                                                "launchTemplateData": {"instanceType": "t3.micro"}}))
@@ -149,12 +164,16 @@ def case(key):
         for block in re.split(r'^(?=resource ")', "\n".join(files.values()), flags=re.M):
             if match := re.match(r'resource "aws_instance" "tfer--(i-[0-9a-f]+)', block):
                 blocks[match[1]] = set(re.findall(r"^  (\w+)\b", block, flags=re.M)), block
+        if set(blocks) != set(imported):
+            raise RuntimeError("an instance without its template version would be replaced")
         settings = {"subnet_id", "vpc_security_group_ids", "private_ip"}
-        for node in nodes:
+        for node in imported:
             names, block = blocks[node]
             reused = node == appliance
             if ("primary_network_interface" in names) != reused or bool(settings & names) == reused:
                 raise RuntimeError(f"{node} does not describe its network once: {sorted(names)}")
+            if names & {"associate_public_ip_address", "ebs_block_device"} or ("host_id" in names) != (node == pinned):
+                raise RuntimeError(f"{node} is configured as it runs now, not as it was made")
             if "security_groups" in names:
                 raise RuntimeError(f"{node} names a group that it already identifies")
         if "eni-0123456789abcde03" not in blocks[appliance][1] or "eni-0123456789abcde13" in blocks[appliance][1]:
@@ -167,10 +186,32 @@ def case(key):
         if (template["id"] in blocks[public][1]) == ("fixture-template" in blocks[public][1]):
             raise RuntimeError("the launch template must be identified once")
 
+    # What AWS changes while an instance lives must not plan its replacement.
+    elastic = {**address, "publicIp": "198.51.100.8", "ipOwnerId": ACCOUNT}
+    changes = {
+        "a stopped instance starts": (instances[idle], instance(
+            5, [interface(5, association=address)], ipAddress=address["publicIp"])),
+        "a running instance stops": (instances[web], instance(0, [interface(0)], state="stopped", volumes=[volume(0), data])),
+        "an instance gets an Elastic IP": (instances[router], instance(
+            4, [interface(4, created=True, check=False, association=elastic)], ipAddress=elastic["publicIp"])),
+        "an instance with its own interface gets an Elastic IP": (instances[appliance], instance(
+            3, [interface(3, created=True, association=elastic), interface(3, device=1, created=True)], ipAddress=elastic["publicIp"])),
+        "an instance moves to another host": (instances[roaming], instance(6, [interface(6)], placement=on_host(8, "default"))),
+        "a first data volume is attached": (instances[roaming], instance(
+            6, [interface(6)], volumes=[volume(6), data], placement=on_host(6, "default"))),
+        "another data volume is attached": (instances[web], instance(
+            0, [interface(0, association=address)], volumes=[volume(0), data, volume(1, data=True)],
+            ipAddress=address["publicIp"], dnsName=address["publicDnsName"])),
+        "a data volume is detached": (instances[web], instance(
+            0, [interface(0, association=address)], ipAddress=address["publicIp"], dnsName=address["publicDnsName"])),
+        "a data volume grows": (disks[data], {**disks[data], "size": 200}),
+    }
+
+    imported = [node for node in nodes if node != orphan]
     result = query_case(
-        key, "ec2_instance", "ec2", respond, expected={"aws_instance": nodes},
+        key, "ec2_instance", "ec2", respond, expected={"aws_instance": imported},
         discovery=["DescribeInstances", "DescribeInstanceAttribute"],
         reads=["DescribeInstances", "DescribeInstanceAttribute", "DescribeInstanceTypes", "DescribeInstanceCreditSpecifications", "DescribeVolumes",
                "DescribeVpcs", "DescribeLaunchTemplates", "DescribeSpotInstanceRequests"])
-    result.update(identity=identity, check_hcl=check_hcl)
+    result.update(identity=identity, check_hcl=check_hcl, check_changes=unchanged_after(changes), outcome={("unsupported", "aws_instance"): 1})
     return result
