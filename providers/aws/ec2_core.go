@@ -156,19 +156,27 @@ func (g *EC2CoreGenerator) loadFleets(svc *ec2SDKReader) error {
 }
 
 // ec2FleetReadable rejects fleets that the provider cannot refresh or would
-// replace. Its schema has no image or placement for an override. EC2 omits the
-// pool count for the capacity-optimized strategies, but the provider only
-// makes up for that with the diversified one, and the count forces replacement.
+// replace, or whose settings it loses. Its schema has no image, placement,
+// zone ID or disks for an override. EC2 omits the pool count for the
+// capacity-optimized strategies, but the provider only makes up for that with
+// the diversified one, and the count forces replacement.
 func ec2FleetReadable(fleet *types.FleetData) bool {
 	for i := range fleet.LaunchTemplateConfigs {
 		for j := range fleet.LaunchTemplateConfigs[i].Overrides {
-			if override := &fleet.LaunchTemplateConfigs[i].Overrides[j]; override.ImageId != nil || override.Placement != nil {
+			if override := &fleet.LaunchTemplateConfigs[i].Overrides[j]; override.ImageId != nil || override.Placement != nil || override.BlockDeviceMappings != nil ||
+				override.AvailabilityZone == nil && override.AvailabilityZoneId != nil || !fleetRequirementsReadable(override.InstanceRequirements) {
 				return false
 			}
 		}
 	}
 	spot := fleet.SpotOptions
 	return spot == nil || spot.InstancePoolsToUseCount != nil || spot.AllocationStrategy == types.SpotAllocationStrategyDiversified
+}
+
+// The provider drops these two requirements without an error, and a rebuilt
+// fleet could then start slower instances or ones without encryption.
+func fleetRequirementsReadable(r *types.InstanceRequirements) bool {
+	return r == nil || r.BaselinePerformanceFactors == nil && r.RequireEncryptionInTransit == nil
 }
 
 func (g *EC2CoreGenerator) loadHosts(svc *ec2SDKReader) error {
