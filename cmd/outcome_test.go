@@ -487,11 +487,8 @@ func TestStrictChecksEveryDestinationFirst(t *testing.T) {
 				dir := t.TempDir()
 				importBoth := func(first, second *outcomeService) (importreport.Outcome, error) {
 					run := &importRun{ctx: t.Context(), strict: true, command: map[bool]string{true: importreport.CommandPlan}[plan]}
-					if err := errors.Join(importSample(t, run, dir, "one", map[string]*outcomeService{"disks": first}),
-						importSample(t, run, dir, "two", map[string]*outcomeService{"disks": second})); err != nil {
-						t.Fatal(err)
-					}
-					return readOutcome(t, run, nil)
+					return readOutcome(t, run, errors.Join(importSample(t, run, dir, "one", map[string]*outcomeService{"disks": first}),
+						importSample(t, run, dir, "two", map[string]*outcomeService{"disks": second})))
 				}
 				if _, err := importBoth(disks("a"), disks("a", "b")); err != nil {
 					t.Fatal(err)

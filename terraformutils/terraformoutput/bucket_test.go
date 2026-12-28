@@ -835,7 +835,7 @@ func TestBucketRecoveryBeforeAndDuringUpload(t *testing.T) {
 			}
 			defer captureFiles(t, dir, "after.tf", manifestName, intentFile, backup+stateName)()
 			for range 2 {
-				if err := Recover(t.Context(), []string{dir}, bucket); err == nil || !strings.Contains(err.Error(), "manually") {
+				if err := Recover(t.Context(), []string{dir}, bucket); err == nil || !strings.Contains(err.Error(), "outcome unknown") {
 					t.Fatalf("prior generation cannot disprove a pending replacement: %v", err)
 				}
 			}
@@ -905,7 +905,7 @@ func testBucketDelayedCommit(t *testing.T, lastStatus int) {
 	// A timed-out request may still commit after repeated inspections,
 	// including when the final SDK retry received a precondition failure.
 	for range 2 {
-		if err := Recover(t.Context(), []string{dir}, bucket); err == nil || !strings.Contains(err.Error(), "manually") {
+		if err := Recover(t.Context(), []string{dir}, bucket); err == nil || !strings.Contains(err.Error(), "outcome unknown") {
 			t.Fatalf("absence cannot disprove a pending creation: %v", err)
 		}
 	}
