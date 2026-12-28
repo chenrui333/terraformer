@@ -9,7 +9,7 @@ can rely on, and how to continue after a failure.
 | | Local files | GCS state (`--state=bucket`) | Plan file |
 |---|---|---|---|
 | After an error, a scope has its old output or its new output | Yes | Yes | Yes |
-| The same after a crash, `kill -9` or a power failure | Yes, after `terraformer recover` | Yes, after `terraformer recover`. [One case](#an-upload-without-an-answer) needs a decision from you | Yes. You may have to [remove a lock](#a-locked-plan-file) |
+| The same after a crash, `kill -9` or a power failure | Yes, after `terraformer recover` | Yes, after `terraformer recover`. [One case](#a-first-upload-without-an-answer) can stay open | Yes. You may have to [remove a lock](#a-locked-plan-file) |
 | All scopes of a command change together | No | No | No |
 | Other programs never see a half-written scope | No | No | Yes |
 | Two Terraformer commands cannot write a scope at the same time | Yes | Yes | Yes |
@@ -50,8 +50,8 @@ The error ends with the status of each scope:
 ```text
 status of the output:
   generated/aws/{service}/us-east-1/: published
-  generated/aws/{service}/eu-west-1/: failed, its files are as before
-  generated/aws/{service}/eu-west-2/: withheld, its files are as before
+  generated/aws/{service}/eu-west-1/: failed, not changed by this command
+  generated/aws/{service}/eu-west-2/: withheld, not changed by this command
 ```
 
 `output.status` in the [summary](import-outcome.md#read-the-summary) has the same
@@ -72,8 +72,10 @@ replace it. Use a new output folder, or select only the other regions or project
 
 ## Recover an interrupted import
 
-The next import finds the interruption and prints the complete command. Stop all
-other imports first. Run it in the same working directory, with the same
+The next import finds the interruption and prints the complete command, for
+PowerShell on Windows and for `sh`, `bash` or `zsh` elsewhere. If a folder has
+characters that a shell may change, it lists the folders instead. Stop all other
+imports first. Run the command in the same working directory, with the same
 spelling of the paths:
 
 ```sh
@@ -84,20 +86,34 @@ It either restores the old output or finishes the cleanup, and says which output
 is live. It does not touch files that you changed since. It stops instead and
 keeps the journal. You can run it again if it is interrupted, too.
 
-### An upload without an answer
+For bucket state, recovery also restores the old state object. It does so only if
+no other program changed the object since. If one did, it stops. Compare the
+versions of the object and keep the right one by hand.
+
+### A first upload without an answer
 
 If the process ends during an upload to GCS, nobody knows if the upload still
-arrives. `terraformer recover` then stops with `GCS upload outcome unknown` and
-prints a `gcloud storage cp` command. That command and the lost upload expect the
-same generation of the object, so only one of them can succeed. Run it, then run
-`terraformer recover` again. Do this also if `gcloud` reports a failed
-precondition: the upload has arrived, and recovery can undo it.
+arrives. If the bucket already had a state, recovery writes the old state back,
+which also makes the lost upload invalid.
 
-If another program replaced the state, Terraformer does not choose between the
-two. Compare the generations, then keep the right one by hand.
+The first upload of a state has nothing to write back. Deleting an object does not
+stop a lost upload that creates it. So `terraformer recover` stops with
+`GCS upload outcome unknown`, names the object and keeps the journal:
+
+- If the object appears later, run `terraformer recover` again. It checks that the
+  object is from this import, and deletes it.
+- To import now, use another output folder. Its state is another object.
+
+One rare case remains. Terraformer repeats an upload if GCS does not answer. If it
+then undoes a first upload, an earlier request can still create the object. The
+next import refuses to overwrite it.
 
 ### A locked plan file
 
-`terraformer plan` locks `plan.json` with a folder, `plan.json.lock`. The system
-does not remove it if the process is killed. If no other export is running, remove
-the folder and the `.plan-*` files next to it. They can contain secrets.
+`terraformer plan` locks `plan.json` with an empty folder, `plan.json.lock`. The
+system does not remove it if the process is killed. If you are sure that no other
+export is running, remove this folder.
+
+A killed export can also leave a private copy of the plan next to it, with a name
+such as `.plan-123456`. It can contain secrets. Check that a file is such a copy
+before you delete it.
