@@ -1,0 +1,296 @@
+cmd/adopt_test.go
+  h_9df9c32c3f321d 157,159-160
+cmd/inventory.go
+  h_9df9c32c3f321d 17,20,26,29,39,62-63,65-67,108-113
+cmd/inventory_aws_ecs.go
+  h_9df9c32c3f321d 11
+cmd/inventory_discovery_test.go
+  h_9df9c32c3f321d 34,52,55-56,58-64,70-75,78,84,99
+cmd/inventory_provenance_test.go
+  h_9df9c32c3f321d 29
+cmd/root.go
+  h_9df9c32c3f321d 59
+docs/adoption.md
+  h_9df9c32c3f321d 132,189,195,199,203-232,236-240,250-255,261,263,266-267,281-285,287-492,509,511-512,514-515
+docs/aws.md
+  h_9df9c32c3f321d 425-426,1160
+docs/comparison.md
+  h_9df9c32c3f321d 57
+docs/inventory-audit.md
+  h_9df9c32c3f321d 4-6,43-54
+docs/inventory-capabilities.md
+  h_9df9c32c3f321d 29-32,49,53,55-56,59,62,64,71-72,74-75,77,84,94-95,98-103,105,108,112-113,117,121,126-127,129,139-141,154,156,163,165,174-180,184,188,190-191,194,207,210,223,226,233,235,237,239,243-244
+docs/inventory-compute.md
+  h_9df9c32c3f321d 34,63-75
+docs/inventory-data.md
+  h_9df9c32c3f321d 31,75-84
+docs/inventory-efs.md
+  h_9df9c32c3f321d 3
+docs/inventory-identity.md
+  h_9df9c32c3f321d 15,29,31
+docs/inventory-lb.md
+  h_9df9c32c3f321d 21-24
+docs/inventory-messaging.md
+  h_9df9c32c3f321d 30
+docs/inventory-network.md
+  h_9df9c32c3f321d 3,8-9,11,84-94
+docs/inventory.md
+  h_9df9c32c3f321d 16,33-65
+docs/provider-architecture.md
+  h_9df9c32c3f321d 336
+internal/adoption/composite.go
+  h_9df9c32c3f321d 67
+internal/adoption/eligibility.go
+  h_9df9c32c3f321d 20,23-110,125-127,142,147-180,187-189
+internal/adoption/eligibility_test.go
+  h_9df9c32c3f321d 33
+internal/adoption/manager_test.go
+  h_9df9c32c3f321d 15-16,18,24,28,37,79-88,90-93,99-111
+internal/adoption/operations_test.go
+  h_9df9c32c3f321d 85-87,96-97
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 28,31-51,53-82,85-88,92-122
+internal/adoption/regional_proposal_test.go
+  h_9df9c32c3f321d 7,9,15-52,55,57-61,63-65,68,70-95,97-160,162-170,174,177,189,192,198,201-209,212,218-232,234,238-242,245-246,252,254-257,259-263,267-276,278,283,289-306,314-319,321,332-363,365-402,404-405
+internal/adoption/report.go
+  h_9df9c32c3f321d 455,536,619-620,626,636,640-642,649
+internal/adoption/state.go
+  h_9df9c32c3f321d 151-155,370-411,625-627
+internal/adoption/tag_evidence.json
+  h_9df9c32c3f321d 1-40
+internal/adoption/withheld.json
+  h_9df9c32c3f321d 1-162
+internal/adoption/withheld_test.go
+  h_9df9c32c3f321d 1-159
+internal/comparison/compare.go
+  h_9df9c32c3f321d 355
+internal/comparison/compare_test.go
+  h_9df9c32c3f321d 231-244
+internal/inventory/catalog.go
+  h_9df9c32c3f321d 16-17,26-29
+internal/inventory/catalog_audit.go
+  h_9df9c32c3f321d 9,11-12
+internal/inventory/catalog_aws.go
+  h_9df9c32c3f321d 13
+internal/inventory/catalog_capacity.go
+  h_9df9c32c3f321d 8,14
+internal/inventory/catalog_compute.go
+  h_9df9c32c3f321d 14,24
+internal/inventory/catalog_dhcp.go
+  h_9df9c32c3f321d 8
+internal/inventory/catalog_efs.go
+  h_9df9c32c3f321d 10
+internal/inventory/catalog_estate.go
+  h_9df9c32c3f321d 1-60
+internal/inventory/catalog_lambda.go
+  h_9df9c32c3f321d 13-14
+internal/inventory/catalog_lb.go
+  h_9df9c32c3f321d 19-21
+internal/inventory/catalog_messaging.go
+  h_9df9c32c3f321d 16,18,20
+internal/inventory/catalog_network.go
+  h_9df9c32c3f321d 7,10,12,15-16,19-24
+internal/inventory/catalog_network_transit.go
+  h_9df9c32c3f321d 8
+internal/inventory/catalog_operations.go
+  h_9df9c32c3f321d 13,17
+internal/inventory/catalog_routing.go
+  h_9df9c32c3f321d 19-20
+internal/inventory/catalog_shared.go
+  h_9df9c32c3f321d 14
+internal/inventory/controllers.go
+  h_9df9c32c3f321d 15-21,24-26,28,49-74,93-94,99,112,118-119,124-125
+internal/inventory/controllers_test.go
+  h_9df9c32c3f321d 29-30,65-89
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 482-484,489,491
+providers/aws/ec2_core.go
+  h_9df9c32c3f321d 14,20,56,129-181
+providers/aws/ec2_core_test.go
+  h_9df9c32c3f321d 105-132
+providers/aws/glue.go
+  h_9df9c32c3f321d 123-125
+providers/aws/inventory.go
+  h_9df9c32c3f321d 339-340,345-347,352-356,358-366
+providers/aws/inventory_audit.go
+  h_9df9c32c3f321d 141-142
+providers/aws/inventory_capacity.go
+  h_9df9c32c3f321d 73
+providers/aws/inventory_cloudfront.go
+  h_9df9c32c3f321d 195
+providers/aws/inventory_compute.go
+  h_9df9c32c3f321d 18,126,190,237,510,515-517,520-522,524-525
+providers/aws/inventory_compute_test.go
+  h_9df9c32c3f321d 40-41
+providers/aws/inventory_data.go
+  h_9df9c32c3f321d 73,189-193
+providers/aws/inventory_efs.go
+  h_9df9c32c3f321d 58-60,139,149-152
+providers/aws/inventory_estate.go
+  h_9df9c32c3f321d 1-438
+providers/aws/inventory_estate_test.go
+  h_9df9c32c3f321d 1-329
+providers/aws/inventory_identity.go
+  h_9df9c32c3f321d 22,382-385,425
+providers/aws/inventory_instances.go
+  h_9df9c32c3f321d 1-314
+providers/aws/inventory_lb.go
+  h_9df9c32c3f321d 90,98,140-141,161,163,166,168,174-188,191-193,241,251,331,465,512,520
+providers/aws/inventory_lb_test.go
+  h_9df9c32c3f321d 61-62
+providers/aws/inventory_monitoring.go
+  h_9df9c32c3f321d 1-218
+providers/aws/inventory_network.go
+  h_9df9c32c3f321d 64,180,228,297,336,428,452,531,572,621,651
+providers/aws/inventory_network_test.go
+  h_9df9c32c3f321d 27
+providers/aws/inventory_network_transit.go
+  h_9df9c32c3f321d 56
+providers/aws/inventory_routing_firewall.go
+  h_9df9c32c3f321d 126,158,178-181
+providers/aws/inventory_shared.go
+  h_9df9c32c3f321d 231
+providers/aws/inventory_stacks.go
+  h_9df9c32c3f321d 1-152
+providers/aws/inventory_stacks_test.go
+  h_9df9c32c3f321d 1-183
+providers/aws/inventory_tags.go
+  h_9df9c32c3f321d 1-269
+providers/aws/inventory_tags_test.go
+  h_9df9c32c3f321d 1-355
+providers/aws/inventory_vetted_test.go
+  h_9df9c32c3f321d 1-225
+providers/aws/readers_gen.go
+  h_9df9c32c3f321d 74,290-293,408-411,2006-2009,2460-2469
+tests/providers/aws_alb_case.py
+  h_9df9c32c3f321d 6,171-176
+tests/providers/aws_api.py
+  h_9df9c32c3f321d 48-49,82-125
+tests/providers/aws_apigateway_case.py
+  h_9df9c32c3f321d 5,25,193
+tests/providers/aws_apigatewayv2_case.py
+  h_9df9c32c3f321d 3,166
+tests/providers/aws_autoscaling_case.py
+  h_9df9c32c3f321d 3,137-145
+tests/providers/aws_backup_case.py
+  h_9df9c32c3f321d 7,49-51,56-57,118
+tests/providers/aws_backup_plans_case.py
+  h_9df9c32c3f321d 4,44-46,92,103
+tests/providers/aws_budgets_case.py
+  h_9df9c32c3f321d 1-103
+tests/providers/aws_cloudfront_edge_case.py
+  h_9df9c32c3f321d 1-83
+tests/providers/aws_cloudtrail_case.py
+  h_9df9c32c3f321d 1-55
+tests/providers/aws_docdb_case.py
+  h_9df9c32c3f321d 1-7
+tests/providers/aws_documents.py
+  h_9df9c32c3f321d 1-128
+tests/providers/aws_ebs_case.py
+  h_9df9c32c3f321d 1-77
+tests/providers/aws_ebs_settings_case.py
+  h_9df9c32c3f321d 1-38
+tests/providers/aws_ec2_fleet_case.py
+  h_9df9c32c3f321d 1-76
+tests/providers/aws_ecs_capacity_case.py
+  h_9df9c32c3f321d 5,93
+tests/providers/aws_ecs_case.py
+  h_9df9c32c3f321d 6,146,160
+tests/providers/aws_efs_case.py
+  h_9df9c32c3f321d 6,176
+tests/providers/aws_eks_case.py
+  h_9df9c32c3f321d 3,92
+tests/providers/aws_eks_workloads_case.py
+  h_9df9c32c3f321d 6,138-147
+tests/providers/aws_elb_case.py
+  h_9df9c32c3f321d 1-77
+tests/providers/aws_eni_case.py
+  h_9df9c32c3f321d 1-39
+tests/providers/aws_eventbridge_case.py
+  h_9df9c32c3f321d 7,146,159
+tests/providers/aws_glue_case.py
+  h_9df9c32c3f321d 1-92
+tests/providers/aws_iam_case.py
+  h_9df9c32c3f321d 6,159-164
+tests/providers/aws_iam_keys_case.py
+  h_9df9c32c3f321d 1-35
+tests/providers/aws_iam_password_case.py
+  h_9df9c32c3f321d 1-26
+tests/providers/aws_kinesis_case.py
+  h_9df9c32c3f321d 1-67
+tests/providers/aws_kms_case.py
+  h_9df9c32c3f321d 5,107
+tests/providers/aws_lambda_layers_case.py
+  h_9df9c32c3f321d 1-39
+tests/providers/aws_launch_configuration_case.py
+  h_9df9c32c3f321d 1-72
+tests/providers/aws_neptune_case.py
+  h_9df9c32c3f321d 1-7
+tests/providers/aws_network_acl_case.py
+  h_9df9c32c3f321d 4,58
+tests/providers/aws_network_gateway_case.py
+  h_9df9c32c3f321d 4,127-137
+tests/providers/aws_network_subnet_case.py
+  h_9df9c32c3f321d 4,60
+tests/providers/aws_networkfirewall_case.py
+  h_9df9c32c3f321d 5,92-102
+tests/providers/aws_rds_aurora_case.py
+  h_9df9c32c3f321d 4,208-216
+tests/providers/aws_rds_case.py
+  h_9df9c32c3f321d 3,44,46,105
+tests/providers/aws_rds_instances_case.py
+  h_9df9c32c3f321d 4,41,52,54,64-65,169-171,194-199
+tests/providers/aws_route53_case.py
+  h_9df9c32c3f321d 3,118
+tests/providers/aws_route_table_case.py
+  h_9df9c32c3f321d 6,54,68-69
+tests/providers/aws_s3_acl_case.py
+  h_9df9c32c3f321d 1-85
+tests/providers/aws_s3_case.py
+  h_9df9c32c3f321d 3,48,66-68,143
+tests/providers/aws_scheduler_case.py
+  h_9df9c32c3f321d 5,92
+tests/providers/aws_secretsmanager_case.py
+  h_9df9c32c3f321d 6,67-74
+tests/providers/aws_sfn_case.py
+  h_9df9c32c3f321d 1-64
+tests/providers/aws_sg_case.py
+  h_9df9c32c3f321d 6,48
+tests/providers/aws_transit_gateway_case.py
+  h_9df9c32c3f321d 4,125-140
+tests/providers/aws_transit_gateway_links_case.py
+  h_9df9c32c3f321d 4,99
+tests/providers/aws_vpc_case.py
+  h_9df9c32c3f321d 3,46,49
+tests/providers/aws_vpc_endpoint_case.py
+  h_9df9c32c3f321d 4,27,43
+tests/providers/aws_vpc_endpoint_service_case.py
+  h_9df9c32c3f321d 4,46,111-117
+tests/providers/aws_vpc_network_case.py
+  h_9df9c32c3f321d 4,93-102
+tests/providers/aws_vpc_peering_case.py
+  h_9df9c32c3f321d 4,40
+tests/providers/case_seconds.json
+  h_9df9c32c3f321d 15,18-19,25,28-29,31,42,44,46,50-52,57-58,62,83,88
+tests/providers/functional.py
+  h_9df9c32c3f321d 249-327,363,366-367,492-493
+tests/providers/inventory_capabilities.py
+  h_9df9c32c3f321d 31-58,91-93,122-125
+tests/providers/pins.json
+  h_9df9c32c3f321d 53,58-59,63,65-66,68,103-106,114-118,165,168-172,174,192-193,202,206,218-222,224,268,292-293,303
+tests/providers/test_inventory_capabilities.py
+  h_9df9c32c3f321d 4,37-59
+tools/inventory-capabilities/probe.go
+  h_9df9c32c3f321d 103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9851767fd65145c300a1756b53b956e894017ffc",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
