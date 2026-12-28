@@ -75,9 +75,12 @@ func checkReport(t testing.TB, out string) {
 func TestSchemasDescribeTheCode(t *testing.T) {
 	report := readSchema(t, "assess-report-v1")
 	report.As = map[reflect.Type]reflect.Type{reflect.TypeFor[assurance.Resources](): reflect.TypeFor[[]assurance.Resource]()}
-	// Reports of earlier versions have no plan, so the schema cannot require it.
-	required := report.Root["required"].([]any)
-	report.Root["required"] = append(required, "plan")
+	// Reports of earlier versions lack these, so the schema cannot require them.
+	plan := report.Root["$defs"].(object)["plan"].(object)
+	for rule, names := range map[string][]any{"report": {"plan", "progress"}, "plan": {"retirement_conditions", "not_visible"}, "group": {"review"}} {
+		at := map[string]object{"report": report.Root, "plan": plan, "group": plan["properties"].(object)["groups"].(object)["items"].(object)}[rule]
+		at["required"] = append(at["required"].([]any), names...)
+	}
 	report.Describe(t, reflect.TypeFor[assurance.Report](), report.Root, "report", false)
 	manifest := readSchema(t, "assess-manifest-v1")
 	manifest.Describe(t, reflect.TypeFor[assessManifest](), manifest.Root, "manifest", true)
@@ -131,7 +134,13 @@ func TestManifestSchemaAgreesWithTheCommand(t *testing.T) {
 		`{"version":1,"source":{},` + right + `}`:                   false,
 		`{"version":1,` + right + `}`:                               false,
 		`{"source":{"inventory":"canary-left.json"},` + right + `}`: false,
-		`{"version":2,"source":{"inventory":"canary-left.json"},` + right + `}`: false,
+		side(`,"history":[]`):                                       false, // not a key of a side
+		`{"version":1,"history":["old.json"],"source":{"inventory":"canary-left.json"},` + right + `}`:                       false,
+		`{"version":1,"history":["old.json"],"previous":"","source":{"inventory":"canary-left.json"},` + right + `}`:         false,
+		`{"version":1,"history":["old.json"],"previous":"new.json","source":{"inventory":"canary-left.json"},` + right + `}`: true,
+		`{"version":1,"history":[""],"previous":"new.json","source":{"inventory":"canary-left.json"},` + right + `}`:         false,
+		`{"version":1,"history":[],"source":{"inventory":"canary-left.json"},` + right + `}`:                                 true,
+		`{"version":2,"source":{"inventory":"canary-left.json"},` + right + `}`:                                              false,
 		`[]`: false,
 	} {
 		_, _, err := readManifest(e.write("m.json", manifest))

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chenrui333/terraformer/internal/migration"
 )
@@ -35,18 +36,22 @@ func TestBlockerHistory(t *testing.T) {
 	old := report(6, []string{"duplicate_ownership"},
 		node(1, "again", "configuration_drift"),
 		node(2, "decided", "configuration_drift"),
-		node(3, "fixed", "canary-from-file"),
+		node(3, "fixed", "external"),
 		node(4, "gone", "configuration_drift"),
-		node(5, "unproven", "configuration_drift"))
+		node(5, "unproven", "canary-from-file"))
 	now := report(6, []string{"duplicate_ownership", "state_only"},
 		node(1, "added", "review_ownership"),
 		node(2, "again", "configuration_drift", "duplicate_ownership"),
 		node(3, "decided", "configuration_drift", "policy_active"),
 		node(4, "fixed", "managed"),
 		node(5, "unproven", "managed"))
-	r := Assess(Input{Current: now, Previous: &old, Progress: migration.Progress{Events: []migration.Event{
-		{Side: "source", Kind: "blocker_resolved", Key: prefix + "aws_vpc/fixed"},
-	}}})
+	for i, r := range []*migration.Report{&old, &now} {
+		for _, side := range []*migration.Report{r, r.Destination} {
+			side.Observation = &migration.Observation{Account: "111111111111", Region: "us-east-1", Completed: time.Date(2027, 3, 1+i, 0, 0, 0, 0, time.UTC)}
+			side.Coverage = []migration.Coverage{{Type: "aws_vpc", Source: "complete", Destination: "complete"}}
+		}
+	}
+	r := Assess(Input{Current: now, Previous: &old})
 	for _, tc := range []struct {
 		name   string
 		bucket *Bucket

@@ -502,8 +502,9 @@ Terraforming lacks full coverage for resources - as an example you can see that 
 ## License
 
 Terraformer is primarily licensed under Apache-2.0.
-The Terraform compatibility code under `terraformutils/tfcompat` includes files
-licensed under MPL-2.0; see [LICENSE-MPL-2.0](LICENSE-MPL-2.0) and the per-file
-SPDX headers.
+The Terraform compatibility code under `terraformutils/tfcompat` and the HCL
+scanner under `internal/hcltoken` include files licensed under MPL-2.0; see
+[LICENSE-MPL-2.0](LICENSE-MPL-2.0) and the per-file SPDX headers. Each release
+links the tagged source of these files.
 
 See [LICENSE](LICENSE) for the full text.

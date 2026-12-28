@@ -41,8 +41,8 @@
       "destination": {"observed": ["net", "private", "carts", "orders"],
                       "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": []}},
       "blocked": {"source.events": "missing_destination", "source.notices": "missing_destination"},
-      "events": ["source.carts:mapping_evidence_changed", "source.events:recurring_blocker"],
-      "absent_events": ["source.carts:blocker_resolved"],
+      "events": ["source.carts:mapping_evidence_changed", "source.events:recurring_blocker", "source.carts:blocker_resolved"],
+      "absent_events": ["source.events:blocker_resolved"],
       "plan": {
         "waves": ["events notices"],
         "destination_owned": "net private carts orders",
@@ -80,8 +80,9 @@
                       "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["events"]}},
       "blocked": {"source.events": "missing_destination", "source.notices": "missing_destination"},
       "report": ["missing_destination", "destination_state_only"],
-      "events": ["destination.carts:ownership_changed", "source.events:recurring_blocker", "source.notices:recurring_blocker"],
-      "absent_events": ["destination.carts:blocker_resolved", "source.orders:blocker_resolved"],
+      "events": ["destination.carts:ownership_changed", "source.events:recurring_blocker", "source.notices:recurring_blocker",
+                 "destination.carts:blocker_resolved", "source.orders:blocker_resolved"],
+      "absent_events": ["source.events:blocker_resolved"],
       "plan": {
         "waves": ["events notices"],
         "destination_owned": "net private carts orders",

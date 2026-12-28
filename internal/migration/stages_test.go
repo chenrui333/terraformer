@@ -90,9 +90,11 @@ func TestMigrationIAMPrincipals(t *testing.T) {
 	regional := inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "us-east-1", Collections: []inventory.Collection{
 		{Type: "aws_vpc", Status: inventory.Complete, Resources: []inventory.Resource{{ID: "vpc", Ownership: "account"}}},
 	}}
+	// The same holds for roles that only support a regional review. A service
+	// principal is not a resource that another inventory could show.
 	r = reviewStages(t, regional, s)
-	if r.ExitCode != 3 || !slices.Contains(r.Reasons, "inferred_dependency") {
-		t.Fatal("context trust was not compared", r)
+	if r.ExitCode != 0 || len(r.Nodes) != 3 || len(r.Edges) != 1 {
+		t.Fatal("trust of context roles looks like missing evidence", r)
 	}
 	s.Collections[0].Resources = s.Collections[0].Resources[:1]
 	r = reviewStages(t, s)

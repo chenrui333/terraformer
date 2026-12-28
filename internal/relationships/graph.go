@@ -153,9 +153,8 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	return Explore(snapshots, extra, Query{Root: root, Reverse: reverse})
 }
 
-// BuildMigration treats the first snapshot as the comparison source. Its
-// trust principals are compared as literals, not as untyped resources.
-// Typed links and dependencies from context remain part of the review.
+// BuildMigration keeps only what a review can treat as a prerequisite. Literal
+// trust principals of roles are not resources; their typed links remain.
 func BuildMigration(snapshots []inventory.Snapshot) (Report, error) {
 	return build(snapshots, nil, Query{}, true)
 }
@@ -224,7 +223,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	}
 	// Targets without an account identify no node in the report.
 	accountless := map[string]uint32{}
-	for snapshot, s := range snapshots {
+	for _, s := range snapshots {
 		for _, c := range s.Collections {
 			from := Identity{Provider: s.Provider, Account: s.Account, Region: s.Region, Type: c.Type}
 			scope := strings.TrimSuffix(from.Key(), "/")
@@ -299,7 +298,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 						}
 						to = aliases.resolve(to)
 					}
-					if migration && views.membershipBacklink(source, to, l.Relation) {
+					if migration && (views.membershipBacklink(source, to, l.Relation) || provenance(c.Type, r, l.Relation)) {
 						continue
 					}
 					emit(Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred}, l.Account == "")
@@ -308,7 +307,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 					if id == "" {
 						return Report{}, errors.New("missing legacy dependency ID")
 					}
-					if migration && snapshot == 0 && from.Provider == "aws" && from.Type == "aws_iam_role" {
+					if migration && from.Provider == "aws" && literal(from, r, id) {
 						continue
 					}
 					e := legacy(from, id)
@@ -429,6 +428,27 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 		}
 	}
 	return Report{Version: 1, Coverage: coverage, Nodes: nodes.Nodes, Edges: References{nodes.Nodes, names, refs}, MigrationOrder: Order{nodes.Nodes, members}, Path: path}, nil
+}
+
+// provenance reports a link that says only where a finished snapshot came from.
+// AWS keeps the snapshot when its database or the original copy is deleted.
+func provenance(kind string, r *inventory.Resource, relation string) bool {
+	return (relation == "snapshot-of" || relation == "copy-source") && (kind == "aws_db_snapshot" || kind == "aws_db_cluster_snapshot") &&
+		r.Config["status"] == "available"
+}
+
+// literal reports a scalar dependency that is not a prerequisite. A review
+// follows the typed trust links, and nobody can scan a service principal, an
+// account root or a wildcard. Older inventories may name a trusted role only here.
+// The scalar references of a snapshot name what it was copied from.
+func literal(from Identity, r *inventory.Resource, id string) bool {
+	if from.Type != "aws_iam_role" {
+		return provenance(from.Type, r, "copy-source")
+	}
+	link, ok := inventory.TrustLink(id)
+	return !ok || slices.ContainsFunc(r.Links, func(l inventory.Link) bool {
+		return l.Relation == link.Relation && l.Type == link.Type && l.ID == link.ID && cmp.Or(l.Account, from.Account) == link.Account
+	})
 }
 
 // A parent's member list is not a prerequisite when the member already

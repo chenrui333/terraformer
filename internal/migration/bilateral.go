@@ -15,6 +15,7 @@ import (
 // Bilateral reviews state and prerequisites independently on each side.
 // A logical pair never establishes shared physical ownership.
 func Bilateral(source, destination inventory.Snapshot, left, right relationships.Report, owners, target *adoption.Report, diff comparison.Report, impact string, show bool) (Report, error) {
+	owners, diff = handover(source, destination, owners, target, diff)
 	r, err := classify(source, left, owners, diff, show)
 	if err != nil {
 		return Report{}, err

@@ -367,6 +367,91 @@ Removing the retired pairs from the mapping does not close the migration. It tur
 review dual-running/9-pairs-removed --format summary
 ```
 
+## Follow a whole move
+
+The next five scenarios are read as a [series](assurance.md#follow-a-migration-over-months). This helper assesses the captures of a folder one after the other, each with all earlier ones, and prints the last report. Pass a number to stop there:
+
+```sh
+follow() {
+  local folder older= step=0
+  for folder in "$1"/[0-9]*; do
+    step=$((step + 1))
+    older=$older python3 -c 'import json, os, sys
+folder, older = sys.argv[1], os.environ["older"].split()
+manifest = json.load(open(folder + "/assess.json"))
+if older:
+    manifest.update(previous=older.pop(), history=older)
+json.dump(manifest, open(folder + "/series.json", "w"))' "$folder"
+    rm -f "$folder/private.json"
+    terraformer assess --manifest "$folder/series.json" --as-of "2026-04-0${step}T12:00:00Z" \
+      --private-report "$folder/private.json" --format markdown > "$folder/report.md"
+    older="$older ../${folder##*/}/private.json"
+    if [ "$step" = "${2:-}" ]; then break; fi
+  done
+  cat "$folder/report.md"
+}
+```
+
+### Split an account that keeps the network
+
+In `account-split/` a shop moves to a new account but still uses the shared VPC of the old one. A decision keeps the network. A partner account uses it too. After the shop is retired, its resources are `resource_gone`, and its replacements exist without a counterpart for that reason only. Then the decisions expire. "Progress" shows since when, and the VPC is back in the first wave, although three consumers still need it. Expect exit **0**:
+
+```sh
+follow account-split
+```
+
+### Merge the workspaces of one account
+
+`workspace-merge/` brings three workspaces of one account under a new one. Nothing is moved or created. While both sides claim an object, neither may remove it. In the fourth capture somebody forgets the state of the `legacy` workspace. Everything that was solved before is now `unverified`, because that state could claim anything. Expect exit **0**:
+
+```sh
+follow workspace-merge 4
+```
+
+With every state listed and one owner for each object, all of them are `handed_over`. Expect exit **0**:
+
+```sh
+review workspace-merge/5-merged --format summary
+```
+
+"Before the source can go" still says that the destination claims every resource. Remove the old configuration, never the objects.
+
+### Move a database with several consumers
+
+A proxy, a read replica and a replica in another region use the database in `shared-database/`. The second region comes from a `context` scan, because an inventory covers one region. The shop moves first, and its cutover fails. Its missing destination has `returned`. Expect exit **0**:
+
+```sh
+follow shared-database 3
+```
+
+In the end only the last snapshot stays. It needs no database, but it needs its key, which gets the reason `needed_by_kept`. Applications that connect by host name appear nowhere. That is why the report names `clients` as something to ask about. Expect exit **0**:
+
+```sh
+follow shared-database
+```
+
+### Retire an old account
+
+`legacy-retirement/` keeps a bucket and a backup vault. Two other exceptions expire. In the third capture the table scan is denied: the table disappears from the report, but nothing shows that it is gone. In the fourth one a state is not listed, so the second owner of a topic is `unverified`, not solved. Expect exit **0**:
+
+```sh
+follow legacy-retirement 4
+```
+
+Once that state is listed again without the claim, the conflict is `solved`. The last capture meets every condition except the decisions. Expect exit **0**:
+
+```sh
+follow legacy-retirement
+```
+
+### Copy roles that other accounts trust
+
+`shared-identity/` compares global inventories. Another account trusts the old application role, and for a while a role of the new account does too. Both are listed across the boundary. The policies of a role are not read, so the report cannot say what it may do. Expect exit **0**:
+
+```sh
+follow shared-identity
+```
+
 ## Clean up
 
 The folder contains private reviews. Remove it when you finish:

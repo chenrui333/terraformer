@@ -13,10 +13,13 @@ REGION = 'us-east-1'
 ACCOUNTS = {'source': '111111111111', 'destination': '222222222222'}
 SIDES = tuple(ACCOUNTS)
 PERMISSIONS = {
+    'aws_backup_plan': 'backup:ListBackupPlans',
+    'aws_backup_vault': 'backup:ListBackupVaults',
     'aws_cloudwatch_event_bus': 'events:ListEventBuses',
     'aws_cloudwatch_event_rule': 'events:ListEventBuses',
     'aws_db_cluster_snapshot': 'rds:DescribeDBClusterSnapshots',
     'aws_db_instance': 'rds:DescribeDBInstances',
+    'aws_db_proxy_target': 'rds:DescribeDBProxies',
     'aws_db_snapshot': 'rds:DescribeDBSnapshots',
     'aws_dynamodb_table': 'dynamodb:ListTables',
     'aws_ec2_transit_gateway': 'ec2:DescribeTransitGateways',
@@ -25,7 +28,9 @@ PERMISSIONS = {
     'aws_eks_addon': 'eks:ListAddons',
     'aws_eks_cluster': 'eks:ListClusters',
     'aws_eks_node_group': 'eks:ListNodegroups',
+    'aws_iam_policy': 'iam:ListPolicies',
     'aws_iam_role': 'iam:ListRoles',
+    'aws_iam_role_policy_attachment': 'iam:ListPolicies',
     'aws_kms_key': 'kms:ListKeys',
     'aws_lambda_function': 'config:SelectResourceConfig',
     'aws_lb_target_group': 'elasticloadbalancing:DescribeTargetGroups',
@@ -46,7 +51,7 @@ PERMISSIONS = {
     'aws_subnet': 'ec2:DescribeSubnets',
     'aws_vpc': 'ec2:DescribeVpcs',
 }
-GLOBAL = {'aws_iam_role', 'aws_route53_record', 'aws_route53_zone'}
+GLOBAL = {'aws_iam_policy', 'aws_iam_role', 'aws_iam_role_policy_attachment', 'aws_route53_record', 'aws_route53_zone'}
 
 
 def other(side):
@@ -65,14 +70,21 @@ class Capture:
         self.scenario, self.step, self.name = scenario, step, step['name']
         self.objects = scenario['objects']
         self.region = scenario.get('region', REGION)
+        # Both sides can be the same account, for example to merge workspaces.
+        self.accounts = scenario.get('accounts', ACCOUNTS)
         self.sides = {}
         for side in SIDES:
             self.sides[side] = {**(previous.sides[side] if previous else {}), 'day': number,
                                 **step.get(side, {})}
             # Once collected, a global inventory stays listed even if it is empty.
             view = self.sides[side]
-            view['global'] = view.get('global', set()) | {self.objects[n]['type'] for n in view['observed']} & GLOBAL
-        types = {o['type'] for o in self.objects.values()}
+            view['global'] = view.get('global', set()) | {self.objects[n]['type'] for n in view['observed']
+                                                           if 'scan' not in self.objects[n]} & GLOBAL
+            view['scans'] = {scope: set(kinds) for scope, kinds in view.get('scans', {}).items()}
+            for name in view['observed']:
+                if 'scan' in self.objects[name]:
+                    view['scans'].setdefault(self.scope(side, name), set()).add(self.objects[name]['type'])
+        types = {o['type'] for o in self.objects.values() if 'scan' not in o}
         # Global rows support a regional review as context, never as items.
         self.types = sorted(t for t in types if (t in GLOBAL) == (self.region == 'global'))
         self.blocked = {name: set(reasons.split()) for name, reasons in step.get('blocked', {}).items()}
@@ -80,15 +92,21 @@ class Capture:
     def id(self, side, name):
         return self.objects[name][side]
 
+    def scope(self, side, name):
+        """The account and region of an object. Another scan than the main one is a context."""
+        o = self.objects[name]
+        scan = o.get('scan', {})
+        return (scan.get('account', o.get('owner', self.accounts[side])),
+                'global' if o['type'] in GLOBAL else scan.get('region', REGION))
+
     def key(self, side, name):
         o = self.objects[name]
-        region = 'global' if o['type'] in GLOBAL else REGION
-        parts = ('aws', o.get('owner', ACCOUNTS[side]), region, o['type'], o[side])
-        return '/'.join(quote_plus(p) for p in parts)
+        return '/'.join(quote_plus(p) for p in ('aws', *self.scope(side, name), o['type'], o[side]))
 
     def rows(self, side):
         """Primary rows only: the objects a review can classify or decide on."""
-        return [n for n in self.sides[side]['observed'] if self.objects[n]['type'] in self.types]
+        return [n for n in self.sides[side]['observed']
+                if self.objects[n]['type'] in self.types and 'scan' not in self.objects[n]]
 
     def status(self, side, kind):
         return self.sides[side].get('status', {}).get(kind, 'complete')
@@ -106,14 +124,17 @@ class Capture:
                 at, target = target[1:].split('.')
             yield relation, at, target, inferred, reciprocal
 
-    def inventory(self, side, kinds, region):
+    def inventory(self, side, kinds, region, account=None):
         view = self.sides[side]
+        # Objects of another scan come only with the context that has their scope.
+        scan = account and {'account': account, 'region': region}
+        account = account or self.accounts[side]
         collections = []
         for kind in kinds:
             resources = []
             for name in view['observed']:
                 o = self.objects[name]
-                if o['type'] != kind:
+                if o['type'] != kind or (dict(zip(('account', 'region'), self.scope(side, name))) if 'scan' in o else None) != scan:
                     continue
                 ownership = o.get('ownership', 'account')
                 config = {**o.get('config', {}), **view.get('config', {}).get(name, {})}
@@ -127,21 +148,23 @@ class Capture:
                     link = {'relation': relation, 'type': self.objects[target]['type'], 'id': self.id(at, target)}
                     if inferred:
                         link['inferred'] = True
-                    elif at != side or link['type'] in GLOBAL and self.region != 'global':
-                        link['account'] = ACCOUNTS[at]
-                    if link['type'] in GLOBAL:
-                        link['region'] = 'global'
-                    elif region == 'global':
-                        link['region'] = REGION
+                    elif at != side or link['type'] in GLOBAL and self.region != 'global' or self.scope(at, target)[0] != account:
+                        link['account'] = self.scope(at, target)[0]
+                    if self.scope(at, target)[1] != region:
+                        link['region'] = self.scope(at, target)[1]
                     row['links'].append(link)
+                if kind == 'aws_iam_role':
+                    # Every role trusts somebody. Exact role ARNs are typed links as well.
+                    row['dependencies'] = sorted(['ec2.amazonaws.com', *(f'arn:aws:iam::{self.scope(at, target)[0]}:role/{self.id(at, target)}'
+                                                                         for relation, at, target, _, _ in self.links(side, name))])
                 if name in view.get('references', {}):
                     row['dependencies'] = [view['references'][name]]
                 resources.append(row)
             collections.append({'type': kind, 'status': self.status(side, kind),
                                 'permission': PERMISSIONS[kind], 'resources': resources})
         day = f'2026-04-{view["day"]:02d}T10:0'
-        return {'version': 2, 'provider': 'aws', 'account': ACCOUNTS[side], 'region': region,
-                'provenance': {'partition': 'aws', 'endpoint_region': REGION, 'terraformer_version': '0.19.0',
+        return {'version': 2, 'provider': 'aws', 'account': account, 'region': region,
+                'provenance': {'partition': 'aws', 'endpoint_region': REGION if region == 'global' else region, 'terraformer_version': '0.19.0',
                                'started_at': day + '0:00Z', 'completed_at': day + '5:00Z', 'selected_types': kinds,
                                'read_permissions': {kind: PERMISSIONS[kind] for kind in kinds}},
                 'collections': collections}
@@ -166,7 +189,7 @@ class Capture:
             elif o['type'] == 'aws_sqs_queue':
                 # State records a URL. Its host gives the region and its path the owner and name.
                 queue = o[at].split(':')[-1]
-                url = f'https://sqs.{REGION}.amazonaws.com/{ACCOUNTS[at]}/{queue}'
+                url = f'https://sqs.{REGION}.amazonaws.com/{self.accounts[at]}/{queue}'
                 if unresolved:
                     # docs/adoption.md: an interface endpoint does not prove whose queue this
                     # is, even with an ARN, so the claim matches nothing.
@@ -182,7 +205,7 @@ class Capture:
             elif o['type'] == 'aws_cloudwatch_event_rule':
                 bus, rule = o[at].split('/')
                 attributes = {'id': o[at], 'name': rule, 'event_bus_name': bus,
-                              'arn': f'arn:aws:events:{REGION}:{ACCOUNTS[at]}:rule/{o[at]}'}
+                              'arn': f'arn:aws:events:{REGION}:{self.accounts[at]}:rule/{o[at]}'}
             alias = '.opposite' if at != side else ''
             resources.append({'mode': 'managed', 'type': o['type'], 'name': f'private_address_{name}{alias[1:]}',
                               'provider': f'provider["registry.{registry}/hashicorp/aws"]{alias}',
@@ -197,9 +220,9 @@ class Capture:
         provider = f'provider["registry.{registry}/hashicorp/aws"]'
         rows = []
         for number, (workspace, claims) in enumerate(view['states'].items(), 1):
-            providers = [{'provider': provider, 'account': ACCOUNTS[side], 'region': self.region}]
+            providers = [{'provider': provider, 'account': self.accounts[side], 'region': self.region}]
             if any(c.lstrip('!').startswith('@') for c in claims):
-                providers.append({'provider': provider + '.opposite', 'account': ACCOUNTS[other(side)], 'region': self.region})
+                providers.append({'provider': provider + '.opposite', 'account': self.accounts[other(side)], 'region': self.region})
             generation = view.get('reviewed_lineage', view.get('lineage', {})).get(workspace, 1)
             rows.append({'state': number, 'workspace': f'private_{workspace}', 'providers': providers,
                          'lineage': self.lineage(side, workspace, generation)})
@@ -210,18 +233,20 @@ class Capture:
         moved = self.step.get('remap', {})
         dropped = self.step.get('unmapped', [])
         return [(name, moved.get(name, name)) for name, o in self.objects.items()
-                if o['type'] in self.types and all(side in o for side in SIDES) and name not in dropped]
+                if o['type'] in self.types and 'scan' not in o and all(side in o for side in SIDES) and name not in dropped]
 
     def mapping(self):
         rules = {**self.scenario.get('expected_differences', {}), **self.step.get('expected_differences', {})}
-        scopes = {position: {'account': ACCOUNTS[side], 'region': self.region}
+        scopes = {position: {'account': self.accounts[side], 'region': self.region}
                   for position, side in zip(('left', 'right'), SIDES)}
         return {**scopes, 'pairs': [
             {'logical_id': name, 'type': self.objects[name]['type'],
              'left': self.id('source', name), 'right': self.id('destination', target),
              'expected': [{'field': field, 'left': left, 'right': right}
                           for field, (left, right) in rules.get(name, {}).items()]}
-            for name, target in self.pairs()]}
+            for name, target in self.pairs()] + [
+            {'logical_id': f'principal-{number}', 'type': 'principal', 'left': left, 'right': right}
+            for number, (left, right) in enumerate(self.scenario.get('principals', []), 1)]}
 
     def write(self, folder):
         """Return review arguments relative to the folder that receives the files."""
@@ -238,7 +263,7 @@ class Capture:
                 write(folder / path, self.state(side, workspace, claims))
                 args += [prefix + 'state', path]
                 if view.get('bind'):
-                    args += [prefix + 'bind', f'{number}:aws:{ACCOUNTS[side]}:{self.region}']
+                    args += [prefix + 'bind', f'{number}:aws:{self.accounts[side]}:{self.region}']
             if not view.get('bind'):
                 write(folder / f'{side}-workspaces.json', self.workspaces(side))
                 args += [prefix + 'workspaces', f'{side}-workspaces.json']
@@ -247,6 +272,9 @@ class Capture:
                 contexts.append(self.inventory(side, sorted(view['global'] - set(self.types)), 'global'))
             if view.get('opposite_context'):
                 contexts.append(self.inventory(other(side), self.types, self.region))
+            # Once collected, a scan of another account or region stays listed too.
+            for (account, region), kinds in sorted(view['scans'].items()):
+                contexts.append(self.inventory(side, sorted(kinds), region, account))
             for number, snapshot in enumerate(contexts, 1):
                 path = f'{side}-context-{number}.json'
                 write(folder / path, snapshot)
@@ -290,14 +318,17 @@ class Capture:
                 observed.setdefault(self.key(other(side), name), (other(side), name))
         edges = set()
         for start, (at, name) in observed.items():
-            for _, target_side, target, inferred, reciprocal in self.links(at, name):
+            for relation, target_side, target, inferred, reciprocal in self.links(at, name):
                 end = self.key(target_side, target)
+                # A finished snapshot stays when what it was made from is deleted.
+                if relation in ('snapshot-of', 'copy-source') and self.objects[name]['config']['status'] == 'available':
+                    continue
                 # Members already depend on an observed parent. Keep that edge only.
                 if not (reciprocal and end in observed):
                     edges.add((start, end, inferred, start.split('/')[1] != end.split('/')[1]))
             if name in self.sides[at].get('references', {}):
                 # An untyped reference is a guess in the observing scope.
-                scope = '/'.join(('aws', ACCOUNTS[at], self.region, '', ''))
+                scope = '/'.join(('aws', self.accounts[at], self.region, '', ''))
                 edges.add((start, scope + quote_plus(self.sides[at]['references'][name]), True, False))
         keys = sorted({*observed, *(e[0] for e in edges), *(e[1] for e in edges)})
         return keys, edges, {self.key(side, n): n for n in self.rows(side)}
@@ -316,7 +347,7 @@ class Capture:
     def secrets(self):
         """Every identifier, address and label that a default report must omit."""
         words = {'private_', 'c01dcafe', 'demo-', '"key":', '"observation":', '"lineages":', '"fingerprint":',
-                 *ACCOUNTS.values()}
+                 *self.accounts.values(), *(o['scan']['account'] for o in self.objects.values() if 'account' in o.get('scan', {}))}
         words.update(o[side] for o in self.objects.values() for side in SIDES if side in o)
         return words
 
