@@ -206,7 +206,7 @@ func (c *conversion) impliedType(name string) (cty.Type, error) {
 		slices.Sort(objects)
 		c.objects[name] = objects
 	}
-	c.rules[name] = blockRules(block)
+	c.rules[name] = blockRules(name, block)
 	c.types[name] = typ
 	return typ, nil
 }
