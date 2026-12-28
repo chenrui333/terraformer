@@ -18,8 +18,6 @@ def case(key):
     def get(path, query):
         if path == ZONES:
             return page(query, 50, *zones)
-        if path in settings:
-            return {'result': [setting(settings[path])]}
         parent, _, name = path.rpartition('/')
         if name == 'min_tls_version' and parent in settings:
             return {'result': setting(settings[parent])}
@@ -31,7 +29,7 @@ def case(key):
         key, 'storage,settings',
         {'cloudflare_r2_bucket': [f'logs/{name}' for name in JURISDICTIONS],
          'cloudflare_zone_setting': [f"min_tls_version/{zone['id']}" for zone in zones]},
-        [BUCKETS, ZONES, *settings], [BUCKET, *(f'{path}/min_tls_version' for path in settings)], get, account=True,
+        [BUCKETS, ZONES, *(f'{path}/min_tls_version' for path in settings)], [BUCKET, *(f'{path}/min_tls_version' for path in settings)], get, account=True,
     )
     shared = fixture['route']
 

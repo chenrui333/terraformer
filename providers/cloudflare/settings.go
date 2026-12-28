@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -514,15 +516,36 @@ func (g *SettingsGenerator) appendZoneDNSSECResource(ctx context.Context, api *c
 }
 
 func (g *SettingsGenerator) appendZoneSettingResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
-	settings := []cloudflareZoneSetting{}
-	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/settings", zone.ID), &settings); err != nil {
-		return fmt.Errorf("list zone settings for zone %q: %w", zone.ID, err)
+	// Cloudflare ends the endpoint that lists all settings on March 31, 2027.
+	ids := slices.Sorted(maps.Keys(cloudflareZoneSettingImportAllowlist))
+	for _, filter := range g.Filter { // An ID filter names the settings to read.
+		if filter.FieldPath == "id" && filter.AcceptableValues != nil && filter.IsApplicable("zone_setting") {
+			ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(filter.AcceptableValues, id) })
+		}
 	}
-	for _, setting := range settings {
-		if !cloudflareZoneSettingShouldImport(setting) {
+	for _, id := range ids {
+		setting := cloudflareZoneSetting{}
+		err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/settings/%s", zone.ID, id), &setting)
+		if cloudflareOptionalSettingsMissing(err) {
+			// Only these two are deprecated, so any other must have an answer.
+			switch {
+			case id == "brotli" || id == "server_side_exclude":
+			case cloudflareNotFoundError(err):
+				g.CountUnread(importreport.ReasonIncompleteDiscovery, "cloudflare_zone_setting")
+			default:
+				g.CountUnread(importreport.ReasonUnavailable, "cloudflare_zone_setting")
+			}
 			continue
 		}
-		g.Resources = append(g.Resources, cloudflareZoneSettingResource(zone, setting))
+		if err != nil {
+			return fmt.Errorf("get setting %s for zone %q: %w", id, zone.ID, err)
+		}
+		if setting.ID != id {
+			return fmt.Errorf("get setting %s for zone %q: Cloudflare returned another setting", id, zone.ID)
+		}
+		if cloudflareZoneSettingShouldImport(setting) {
+			g.Resources = append(g.Resources, cloudflareZoneSettingResource(zone, setting))
+		}
 	}
 	return nil
 }
