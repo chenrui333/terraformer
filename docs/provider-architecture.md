@@ -331,11 +331,11 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 
 | Provider | Latest release | Pinned | Tested types | Decision |
 | --- | --- | --- | ---: | --- |
-| `auth0` | [1.66.0, 2026-12-21](https://registry.terraform.io/providers/auth0/auth0/latest) | 1.64.0 | 5 | Keep; three types end |
+| `auth0` | [1.66.0, 2026-12-21](https://registry.terraform.io/providers/auth0/auth0/latest) | 1.64.0 | 8 | Keep; three types end |
 | `aws` | [6.75.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/aws/latest) | 6.75.0 | 256 | Keep |
 | `azuread` | [3.10.0, 2026-09-24](https://registry.terraform.io/providers/hashicorp/azuread/latest) | 3.10.0 | 2 | Keep |
 | `azuredevops` | [1.16.0, 2026-07-17](https://registry.terraform.io/providers/microsoft/azuredevops/latest) | 1.16.0 | 1 | Keep |
-| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 53 | Keep |
+| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 54 | Keep |
 | `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 21 | Keep |
 | `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
 | `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 17 | Keep |
@@ -349,7 +349,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `helm` | [3.3.0, 2026-09-02](https://registry.terraform.io/providers/hashicorp/helm/latest) | 3.3.0 | 1 | Keep |
 | `heroku` | [5.4.2, 2026-10-22](https://registry.terraform.io/providers/heroku/heroku/latest) | 5.4.2 | 3 | Keep |
 | `honeycombio` | [0.59.0, 2026-12-18](https://registry.terraform.io/providers/honeycombio/honeycombio/latest) | 0.58.0 | 1 | Keep |
-| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 17 | Keep |
+| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 18 | Keep |
 | `ionoscloud` | [6.7.44, 2026-12-02](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest) | 6.7.44 | 4 | Keep |
 | `kafka` | [0.13.2, 2026-11-02](https://registry.terraform.io/providers/mongey/kafka/latest) | 0.13.2 | 2 | Keep |
 | `keycloak` | [5.12.0, 2026-12-23](https://registry.terraform.io/providers/keycloak/keycloak/latest) | 5.11.0 | 12 | Keep |
@@ -360,10 +360,10 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `mackerel` | [0.16.0, 2026-12-21](https://registry.terraform.io/providers/mackerelio-labs/mackerel/latest) | 0.15.0 | 3 | Keep |
 | `mikrotik` | [0.16.1, 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest) | 0.16.1 | 1 | Keep; see below |
 | `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 1 | Keep |
-| `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 2 | Keep; one type ends |
+| `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 4 | Keep; one type ends |
 | `ns1` | [2.9.0, 2026-06-11](https://registry.terraform.io/providers/ns1-terraform/ns1/latest) | 2.9.0 | 1 | Keep |
 | `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 1 | Keep |
-| `okta` | [8.2.0, 2026-12-23](https://registry.terraform.io/providers/okta/okta/latest) | 8.0.0 | 10 | Keep |
+| `okta` | [8.2.0, 2026-12-23](https://registry.terraform.io/providers/okta/okta/latest) | 8.0.0 | 11 | Keep |
 | `opal` | [3.11.19, 2026-12-17](https://registry.terraform.io/providers/opalsecurity/opal/latest) | 2.0.2 | 1 | Keep on 2.0.2 |
 | `openstack` | [3.6.0, 2026-12-15](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) | 3.5.1 | 1 | Keep |
 | `opsgenie` | [0.6.40, 2025-10-28](https://registry.terraform.io/providers/opsgenie/opsgenie/latest) | 0.6.40 | 1 | Keep until 2027-12-15 |
