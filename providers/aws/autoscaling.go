@@ -96,7 +96,8 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 				continue
 			}
 			if managed := managedNodeGroup(asg.Tags); managed || StringValue(asg.Status) != "" {
-				reason, detail := importreport.ReasonNotReady, "group is not in a stable state"
+				// AWS sets the status only while it deletes a group.
+				reason, detail := awsStateReason(StringValue(asg.Status)), "group is not in a stable state"
 				if managed {
 					reason, detail = importreport.ReasonProviderManaged, "EKS owns this node group and its scaling resources"
 				}

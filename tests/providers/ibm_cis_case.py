@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A CIS domain after the move to rulesets, with every ruleset type and an old filter."""
+"""A CIS domain after the move to rulesets, with every ruleset type and an old filter.
+
+The case also changes rules behind Terraform's back, as a user of the console
+does, and applies old configuration to the synthetic API."""
+from copy import deepcopy
 import json
+import shutil
 
 from ibm_case import case as vpc_case
 
@@ -72,6 +77,26 @@ def case(key):
     entries[f'{api}/rulesets/phases/ddos_l7/entrypoint'] = instance_entry
     rulesets = {**{f'{domain}/rulesets/{item["id"]}': item for item in zone_rulesets},
                 f'{api}/rulesets/{instance_entry["id"]}': instance_entry}
+    writes = []
+
+    def write(method, path, body):
+        """PUT replaces the whole list of rules. PATCH changes one rule."""
+        if method == 'PUT' and (path in rulesets or path in entries):
+            target = rulesets.get(path) or entries[path]
+            target.update(description=body['description'], rules=[
+                {'version': '1', 'last_updated': created, **{name: value for name, value in item.items() if name != 'position'}}
+                for item in body['rules']])
+        else:
+            parent, _, rule_id = path.rpartition('/rules/')
+            target = rulesets.get(parent, {})
+            changed = [item for item in target.get('rules', []) if item['id'] == rule_id]
+            if method != 'PATCH' or not changed:
+                return None
+            changed[0].update(body)
+        target['version'] = str(int(target['version']) + 1)
+        writes.append((method, path, body))
+        return answer(target)
+
     waf = f'{domain}/firewall/waf/packages'
     empty = [f'{api}/load_balancers/pools', f'{api}/load_balancers/monitors', f'{api}/workers/scripts', f'{api}/custom_pages',
              *(f'{domain}/{path}' for path in ('dns_records', 'rate_limits', 'firewall/lockdowns', 'firewall/access_rules/rules', 'firewall/ua_rules',
@@ -89,6 +114,8 @@ def case(key):
             return None
         if (host, path) == (search, '/v3/resources/search') and method == 'POST' and guid in json.loads(body)['query']:
             return 200, {'items': [{'crn': crn, 'tags': ['environment:prod']}]}
+        if host == cis and method in ('PUT', 'PATCH'):
+            return write(method, path, json.loads(body))
         if method != 'GET':
             return None
         if (host, path) in lists or (host, path) in reads:
@@ -134,6 +161,129 @@ def case(key):
         if 'rulesets_response' in text or limits['rules'][2]['id'] in text:
             raise RuntimeError('configuration has a computed block or an unsupported rule')
 
+    entry_id, shared_id = f'{custom["phase"]}:{zone}:{crn}', f'{shared["id"]}:{zone}:{crn}'
+    limit_id = f'{limits["rules"][0]["id"]}:{limits["id"]}:{zone}:{crn}'
+
+    def console():
+        """Change and add a rule in one ruleset of each Terraform type."""
+        custom['rules'][0].update(enabled=False)
+        shared['rules'][0].update(action='block')
+        limits['rules'][0]['ratelimit'].update(requests_per_period=1)
+        for number, item in enumerate((custom, shared, limits)):
+            item['rules'].append(rule(f'f{number}', action='block', expression='ip.src eq 198.51.100.7', description='Added in the console'))
+            item['version'] = str(int(item['version']) + 1)
+        limits['rules'][-1]['ratelimit'] = {'characteristics': ['ip.src'], 'period': 10, 'requests_per_period': 5, 'requests_to_origin': False}
+
+    # One small edit for each type. None of them concerns the rules that the
+    # console adds or the settings that it changes.
+    edits = {'"Custom rules"': '"Edited rules"', '"Challenge"': '"Edited challenge"', '"Login"': '"Edited login"'}
+
+    def sent(old):
+        """The exact requests of the edits, with the rules of an import."""
+        def body(item, *more):
+            return {**{name: item[name] for name in ('id', 'ref', 'action', 'expression', 'enabled')}, 'description': item.get('description', ''),
+                    **{name: item.get(name, {}) for name in more}}
+
+        entry, other, rates = (deepcopy(old[i]) for i in (0, 3, 2))
+        entry['description'], other['rules'][0]['description'], rates['rules'][0]['description'] = 'Edited rules', 'Edited challenge', 'Edited login'
+        rates['rules'][0]['ratelimit'].pop('requests_to_origin')
+        return sorted([
+            ('PUT', f'{domain}/rulesets/phases/{entry["phase"]}/entrypoint',
+             {'description': entry['description'], 'rules': [body(item, 'action_parameters', 'position') for item in entry['rules']]}),
+            ('PUT', f'{domain}/rulesets/{other["id"]}',
+             {'description': '', 'rules': [body(item, 'action_parameters', 'position') for item in other['rules']]}),
+            ('PATCH', f'{domain}/rulesets/{rates["id"]}/rules/{rates["rules"][0]["id"]}', body(rates['rules'][0], 'ratelimit')),
+        ], key=lambda request: request[1])
+
+    def check_changes(cli, run, root, args):
+        imported, wrong = deepcopy(zone_rulesets), []
+
+        def reset():
+            for item, old in zip(zone_rulesets, deepcopy(imported)):
+                item.clear()
+                item.update(old)
+            writes.clear()
+
+        def expect(what, got, want):
+            if got != want:
+                wrong.append(f'{what}: got {json.dumps(got)}, want {json.dumps(want)}')
+
+        def plan(directory, *extra):
+            """Return the exit code, the changed IDs, and what a refresh changed in state."""
+            code = run(directory, cli, 'plan', '-input=false', '-no-color', '-detailed-exitcode', '-out=changes.plan', *extra, allow=(0, 2))
+            shown = json.loads(run(directory, cli, 'show', '-json', 'changes.plan'))
+            return [code, *(sorted(item['change']['before']['id'] for item in shown.get(name, []) if item['change']['actions'] != ['no-op'])
+                            for name in ('resource_changes', 'resource_drift'))]
+
+        def edit_and_apply(directory, old, stage):
+            for path in directory.glob('*.tf'):
+                text = path.read_text()
+                for before, after in edits.items():
+                    text = text.replace(before, after)
+                path.write_text(text)
+            expect(f'{stage} edit', plan(directory)[:2], [2, sorted([entry_id, shared_id, limit_id])])
+            text = run(directory, cli, 'show', '-no-color', 'changes.plan').decode()
+            run(directory, cli, 'apply', '-input=false', '-no-color', 'changes.plan')
+            requests = sorted(writes, key=lambda request: request[1])
+            print('REQUESTS', cli, stage, json.dumps(requests), flush=True)
+            expect(f'{stage} requests', [list(request) for request in requests], [list(request) for request in sent(old)])
+            return text
+
+        def rule_ids():
+            return [[item['id'] for item in ruleset['rules']] for ruleset in (custom, shared, limits)]
+
+        try:
+            stale = root / f'stale-{cli}'
+            shutil.copytree(root / 'generated', stale, symlinks=True)
+            state, = stale.rglob('terraform.tfstate')
+            directory = state.parent
+            # OpenTofu can exit 2 for a refresh that changes no object.
+            expect('unchanged refresh', plan(directory, '-refresh-only')[1:], [[], []])
+            custom['version'] = '9'
+            expect('new version', plan(directory)[:2], [0, []])
+            expect('new version refresh', plan(directory, '-refresh-only')[1:], [[], [entry_id]])
+            console()
+            removed = limits['rules'].pop(1)['id']
+            expect('console changes', plan(directory)[:2], [0, []])
+            # Only an entry point has a computed copy of what CIS returns.
+            expect('console changes refresh', plan(directory, '-refresh-only')[1:], [[], [entry_id]])
+            text = run(directory, cli, 'show', '-no-color', 'changes.plan').decode()
+            expect('refresh shows a console rule', text.count('ip.src eq 198.51.100.7'), 1)
+            before = deepcopy(zone_rulesets)
+            run(directory, cli, 'apply', '-input=false', '-no-color', '-auto-approve')
+            expect('apply without an edit', [writes, zone_rulesets], [[], before])
+            text = edit_and_apply(directory, imported, 'stale')
+            expect('plan shows a console rule', 'ip.src eq 198.51.100.7' in text, False)
+            # Both PUT requests removed the added rule. PATCH left the others alone.
+            kept = [[item['id'] for item in ruleset['rules']] for ruleset in (imported[0], imported[3], imported[2])]
+            kept[2] = [name for name in kept[2] if name != removed] + ['f2'.ljust(32, '0')]
+            expect('rules after a stale apply', rule_ids(), kept)
+            expect('settings after a stale apply', [custom['rules'][0]['enabled'], shared['rules'][0]['action'],
+                                                    limits['rules'][0]['ratelimit']['requests_per_period']], [True, 'managed_challenge', 100])
+            # The safe way: import again directly before the edit.
+            reset()
+            console()
+            changed, ids = deepcopy(zone_rulesets), rule_ids()
+            fresh = root / f'again-{cli}'
+            log = run(root, *args, f'--path-output={fresh}', f'--report=again-{cli}.json').decode()
+            expect('import warnings', log.count('the IBM provider does not compare CIS rules'), 1)
+            state, = fresh.rglob('terraform.tfstate')
+            run(state.parent, cli, 'init', '-input=false', '-no-color', '-backend=false')
+            expect('new import', plan(state.parent)[:2], [0, []])
+            # Users copy the rules into a configuration that has the old state.
+            merged = root / f'merged-{cli}'
+            shutil.copytree(root / 'generated', merged, symlinks=True)
+            old_state, = merged.rglob('terraform.tfstate')
+            for path in state.parent.glob('*.tf'):
+                shutil.copy(path, old_state.parent)
+            expect('copied rules', plan(old_state.parent)[:2], [2, sorted([entry_id, shared_id, limit_id])])
+            edit_and_apply(old_state.parent, changed, 'fresh')
+            expect('rules after a new import', rule_ids(), ids)
+        finally:
+            reset()
+        if wrong:
+            raise RuntimeError(f'{cli}: ' + '; '.join(wrong))
+
     optional = 'IBM offers it only with some plans or permissions, or replaced it. The import skips and reports the type.'
     ids = [identity for identities in expected.values() for identity in identities]
     return {
@@ -148,5 +298,5 @@ def case(key):
                                                    f'{domain}/routing/smart_routing', f'{domain}/rate_limits', f'{domain}/range/apps')},
         # The provider does not read single rules.
         'reads': [*(path for _, path in reads), domain, filter_path, *entries, f'{domain}/rulesets/{shared["id"]}'],
-        'expected': expected, 'route': route, 'check_hcl': check_hcl,
+        'expected': expected, 'route': route, 'check_hcl': check_hcl, 'check_changes': check_changes,
     }

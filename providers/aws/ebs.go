@@ -108,7 +108,11 @@ func (g *EbsGenerator) InitResources() error {
 
 					if loadVolumeAttachments {
 						for _, attachment := range volume.Attachments {
-							g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), awsStateReason(string(attachment.State)))
+							reason := awsStateReason(string(attachment.State))
+							if attachment.State == types.VolumeAttachmentStateBusy {
+								reason = importreport.ReasonDeleted // detaching, but still mounted
+							}
+							g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), reason)
 							if attachment.State == types.VolumeAttachmentStateAttached {
 								attachmentID := g.volumeAttachmentID(
 									StringValue(attachment.Device),
@@ -170,7 +174,11 @@ func (g *EbsGenerator) loadSnapshots(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, snapshot := range page.Snapshots {
-			g.countUnready(snapshot.State == types.SnapshotStateCompleted, ebsSnapshotResourceType, StringValue(snapshot.SnapshotId), awsStateReason(string(snapshot.State)))
+			reason := awsStateReason(string(snapshot.State))
+			if snapshot.State == types.SnapshotStateRecoverable {
+				reason = importreport.ReasonDeleted // in the Recycle Bin
+			}
+			g.countUnready(snapshot.State == types.SnapshotStateCompleted, ebsSnapshotResourceType, StringValue(snapshot.SnapshotId), reason)
 			if resource, ok := newEBSSnapshotResource(snapshot); ok {
 				g.Resources = append(g.Resources, resource)
 			}
