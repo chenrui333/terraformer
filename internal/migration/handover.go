@@ -16,7 +16,8 @@ const handedOver = "handed_over"
 
 // handover finds objects of one account and region that changed only their
 // workspace. Both scans show the same object, so it needs neither a pair nor a
-// source owner. Any doubt about the owner leaves the findings as they are.
+// source owner. Any doubt about the owner leaves the findings as they are. That
+// the two scans disagree about the object is a finding of its own.
 func handover(source, destination inventory.Snapshot, owners, target *adoption.Report, diff comparison.Report) (*adoption.Report, comparison.Report) {
 	if owners == nil || target == nil || source.Account != destination.Account || source.Region != destination.Region ||
 		source.Region == "global" && (source.Provenance == nil || destination.Provenance == nil) {
@@ -78,5 +79,10 @@ func handover(source, destination inventory.Snapshot, owners, target *adoption.R
 	diff.Findings = slices.DeleteFunc(slices.Clone(diff.Findings), func(f comparison.Finding) bool {
 		return f.Kind == "ambiguous" && f.Field == "identity" && done[row(f)]
 	})
+	for _, f := range diff.Objects {
+		if done[position{f.Type, f.Left}] && done[position{f.Type, -f.Right}] {
+			diff.Findings = append(diff.Findings, f)
+		}
+	}
 	return &handed, diff
 }

@@ -307,9 +307,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 					if id == "" {
 						return Report{}, errors.New("missing legacy dependency ID")
 					}
-					// A review follows the typed trust links. Nobody can scan a
-					// service principal, an account root or a wildcard.
-					if migration && from.Provider == "aws" && from.Type == "aws_iam_role" {
+					if migration && from.Provider == "aws" && literal(from, r, id) {
 						continue
 					}
 					e := legacy(from, id)
@@ -437,6 +435,20 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 func provenance(kind string, r *inventory.Resource, relation string) bool {
 	return (relation == "snapshot-of" || relation == "copy-source") && (kind == "aws_db_snapshot" || kind == "aws_db_cluster_snapshot") &&
 		r.Config["status"] == "available"
+}
+
+// literal reports a scalar dependency that is not a prerequisite. A review
+// follows the typed trust links, and nobody can scan a service principal, an
+// account root or a wildcard. Older inventories may name a trusted role only here.
+// The scalar references of a snapshot name what it was copied from.
+func literal(from Identity, r *inventory.Resource, id string) bool {
+	if from.Type != "aws_iam_role" {
+		return provenance(from.Type, r, "copy-source")
+	}
+	link, ok := inventory.TrustLink(id)
+	return !ok || slices.ContainsFunc(r.Links, func(l inventory.Link) bool {
+		return l.Relation == link.Relation && l.Type == link.Type && l.ID == link.ID && cmp.Or(l.Account, from.Account) == link.Account
+	})
 }
 
 // A parent's member list is not a prerequisite when the member already

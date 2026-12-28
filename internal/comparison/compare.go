@@ -18,7 +18,10 @@ import (
 
 type Report struct {
 	// Matches contains only observed, explicitly paired migration endpoints.
-	Matches   []Match   `json:"-"`
+	Matches []Match `json:"-"`
+	// Objects contains what the two scans of a migration within one account and
+	// region show differently about the same object.
+	Objects   []Finding `json:"-"`
 	Migration []Review  `json:"migration"`
 	Compared  int       `json:"compared"`
 	Findings  []Finding `json:"findings"`
@@ -48,6 +51,12 @@ type Finding struct {
 // finding. It contains identifiers and must never be printed. It is empty for
 // findings that the exported fields already identify.
 func (f Finding) Detail() string { return f.detail }
+
+// Endpoints is the detail of a mapped pair that is not fully observed. An owner
+// is empty unless it is another account.
+func Endpoints(left, leftOwner, right, rightOwner string) string {
+	return fmt.Sprintf("%q", []string{left, leftOwner, right, rightOwner})
+}
 
 type comparison struct {
 	migration bool
@@ -81,7 +90,35 @@ func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, 
 // CompareMigration requires evidence for a distinct destination. Unlike
 // ordinary drift detection, a second sighting of the source is not a move.
 func CompareMigration(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
-	return compareSnapshots(left, right, rules, true)
+	report, err := compareSnapshots(left, right, rules, true)
+	if err == nil && left.Account == right.Account && left.Region == right.Region {
+		report.Objects, err = compareObjects(left, right)
+	}
+	return report, err
+}
+
+// compareObjects ignores references that both scans show alike, even if they
+// lead to something that neither shows.
+func compareObjects(left, right inventory.Snapshot) ([]Finding, error) {
+	report, err := compareSnapshots(left, right, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	rows := func(s inventory.Snapshot) map[string][]inventory.Resource {
+		types := make(map[string][]inventory.Resource, len(s.Collections))
+		for _, c := range s.Collections {
+			types[c.Type] = c.Resources
+		}
+		return types
+	}
+	a, b := rows(left), rows(right)
+	return slices.DeleteFunc(report.Findings, func(f Finding) bool {
+		if f.Left == 0 || f.Right == 0 {
+			return true
+		}
+		x, y := a[f.Type][f.Left-1], b[f.Type][f.Right-1]
+		return (f.Field == "dependencies" || f.Field == "trusted_principals") && slices.Equal(x.Links, y.Links) && slices.Equal(x.Dependencies, y.Dependencies)
+	}), nil
 }
 
 func compareSnapshots(left, right inventory.Snapshot, rules io.Reader, migration bool) (Report, error) {
@@ -212,14 +249,14 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 		f := Finding{Type: typ, LogicalID: p.LogicalID, Left: i, Right: j}
 		if i == 0 && j == 0 {
 			if report.migration {
-				f.detail = fmt.Sprintf("%q", []string{p.Left, p.LeftOwner, p.Right, p.RightOwner})
+				f.detail = Endpoints(p.Left, p.LeftOwner, p.Right, p.RightOwner)
 			}
 			report.add(f, "unknown", "presence", "neither mapped endpoint observed")
 			continue
 		}
 		if i == 0 || j == 0 {
 			if report.migration {
-				f.detail = fmt.Sprintf("%q", []string{p.Left, p.LeftOwner, p.Right, p.RightOwner})
+				f.detail = Endpoints(p.Left, p.LeftOwner, p.Right, p.RightOwner)
 			}
 			report.addAbsence(f, "mapped endpoint absent")
 			continue
