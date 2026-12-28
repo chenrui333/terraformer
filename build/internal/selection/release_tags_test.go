@@ -121,7 +121,7 @@ func TestReleaseBuildsWithFlagsOfItsRevision(t *testing.T) {
 			if flags != "" {
 				write("build/internal/selection/release-flags", flags)
 			}
-			cmd := exec.Command(bash, "-euo", "pipefail", "-c", step) //nolint:gosec // our own workflow
+			cmd := exec.Command(bash, "-euo", "pipefail", "-c", step)
 			cmd.Dir = dir
 			cmd.Env = []string{"PATH=" + filepath.Join(dir, "bin") + ":/usr/bin:/bin", "RELEASE_REF=v0.21.0", "REVIEW_BINARIES=false",
 				"TERRAFORMER_BUILD_GOOS=linux", "TERRAFORMER_BUILD_GOARCH=amd64", "TERRAFORMER_BUILD_OUTPUT_DIR=out"}
