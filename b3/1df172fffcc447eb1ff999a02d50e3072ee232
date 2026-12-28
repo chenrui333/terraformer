@@ -1,0 +1,82 @@
+cmd/import.go
+  h_9df9c32c3f321d 125-126,134,163-164
+cmd/outcome.go
+  h_9df9c32c3f321d 121-122
+cmd/outcome_test.go
+  h_9df9c32c3f321d 32,163-165,722-726,735,745-1180
+cmd/root.go
+  h_9df9c32c3f321d 98-103
+docs/gcp.md
+  h_9df9c32c3f321d 221-223
+docs/import-outcome.md
+  h_9df9c32c3f321d 9-10,21-46,51-57,61-100,109,147-148,154-156,209-210,226-230,246-256
+docs/provider-architecture.md
+  h_9df9c32c3f321d 217-218,221-222
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 22,27,29,50,129,162,167
+internal/listcheck/errors.go
+  h_9df9c32c3f321d 37-38
+internal/listcheck/testdata/fixture/errors/errors.go
+  h_9df9c32c3f321d 27-28,141-149
+providers/azure/data_factory_types_test.go
+  h_9df9c32c3f321d 57
+providers/azure/security_center_contact.go
+  h_9df9c32c3f321d 27
+providers/azure/security_center_subscription_pricing.go
+  h_9df9c32c3f321d 27
+providers/datadog/cloud_inventory_sync_config.go
+  h_9df9c32c3f321d 106
+providers/datadog/integration_slack_channel.go
+  h_9df9c32c3f321d 77
+providers/datadog/metric_metadata.go
+  h_9df9c32c3f321d 53
+providers/datadog/service_account_application_key.go
+  h_9df9c32c3f321d 111
+providers/datadog/synthetics_global_variable.go
+  h_9df9c32c3f321d 72
+providers/datadog/webhook.go
+  h_9df9c32c3f321d 80
+providers/datadog/workflow_automation.go
+  h_9df9c32c3f321d 104
+providers/gcp/cloudbuild.go
+  h_9df9c32c3f321d 93-99,101-102
+providers/gcp/cloudbuild_test.go
+  h_9df9c32c3f321d 94-95,102,107-108,132
+providers/gcp/cloudrun.go
+  h_9df9c32c3f321d 30
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 71
+providers/gitlab/discovery_test.go
+  h_9df9c32c3f321d 139,141
+providers/gitlab/project.go
+  h_9df9c32c3f321d 46
+terraformutils/filter_check.go
+  h_9df9c32c3f321d 25,132,167,205
+terraformutils/filter_check_test.go
+  h_9df9c32c3f321d 12-40,53-54,81,95,101-102
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 330,378-379,450,452,455-458,460-461,553
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 166-168,174-182,185-190,192-195,206,375
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 89-91,148-150,164-177,207,220,293-297
+terraformutils/losses.go
+  h_9df9c32c3f321d 21-22,50-57,91-93
+terraformutils/losses_test.go
+  h_9df9c32c3f321d 127-156
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 113,205,209
+terraformutils/skip.go
+  h_9df9c32c3f321d 56-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b31df172fffcc447eb1ff999a02d50e3072ee232",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
