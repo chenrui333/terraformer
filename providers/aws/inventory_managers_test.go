@@ -298,6 +298,54 @@ func TestManagersStaleStacks(t *testing.T) {
 	}
 }
 
+// One list can have a stack twice, on two pages, if the stack changes in
+// between. Neither version may hide the other.
+func TestManagersStackOnTwoPages(t *testing.T) {
+	const (
+		settled = "<StackStatus>UPDATE_COMPLETE</StackStatus>"
+		running = "<StackStatus>UPDATE_IN_PROGRESS</StackStatus>"
+		deleted = "<StackStatus>DELETE_COMPLETE</StackStatus>"
+	)
+	for name, tc := range map[string]struct {
+		pages     [2]string
+		unsettled bool
+	}{
+		"same version":        {[2]string{settled, settled}, false},
+		"running, settled":    {[2]string{running, settled}, true},
+		"settled, running":    {[2]string{settled, running}, true},
+		"settled, deleted":    {[2]string{settled, deleted}, true},
+		"deleted, settled":    {[2]string{deleted, settled}, true},
+		"later, then earlier": {[2]string{"<LastUpdatedTime>2026-01-02T03:09:05Z</LastUpdatedTime>" + settled, settled}, true},
+	} {
+		// The first list, the second one or both have two versions.
+		for _, affected := range [][]int{{1}, {2}, {1, 2}} {
+			list := 0
+			c, _ := scanManagers(t, func(action string, r *http.Request) (*http.Response, error) {
+				if action != "ListStacks" {
+					return discoveryXML(200, stackAnswers(stackMember("AWS::EC2::VPCEndpoint", "vpce-87654321", "UPDATE_COMPLETE"))[action])
+				}
+				version, next := tc.pages[1], ""
+				if r.Form.Get("NextToken") == "" {
+					list++
+					version, next = tc.pages[0], "<NextToken>more</NextToken>"
+				}
+				if !slices.Contains(affected, list) {
+					version = settled
+				}
+				return discoveryXML(200, "<ListStacksResponse><ListStacksResult><StackSummaries><member><StackId>arn:aws:cloudformation:us-east-1:123456789012:stack/app/1</StackId>"+version+
+					"</member></StackSummaries>"+next+"</ListStacksResult></ListStacksResponse>")
+			})
+			got, want := c["aws_vpc_endpoint"], "account"
+			if tc.unsettled {
+				want = "unknown"
+			}
+			if list != 2 || got.Status != inventory.Complete || got.Resources[0].Ownership != want || independent(got) == tc.unsettled || !independent(c["aws_internet_gateway"]) {
+				t.Errorf("%s in lists %v: %+v", name, affected, got)
+			}
+		}
+	}
+}
+
 // Stacks of another account or region say nothing about these objects. Even a
 // deleted one shows that the list is the wrong one.
 func TestManagersScope(t *testing.T) {

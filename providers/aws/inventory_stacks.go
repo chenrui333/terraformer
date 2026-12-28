@@ -126,7 +126,7 @@ func readStackMembers(ctx context.Context, cfg aws.Config, account string) (stac
 	}
 	for id, stack := range before {
 		if stack.status != cfntypes.StackStatusDeleteComplete {
-			if err := members.read(ctx, client, id, stack.status, false); err != nil {
+			if err := members.read(ctx, client, id, stack.status, stack.changed); err != nil {
 				return members, err
 			}
 		}
@@ -156,6 +156,7 @@ func readStackMembers(ctx context.Context, cfg aws.Config, account string) (stac
 type stackVersion struct {
 	status  cfntypes.StackStatus
 	updated int64
+	changed bool // One list has two versions of the stack.
 }
 
 // listStacks returns all stacks by ARN, also the deleted ones.
@@ -182,7 +183,16 @@ func listStacks(ctx context.Context, client *cloudformationSDKReader, region, ac
 			if !strings.HasPrefix(computeARN(id, "cloudformation", region, account), "stack/") || stack.StackStatus == "" {
 				return nil, errStackList
 			}
-			list[id] = stackVersion{stack.StackStatus, aws.ToTime(stack.LastUpdatedTime).UnixMilli()}
+			version := stackVersion{status: stack.StackStatus, updated: aws.ToTime(stack.LastUpdatedTime).UnixMilli()}
+			// A stack can move to a later page while it changes. Its resources
+			// count if one version still exists.
+			if other, ok := list[id]; ok && other != version {
+				if version.status == cfntypes.StackStatusDeleteComplete {
+					version = other
+				}
+				version.changed = true
+			}
+			list[id] = version
 		}
 	}
 	return list, nil
