@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -185,7 +186,7 @@ func (p *tokens) header() (kind string, labels []string, ok bool, err error) {
 	}
 }
 
-// literal reads a quoted text without templates and escapes, after its quote.
+// literal reads a quoted text without templates, after its quote.
 func (p *tokens) literal() (string, bool) {
 	var text []byte
 	for {
@@ -193,7 +194,15 @@ func (p *tokens) literal() (string, bool) {
 		case hclsyntax.TokenQuotedLit:
 			text = append(text, t.Bytes...)
 		case hclsyntax.TokenCQuote:
-			return string(text), !bytes.ContainsAny(text, `\`) && !bytes.Contains(text, []byte("$${")) && !bytes.Contains(text, []byte("%%{"))
+			if bytes.Contains(text, []byte("$${")) || bytes.Contains(text, []byte("%%{")) {
+				return "", false
+			}
+			if !bytes.ContainsRune(text, '\\') {
+				return string(text), true
+			}
+			// Generated files have ">" as an escape. Go knows all escapes of HCL.
+			plain, err := strconv.Unquote(`"` + string(text) + `"`)
+			return plain, err == nil
 		default:
 			return "", false
 		}
@@ -284,7 +293,7 @@ func (p *tokens) topLevel() error {
 			case "to":
 				to = e.address
 			case "id":
-				literal = quoted && !e.open && !e.template
+				literal = quoted && !e.open
 			}
 			return err
 		})
@@ -517,13 +526,12 @@ func isClosing(t hclsyntax.TokenType) bool {
 type expression struct {
 	null bool
 	// open values can turn out to be null: variables, calls and conditions.
-	open     bool
-	template bool // it has ${}
-	list     bool
-	word     string   // the whole value is one name, such as true
-	address  string   // the whole value is a.b, module.a.b.c or a.b["key"]
-	names    []string // list entries that are only a name
-	keys     []string // of an object with literal keys only, not nil then
+	open    bool
+	list    bool
+	word    string   // the whole value is one name, such as true
+	address string   // the whole value is a.b, module.a.b.c or a.b["key"]
+	names   []string // list entries that are only a name
+	keys    []string // of an object with literal keys only, not nil then
 }
 
 // expression reads the value of an argument, up to the end of its line.
@@ -614,7 +622,6 @@ func (p *tokens) references(value []hclsyntax.Token) {
 
 func (e *expression) describe(value []hclsyntax.Token) {
 	first := value[0].Type
-	e.template = slices.ContainsFunc(value, func(t hclsyntax.Token) bool { return t.Type == hclsyntax.TokenTemplateInterp })
 	e.list = first == hclsyntax.TokenOBrack
 	switch {
 	case first == hclsyntax.TokenOQuote && len(value) > 2 && value[1].Type == hclsyntax.TokenTemplateInterp:

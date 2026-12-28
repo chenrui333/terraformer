@@ -148,9 +148,9 @@ func TestReadConfig(t *testing.T) {
 // A map of which only a part is literal must not look complete.
 func TestUndecidedMaps(t *testing.T) {
 	for value, known := range map[string]bool{
-		`{}`: true, `{ A = 1 }`: true, `{ "A" : 1, B = { C = 2 } }`: true, `{ A = [1, 2], B = f("x", "y") }`: true,
+		`{}`: true, `{ A = 1 }`: true, `{ "a\u0062" = 1 }`: true, `{ "A" : 1, B = { C = 2 } }`: true, `{ A = [1, 2], B = f("x", "y") }`: true,
 		`{ (var.k) = 1 }`: false, `{ "${var.k}" = 1 }`: false, `{ for k in var.l : k => 1 }`: false, `merge({ A = 1 }, {})`: false,
-		`var.m`: false, `{ "a\u0062" = 1 }`: false, `true ? { A = 1 } : {}`: false,
+		`var.m`: false, `{ "$${b}" = 1 }`: false, `true ? { A = 1 } : {}`: false,
 	} {
 		f, err := collect(t, "resource \"heroku_app\" \"a\" {\n config_vars = "+value+"\n}\n", false)
 		if err != nil || len(f.resources) != 1 {

@@ -54,6 +54,8 @@ terraform show -json plan.bin > ../../../vpc-plan.json
   all plans: `--plan vpc-plan.json --plan subnet-plan.json`.
 * Replace only the state of the folder that you plan. Connected folders read each other's
   state, for example `../vpc/terraform.tfstate`. The new configuration needs the new outputs in it.
+* If the old output has no such folder, delete the new state from the copy. The plan then
+  shows what Terraform would create.
 * If a bucket has the old state, save it with `terraform state pull` and use that copy.
   Remove the `backend` block from the copied configuration, so that the plan does not use
   the real state.
@@ -95,7 +97,7 @@ The report has two lists that never mix:
 |---|---|
 | `planned-destroy` | The plan deletes an object. The rule `still-imported` means that the new output still has the same object, so it exists and is in use. |
 | `planned-replace` | The plan deletes an object and creates it again. The argument is the one that forces it. |
-| `planned-update` | The plan changes an object. |
+| `planned-update` | The plan changes an object. If its only argument is `timeouts`, only the state changes. |
 | `planned-argument` | The update clears an argument that state has. |
 | `planned-entries` | The update removes some entries of a map, such as config vars or tags. |
 | `planned-create` | The plan creates an object. If it exists already, import it instead. |
@@ -121,7 +123,7 @@ The report has two lists that never mix:
 | `duplicate-owner` | Several resources manage one object, for example [AWS Organizations](aws.md#recover-organization-state) from 0.20.0 and earlier. |
 | `repeated-identity` | Several resources have the same type and ID, but nothing proves that they are one object. |
 | `wrong-service` | `docdb` or `neptune` of 0.21.0 and earlier wrote a database of another engine. Never destroy it: it is your real database. |
-| `argument-removed` | The new configuration lacks an argument that the old one set. The rule `credential` means that imports leave it out now. The rule `rejected` means that the provider does not accept it next to another argument of the old configuration, such as `subnet_id` next to `primary_network_interface` of `aws_instance`. The rule `changes-outside` means that the value can change without Terraform, such as `availability_zone` of `aws_db_instance` after a failover. The old configuration can then replace or move the object. In both cases, take it out of the old configuration too if you keep using that. |
+| `argument-removed` | The new configuration lacks an argument that the old one set. The rule `credential` means that imports leave it out now. The rule `rejected` means that the provider does not accept it next to another argument of the old configuration, such as `subnet_id` next to `primary_network_interface` of `aws_instance`. Terraform then refuses to plan the old configuration. The rule `changes-outside` means that the value can change without Terraform, such as `availability_zone` of `aws_db_instance` after a failover. The old configuration can then replace or move the object. In both cases, take it out of the old configuration too if you keep using that. |
 | `argument-added` | The new configuration sets an argument that the old one did not, for example one that a new provider version requires. |
 | `entries-removed` | Old state has [Heroku config vars](heroku.md#app-config-vars) that the new configuration does not list. The provider removes them from the live app. |
 | `tainted`, `deposed` | Leftovers in old state that Terraform replaces or deletes with the next apply. |

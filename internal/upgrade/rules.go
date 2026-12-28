@@ -56,8 +56,11 @@ func leftOut(typ, argument string, old []string) string {
 		return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(old, name) })
 	}
 	const block = "primary_network_interface"
+	other := map[string]string{"ipv6_address_count": "ipv6_addresses", "ipv6_addresses": "ipv6_address_count",
+		"placement_group": "placement_group_id", "placement_group_id": "placement_group"}[argument]
 	switch {
-	case typ == "aws_instance" && (argument == block && has(instanceInterface...) || has(block) && slices.Contains(instanceInterface, argument)):
+	case typ == "aws_instance" && (other != "" && has(other) || argument == block && has(instanceInterface...) ||
+		has(block) && slices.Contains(instanceInterface, argument)):
 		return "rejected"
 	case typ == "aws_instance" && argument == "security_groups" && has("vpc_security_group_ids"), slices.Contains(changesOutside[typ], argument):
 		return "changes-outside"

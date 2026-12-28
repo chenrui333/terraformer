@@ -662,10 +662,11 @@ func (r *review) compareArguments(o *object, before, after *resourceBlock, addre
 			}
 			reported[name] = true
 			g := group{code: "argument-removed", effect: Unknown, argument: name}
+			if rule := watched(o.typ, name); rule != nil {
+				g.effect, g.detail = None, rule.guide
+			}
 			if clearedArgument(o.typ, name) {
 				g.rule = "credential"
-			} else if rule := watched(o.typ, name); rule != nil {
-				g.effect, g.detail = None, rule.guide
 			} else if g.rule = leftOut(o.typ, name, before.args); g.rule != "" {
 				g.effect = None
 			}
@@ -684,7 +685,11 @@ func (r *review) compareArguments(o *object, before, after *resourceBlock, addre
 			continue
 		}
 		if !has(after.args, name) {
-			found(group{code: "argument-removed", effect: None, argument: name, detail: rule.guide})
+			g := group{code: "argument-removed", effect: None, argument: name, detail: rule.guide}
+			if clearedArgument(o.typ, name) {
+				g.rule = "credential"
+			}
+			found(g)
 			continue
 		}
 		if slices.ContainsFunc(o.keys[name], func(key string) bool { return !has(after.keys[name], key) }) {

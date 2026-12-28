@@ -291,8 +291,9 @@ func (r *review) coverStates() {
 		if was == nil || was.claimed || o.key != none && was.key != none && !o.compatible(&was.identity) {
 			return nil
 		}
-		// No plan of the old state leaves such an object as it is.
-		if (o.tainted || o.deposed) && !p.acts[key] {
+		// No plan of the old state leaves such an object as it is. A deposed
+		// object has its own change, which can only remove it.
+		if o.tainted && !p.acts[key] {
 			return nil
 		}
 		// If only the old state has a value, a plan without it did not see

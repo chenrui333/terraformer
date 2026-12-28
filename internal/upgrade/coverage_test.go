@@ -373,8 +373,14 @@ func TestPlansCoverTheOldState(t *testing.T) {
 		folder, states = next.write(t, always, filepath.Join(dir, "new"), imports)
 		in.New, in.NewStates = []string{folder}, states
 		for n, p := range plans {
-			data, err := json.Marshal(map[string]any{"format_version": "1.2", "terraform_version": "1.15.0", "planned_values": map[string]any{},
-				"resource_drift": p.drift, "resource_changes": p.changes})
+			// The same order as in Terraform.
+			data, err := json.Marshal(struct {
+				Format  string         `json:"format_version"`
+				Version string         `json:"terraform_version"`
+				Values  map[string]any `json:"planned_values"`
+				Drift   []any          `json:"resource_drift"`
+				Changes []any          `json:"resource_changes"`
+			}{"1.2", "1.15.0", map[string]any{}, p.drift, p.changes})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -400,7 +400,7 @@ func TestUpgradeImportBlocks(t *testing.T) {
 	if expect(t, &r.Inferred); r.Declared != 1 {
 		t.Errorf("declared %d", r.Declared)
 	}
-	for _, block := range []string{"import {\n  to = aws_subnet.canary_b\n  id = var.canary\n}\n", "import {\n  to = aws_subnet.canary_c\n  id = \"canary\"\n}\n"} {
+	for _, block := range []string{"import {\n  to = aws_subnet.canary_b\n  id = var.canary\n}\n", "import {\n  to = aws_subnet.canary_b\n  id = \"${var.canary}\"\n}\n", "import {\n  to = aws_subnet.canary_c\n  id = \"canary\"\n}\n"} {
 		r = reviewUpgrade(t, 2, "--old", vpc("canary", 0).folder(t), "--new", next(block).folder(t))
 		expect(t, &r.Inferred, "new-object create aws_subnet new x1")
 	}
@@ -427,6 +427,39 @@ func TestUpgradeWithoutOldState(t *testing.T) {
 	apart(t, old, "vpc")
 	r := reviewUpgrade(t, 3, "--old", old, "--new", tree(t, map[string]*output{"vpc": vpc("canary_b", 0)}))
 	expect(t, &r.Inferred, "address-missing unknown aws_vpc x1", "new-address unknown aws_vpc new x1")
+}
+
+// A block that two state files have cannot be matched to an object, but its
+// address is not new.
+func TestUpgradeUnclearAddress(t *testing.T) {
+	old := tree(t, map[string]*output{"vpc": vpc("canary", 0)})
+	extra := apart(t, tree(t, map[string]*output{"vpc": vpc("canary", 1)}), "vpc")
+	again := apart(t, tree(t, map[string]*output{"vpc": vpc("canary", 2)}), "vpc")
+	apart(t, old, "vpc")
+	r := reviewUpgrade(t, 3, "--old", old, "--old-state", extra, "--old-state", again, "--new", tree(t, map[string]*output{"vpc": vpc("canary", 0)}))
+	for _, f := range r.Inferred.Findings {
+		if f.Code == "new-address" || f.Code == "new-object" {
+			t.Errorf("%+v", f)
+		}
+	}
+}
+
+// An object that is forgotten under its old type and imported under the new one
+// is settled. The import alone is not: the old address is still there.
+func TestUpgradeImportUnderNewType(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	old := (&output{}).add("cloudflare_record", "canary", object{"id": id}).folder(t)
+	next := func(more string) string {
+		o := (&output{}).add("cloudflare_dns_record", "canary", object{"id": id})
+		o.config.WriteString("import {\n  to = cloudflare_dns_record.canary\n  id = \"canary/" + id + "\"\n}\n" + more)
+		return o.folder(t)
+	}
+	r := reviewUpgrade(t, 2, "--old", old, "--new", next(""))
+	expect(t, &r.Inferred, "changed-type replace cloudflare_record cloudflare_dns_record x1")
+	r = reviewUpgrade(t, 0, "--old", old, "--new", next("removed {\n  from = cloudflare_record.canary\n  lifecycle {\n    destroy = false\n  }\n}\n"))
+	if expect(t, &r.Inferred); r.Declared != 1 {
+		t.Errorf("declared %d", r.Declared)
+	}
 }
 
 func TestUpgradeUnreadableFolder(t *testing.T) {

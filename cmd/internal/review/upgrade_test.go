@@ -187,8 +187,8 @@ func TestUpgradeHeroku(t *testing.T) {
 		exit int
 		want []string
 	}{
-		"left out": {app(), 2, []string{"argument-removed none heroku_app config_vars x1"}},
-		"null":     {app("config_vars = null"), 2, []string{"argument-removed none heroku_app config_vars x1"}},
+		"left out": {app(), 2, []string{"argument-removed none heroku_app config_vars credential x1"}},
+		"null":     {app("config_vars = null"), 2, []string{"argument-removed none heroku_app config_vars credential x1"}},
 		"a part":   {app(`config_vars = { CANARY_ONE = "canary" }`), 2, []string{"entries-removed update heroku_app config_vars x1"}},
 		"empty":    {app(`config_vars = {}`), 2, []string{"entries-removed update heroku_app config_vars x1"}},
 		"all":      {app(`config_vars = { "CANARY_TWO" = "canary", CANARY_ONE = "canary", CANARY_THREE = "canary" }`), 0, nil},
