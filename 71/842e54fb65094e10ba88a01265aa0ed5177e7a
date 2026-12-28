@@ -1,0 +1,18 @@
+.github/workflows/probe-aws.yml
+  h_9df9c32c3f321d 1-47
+probe/size.sh
+  h_9df9c32c3f321d 1-14
+probe/test.sh
+  h_9df9c32c3f321d 1-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "71842e54fb65094e10ba88a01265aa0ed5177e7a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
