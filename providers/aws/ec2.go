@@ -5,11 +5,13 @@ package aws
 import (
 	"context"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -78,6 +80,12 @@ func (g *Ec2Generator) loadInstances(ctx context.Context, svc instanceReader) er
 				if ids != nil && !ids[id] {
 					continue
 				}
+				if note := unreadInterfaces(&instance); note != "" {
+					log.Printf("[WARN] aws_instance %s: %s", id, note)
+				}
+				if p := instance.Placement; p != nil && aws.ToString(p.Affinity) == "host" {
+					log.Printf("[WARN] aws_instance %s: runs only on host %s; the configuration leaves host_id out, because AWS can move the instance", id, aws.ToString(p.HostId))
+				}
 				name := ""
 				for _, tag := range instance.Tags {
 					if strings.EqualFold(aws.ToString(tag.Key), "name") {
@@ -132,11 +140,77 @@ func (g *Ec2Generator) instanceIDs() map[string]bool {
 	return ids
 }
 
+// unreadInterfaces names what a rebuilt instance would not get back, because
+// the provider reads only the first interface, and not its type.
+func unreadInterfaces(instance *types.Instance) string {
+	var notes []string
+	if slices.ContainsFunc(instance.NetworkInterfaces, func(i types.InstanceNetworkInterface) bool {
+		return strings.HasPrefix(aws.ToString(i.InterfaceType), "efa")
+	}) {
+		notes = append(notes, "an Elastic Fabric Adapter")
+	}
+	if extra := len(instance.NetworkInterfaces) - 1; extra > 0 {
+		notes = append(notes, fmt.Sprintf("%d additional network interfaces", extra))
+	}
+	if len(notes) == 0 {
+		return ""
+	}
+	return "the configuration does not show " + strings.Join(notes, " and ") + "; a replacement would not have them"
+}
+
+// Settings of the primary interface that the provider also reads as part of
+// primary_network_interface, and does not accept together with it.
+var instanceInterfaceSettings = []string{
+	"enable_primary_ipv6", "ipv6_address_count", "ipv6_addresses", "private_ip",
+	"secondary_private_ips", "security_groups", "source_dest_check", "subnet_id", "vpc_security_group_ids",
+}
+
+// resolveInstanceConflicts describes the primary interface once. The import
+// drops one of two conflicting arguments by itself, but not a whole block: the
+// schema does not say that the provider also computes this one.
+func resolveInstanceConflicts(r terraformutils.Resource) {
+	state := r.InstanceState.Attributes
+	// These describe the instance as it runs now. After a stop, a start, another
+	// address, volume or host, a configured value would replace it.
+	delete(r.Item, "associate_public_ip_address")
+	delete(r.Item, "ebs_block_device")
+	delete(r.Item, "host_id")
+	// EC2 deletes the interface that it creates with an instance. One that
+	// outlives it was made first, so a new instance has to use it again.
+	// The provider assumes source_dest_check when the block is present, so an
+	// interface without that check needs the settings instead.
+	reused := state["primary_network_interface.0.delete_on_termination"] == "false" && state["source_dest_check"] == "true"
+	if reused {
+		for _, name := range instanceInterfaceSettings {
+			delete(r.Item, name)
+		}
+	} else {
+		delete(r.Item, "primary_network_interface")
+	}
+	// Changing a group name replaces the instance. Changing an ID does not.
+	if r.Item["vpc_security_group_ids"] != nil {
+		delete(r.Item, "security_groups")
+	}
+}
+
 func (g *Ec2Generator) PostConvertHook() error {
+	// The provider compares such an instance with the default version. It would
+	// also replace the instance if the configuration had no template.
+	if err := g.SkipRefreshed(importreport.ReasonUnsupported, "aws_instance", "its launch template version was deleted, so Terraform would replace the instance", func(r *terraformutils.Resource) bool {
+		state := r.InstanceState.Attributes
+		return state["launch_template.0.id"] != "" && state["launch_template.0.version"] == ""
+	}); err != nil {
+		return err
+	}
+	var withData []string
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_instance" {
 			continue
 		}
+		if r.Item["ebs_block_device"] != nil {
+			withData = append(withData, r.InstanceState.ID)
+		}
+		resolveInstanceConflicts(r)
 		if r.Item["root_block_device"] == nil {
 			continue
 		}
@@ -148,6 +222,9 @@ func (g *Ec2Generator) PostConvertHook() error {
 		if rootDeviceVolumeType != "gp3" {
 			delete(r.Item["root_block_device"].([]interface{})[0].(map[string]interface{}), "throughput")
 		}
+	}
+	if len(withData) > 0 {
+		log.Printf("[WARN] aws_instance: the configuration leaves out the data volumes of %s; import them with --resources=ebs", strings.Join(withData, ", "))
 	}
 
 	return nil

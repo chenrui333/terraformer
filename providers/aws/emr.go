@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"log"
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/emr"
@@ -39,6 +40,17 @@ func (g *EmrGenerator) PostRefreshCleanup() {
 	resolveAWSAddressCollisions(g.Resources)
 }
 
+// PostConvertHook warns about a fleet, whose size managed scaling can change. The
+// provider would then replace the cluster, and the size cannot be left out alone.
+func (g *EmrGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		if r.Item["core_instance_fleet"] != nil {
+			log.Printf("[WARN] aws_emr_cluster %s: if it has managed scaling, add lifecycle { ignore_changes = [core_instance_fleet] }, or a resized fleet replaces the cluster", r.InstanceState.ID)
+		}
+	}
+	return nil
+}
+
 func (g *EmrGenerator) addClusters(client *emrSDKReader) error {
 	live := []types.ClusterState{
 		types.ClusterStateStarting, types.ClusterStateBootstrapping, types.ClusterStateRunning, types.ClusterStateWaiting,
@@ -66,13 +78,17 @@ func (g *EmrGenerator) addClusters(client *emrSDKReader) error {
 				}
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			r := terraformutils.NewSimpleResource(
 				*cluster.Id,
 				*cluster.Name,
 				"aws_emr_cluster",
 				"aws",
 				emrAllowEmptyValues,
-			))
+			)
+			// The provider reads every step that ran so far, and a new one would
+			// replace the cluster.
+			r.IgnoreKeys = append(r.IgnoreKeys, "^step\\.(.*)")
+			g.Resources = append(g.Resources, r)
 		}
 	}
 	return nil
