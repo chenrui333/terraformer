@@ -35,6 +35,7 @@ type assessManifest struct {
 	Mapping     string     `json:"mapping"`
 	Policy      string     `json:"policy"`
 	Previous    string     `json:"previous"`
+	History     []string   `json:"history"`
 
 	files []listedFile
 }
@@ -43,7 +44,7 @@ type listedFile struct{ key, path string }
 
 const (
 	sideKeys     = "inventory, states, bindings, workspaces, context"
-	manifestKeys = "version, source, destination, mapping, policy, previous"
+	manifestKeys = "version, source, destination, mapping, policy, previous, history"
 )
 
 // readManifest opens no evidence. It also returns the optional keys that were
@@ -125,6 +126,15 @@ func readManifest(path string) (assessManifest, []string, error) {
 			missing = append(missing, file.key)
 		}
 		resolve(file.key, file.path)
+	}
+	if len(m.History) > 0 && m.Previous == "" {
+		return m, nil, errors.New("manifest history: requires previous; history lists the reviews before that one, oldest first")
+	}
+	if i := slices.Index(m.History, ""); i >= 0 {
+		return m, nil, fmt.Errorf("manifest history, entry %d: empty file name; name a file or remove the entry", i+1)
+	}
+	for i := range m.History {
+		resolve(fmt.Sprintf("history, entry %d", i+1), &m.History[i])
 	}
 	return m, missing, nil
 }
@@ -235,7 +245,7 @@ func explainManifest(data []byte) error {
 		want = `an object in braces, such as {"inventory": "FILE"}`
 	case "version":
 		want = "the number 1 without quotes"
-	case "states", "context":
+	case "states", "context", "history":
 		want = `a list of file names, such as ["FILE"]`
 	case "bindings":
 		want = `a list, such as ["1:aws:ACCOUNT:REGION"]`
@@ -284,6 +294,7 @@ var evidenceFixes = map[string]string{
 	"mapping":    `"left" is the source and "right" is the destination; docs/comparison.md shows the format`,
 	"policy":     "docs/migration-review.md shows the format",
 	"previous":   "use a file that assess wrote with --private-report",
+	"history":    "use files that assess wrote with --private-report, from the oldest to the newest",
 }
 
 // manifestError keeps the builder's message and adds the key and the fix.

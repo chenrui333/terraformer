@@ -1,0 +1,78 @@
+{
+  "region": "global",
+  "principals": [["arn:aws:iam::111111111111:role/demo-app-old", "arn:aws:iam::222222222222:role/demo-app-new"]],
+  "objects": {
+    "app": {
+      "type": "aws_iam_role", "source": "demo-app-old", "destination": "demo-app-new",
+      "config": {"path": "/", "max_session_seconds": "3600"}
+    },
+    "deploy": {
+      "type": "aws_iam_role", "source": "demo-deploy-old", "destination": "demo-deploy-new", "links": ["trust_principal:app"],
+      "config": {"path": "/", "max_session_seconds": "3600"}
+    },
+    "reader": {
+      "type": "aws_iam_role", "source": "demo-reader-old", "destination": "demo-reader-new",
+      "links": ["trust_principal:@destination.app"], "config": {"path": "/", "max_session_seconds": "3600"}
+    },
+    "bridge": {
+      "type": "aws_iam_role", "destination": "demo-bridge-new", "links": ["trust_principal:@source.app"],
+      "config": {"path": "/", "max_session_seconds": "3600"}
+    },
+    "partner": {
+      "type": "aws_iam_role", "source": "demo-partner-ci", "scan": {"account": "333333333333"},
+      "links": ["trust_principal:@source.app"], "config": {"path": "/", "max_session_seconds": "3600"}
+    }
+  },
+  "captures": [
+    {
+      "name": "survey", "review": 3,
+      "assess": {"readiness": "incomplete", "change": "not_compared", "fail": "blockers incomplete-evidence drift"},
+      "source": {"observed": ["app", "deploy", "reader", "partner"], "states": {"identity": ["app", "deploy", "reader"]}},
+      "destination": {"observed": ["app"], "states": {"identity": ["app"]}},
+      "blocked": {"source.deploy": "missing_destination", "source.reader": "missing_dependency missing_destination"},
+      "plan": {
+        "waves": ["deploy reader"], "destination_owned": "app", "shared": "app", "groups": ["deploy", "reader"],
+        "manual_coordination": {"reader": "outside_prerequisite"},
+        "retirement_blockers": {"app": "needed_by_source needed_outside", "deploy": "no_replacement", "reader": "no_replacement"},
+        "verified_boundary": [
+          "source: aws_iam_role > aws_iam_role: other_side, cross-account (1)",
+          "source: aws_iam_role > aws_iam_role: outside_consumer, cross-account (1)"
+        ]
+      }
+    },
+    {
+      "name": "copied", "review": 3, "diff": 3,
+      "assess": {
+        "readiness": "incomplete", "change": "changed", "fail": "new-blockers blockers incomplete-evidence unreviewed-changes",
+        "not_evaluable": "drift"
+      },
+      "destination": {"observed": ["app", "deploy", "reader", "bridge"], "states": {"identity": ["app", "deploy", "reader", "bridge"]}},
+      "blocked": {"source.reader": "missing_dependency", "destination.bridge": "missing_dependency unresolved_identity"},
+      "plan": {
+        "destination_owned": "app deploy reader", "shared": "app", "groups": ["deploy", "reader"],
+        "retirement_blockers": {"app": "needed_by_source needed_by_destination needed_outside"},
+        "verified_boundary": [
+          "source: aws_iam_role > aws_iam_role: other_side, cross-account (1)",
+          "source: aws_iam_role > aws_iam_role: outside_consumer, cross-account (1)",
+          "destination: aws_iam_role > aws_iam_role: other_side, cross-account (1)"
+        ]
+      }
+    },
+    {
+      "name": "bridge-removed", "review": 2, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "source": {"observed": ["app", "deploy", "partner"], "states": {"identity": ["app", "deploy"]}},
+      "destination": {"observed": ["app", "deploy", "reader"], "opposite_context": true, "states": {"identity": ["app", "deploy", "reader"]}},
+      "blocked": {"destination.reader": "unexpected_destination"},
+      "plan": {
+        "destination_owned": "app deploy", "shared": "app", "groups": ["deploy"],
+        "retirement_blockers": {"app": "needed_by_source needed_outside"},
+        "verified_boundary": ["source: aws_iam_role > aws_iam_role: outside_consumer, cross-account (1)"]
+      },
+      "progress": {
+        "resource_gone": "destination.bridge:missing_dependency destination.bridge:unresolved_identity source.reader:missing_dependency source.reader:missing_destination",
+        "solved": "source.deploy:missing_destination", "source_gone": "destination.reader:unexpected_destination"
+      }
+    }
+  ]
+}

@@ -76,6 +76,17 @@ type position struct {
 	item int
 }
 
+// byItem finds the resources that a side has under review.
+func byItem(r *migration.Report) map[position]*migration.Node {
+	items := make(map[position]*migration.Node, len(r.Nodes))
+	for i := range r.Nodes {
+		if n := &r.Nodes[i]; n.Item != 0 {
+			items[position{n.Type, n.Item}] = n
+		}
+	}
+	return items
+}
+
 // collect expects both sides of one review.
 func collect(review [2]side) [2]findings {
 	var result [2]findings
@@ -83,13 +94,10 @@ func collect(review [2]side) [2]findings {
 	var positions [2]map[position]*migration.Node
 	for i, s := range review {
 		numbers[i] = make(map[int]*migration.Node, len(s.report.Nodes))
-		positions[i] = make(map[position]*migration.Node, len(s.report.Nodes))
+		positions[i] = byItem(s.report)
 		for j := range s.report.Nodes {
 			n := &s.report.Nodes[j]
 			numbers[i][n.Number] = n
-			if n.Item != 0 {
-				positions[i][position{n.Type, n.Item}] = n
-			}
 		}
 	}
 	for i, s := range review {
@@ -315,7 +323,7 @@ func primaryKeys(nodes []migration.Node, set map[string]bool) {
 func sideBlockers(counts map[string]int) []string {
 	var reasons []string
 	for _, reason := range slices.Sorted(maps.Keys(counts)) {
-		if blocks(reason) && !missingEvidence(reason) {
+		if blocks(reason) && !migration.MissingEvidence(reason) {
 			reasons = append(reasons, reason)
 		}
 	}
@@ -341,7 +349,7 @@ func sideReason(reason string) []string {
 
 // compare joins findings by identity, and adds its limits to those of the
 // evidence itself. Text from the previous file is compared but never copied out.
-func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[Change]int) {
+func (r *Report) compare(in Input, current [2]side, now *[2]findings, outer map[Change]int) {
 	added, recurring, resolved, unconfirmed := newBucket(), newBucket(), newBucket(), newBucket()
 	type target struct{ side, key string }
 	confirmed := make(map[target]bool)
@@ -362,7 +370,11 @@ func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[C
 		}
 	}
 	previous := sides(in.Previous)
-	before := collect(previous)
+	before := in.before
+	if before == nil {
+		found := collect(previous)
+		before = &found
+	}
 	for i := range current {
 		name, nodes, oldNodes := current[i].name, current[i].report.Nodes, previous[i].report.Nodes
 		former, primary := make(map[string]*migration.Node), make(map[string]bool)
@@ -394,7 +406,7 @@ func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[C
 				if more := pick(reasons, func(reason string) bool { return h.gained[scope{n.Key, reason}] > 0 }); len(more) > 0 {
 					added.add(item(name, n, more))
 				}
-			case prior != nil && r.outdated == 0 && !in.Lost.Any() && confirmed[target{name, n.Key}]:
+			case prior != nil && r.outdated == 0 && !in.Progress.Lost.Any() && confirmed[target{name, n.Key}]:
 				resolved.add(item(name, n, nil))
 			case prior != nil:
 				unconfirmed.add(item(name, n, nil))
@@ -409,7 +421,7 @@ func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[C
 		}
 		gained, lost, total := wide(h.gained, primary), wide(h.lost, primary), wide(h.total, primary)
 		for reason, n := range gained {
-			if missingEvidence(reason) {
+			if migration.MissingEvidence(reason) {
 				limits[Change{Side: name, Kind: "new_evidence_gap"}] += n
 			}
 		}
@@ -432,7 +444,7 @@ func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[C
 		}
 		changed = changed || h.details > 0 || len(gained)+len(lost) > 0
 	}
-	r.comparable = r.outdated == 0 && len(limits) == 0 && !in.Lost.Any()
+	r.comparable = r.outdated == 0 && len(limits) == 0 && !in.Progress.Lost.Any()
 	maps.Copy(outer, limits)
 	switch {
 	case changed || added.Count > 0:

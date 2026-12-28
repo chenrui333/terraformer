@@ -22,7 +22,7 @@ const (
 func (s Status) outside() bool { return s == Outside || s == External }
 
 // Codes is a set of the reasons below.
-type Codes uint16
+type Codes uint32
 
 // Reasons to coordinate a resource by hand.
 const (
@@ -47,12 +47,14 @@ const (
 	NeededByDestination
 	NeededOutside
 	PossiblyNeeded
+	NeededByKept
 )
 
 // Step describes one source node. Node numbers are those of the review.
 type Step struct {
 	Status Status
 	Shared bool // more than one group needs it
+	Kept   bool // an active decision keeps it, or something that needs it
 	// Wave is zero unless the resource remains. Confirmed is the wave if every
 	// inferred dependency were real.
 	Wave, Confirmed int32
@@ -63,9 +65,12 @@ type Step struct {
 	Together    int32 // set of resources that need each other
 	Counterpart int32
 	// Destination owners of this very resource, not of a replacement.
-	NewOwners  int32
-	Coordinate Codes
-	Retirement Codes
+	NewOwners int32
+	// Findings and missing evidence of the resource itself and of everything
+	// that it needs. That it has not moved yet is not a finding here.
+	Open, Unverified bool
+	Coordinate       Codes
+	Retirement       Codes
 }
 
 // Effect says what an inferred dependency would change if it were real.
@@ -365,8 +370,10 @@ func (r *Report) Sequence() (Sequence, error) {
 	inferred := link(len(r.Nodes), r.Edges, at, func(e Edge) bool { return e.Inferred })
 	ahead := sameObjects(r, r.Destination, (*Node).home)
 	s.classify(r, at, ahead)
+	s.keep(verified)
 	s.cross(r, verified, inferred, ahead, opposite)
 	c := verified.group()
+	s.inherit(r, verified, c)
 	moves := func(v int32) bool { return s.Steps[v].Status == Remaining }
 	depth, after := verified.layers(c, moves)
 	s.order(r, c, depth, after)
@@ -453,6 +460,30 @@ func (s *Sequence) guess(r *Report, at func(int) (int32, bool), verified, inferr
 	}
 }
 
+// keep extends each decision to whatever the kept resource needs.
+func (s *Sequence) keep(verified digraph) {
+	var open []int32
+	for i := range s.Steps {
+		if s.Steps[i].Kept {
+			open = append(open, int32(i))
+		}
+	}
+	for len(open) > 0 {
+		v := open[len(open)-1]
+		open = open[:len(open)-1]
+		for _, w := range verified.at(v) {
+			step := &s.Steps[w]
+			if !step.Status.outside() {
+				step.Retirement |= NeededByKept
+			}
+			if !step.Kept {
+				step.Kept = true
+				open = append(open, w)
+			}
+		}
+	}
+}
+
 // classify records everything that a resource shows without its neighbors.
 func (s *Sequence) classify(r *Report, at func(int) (int32, bool), ahead map[int32]int32) {
 	paired := make(map[position]int, len(r.Matches))
@@ -517,6 +548,7 @@ func (s *Sequence) classify(r *Report, at func(int) (int32, bool), ahead map[int
 		default:
 			step.Status = Remaining
 		}
+		step.Kept = decision == Stays
 		switch {
 		case step.NewOwners > 0:
 			// Whatever else is open, nobody should create it a second time.
@@ -524,6 +556,7 @@ func (s *Sequence) classify(r *Report, at func(int) (int32, bool), ahead map[int
 			if replacement != nil && !replacement.owned() {
 				step.Retirement |= ReplacementNotOwned
 			}
+		case step.Status == Stays && replacement == nil: // it needs none
 		case replacement == nil && n.any("insufficient_discovery"):
 			step.Retirement |= ReplacementUnseen
 		case replacement == nil:
@@ -588,6 +621,8 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, ahead map[int32]
 			}
 			kind, reason := CrossOtherSide, NeededByDestination
 			switch {
+			case own && s.Steps[at].Kept:
+				reason = NeededByKept
 			case own:
 				reason = NeededBySource
 			case !consumer.home():
@@ -620,7 +655,7 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, ahead map[int32]
 				case step.Status.outside():
 					target.Retirement |= NeededOutside
 					target.wait(OutsideConsumer)
-				default:
+				case !step.Kept:
 					// Even a replaced consumer breaks if this one goes first.
 					target.Retirement |= NeededBySource
 				}
@@ -661,6 +696,35 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, ahead map[int32]
 			if !verified.has(from, to) {
 				visit(to, true)
 			}
+		}
+	}
+}
+
+// inherit tells every resource about the findings of its prerequisites, which
+// come first in the components.
+func (s *Sequence) inherit(r *Report, g digraph, c components) {
+	for i := range c.count() {
+		open, unverified := false, false
+		for _, v := range c.at(i) {
+			step := &s.Steps[v]
+			for _, w := range g.at(v) {
+				open, unverified = open || s.Steps[w].Open, unverified || s.Steps[w].Unverified
+			}
+			if step.Status.outside() {
+				continue
+			}
+			open = open || step.Retirement&(ReplacementNotOwned|ReplacementFindings) != 0
+			for _, reason := range r.Nodes[v].Reasons {
+				switch {
+				case MissingEvidence(reason):
+					unverified = true
+				case reason != "missing_destination" && reason != "blocked_dependency" && reason != "cycle" && reason != "policy_active" && Blocks(reason):
+					open = true
+				}
+			}
+		}
+		for _, v := range c.at(i) {
+			s.Steps[v].Open, s.Steps[v].Unverified = open, unverified
 		}
 	}
 }

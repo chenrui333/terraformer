@@ -67,6 +67,8 @@ type Progress struct {
 	Version  int     `json:"version"`
 	ExitCode int     `json:"exit_code"`
 	Events   []Event `json:"events"`
+	// Evidence that only the earlier review had.
+	Lost Lost `json:"-"`
 }
 
 type position struct {
@@ -477,17 +479,41 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 	if err != nil {
 		return Progress{}, err
 	}
-	return old.Compare(current, show)
+	return old.Compare(current, [2]map[string]bool{}, show)
 }
 
-// Compare reports what changed from r to the later review.
-func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error) {
+// SameScopes reports whether two reviews cover the same accounts and regions.
+func SameScopes(a, b *Report) bool {
+	for i, x := range []*Report{a, a.Destination} {
+		y := [2]*Report{b, b.Destination}[i]
+		if x.Observation.Account != y.Observation.Account || x.Observation.Region != y.Observation.Region || x.Observation.Partition != y.Observation.Partition {
+			return false
+		}
+	}
+	return true
+}
+
+// Newer reports for each side whether its main scan ended after an earlier one.
+func (r *Report) Newer(earlier *Report) (newer [2]bool) {
+	for i, side := range []*Report{r, r.Destination} {
+		before := [2]*Report{earlier, earlier.Destination}[i].Observation.Completed
+		newer[i] = !before.IsZero() && side.Observation.Completed.After(before)
+	}
+	return newer
+}
+
+// Compare reports what changed from r to the later review. Supplied lists every
+// scope of the inventories of the later one, or nothing if that is not known.
+func (r PrivateReview) Compare(after PrivateReview, supplied [2]map[string]bool, show bool) (Progress, error) {
 	p := Progress{Version: 1, Events: []Event{}}
+	if !SameScopes(&r.Report, &after.Report) {
+		return Progress{}, errors.New("review scopes changed; compare the same accounts, regions and partitions")
+	}
+	p.Lost = after.Report.LostSince(&r.Report, supplied)
+	settled := after.Report.Settled()
+	newer := after.Report.Newer(&r.Report)
 	for i, side := range []string{"source", "destination"} {
 		a, b := &r.sides[i], &after.sides[i]
-		if a.scope.Account != b.scope.Account || a.scope.Region != b.scope.Region || a.scope.Partition != b.scope.Partition {
-			return Progress{}, errors.New("review scopes changed; compare the same accounts, regions and partitions")
-		}
 		add := func(kind string, n *Node, code int) {
 			e := Event{Side: side, Kind: kind, code: code}
 			if n != nil {
@@ -502,7 +528,7 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 			p.Events = append(p.Events, e)
 			p.ExitCode = max(p.ExitCode, code)
 		}
-		stale := a.scope.Completed.IsZero() || !b.scope.Completed.After(a.scope.Completed)
+		stale := !newer[i]
 		if stale {
 			add("freshness_unverified", nil, 3)
 		}
@@ -576,7 +602,8 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 				if x.Ownership != y.Ownership || !unknownLineage && !slices.Equal(before, now) {
 					add("ownership_changed", y, 2)
 				}
-				if x.Blocked && !y.Blocked && !stale && !unknownLineage && b.outcome == 0 && b.coverage[y.Type] == inventory.Complete && slices.Contains(y.Reasons, "ready_for_review") {
+				if x.Blocked && !y.Blocked && newer[0] && newer[1] && !unknownLineage && !p.Lost.Any() &&
+					!slices.ContainsFunc(x.Reasons, func(reason string) bool { return Blocks(reason) && !settled.Resource(i, y, reason) }) {
 					add("blocker_resolved", y, 2)
 				}
 				if x.Blocked && y.Blocked {

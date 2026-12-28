@@ -35,27 +35,75 @@ type Input struct {
 	Progress    migration.Progress // previous to current, with identities
 	Sequence    migration.Sequence // of the current review
 	Before      migration.Sequence // of the previous review, if any
-	Lost        migration.Lost     // since the previous review
 	Supplied    [2]map[string]bool // every scope of an inventory on each side
+	History     *Series            // reviews before the previous one, or nil
 	Inventories []Inventory
 	NotSupplied []string // manifest keys
 	AsOf        time.Time
 	MaxAge      time.Duration // zero skips freshness
 	Gates       []string
 	Resources   bool // list each source resource
+
+	found, before *[2]findings
+	tracked       *Progress
 }
 
-// Order proposes the order of both reviews. Assess needs it for its plan.
+// Order proposes the order of both reviews and follows their findings. Assess
+// needs it for its plan and its progress.
 func (in *Input) Order() (err error) {
-	if in.Sequence, err = in.Current.Sequence(); err != nil || in.Previous == nil {
+	if in.Sequence, err = in.Current.Sequence(); err != nil {
 		return err
+	}
+	found := collect(sides(&in.Current))
+	in.found = &found
+	if in.History == nil {
+		in.History = NewSeries()
+	}
+	defer func() {
+		if err == nil {
+			err = in.follow()
+		}
+	}()
+	if in.Previous == nil {
+		return nil
 	}
 	if in.Before, err = in.Previous.Sequence(); err != nil {
 		return err
 	}
-	in.Lost = in.Current.LostSince(in.Previous, in.Supplied)
-	in.Sequence.Forget(&in.Lost)
+	before := collect(sides(in.Previous))
+	in.before = &before
+	in.Sequence.Forget(&in.Progress.Lost)
 	return nil
+}
+
+// follow ends the series with the previous and the current review.
+func (in *Input) follow() error {
+	if in.Previous != nil {
+		e := Entry{Report: in.Previous, found: in.before}
+		if in.History.last == nil {
+			e.Sequence = &in.Before // nothing before it changes its tally
+		}
+		if err := in.History.Add(e); err != nil {
+			return err
+		}
+	}
+	old := 0
+	for _, f := range freshness(*in) {
+		if in.wrongAge(f) {
+			old += f.Count
+		}
+	}
+	if err := in.History.Add(Entry{Report: &in.Current, Sequence: &in.Sequence, Lost: &in.Progress.Lost, Supplied: in.Supplied, Outdated: old > 0, found: in.found}); err != nil {
+		return err
+	}
+	in.tracked = in.History.Progress(false)
+	return nil
+}
+
+// wrongAge reports evidence that supports no conclusion. Without a maximum age,
+// only a time after as-of is wrong by itself.
+func (in *Input) wrongAge(f Freshness) bool {
+	return f.Status != "fresh" && (in.MaxAge > 0 || f.Status == "contradictory")
 }
 
 type Inventory struct {
@@ -93,12 +141,14 @@ type Report struct {
 	// Plain words for missing evidence, its age and decisions that lapse.
 	Explanations []Explanation `json:"explanations"`
 	Plan         Plan          `json:"plan"`
+	Progress     *Progress     `json:"progress"` // nil unless a previous review was compared
 
 	outdated   int  // inventories from the wrong time, which support no conclusion
 	comparable bool // a comparison could have shown any new finding
 	current    *migration.Report
 	steps      []migration.Step
 	lost       migration.Lost
+	tracks     []Track
 }
 
 type Bucket struct {
@@ -224,17 +274,6 @@ func blocked(n *migration.Node) bool {
 	return n.Blocked && slices.ContainsFunc(n.Reasons, blocks)
 }
 
-// missingEvidence lists the findings that existing reviews report as exit 3.
-func missingEvidence(reason string) bool {
-	switch reason {
-	case "missing_dependency", "insufficient_discovery", "state_not_supplied", "no_observations",
-		"state_out_of_scope", "configuration_not_observed", "inferred_dependency",
-		"policy_unverified", "policy_unmatched":
-		return true
-	}
-	return false
-}
-
 // describe trusts only catalog types: a link may name any type at all.
 func describe(n *migration.Node) (kind, service string) {
 	kind = n.Type
@@ -291,7 +330,11 @@ func Assess(in Input) Report {
 	}
 	r.NotSupplied = append(r.NotSupplied, in.NotSupplied...)
 	current := sides(&in.Current)
-	found := collect(current)
+	if in.found == nil {
+		found := collect(current)
+		in.found = &found
+	}
+	found := in.found
 	counts := make(map[Count]int)
 	limits := make(map[Change]int)
 	for i := range current {
@@ -307,8 +350,7 @@ func Assess(in Input) Report {
 		}
 	}
 	for _, f := range freshness(in) {
-		// Without a maximum age, only a time after as-of is wrong by itself.
-		if f.Status != "fresh" && (in.MaxAge > 0 || f.Status == "contradictory") {
+		if in.wrongAge(f) {
 			limits[Change{Side: f.Side, Kind: f.Status + "_" + f.Role}] = f.Count
 			r.outdated += f.Count
 		}
@@ -321,11 +363,11 @@ func Assess(in Input) Report {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Service, b.Service), cmp.Compare(a.Reason, b.Reason))
 	})
 	for i := range current {
-		if in.Lost.States[i] {
-			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, stateLost, len(in.Lost.Owners[i])})
-			limits[Change{Side: current[i].name, Kind: stateLost}] = max(1, len(in.Lost.Owners[i]))
+		if in.Progress.Lost.States[i] {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, stateLost, len(in.Progress.Lost.Owners[i])})
+			limits[Change{Side: current[i].name, Kind: stateLost}] = max(1, len(in.Progress.Lost.Owners[i]))
 		}
-		if n := in.Lost.Scans[i]; n > 0 {
+		if n := in.Progress.Lost.Scans[i]; n > 0 {
 			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, scanLost, 0})
 			limits[Change{Side: current[i].name, Kind: scanLost}] = n
 		}
@@ -338,7 +380,7 @@ func Assess(in Input) Report {
 		r.Evidence.Freshness = freshness(in)
 	}
 	switch {
-	case in.Current.ExitCode == 3 || r.outdated > 0 || in.Lost.Any():
+	case in.Current.ExitCode == 3 || r.outdated > 0 || in.Progress.Lost.Any():
 		r.Readiness = Incomplete
 	// Without an active decision to explain it, trust the review's outcome.
 	case r.Blockers.Count > 0 || in.Current.ExitCode != 0 && !slices.ContainsFunc(r.Decisions, func(d Decision) bool { return d.Status == "active" }):
@@ -346,12 +388,16 @@ func Assess(in Input) Report {
 	}
 	if in.Previous != nil {
 		r.compare(in, current, found, limits)
+		r.Progress = in.tracked
+	}
+	if in.tracked != nil {
+		r.tracks = in.tracked.Findings
 	}
 	r.Limits = ordered(limits)
 	r.explain(in)
 	r.sequence(&in)
 	r.evaluate(in, current)
-	r.current, r.steps, r.lost = &in.Current, in.Sequence.Steps, in.Lost
+	r.current, r.steps, r.lost = &in.Current, in.Sequence.Steps, in.Progress.Lost
 	return r
 }
 
@@ -363,7 +409,7 @@ func (r *Report) addSide(s *side, destination bool, counts map[Count]int) {
 		for _, reason := range n.Reasons {
 			counts[Count{Side: s.name, Service: cmp.Or(service, "unknown"), Reason: reason}]++
 			// Declarations are counted below, matched to a node or not.
-			if missingEvidence(reason) && !strings.HasPrefix(reason, "policy_") {
+			if migration.MissingEvidence(reason) && !strings.HasPrefix(reason, "policy_") {
 				gaps[reason]++
 			}
 		}
@@ -391,7 +437,7 @@ func (r *Report) addSide(s *side, destination bool, counts map[Count]int) {
 			continue // on context nodes only
 		}
 		counts[Count{Side: s.name, Service: "unattributed", Reason: reason}]++
-		if missingEvidence(reason) {
+		if migration.MissingEvidence(reason) {
 			gaps[reason] = 0
 		}
 	}
@@ -469,7 +515,7 @@ func (r *Report) addDecisions(report *migration.Report, current [2]side, asOf ti
 			row.Type, row.Service = describe(&nodes[d.Node-1])
 		}
 		r.Decisions = append(r.Decisions, row)
-		if reason := "policy_" + d.Status; missingEvidence(reason) {
+		if reason := "policy_" + d.Status; migration.MissingEvidence(reason) {
 			gap := Gap{Side: d.Side, Reason: reason}
 			if d.Node == 0 {
 				gaps[gap] += 0

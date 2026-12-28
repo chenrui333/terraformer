@@ -148,8 +148,8 @@ func TestIndexWritable(t *testing.T) {
 			t.Errorf("%s: the file describes another report", name)
 		}
 		for i := range 2 {
-			x, xErr := []PrivateReview{base, want}[i].Compare([]PrivateReview{want, base}[i], true)
-			y, yErr := []PrivateReview{base, got}[i].Compare([]PrivateReview{got, base}[i], true)
+			x, xErr := []PrivateReview{base, want}[i].Compare([]PrivateReview{want, base}[i], [2]map[string]bool{}, true)
+			y, yErr := []PrivateReview{base, got}[i].Compare([]PrivateReview{got, base}[i], [2]map[string]bool{}, true)
 			if !reflect.DeepEqual(x, y) || (xErr == nil) != (yErr == nil) {
 				t.Errorf("%s: comparisons differ", name)
 			}

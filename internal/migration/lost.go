@@ -24,6 +24,87 @@ type Lost struct {
 	// Unlisted means that a state is missing, even if it held nothing before. It
 	// can own something by now.
 	Unlisted bool
+	// Names of the missing scans and states, which identify them. A later review
+	// can list them again.
+	Names map[Missing]bool
+}
+
+// Missing names a state by its lineage, or a scan by its type, its scope or the
+// hash of its scope.
+type Missing struct {
+	kind missingKind
+	side int
+	name string
+}
+
+type missingKind uint8
+
+const (
+	missingState missingKind = iota
+	missingType
+	missingScope
+	missingHash
+)
+
+// State reports whether a state is missing, not a scan.
+func (m Missing) State() bool { return m.kind == missingState }
+
+// Restored removes everything that a review shows or was built from.
+func (r *Report) Restored(names map[Missing]bool, supplied [2]map[string]bool) {
+	if len(names) == 0 {
+		return
+	}
+	states := lineages([2]*Report{r, r.Destination})
+	var types, shown, hashes [2]map[string]bool
+	for i, side := range []*Report{r, r.Destination} {
+		types[i], shown[i], hashes[i] = side.scans(i), side.contexts(), make(map[string]bool)
+		for scope := range supplied[i] {
+			hashes[i][scopeHash(scope)] = true
+		}
+		for kind, ok := range types[i] {
+			if o := side.Observation; ok && o != nil {
+				hashes[i][scopeHash(Scope(o.Account, o.Region, kind))] = true
+			}
+		}
+	}
+	for m := range names {
+		var back bool
+		switch m.kind {
+		case missingState:
+			back = states[m.name] > 0
+		case missingType:
+			back = types[m.side][m.name]
+		case missingScope:
+			back = supplied[m.side][m.name] || shown[m.side][m.name]
+		case missingHash:
+			back = hashes[m.side][m.name]
+		}
+		if back {
+			delete(names, m)
+		}
+	}
+}
+
+func scopeHash(scope string) string { return digest("coverage", strings.TrimSuffix(scope, "/")) }
+
+// scans lists the types under review, and whether a scan covers them.
+func (r *Report) scans(side int) map[string]bool {
+	types := make(map[string]bool, len(r.Coverage))
+	for _, c := range r.Coverage {
+		types[c.Type] = scanned([2]string{c.Source, c.Destination}[side])
+	}
+	return types
+}
+
+// contexts lists the scopes that a side shows without having them under review.
+func (r *Report) contexts() map[string]bool {
+	set := make(map[string]bool)
+	for i := range r.Nodes {
+		if n := &r.Nodes[i]; n.Item == 0 && n.Stage > 0 {
+			set[n.Key[:strings.LastIndexByte(n.Key, '/')+1]] = true
+		}
+	}
+	return set
 }
 
 func (l *Lost) Any() bool {
@@ -38,7 +119,7 @@ func Scope(account, region, kind string) string {
 // LostSince compares two reviews that PrivateReview.Compare accepts. The later
 // one was built from the supplied scopes, some of which can be empty.
 func (r *Report) LostSince(earlier *Report, supplied [2]map[string]bool) Lost {
-	l := Lost{Owners: [2]map[int]bool{{}, {}}}
+	l := Lost{Owners: [2]map[int]bool{{}, {}}, Names: map[Missing]bool{}}
 	before, after := [2]*Report{earlier, earlier.Destination}, [2]*Report{r, r.Destination}
 	for i := range before {
 		l.lostScans(i, before[i], after[i], supplied[i])
@@ -56,37 +137,30 @@ func scanned(status string) bool {
 }
 
 func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bool) {
-	now := make(map[string]bool)
-	status := func(c Coverage) string { return [2]string{c.Source, c.Destination}[side] }
-	for _, c := range after.Coverage {
-		now[c.Type] = scanned(status(c))
-	}
-	for _, c := range before.Coverage {
+	now := after.scans(side)
+	for kind, ok := range before.scans(side) {
 		// A type that only a context shows is no longer under review.
-		if scanned(status(c)) && !now[c.Type] {
-			l.Scans[side]++
+		if ok && !now[kind] {
+			l.lose(side, missingType, kind)
 		}
-	}
-	contexts := func(r *Report) map[string]bool {
-		set := make(map[string]bool)
-		for i := range r.Nodes {
-			if n := &r.Nodes[i]; n.Item == 0 && n.Stage > 0 {
-				set[n.Key[:strings.LastIndexByte(n.Key, '/')+1]] = true
-			}
-		}
-		return set
 	}
 	// A shared resource counts under its owner, not under the scanned account.
-	earlier, shown := contexts(before), contexts(after)
+	earlier, shown := before.contexts(), after.contexts()
 	for scope := range earlier {
 		if !supplied[scope] && !shown[scope] {
-			l.Scans[side]++
+			l.lose(side, missingScope, scope)
 		}
 	}
 	// Without any resource, a gap leaves only the hash of its scope.
 	hashes := make(map[string]string, len(supplied))
 	for scope := range supplied {
-		hashes[digest("coverage", strings.TrimSuffix(scope, "/"))] = scope
+		hashes[scopeHash(scope)] = scope
+	}
+	for kind, ok := range now {
+		if o := after.Observation; ok && o != nil {
+			scope := Scope(o.Account, o.Region, kind)
+			hashes[scopeHash(scope)] = scope
+		}
 	}
 	if before.Observation != nil {
 		for _, c := range before.Observation.Claims {
@@ -94,7 +168,7 @@ func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bo
 				continue
 			}
 			if scope := hashes[c.Subject]; scope == "" {
-				l.Scans[side]++
+				l.lose(side, missingHash, c.Subject)
 			} else {
 				earlier[scope] = true
 			}
@@ -103,6 +177,11 @@ func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bo
 	for scope := range shown {
 		l.Added = l.Added || !earlier[scope]
 	}
+}
+
+func (l *Lost) lose(side int, kind missingKind, name string) {
+	l.Scans[side]++
+	l.Names[Missing{kind, side, name}] = true
 }
 
 func coverageGap(c Claim) bool {
@@ -136,12 +215,16 @@ func (l *Lost) lostStates(before, after [2]*Report) {
 		}
 		return key
 	}
-	type missing struct{ owners, side int }
+	type missing struct {
+		owners   int
+		side     int
+		lineages []string
+	}
 	held := make(map[string]missing)
 	eachOwner(before, func(side int, n *Node, from int, lineage string) {
 		if gone[lineage] {
 			at := object(side, n.Key)
-			held[at] = missing{held[at].owners + 1, from}
+			held[at] = missing{held[at].owners + 1, from, append(held[at].lineages, lineage)}
 		}
 	})
 	replaced := make(map[string]int)
@@ -158,13 +241,24 @@ func (l *Lost) lostStates(before, after [2]*Report) {
 			}
 			if at := object(i, n.Key); held[at].owners > replaced[at] {
 				l.Owners[i][n.Number] = true
-				l.States[held[at].side] = l.States[held[at].side] || supplied(held[at].side)
+				if supplied(held[at].side) {
+					l.States[held[at].side] = true
+					for _, lineage := range held[at].lineages {
+						l.Names[Missing{name: lineage}] = true
+					}
+				}
 			}
 		}
 	}
 	for i := range before {
 		if supplied(i) && lostClaims(before[i], after[i], gone, fresh) {
 			l.States[i] = true
+			// The claims are hashes, so any of the missing states may have held them.
+			for _, lineage := range before[i].Observation.Lineages {
+				if gone[lineage] {
+					l.Names[Missing{name: lineage}] = true
+				}
+			}
 		}
 	}
 }

@@ -1,0 +1,154 @@
+{
+  "objects": {
+    "key": {
+      "type": "aws_kms_key", "source": "11111111-1111-1111-1111-111111111111", "destination": "22222222-2222-2222-2222-222222222222",
+      "config": {
+        "key_manager": "CUSTOMER", "key_state": "Enabled", "key_spec": "SYMMETRIC_DEFAULT", "key_usage": "ENCRYPT_DECRYPT",
+        "multi_region": "false", "multi_region_key_type": "(not set)", "origin": "AWS_KMS"
+      }
+    },
+    "orders": {
+      "type": "aws_db_instance", "source": "db-AAAAAAAAAAAAAAAAAAAAAAAAAA", "destination": "db-BBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "links": ["encryption-key:key"],
+      "config": {
+        "engine": "postgres", "engine_version": "16.6", "instance_class": "db.m7g.large", "encrypted": "true", "multi_az": "true",
+        "storage_type": "gp3", "parameter_group": "demo", "option_group": "demo", "backup_retention_period": "7",
+        "deletion_protection": "true", "publicly_accessible": "false", "auto_minor_version_upgrade": "true",
+        "iam_database_authentication_enabled": "false", "allocated_storage": "100", "max_allocated_storage": "(not set)",
+        "iops": "3000", "network_type": "IPV4", "enabled_log_exports": "(not set)"
+      }
+    },
+    "reports": {
+      "type": "aws_db_instance", "source": "db-CCCCCCCCCCCCCCCCCCCCCCCCCC", "destination": "db-DDDDDDDDDDDDDDDDDDDDDDDDDD",
+      "links": ["encryption-key:key", "replica-source:orders"],
+      "config": {
+        "engine": "postgres", "engine_version": "16.6", "instance_class": "db.m7g.large", "encrypted": "true", "multi_az": "false",
+        "storage_type": "gp3", "parameter_group": "demo", "option_group": "demo", "backup_retention_period": "7",
+        "deletion_protection": "true", "publicly_accessible": "false", "auto_minor_version_upgrade": "true",
+        "iam_database_authentication_enabled": "false", "allocated_storage": "100", "max_allocated_storage": "(not set)",
+        "iops": "3000", "network_type": "IPV4", "enabled_log_exports": "(not set)"
+      }
+    },
+    "shop-proxy": {
+      "type": "aws_db_proxy_target", "source": "demo-shop/default/RDS_INSTANCE/demo-orders",
+      "destination": "demo-shop/default/RDS_INSTANCE/demo-orders-new", "links": ["target:orders"],
+      "config": {"target_type": "RDS_INSTANCE"}
+    },
+    "eu-replica": {
+      "type": "aws_db_instance", "source": "db-EEEEEEEEEEEEEEEEEEEEEEEEEE", "scan": {"region": "eu-west-1"},
+      "links": ["replica-source:orders"],
+      "config": {
+        "engine": "postgres", "engine_version": "16.6", "instance_class": "db.m7g.large", "encrypted": "true", "multi_az": "true",
+        "storage_type": "gp3", "parameter_group": "demo", "option_group": "demo", "backup_retention_period": "7",
+        "deletion_protection": "true", "publicly_accessible": "false", "auto_minor_version_upgrade": "true",
+        "iam_database_authentication_enabled": "false", "allocated_storage": "100", "max_allocated_storage": "(not set)",
+        "iops": "3000", "network_type": "IPV4", "enabled_log_exports": "(not set)"
+      }
+    },
+    "final": {
+      "type": "aws_db_snapshot", "source": "demo-orders-final", "links": ["encryption-key:key", "snapshot-of:orders"],
+      "config": {"engine": "postgres", "engine_version": "16.6", "encrypted": "true", "status": "available"}
+    }
+  },
+  "captures": [
+    {
+      "name": "three-consumers", "review": 6,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers drift"},
+      "source": {
+        "observed": ["key", "orders", "reports", "shop-proxy", "eu-replica"],
+        "states": {"data": ["key", "orders"], "analytics": ["reports"], "shop": ["shop-proxy"]}
+      },
+      "destination": {"observed": ["key"], "states": {"data": ["key"], "analytics": [], "shop": []}},
+      "blocked": {
+        "source.orders": "missing_destination", "source.reports": "blocked_dependency missing_destination",
+        "source.shop-proxy": "blocked_dependency missing_destination"
+      },
+      "plan": {
+        "waves": ["orders", "reports shop-proxy"], "destination_owned": "key", "shared": "key orders",
+        "groups": ["reports", "shop-proxy"], "manual_coordination": {"orders": "outside_consumer"},
+        "retirement_blockers": {
+          "key": "needed_by_source", "orders": "no_replacement needed_by_source needed_outside", "reports": "no_replacement",
+          "shop-proxy": "no_replacement"
+        },
+        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"]
+      }
+    },
+    {
+      "name": "shop-moved", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "blockers drift unreviewed-changes"},
+      "destination": {"observed": ["key", "orders", "shop-proxy"], "states": {"data": ["key", "orders"], "analytics": [], "shop": ["shop-proxy"]}},
+      "policy": [{"on": "source.orders", "as": "shared_database", "status": "active"}],
+      "blocked": {"source.orders": "policy_active", "source.reports": "missing_destination"},
+      "plan": {
+        "waves": ["reports"], "destination_owned": "key orders shop-proxy", "shared": "key orders",
+        "groups": ["reports", "shop-proxy"],
+        "retirement_blockers": {
+          "key": "needed_by_source needed_by_kept", "orders": "recorded_decision needed_by_source needed_outside",
+          "reports": "no_replacement"
+        },
+        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"]
+      }
+    },
+    {
+      "name": "cutover-failed", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "destination": {"observed": ["key", "orders"], "states": {"data": ["key", "orders"], "analytics": [], "shop": []}},
+      "policy": [{"on": "source.orders", "as": "shared_database", "status": "active"}],
+      "blocked": {"source.orders": "policy_active", "source.reports": "missing_destination", "source.shop-proxy": "missing_destination"},
+      "plan": {
+        "waves": ["reports shop-proxy"], "destination_owned": "key orders", "shared": "key orders",
+        "groups": ["reports", "shop-proxy"],
+        "retirement_blockers": {
+          "key": "needed_by_source needed_by_kept", "orders": "recorded_decision needed_by_source needed_outside",
+          "reports": "no_replacement", "shop-proxy": "no_replacement"
+        },
+        "verified_boundary": ["source: aws_db_instance > aws_db_instance: outside_consumer (1)"]
+      },
+      "progress": {
+        "returned": "source.shop-proxy:missing_destination",
+        "solved": "source.orders:missing_destination source.reports:blocked_dependency source.shop-proxy:blocked_dependency"
+      }
+    },
+    {
+      "name": "all-moved", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "source": {"observed": ["key", "orders", "final"], "states": {"data": ["key", "orders", "final"], "analytics": [], "shop": []}},
+      "destination": {
+        "observed": ["key", "orders", "reports", "shop-proxy"],
+        "states": {"data": ["key", "orders"], "analytics": ["reports"], "shop": ["shop-proxy"]}
+      },
+      "policy": [{"on": "source.final", "as": "retained", "status": "active"}],
+      "blocked": {
+        "source.final": "policy_active unresolved_identity", "destination.reports": "unexpected_destination",
+        "destination.shop-proxy": "unexpected_destination"
+      },
+      "plan": {
+        "destination_owned": "key orders", "stays": "final", "shared": "key", "groups": ["orders", "final"],
+        "retirement_blockers": {"key": "needed_by_source needed_by_kept", "final": "recorded_decision"}
+      },
+      "progress": {
+        "resource_gone": "source.reports:blocked_dependency source.reports:missing_destination source.shop-proxy:blocked_dependency source.shop-proxy:missing_destination",
+        "source_gone": "destination.shop-proxy:unexpected_destination", "unverified": "source.orders:missing_destination"
+      }
+    },
+    {
+      "name": "backup-kept", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "source": {"observed": ["key", "final"], "states": {"data": ["key", "final"], "analytics": [], "shop": []}},
+      "policy": [{"on": "source.final", "as": "retained", "status": "active"}],
+      "blocked": {
+        "source.final": "policy_active unresolved_identity", "destination.orders": "unexpected_destination",
+        "destination.reports": "blocked_dependency unexpected_destination",
+        "destination.shop-proxy": "blocked_dependency unexpected_destination"
+      },
+      "plan": {
+        "destination_owned": "key", "stays": "final", "groups": ["key final"],
+        "retirement_blockers": {"key": "needed_by_kept", "final": "recorded_decision"}
+      },
+      "progress": {
+        "resource_gone": "source.orders:missing_destination source.reports:blocked_dependency source.reports:missing_destination source.shop-proxy:blocked_dependency source.shop-proxy:missing_destination",
+        "source_gone": "destination.orders:unexpected_destination destination.shop-proxy:unexpected_destination"
+      }
+    }
+  ]
+}

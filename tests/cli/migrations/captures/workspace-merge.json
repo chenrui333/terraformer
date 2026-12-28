@@ -1,0 +1,128 @@
+{
+  "accounts": {"source": "111111111111", "destination": "111111111111"},
+  "objects": {
+    "net": {
+      "type": "aws_vpc", "source": "vpc-11111111", "destination": "vpc-11111111",
+      "config": {"cidr": "10.70.0.0/16", "tenancy": "default", "secondary_cidrs": "(not set)"}
+    },
+    "firewall": {
+      "type": "aws_security_group", "source": "sg-11111111", "destination": "sg-11111111", "links": ["vpc:net"],
+      "config": {"ingress_rule_count": "2", "egress_rule_count": "1", "public_ingress": "false"}
+    },
+    "orders": {
+      "type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-orders",
+      "destination": "arn:aws:sns:us-east-1:111111111111:demo-orders", "config": {"fifo_topic": "false"}
+    },
+    "alerts": {
+      "type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-alerts",
+      "destination": "arn:aws:sns:us-east-1:111111111111:demo-alerts", "config": {"fifo_topic": "false"}
+    }
+  },
+  "captures": [
+    {
+      "name": "three-workspaces", "review": 6,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers", "not_evaluable": "drift"},
+      "source": {
+        "observed": ["net", "firewall", "orders", "alerts"],
+        "states": {"core": ["net", "firewall"], "shop": ["orders"], "legacy": ["alerts"]}
+      },
+      "destination": {"observed": ["net", "firewall", "orders", "alerts"], "states": {"platform": []}},
+      "blocked": {
+        "source.firewall": "blocked_dependency unresolved_identity", "source.alerts": "unresolved_identity",
+        "source.orders": "unresolved_identity", "source.net": "unresolved_identity",
+        "destination.firewall": "blocked_dependency review_ownership unresolved_identity",
+        "destination.alerts": "review_ownership unresolved_identity", "destination.orders": "review_ownership unresolved_identity",
+        "destination.net": "review_ownership unresolved_identity"
+      },
+      "plan": {
+        "waves": ["net orders alerts", "firewall"], "groups": ["net firewall", "alerts", "orders"],
+        "retirement_blockers": {
+          "net": "no_replacement needed_by_source", "firewall": "no_replacement", "orders": "no_replacement",
+          "alerts": "no_replacement"
+        }
+      }
+    },
+    {
+      "name": "claimed-twice", "review": 6, "diff": 2,
+      "assess": {
+        "readiness": "blocked", "change": "changed", "fail": "new-blockers blockers ownership-conflicts unreviewed-changes",
+        "not_evaluable": "drift"
+      },
+      "destination": {"states": {"platform": ["net", "firewall", "orders"]}},
+      "blocked": {
+        "source.firewall": "blocked_dependency cross_state_conflict unresolved_identity", "source.alerts": "unresolved_identity",
+        "source.orders": "cross_state_conflict unresolved_identity", "source.net": "cross_state_conflict unresolved_identity",
+        "destination.firewall": "blocked_dependency cross_state_conflict unresolved_identity",
+        "destination.alerts": "review_ownership unresolved_identity",
+        "destination.orders": "cross_state_conflict unresolved_identity",
+        "destination.net": "cross_state_conflict unresolved_identity"
+      },
+      "plan": {
+        "waves": ["net orders alerts", "firewall"], "groups": ["net firewall", "alerts", "orders"],
+        "manual_coordination": {"net": "unclear_owner", "firewall": "unclear_owner", "orders": "unclear_owner"},
+        "retirement_blockers": {
+          "net": "unclear_owner owned_by_destination needed_by_source", "firewall": "unclear_owner owned_by_destination",
+          "orders": "unclear_owner owned_by_destination", "alerts": "no_replacement"
+        },
+        "ownership_changes": ["destination.firewall: none > both", "destination.orders: none > both", "destination.net: none > both"]
+      }
+    },
+    {
+      "name": "old-claims-removed", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "blockers unreviewed-changes", "not_evaluable": "drift"},
+      "source": {"states": {"core": [], "shop": [], "legacy": ["alerts"]}},
+      "blocked": {"source.alerts": "unresolved_identity", "destination.alerts": "review_ownership unresolved_identity"},
+      "plan": {
+        "waves": ["alerts"], "destination_owned": "net firewall orders", "groups": ["net firewall", "alerts", "orders"],
+        "retirement_blockers": {
+          "net": "owned_by_destination needed_by_source", "firewall": "owned_by_destination", "orders": "owned_by_destination",
+          "alerts": "no_replacement"
+        },
+        "ownership_changes": ["source.firewall: both > destination", "source.orders: both > destination", "source.net: both > destination"]
+      },
+      "progress": {
+        "solved": "destination.firewall:blocked_dependency destination.firewall:cross_state_conflict destination.firewall:review_ownership destination.firewall:unresolved_identity destination.net:cross_state_conflict destination.net:review_ownership destination.net:unresolved_identity destination.orders:cross_state_conflict destination.orders:review_ownership destination.orders:unresolved_identity source.firewall:blocked_dependency source.firewall:cross_state_conflict source.firewall:unresolved_identity source.net:cross_state_conflict source.net:unresolved_identity source.orders:cross_state_conflict source.orders:unresolved_identity"
+      }
+    },
+    {
+      "name": "legacy-not-listed", "review": 6, "diff": 2,
+      "assess": {
+        "readiness": "incomplete", "change": "changed", "fail": "new-blockers blockers incomplete-evidence unreviewed-changes",
+        "not_evaluable": "ownership-conflicts stale-evidence drift"
+      },
+      "source": {"states": {"core": [], "shop": []}},
+      "blocked": {"source.alerts": "review_ownership unresolved_identity", "destination.alerts": "review_ownership unresolved_identity"},
+      "plan": {
+        "waves": ["alerts"], "destination_owned": "net firewall orders", "groups": ["net firewall", "alerts", "orders"],
+        "manual_coordination": {"alerts": "unclear_owner"},
+        "retirement_blockers": {
+          "net": "owned_by_destination needed_by_source", "firewall": "owned_by_destination", "orders": "owned_by_destination",
+          "alerts": "unclear_owner no_replacement"
+        },
+        "ownership_changes": ["source.alerts: source > unknown"]
+      },
+      "progress": {
+        "solved": "destination.firewall:unresolved_identity destination.net:unresolved_identity destination.orders:unresolved_identity source.firewall:unresolved_identity source.net:unresolved_identity source.orders:unresolved_identity",
+        "unverified": "destination.firewall:blocked_dependency destination.firewall:cross_state_conflict destination.firewall:review_ownership destination.net:cross_state_conflict destination.net:review_ownership destination.orders:cross_state_conflict destination.orders:review_ownership source.firewall:blocked_dependency source.firewall:cross_state_conflict source.net:cross_state_conflict source.orders:cross_state_conflict"
+      }
+    },
+    {
+      "name": "merged", "review": 0, "diff": 2,
+      "assess": {"readiness": "review", "change": "changed", "fail": "unreviewed-changes"},
+      "source": {"states": {"core": [], "shop": [], "legacy": []}},
+      "destination": {"states": {"platform": ["net", "firewall", "orders", "alerts"]}},
+      "blocked": {},
+      "plan": {
+        "destination_owned": "net firewall orders alerts", "groups": ["net firewall", "alerts", "orders"],
+        "retirement_blockers": {
+          "net": "owned_by_destination needed_by_source", "firewall": "owned_by_destination", "orders": "owned_by_destination",
+          "alerts": "owned_by_destination"
+        },
+        "ownership_changes": ["destination.alerts: none > destination"]
+      },
+      "progress": {
+        "solved": "destination.alerts:review_ownership destination.alerts:unresolved_identity destination.firewall:blocked_dependency destination.firewall:cross_state_conflict destination.firewall:review_ownership destination.firewall:unresolved_identity destination.net:cross_state_conflict destination.net:review_ownership destination.net:unresolved_identity destination.orders:cross_state_conflict destination.orders:review_ownership destination.orders:unresolved_identity source.alerts:review_ownership source.alerts:unresolved_identity source.firewall:blocked_dependency source.firewall:cross_state_conflict source.firewall:unresolved_identity source.net:cross_state_conflict source.net:unresolved_identity source.orders:cross_state_conflict source.orders:unresolved_identity"
+      }
+    }
+  ]
+}

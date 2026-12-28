@@ -61,7 +61,7 @@ func (r *Report) evaluate(in Input, current [2]side) {
 		switch {
 		case count > 0:
 			result = Fail
-		case !conclusive || r.outdated > 0 || in.Lost.Any():
+		case !conclusive || r.outdated > 0 || in.Progress.Lost.Any():
 			result = NotEvaluable
 		}
 		r.Gates = append(r.Gates, Gate{name, result, count})

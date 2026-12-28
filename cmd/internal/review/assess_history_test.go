@@ -31,9 +31,10 @@ type world struct {
 	rightContext          []object
 	rules                 []object
 	noDestinationEvidence bool
-	queues                bool // both sides scan a mapped queue as well
-	crossBound            bool // the destination state also manages the source account
-	noLineage             bool // no state can be told apart from a copy
+	queues                bool   // both sides scan a mapped queue as well
+	crossBound            bool   // the destination state also manages the source account
+	noLineage             bool   // no state can be told apart from a copy
+	expected              object // a difference that the mapping approves for the first pair
 }
 
 const awsProvider = `provider["registry.terraform.io/hashicorp/aws"]`
@@ -65,6 +66,9 @@ func (w *world) manifest(previous string) string {
 		return m
 	}
 	mapping := pairs(w.pairs...)
+	if w.expected != nil {
+		mapping["pairs"].([]object)[0]["expected"] = []object{w.expected}
+	}
 	if w.queues {
 		mapping["pairs"] = append(mapping["pairs"].([]object), object{"logical_id": "canary-queue", "type": "aws_sqs_queue",
 			"left": queue(leftAccount), "right": queue(rightAccount)})

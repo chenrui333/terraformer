@@ -134,7 +134,7 @@ func TestPageIsSelfContained(t *testing.T) {
 		return text
 	}
 	// Printing shows one long page, so page numbers would be wrong.
-	if rules := between("@media print {", "\n}\n"); !strings.Contains(rules, "#pages") {
+	if rules := between("@media print {", "\n}\n"); !strings.Contains(rules, ".pages") {
 		t.Error("prints the number of screen pages")
 	}
 	policy := between(`<meta http-equiv="Content-Security-Policy" content="`, `"`)
@@ -240,7 +240,7 @@ func checkEvidence(t *testing.T, old, now *world, meaning, code string) {
 	}
 	_, table, _ := strings.Cut(run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"), "## Before and now\n")
 	table, _, _ = strings.Cut(table, "\n## ")
-	if count := strings.Count(table, "| not comparable |"); meaning == "compared" && count != 0 || meaning != "compared" && (count != 8 || !strings.Contains(table, "do not show progress")) {
+	if count := strings.Count(table, "| not comparable |"); meaning == "compared" && count != 0 || meaning != "compared" && (count != 9 || !strings.Contains(table, "do not show progress")) {
 		t.Errorf("want %s: %s", meaning, table)
 	}
 	if meaning != "lost" {

@@ -1,0 +1,182 @@
+{
+  "objects": {
+    "hub": {
+      "type": "aws_vpc", "source": "vpc-11111111",
+      "config": {"cidr": "10.70.0.0/16", "tenancy": "default", "secondary_cidrs": "(not set)"}
+    },
+    "shared": {
+      "type": "aws_subnet", "source": "subnet-11111111", "links": ["vpc:hub"],
+      "config": {
+        "cidr": "10.70.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false", "assign_ipv6_address_on_creation": "false",
+        "enable_dns64": "false", "ipv6_native": "false"
+      }
+    },
+    "hub-seen": {
+      "type": "aws_vpc", "destination": "vpc-11111111", "owner": "111111111111",
+      "config": {"cidr": "10.70.0.0/16", "tenancy": "default", "secondary_cidrs": "(not set)"}
+    },
+    "shared-seen": {
+      "type": "aws_subnet", "destination": "subnet-11111111", "owner": "111111111111", "links": ["vpc:hub-seen"],
+      "config": {
+        "cidr": "10.70.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false", "assign_ipv6_address_on_creation": "false",
+        "enable_dns64": "false", "ipv6_native": "false"
+      }
+    },
+    "firewall": {
+      "type": "aws_security_group", "source": "sg-11111111", "destination": "sg-22222222", "links": ["vpc:@source.hub"],
+      "config": {"ingress_rule_count": "2", "egress_rule_count": "1", "public_ingress": "false"}
+    },
+    "jobs": {
+      "type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-jobs",
+      "destination": "arn:aws:sqs:us-east-1:222222222222:demo-jobs",
+      "config": {
+        "fifo_queue": "false", "max_receive_count": "(not set)", "visibility_timeout_seconds": "60",
+        "message_retention_seconds": "345600", "delay_seconds": "0", "max_message_size": "262144", "receive_wait_time_seconds": "0",
+        "encryption": "SSE-SQS", "content_based_deduplication": "(not set)"
+      }
+    },
+    "mail": {
+      "type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-mail",
+      "destination": "arn:aws:sqs:us-east-1:222222222222:demo-mail",
+      "config": {
+        "fifo_queue": "false", "max_receive_count": "(not set)", "visibility_timeout_seconds": "60",
+        "message_retention_seconds": "345600", "delay_seconds": "0", "max_message_size": "262144", "receive_wait_time_seconds": "0",
+        "encryption": "SSE-SQS", "content_based_deduplication": "(not set)"
+      }
+    },
+    "partner-firewall": {
+      "type": "aws_security_group", "source": "sg-33333333", "scan": {"account": "333333333333"}, "links": ["vpc:@source.hub"],
+      "config": {"ingress_rule_count": "2", "egress_rule_count": "1", "public_ingress": "false"}
+    }
+  },
+  "captures": [
+    {
+      "name": "one-account", "review": 6,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers drift"},
+      "source": {
+        "observed": ["hub", "shared", "firewall", "jobs", "mail", "partner-firewall"],
+        "states": {"network": ["hub", "shared"], "shop": ["firewall", "jobs"], "mail": ["mail"]}
+      },
+      "destination": {"observed": ["hub-seen", "shared-seen"], "states": {"shop": [], "mail": []}},
+      "policy": [
+        {"on": "source.hub", "as": "shared_network", "status": "active"},
+        {"on": "source.shared", "as": "shared_network", "status": "active"}
+      ],
+      "blocked": {
+        "source.firewall": "blocked_dependency missing_destination", "source.jobs": "missing_destination",
+        "source.mail": "missing_destination", "source.shared": "blocked_dependency policy_active unresolved_identity",
+        "source.hub": "policy_active unresolved_identity",
+        "destination.shared-seen": "blocked_dependency external manual_migration unresolved_identity",
+        "destination.hub-seen": "external manual_migration unresolved_identity"
+      },
+      "plan": {
+        "waves": ["firewall jobs mail"], "stays": "hub shared", "shared": "hub", "groups": ["firewall", "jobs", "mail", "shared"],
+        "manual_coordination": {"firewall": "outside_prerequisite"},
+        "retirement_blockers": {
+          "hub": "recorded_decision needed_by_source needed_outside needed_by_kept", "shared": "recorded_decision",
+          "firewall": "no_replacement", "jobs": "no_replacement", "mail": "no_replacement"
+        },
+        "verified_boundary": [
+          "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
+          "source: aws_security_group > aws_vpc: stays (1)"
+        ]
+      }
+    },
+    {
+      "name": "shop-moved", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "destination": {"observed": ["hub-seen", "shared-seen", "firewall", "jobs"], "states": {"shop": ["firewall", "jobs"], "mail": []}},
+      "policy": [
+        {"on": "source.hub", "as": "shared_network", "status": "active"},
+        {"on": "source.shared", "as": "shared_network", "status": "active"}
+      ],
+      "blocked": {
+        "source.firewall": "blocked_dependency unresolved_identity", "source.mail": "missing_destination",
+        "source.shared": "blocked_dependency policy_active unresolved_identity", "source.hub": "policy_active unresolved_identity",
+        "destination.shared-seen": "blocked_dependency external manual_migration unresolved_identity",
+        "destination.hub-seen": "external manual_migration unresolved_identity",
+        "destination.firewall": "blocked_dependency unresolved_identity"
+      },
+      "plan": {
+        "waves": ["mail"], "destination_owned": "firewall jobs", "stays": "hub shared", "shared": "hub",
+        "groups": ["firewall", "jobs", "mail", "shared"],
+        "retirement_blockers": {
+          "hub": "recorded_decision needed_by_source needed_by_destination needed_outside needed_by_kept",
+          "shared": "recorded_decision", "firewall": "replacement_has_findings", "mail": "no_replacement"
+        },
+        "verified_boundary": [
+          "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
+          "source: aws_security_group > aws_vpc: stays (1)",
+          "destination: aws_security_group > aws_vpc: other_side, cross-account (1)"
+        ]
+      }
+    },
+    {
+      "name": "shop-retired", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "source": {
+        "observed": ["hub", "shared", "mail", "partner-firewall"],
+        "states": {"network": ["hub", "shared"], "shop": [], "mail": ["mail"]}
+      },
+      "policy": [
+        {"on": "source.hub", "as": "shared_network", "status": "active"},
+        {"on": "source.shared", "as": "shared_network", "status": "active"}
+      ],
+      "blocked": {
+        "source.mail": "missing_destination", "source.shared": "blocked_dependency policy_active unresolved_identity",
+        "source.hub": "policy_active unresolved_identity",
+        "destination.shared-seen": "blocked_dependency external manual_migration unresolved_identity",
+        "destination.hub-seen": "external manual_migration unresolved_identity",
+        "destination.firewall": "blocked_dependency unexpected_destination", "destination.jobs": "unexpected_destination"
+      },
+      "plan": {
+        "waves": ["mail"], "stays": "hub shared", "shared": "hub", "groups": ["mail", "shared"],
+        "retirement_blockers": {
+          "hub": "recorded_decision needed_by_destination needed_outside needed_by_kept", "shared": "recorded_decision",
+          "mail": "no_replacement"
+        },
+        "verified_boundary": [
+          "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
+          "destination: aws_security_group > aws_vpc: other_side, cross-account (1)"
+        ]
+      },
+      "progress": {
+        "resource_gone": "source.firewall:blocked_dependency source.firewall:missing_destination source.firewall:unresolved_identity source.jobs:missing_destination",
+        "source_gone": "destination.firewall:unexpected_destination destination.jobs:unexpected_destination",
+        "unverified": "destination.firewall:unresolved_identity"
+      }
+    },
+    {
+      "name": "exception-expired", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "policy": [
+        {"on": "source.hub", "as": "shared_network", "status": "expired", "expires": "2026-03-31"},
+        {"on": "source.shared", "as": "shared_network", "status": "expired", "expires": "2026-03-31"}
+      ],
+      "blocked": {
+        "source.mail": "missing_destination", "source.shared": "blocked_dependency policy_expired unresolved_identity",
+        "source.hub": "policy_expired unresolved_identity",
+        "destination.shared-seen": "blocked_dependency external manual_migration unresolved_identity",
+        "destination.hub-seen": "external manual_migration unresolved_identity",
+        "destination.firewall": "blocked_dependency unexpected_destination", "destination.jobs": "unexpected_destination"
+      },
+      "plan": {
+        "waves": ["hub mail", "shared"], "shared": "hub", "groups": ["mail", "shared"],
+        "manual_coordination": {"hub": "outside_consumer"},
+        "retirement_blockers": {
+          "hub": "no_replacement needed_by_source needed_by_destination needed_outside", "shared": "no_replacement",
+          "mail": "no_replacement"
+        },
+        "verified_boundary": [
+          "source: aws_security_group > aws_vpc: outside_consumer, cross-account (1)",
+          "destination: aws_security_group > aws_vpc: other_side, cross-account (1)"
+        ]
+      },
+      "progress": {
+        "resource_gone": "source.firewall:blocked_dependency source.firewall:missing_destination source.firewall:unresolved_identity source.jobs:missing_destination",
+        "source_gone": "destination.firewall:unexpected_destination destination.jobs:unexpected_destination",
+        "unverified": "destination.firewall:unresolved_identity"
+      }
+    }
+  ]
+}

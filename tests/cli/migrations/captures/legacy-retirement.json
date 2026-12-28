@@ -1,0 +1,182 @@
+{
+  "objects": {
+    "key": {
+      "type": "aws_kms_key", "source": "11111111-1111-1111-1111-111111111111", "destination": "22222222-2222-2222-2222-222222222222",
+      "config": {
+        "key_manager": "CUSTOMER", "key_state": "Enabled", "key_spec": "SYMMETRIC_DEFAULT", "key_usage": "ENCRYPT_DECRYPT",
+        "multi_region": "false", "multi_region_key_type": "(not set)", "origin": "AWS_KMS"
+      }
+    },
+    "archive": {"type": "aws_s3_bucket", "source": "demo-archive-old"},
+    "vault": {
+      "type": "aws_backup_vault", "source": "demo-vault-old", "links": ["encryption_key:key"],
+      "config": {
+        "state": "AVAILABLE", "locked": "true", "min_retention_days": "30", "max_retention_days": "(not set)",
+        "kms_key_arn": "demo-key-arn"
+      }
+    },
+    "orders": {
+      "type": "aws_dynamodb_table", "source": "demo-orders-v1", "destination": "demo-orders-v2", "links": ["encryption-key:key"],
+      "config": {
+        "billing_mode": "PAY_PER_REQUEST", "deletion_protection_enabled": "true", "sse_type": "KMS", "stream_view_type": "(not set)",
+        "table_class": "STANDARD", "global_secondary_index_count": "0"
+      }
+    },
+    "alerts": {
+      "type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-alerts",
+      "destination": "arn:aws:sns:us-east-1:222222222222:demo-alerts", "config": {"fifo_topic": "false"}
+    },
+    "audit": {"type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-audit", "config": {"fifo_topic": "false"}}
+  },
+  "captures": [
+    {
+      "name": "all-replaced", "review": 6,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers ownership-conflicts", "not_evaluable": "drift"},
+      "source": {
+        "observed": ["key", "archive", "vault", "orders", "alerts", "audit"],
+        "states": {"platform": ["key", "vault", "archive"], "data": ["orders"], "messaging": ["alerts", "audit"], "old-messaging": ["alerts"]}
+      },
+      "destination": {"observed": ["key", "orders", "alerts"], "states": {"platform": ["key"], "data": ["orders"], "messaging": ["alerts"]}},
+      "policy": [
+        {"on": "source.archive", "as": "retained", "status": "active"}, {"on": "source.vault", "as": "retained", "status": "active"},
+        {"on": "source.orders", "as": "dual_running", "status": "active"},
+        {"on": "source.audit", "as": "excluded", "status": "active"}
+      ],
+      "blocked": {
+        "source.vault": "policy_active unresolved_identity", "source.orders": "policy_active",
+        "source.archive": "policy_active unresolved_identity", "source.alerts": "duplicate_ownership manual_migration",
+        "source.audit": "policy_active unresolved_identity"
+      },
+      "plan": {
+        "destination_owned": "key orders alerts", "stays": "archive vault audit", "shared": "key",
+        "groups": ["vault", "orders", "archive", "alerts", "audit"],
+        "retirement_blockers": {
+          "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
+          "orders": "recorded_decision", "alerts": "unclear_owner", "audit": "recorded_decision"
+        }
+      }
+    },
+    {
+      "name": "exceptions-expired", "review": 6, "diff": 2,
+      "assess": {
+        "readiness": "blocked", "change": "changed", "fail": "new-blockers blockers ownership-conflicts unreviewed-changes",
+        "not_evaluable": "drift"
+      },
+      "policy": [
+        {"on": "source.archive", "as": "retained", "status": "active"}, {"on": "source.vault", "as": "retained", "status": "active"},
+        {"on": "source.orders", "as": "dual_running", "status": "expired", "expires": "2026-03-31"},
+        {"on": "source.audit", "as": "excluded", "status": "expired", "expires": "2026-03-31"}
+      ],
+      "blocked": {
+        "source.vault": "policy_active unresolved_identity", "source.orders": "policy_expired",
+        "source.archive": "policy_active unresolved_identity", "source.alerts": "duplicate_ownership manual_migration",
+        "source.audit": "policy_expired unresolved_identity"
+      },
+      "plan": {
+        "waves": ["audit"], "destination_owned": "key orders alerts", "stays": "archive vault", "shared": "key",
+        "groups": ["vault", "orders", "archive", "alerts", "audit"],
+        "retirement_blockers": {
+          "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
+          "alerts": "unclear_owner", "audit": "no_replacement"
+        }
+      }
+    },
+    {
+      "name": "table-read-denied", "review": 3, "diff": 3,
+      "assess": {
+        "readiness": "incomplete", "change": "changed",
+        "fail": "new-blockers blockers ownership-conflicts incomplete-evidence unreviewed-changes", "not_evaluable": "drift"
+      },
+      "source": {"observed": ["key", "archive", "vault", "alerts", "audit"], "status": {"aws_dynamodb_table": "denied"}},
+      "policy": [{"on": "source.archive", "as": "retained", "status": "active"}, {"on": "source.vault", "as": "retained", "status": "active"}],
+      "blocked": {
+        "source.vault": "policy_active unresolved_identity", "source.archive": "policy_active unresolved_identity",
+        "source.alerts": "duplicate_ownership manual_migration", "source.audit": "unresolved_identity",
+        "destination.orders": "insufficient_discovery"
+      },
+      "plan": {
+        "waves": ["audit"], "destination_owned": "key alerts", "stays": "archive vault",
+        "groups": ["key vault", "archive", "alerts", "audit"],
+        "retirement_blockers": {
+          "key": "needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision", "alerts": "unclear_owner",
+          "audit": "no_replacement"
+        }
+      },
+      "progress": {"solved": "source.audit:policy_expired", "unverified": "source.orders:policy_expired"}
+    },
+    {
+      "name": "state-not-listed", "review": 6, "diff": 3,
+      "assess": {
+        "readiness": "incomplete", "change": "changed", "fail": "blockers incomplete-evidence unreviewed-changes",
+        "not_evaluable": "new-blockers ownership-conflicts stale-evidence drift"
+      },
+      "source": {
+        "observed": ["key", "archive", "vault", "orders", "alerts", "audit"], "status": {},
+        "states": {"platform": ["key", "vault", "archive"], "data": ["orders"], "messaging": ["alerts", "audit"]}
+      },
+      "policy": [{"on": "source.archive", "as": "retained", "status": "active"}, {"on": "source.vault", "as": "retained", "status": "active"}],
+      "blocked": {
+        "source.vault": "policy_active unresolved_identity", "source.archive": "policy_active unresolved_identity",
+        "source.audit": "unresolved_identity"
+      },
+      "plan": {
+        "waves": ["audit"], "destination_owned": "key orders alerts", "stays": "archive vault", "shared": "key",
+        "groups": ["vault", "orders", "archive", "alerts", "audit"],
+        "retirement_blockers": {
+          "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
+          "alerts": "unclear_owner", "audit": "no_replacement"
+        },
+        "ownership_changes": ["source.alerts: several > unknown"]
+      },
+      "progress": {
+        "solved": "destination.orders:insufficient_discovery source.audit:policy_expired source.orders:policy_expired source:insufficient_discovery",
+        "unverified": "source.alerts:duplicate_ownership source.alerts:manual_migration source:state_only"
+      }
+    },
+    {
+      "name": "claim-removed", "review": 6, "diff": 0,
+      "assess": {"readiness": "blocked", "change": "none", "fail": "blockers", "not_evaluable": "drift"},
+      "source": {
+        "states": {"platform": ["key", "vault", "archive"], "data": ["orders"], "messaging": ["alerts", "audit"], "old-messaging": []}
+      },
+      "policy": [{"on": "source.archive", "as": "retained", "status": "active"}, {"on": "source.vault", "as": "retained", "status": "active"}],
+      "blocked": {
+        "source.vault": "policy_active unresolved_identity", "source.archive": "policy_active unresolved_identity",
+        "source.audit": "unresolved_identity"
+      },
+      "plan": {
+        "waves": ["audit"], "destination_owned": "key orders alerts", "stays": "archive vault", "shared": "key",
+        "groups": ["vault", "orders", "archive", "alerts", "audit"],
+        "retirement_blockers": {
+          "key": "needed_by_source needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision",
+          "audit": "no_replacement"
+        }
+      },
+      "progress": {
+        "solved": "destination.orders:insufficient_discovery source.alerts:duplicate_ownership source.alerts:manual_migration source.audit:policy_expired source.orders:policy_expired source:insufficient_discovery source:state_only"
+      }
+    },
+    {
+      "name": "workloads-gone", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers blockers drift unreviewed-changes"},
+      "source": {
+        "observed": ["key", "archive", "vault"],
+        "states": {"platform": ["key", "vault", "archive"], "data": [], "messaging": [], "old-messaging": []}
+      },
+      "policy": [{"on": "source.archive", "as": "retained", "status": "active"}, {"on": "source.vault", "as": "retained", "status": "active"}],
+      "blocked": {
+        "source.vault": "policy_active unresolved_identity", "source.archive": "policy_active unresolved_identity",
+        "destination.orders": "unexpected_destination", "destination.alerts": "unexpected_destination"
+      },
+      "plan": {
+        "destination_owned": "key", "stays": "archive vault", "groups": ["key vault", "archive"],
+        "retirement_blockers": {"key": "needed_by_kept", "archive": "recorded_decision", "vault": "recorded_decision"}
+      },
+      "progress": {
+        "resource_gone": "source.alerts:duplicate_ownership source.alerts:manual_migration source.audit:policy_expired source.audit:unresolved_identity source.orders:policy_expired",
+        "solved": "source:insufficient_discovery source:state_only", "unverified": "destination.orders:insufficient_discovery",
+        "source_gone": "destination.alerts:unexpected_destination destination.orders:unexpected_destination"
+      }
+    }
+  ]
+}

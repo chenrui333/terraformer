@@ -23,7 +23,7 @@ WALKTHROUGHS = ROOT / 'docs/migration-walkthroughs.md'
 SCENARIOS = sorted(Path(__file__).parent.glob('*.json'))
 GATES = ('new-blockers', 'blockers', 'ownership-conflicts', 'incomplete-evidence', 'stale-evidence', 'drift', 'unreviewed-changes')
 # Everything else in a node's reasons holds it back.
-INFORMATIONAL = {'managed', 'shared', 'expected_difference', 'context_only', 'ready_for_review'}
+INFORMATIONAL = {'managed', 'handed_over', 'shared', 'expected_difference', 'context_only', 'ready_for_review'}
 
 
 def folder_for(capture, number, root):
@@ -227,6 +227,64 @@ def check_plan(capture, plan, label):
     return now, before
 
 
+def check_series(captures, series, label):
+    """Follow every finding through all captures. The scenario, not a report, says when it was there."""
+    last, count = captures[-1], len(captures)
+    assert [r['review'] for r in series['reviews']] == list(range(1, count + 1)), label
+
+    def days(capture):
+        return [capture.sides[side]['day'] for side in SIDES]
+
+    reported = {}
+    for number, capture in enumerate(captures, 1):
+        for target, reasons in capture.blocked.items():
+            for reason in reasons - {'policy_active'}:
+                reported.setdefault(f'{target}:{reason}', []).append(number)
+    names = {f'{side}.{capture.key(side, n)}': f'{side}.{n}' for side in SIDES for capture in captures for n in capture.rows(side)}
+    found, absent = {}, {}
+    for f in series['findings']:
+        target = names.get(f'{f["side"]}.{f["key"]}') if f.get('key') else f['side']
+        if target is None:
+            continue  # a dependency-only resource
+        finding = f'{target}:{f["reason"]}'
+        if target in SIDES:
+            assert f['last_review'] <= count, (label, f)
+        else:
+            assert (f['first_review'], f['last_review']) == (reported[finding][0], reported[finding][-1]), (label, f, reported[finding])
+            found[finding] = f
+        present = f['last_review'] == count
+        assert present == (f['state'] in ('new', 'recurring', 'returned')), (label, f)
+        if f['state'] == 'new':
+            assert f['first_review'] == count, (label, f)
+        if not present or f['state'] == 'returned':
+            absent.setdefault(f['state'], []).append(finding)
+        if f.get('source_gone'):
+            absent.setdefault('source_gone', []).append(finding)
+        if f['state'] in ('solved', 'accepted', 'resource_gone'):
+            # Neither an old scan nor a gap can solve anything.
+            before = captures[f['last_review'] - 1]
+            side, name = (target + '.').split('.')[:2]
+            assert last.sides[side]['day'] > before.sides[side]['day'], (label, f)
+            if f['state'] != 'resource_gone':
+                assert all(new > old for new, old in zip(days(last), days(before))), (label, f)
+            if name:
+                assert last.status(side, last.objects[name]['type']) == 'complete' or f['reason'].startswith('policy_'), (label, f)
+    assert found.keys() == reported.keys(), (label, 'missing', reported.keys() - found.keys(), 'extra', found.keys() - reported.keys())
+    disappeared = Counter()
+    for side in SIDES:
+        for name in {n for capture in captures[:-1] for n in capture.rows(side)} - set(last.rows(side)):
+            seen = max((c for c in captures[:-1] if name in c.rows(side)), key=captures.index)
+            kind = last.objects[name]['type']
+            disappeared[side, kind, last.status(side, kind) == 'complete' and last.sides[side]['day'] > seen.sides[side]['day']] += 1
+    assert {(d['side'], d['type'], d['proven']): d['count'] for d in series['disappeared_resources']} == disappeared, label
+    actual = {state: sorted(findings) for state, findings in absent.items()}
+    if os.environ.get('PRINT_PLANS'):
+        print(label, 'progress', json.dumps({state: ' '.join(findings) for state, findings in sorted(actual.items())}, indent=1))
+    if 'progress' in last.step:
+        expected = {state: sorted(findings.split()) for state, findings in last.step['progress'].items()}
+        assert actual == expected, (label, 'expected', expected, 'got', actual)
+
+
 def replay(binary, path, root):
     root.mkdir()
 
@@ -245,7 +303,8 @@ def replay(binary, path, root):
         gates = [g for g in GATES if baseline or g not in ('new-blockers', 'unreviewed-changes')]
         if baseline:
             manifest = json.loads((folder / 'assess.json').read_text())
-            write(folder / 'assess.json', {**manifest, 'previous': os.path.relpath(baseline, folder)})
+            older = [os.path.relpath(p.with_name('assess-private.json'), folder) for _, p in series[:-2]]
+            write(folder / 'assess.json', {**manifest, 'previous': os.path.relpath(baseline, folder), **({'history': older} if older else {})})
         last = max(capture.sides[side]['day'] for side in SIDES)
         args = ['assess', '--manifest', 'assess.json', '--as-of', f'2026-04-{last:02d}T12:00:00Z', '--max-age', '24h',
                 '--fail-on', ','.join(gates)]
@@ -254,6 +313,21 @@ def replay(binary, path, root):
         text = run([*args, '--resources', '--private-report', 'assess-private.json'], code, folder, capture.secrets())
         verdict = json.loads(text)
         check_assess(capture, verdict, code, label)
+        assert (verdict['progress'] is None) == (baseline is None), label
+        if len(series) > 2:
+            diff = ['migration-diff', *(a for _, p in series[:-1] for a in ('--before', p)), '--after', series[-1][1]]
+            private = json.loads(run([*diff, '--show-identities'], 0, folder))
+            check_series([c for c, _ in series], private['series'], label)
+            public = json.loads(run(diff, 0, folder, capture.secrets()))
+            for f in private['series']['findings']:
+                f.pop('key', None)
+            assert public['series'] == private['series'], label
+            if capture.step['assess']['readiness'] != 'incomplete':
+                # The same reviews without a context that an inventory alone can show.
+                # A manifest also lists context scans that are empty by now. Without it, they look lost.
+                rows = zip(verdict['progress']['findings'], public['series']['findings'])
+                assert not (differ := [(a, b) for a, b in rows if a != b and b['state'] != 'unverified']), (label, differ)
+            run([*diff[:-1], series[0][1]], 1, folder, capture.secrets(), 'has an older scan than review')
         if 'plan' in capture.step:
             nonlocal tally
             now, before = check_plan(capture, verdict['plan'], label)
@@ -269,6 +343,7 @@ def replay(binary, path, root):
 
     detailed, private = ['--detailed-exitcode'], ['--show-identities']
     previous = review = tally = None
+    series = []
     for number, capture in enumerate(load(path), 1):
         step, label = capture.step, f'{path.stem}: {capture.name}'
         folder = folder_for(capture, number, root)
@@ -306,6 +381,10 @@ def replay(binary, path, root):
             assert events == progress, label
             write(folder / 'progress.json', progress)
         check_html(capture, folder / 'review.json', progress, label)
+        # A list that is out of order is rejected, so start again after an old copy.
+        if series and any(capture.sides[s]['day'] < series[-1][0].sides[s]['day'] for s in SIDES):
+            series = []
+        series.append((capture, folder / 'review.json'))
         assess(capture, folder, previous and review.with_name('assess-private.json'), label)
         previous, review = capture, folder / 'review.json'
         print(label, 'review', step['review'], 'diff', step.get('diff', '-'))

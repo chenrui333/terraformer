@@ -73,8 +73,9 @@
                   "destination.gateway-seen": "external manual_migration unresolved_identity",
                   "destination.spoke": "unresolved_identity blocked_dependency"},
       "report": ["destination_duplicate_ownership", "destination_review_ownership"],
-      "events": ["source.routes:recurring_blocker", "source.gateway:mapping_evidence_changed"],
-      "absent_events": ["source.gateway:blocker_resolved"],
+      "events": ["source.routes:recurring_blocker", "source.gateway:mapping_evidence_changed",
+                 "source.gateway:blocker_resolved"],
+      "absent_events": ["source.attachment:blocker_resolved"],
       "plan": {
         "waves": ["attachment share"],
         "destination_owned": "hub private gateway routes",
