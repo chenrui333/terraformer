@@ -1,0 +1,142 @@
+cmd/import.go
+  h_9df9c32c3f321d 122-123,129,158-159
+cmd/outcome.go
+  h_9df9c32c3f321d 120-121
+cmd/outcome_test.go
+  h_9df9c32c3f321d 32,163-165,725-729,738,748-1183
+cmd/root.go
+  h_9df9c32c3f321d 95-100
+docs/gcp.md
+  h_9df9c32c3f321d 221-223
+docs/ibmcloud.md
+  h_9df9c32c3f321d 78-121,151-152,154
+docs/import-outcome.md
+  h_9df9c32c3f321d 9-10,21-46,51-57,61-100,109,145-146,152-154,206-207,223-227,243-253
+docs/provider-architecture.md
+  h_9df9c32c3f321d 217-218,221-222,606-610,614-615
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 22,27,29,50,125,158,163
+internal/listcheck/errors.go
+  h_9df9c32c3f321d 37-38
+internal/listcheck/testdata/fixture/errors/errors.go
+  h_9df9c32c3f321d 27-28,141-149
+providers/aws/alb.go
+  h_9df9c32c3f321d 340-345,348-349,353,356,358,361,369
+providers/aws/appsync.go
+  h_9df9c32c3f321d 215
+providers/aws/autoscaling.go
+  h_9df9c32c3f321d 99-100
+providers/aws/aws_facade.go
+  h_9df9c32c3f321d 72-78
+providers/aws/aws_optional.go
+  h_9df9c32c3f321d 46-52,55
+providers/aws/aws_service.go
+  h_9df9c32c3f321d 23
+providers/aws/dynamodb.go
+  h_9df9c32c3f321d 270-271
+providers/aws/ebs.go
+  h_9df9c32c3f321d 111-115,177-181
+providers/aws/ecs.go
+  h_9df9c32c3f321d 388-392
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 208
+providers/aws/lambda.go
+  h_9df9c32c3f321d 61-62
+providers/aws/rds.go
+  h_9df9c32c3f321d 815-818
+providers/aws/repeated_objects_test.go
+  h_9df9c32c3f321d 1-416
+providers/aws/route53_resolver.go
+  h_9df9c32c3f321d 91-97
+providers/aws/sagemaker.go
+  h_9df9c32c3f321d 445,447,457-458,461,471,475,494,496,506-507,510,533-534,539,549-550,553
+providers/aws/skips.go
+  h_9df9c32c3f321d 5-148
+providers/aws/skips_test.go
+  h_9df9c32c3f321d 6,8,14-15,30-194
+providers/aws/sns.go
+  h_9df9c32c3f321d 105-113,116,119
+providers/aws/transit_gateway.go
+  h_9df9c32c3f321d 288,328,331
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 181-183
+providers/aws/unready_test.go
+  h_9df9c32c3f321d 156
+providers/aws/vpc_endpoint.go
+  h_9df9c32c3f321d 39-45
+providers/aws/vpc_network.go
+  h_9df9c32c3f321d 214
+providers/azure/data_factory_types_test.go
+  h_9df9c32c3f321d 57
+providers/azure/security_center_contact.go
+  h_9df9c32c3f321d 27
+providers/azure/security_center_subscription_pricing.go
+  h_9df9c32c3f321d 27
+providers/datadog/cloud_inventory_sync_config.go
+  h_9df9c32c3f321d 106
+providers/datadog/integration_slack_channel.go
+  h_9df9c32c3f321d 77
+providers/datadog/metric_metadata.go
+  h_9df9c32c3f321d 53
+providers/datadog/service_account_application_key.go
+  h_9df9c32c3f321d 111
+providers/datadog/synthetics_global_variable.go
+  h_9df9c32c3f321d 72
+providers/datadog/webhook.go
+  h_9df9c32c3f321d 80
+providers/datadog/workflow_automation.go
+  h_9df9c32c3f321d 104
+providers/gcp/cloudbuild.go
+  h_9df9c32c3f321d 93-99,101-102
+providers/gcp/cloudbuild_test.go
+  h_9df9c32c3f321d 94-95,102,107-108,132
+providers/gcp/cloudrun.go
+  h_9df9c32c3f321d 30
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 71
+providers/gitlab/discovery_test.go
+  h_9df9c32c3f321d 139,141
+providers/gitlab/project.go
+  h_9df9c32c3f321d 46
+providers/ibm/cis_rulesets.go
+  h_9df9c32c3f321d 14,307-309,314-326
+providers/ibm/cis_rulesets_test.go
+  h_9df9c32c3f321d 6,8,354-381
+terraformutils/filter_check.go
+  h_9df9c32c3f321d 25,132,167,205
+terraformutils/filter_check_test.go
+  h_9df9c32c3f321d 12-40,53-54,81,95,101-102
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 303,351-352,423,425,428-431,433-434,526
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 165-167,173-181,184-189,191-194,205,374
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 89-91,148-150,164-177,207,220,293-297
+terraformutils/losses.go
+  h_9df9c32c3f321d 21-22,50-57,91-93
+terraformutils/losses_test.go
+  h_9df9c32c3f321d 127-156
+terraformutils/providers_mapping.go
+  h_9df9c32c3f321d 113,205,209
+terraformutils/skip.go
+  h_9df9c32c3f321d 56-62
+tests/providers/case_seconds.json
+  h_9df9c32c3f321d 172
+tests/providers/functional.py
+  h_9df9c32c3f321d 99,142,404-405
+tests/providers/ibm_cis_case.py
+  h_9df9c32c3f321d 2-6,8,80-99,117-118,164-286,301
+tests/providers/test_functional.py
+  h_9df9c32c3f321d 188-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73a618fa127039ec47c27727b057d4e92d327034",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
