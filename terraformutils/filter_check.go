@@ -210,10 +210,10 @@ func (c *FilterCheck) answer(n int, rows []Resource) bool {
 }
 
 // applies reports whether a filter selects resources of this type, by the name
-// that the user or the service gave it. The user can also write the full type.
+// that the user or the service gave it.
 func (c *FilterCheck) applies(i int, r *Resource) bool {
 	typ := r.ServiceName()
-	return c.before[i].IsApplicable(typ) || c.before[i].ServiceName == r.InstanceInfo.Type || i < len(c.after) && c.after[i].FieldPath == "id" && c.after[i].IsApplicable(typ)
+	return c.before[i].IsApplicable(typ) || i < len(c.after) && c.after[i].FieldPath == "id" && c.after[i].IsApplicable(typ)
 }
 
 func sameObject(id, want string) bool {
