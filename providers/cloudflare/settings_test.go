@@ -721,7 +721,8 @@ func TestZoneSettingsAreReadOneByOne(t *testing.T) {
 		return ids, skips.All()
 	}
 	ids, skips := read()
-	if want := []string{"min_tls_version", "websockets"}; !slices.Equal(ids, want) || len(skips) != 0 {
+	removed := importreport.Skip{Reason: importreport.ReasonUnavailable, Type: "cloudflare_zone_setting", Lists: 2}
+	if want := []string{"min_tls_version", "websockets"}; !slices.Equal(ids, want) || !slices.Equal(skips, []importreport.Skip{removed}) {
 		t.Errorf("got %v and %v, want %v", ids, skips, want)
 	}
 	if slices.Contains(requests, prefix) {
@@ -730,7 +731,7 @@ func TestZoneSettingsAreReadOneByOne(t *testing.T) {
 	// A setting that Cloudflare still documents cannot just be absent.
 	missing["websockets"] = true
 	ids, skips = read()
-	if !slices.Equal(ids, []string{"min_tls_version"}) || len(skips) != 1 || skips[0].Lists != 1 || skips[0].Reason != importreport.ReasonIncompleteDiscovery {
+	if !slices.Equal(ids, []string{"min_tls_version"}) || !slices.Equal(skips, []importreport.Skip{{Reason: importreport.ReasonIncompleteDiscovery, Type: "cloudflare_zone_setting", Lists: 1}, removed}) {
 		t.Errorf("got %v and %v, want one setting that was not read", ids, skips)
 	}
 	requests = nil

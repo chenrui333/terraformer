@@ -528,13 +528,11 @@ func (g *SettingsGenerator) appendZoneSettingResources(ctx context.Context, api 
 		err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/settings/%s", zone.ID, id), &setting)
 		if cloudflareOptionalSettingsMissing(err) {
 			// Only these two are deprecated, so any other must have an answer.
-			switch {
-			case id == "brotli" || id == "server_side_exclude":
-			case cloudflareNotFoundError(err):
-				g.CountUnread(importreport.ReasonIncompleteDiscovery, "cloudflare_zone_setting")
-			default:
-				g.CountUnread(importreport.ReasonUnavailable, "cloudflare_zone_setting")
+			reason := importreport.ReasonUnavailable
+			if cloudflareNotFoundError(err) && id != "brotli" && id != "server_side_exclude" {
+				reason = importreport.ReasonIncompleteDiscovery
 			}
+			g.CountUnread(reason, "cloudflare_zone_setting")
 			continue
 		}
 		if err != nil {
