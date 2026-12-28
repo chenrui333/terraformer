@@ -84,3 +84,6 @@ jobs:
           exercise infra-core -profile infra -aws-core
           exercise cluster -profile cluster
           exercise cluster-identity -profile cluster -with vault,okta
+      - name: Test the local-only profile
+        if: matrix.selection == 'profiles'
+        run: go test -tags=tfm_select,tfm_github,tfm_local ./cmd ./terraformutils/terraformoutput -count=1
