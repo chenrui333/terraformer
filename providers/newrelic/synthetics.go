@@ -26,7 +26,7 @@ type SyntheticsGenerator struct {
 func (g *SyntheticsGenerator) selectsMonitors(kind string) bool {
 	selected := true
 	for _, filter := range g.Filter {
-		switch "newrelic_" + strings.TrimPrefix(filter.ServiceName, "newrelic_") {
+		switch "newrelic_" + filter.ServiceName {
 		case kind:
 			return true
 		case simpleMonitor, scriptMonitor:

@@ -207,14 +207,37 @@ func TestMonitorFilters(t *testing.T) {
 	for filter, want := range map[string]string{
 		"synthetics_monitor=1":                "newrelic_synthetics_monitor 1",
 		"synthetics_script_monitor=" + script: "newrelic_synthetics_script_monitor " + script,
+		// Full type names, too, must reach the cleanup and the credential rules.
+		"newrelic_synthetics_monitor=1":                                   "newrelic_synthetics_monitor 1",
+		"newrelic_synthetics_script_monitor=" + script:                    "newrelic_synthetics_script_monitor " + script,
+		"Type=newrelic_synthetics_script_monitor;Name=id;Value=" + script: "newrelic_synthetics_script_monitor " + script,
 	} {
 		if got, skips, err := discoverMonitors(t, filter); err != nil || !slices.Equal(got, []string{want}) || len(skips) != 0 {
 			t.Errorf("%s: got %q, %v and %v, want %s", filter, got, skips, err, want)
 		}
 	}
 	private := "MTIzfFNZTlRIfE1PTklUT1J8Ng" // 123|SYNTH|MONITOR|6
-	if _, _, err := discoverMonitors(t, "synthetics_script_monitor="+private); err == nil || !strings.Contains(err.Error(), "private locations") {
-		t.Errorf("selected a monitor with a private location: got %v", err)
+	for _, prefix := range []string{"", "newrelic_"} {
+		if _, _, err := discoverMonitors(t, prefix+"synthetics_script_monitor="+private); err == nil || !strings.Contains(err.Error(), "private locations") {
+			t.Errorf("%q: selected a monitor with a private location: got %v", prefix, err)
+		}
+	}
+}
+
+// An exact request for a script with a credential fails instead of skipping it.
+func TestSelectedScriptWithCredentialIsRefused(t *testing.T) {
+	for _, filter := range []string{"synthetics_script_monitor=guid", "newrelic_synthetics_script_monitor=guid"} {
+		g := &SyntheticsGenerator{}
+		g.SetProviderName("newrelic")
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		r := terraformutils.NewSimpleResource("guid", "shop", "newrelic_synthetics_script_monitor", "newrelic", nil)
+		r.Item = map[string]any{"script": "$http.get('https://probe:hunter2@shop.example.test/');"}
+		g.SetResources([]terraformutils.Resource{r})
+		if err := g.ApplyCredentialRules(); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v and %d resources", filter, err, len(g.GetResources()))
+		}
 	}
 }
 
