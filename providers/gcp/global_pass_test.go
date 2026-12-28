@@ -30,7 +30,7 @@ func TestGlobalPassReportsRegionalServices(t *testing.T) {
 	unread := func(kinds ...string) []importreport.Skip {
 		var skips []importreport.Skip
 		for _, kind := range kinds {
-			skips = append(skips, importreport.Skip{Reason: importreport.ReasonOperatorInput, Type: kind, Lists: 1})
+			skips = append(skips, importreport.Skip{Reason: importreport.ReasonOperatorInput, Type: kind, Unselected: 1})
 		}
 		return skips
 	}
@@ -73,6 +73,33 @@ func TestGlobalPassReportsRegionalServices(t *testing.T) {
 	}
 	if err := p.GetService().InitResources(); err == nil {
 		t.Errorf("did not read the region: %v", err)
+	}
+}
+
+// A filter for one of the types leaves the other out, as in a regional pass.
+func TestGlobalPassReportsSelectedRouterTypes(t *testing.T) {
+	for _, providerType := range []string{"", "beta"} {
+		for filter, want := range map[string]string{
+			"compute_router_nat=demo/us-central1/edge/nat": "google_compute_router_nat",
+			"compute_router=edge":                          "google_compute_router",
+		} {
+			p := GCPProvider{projectName: "demo", providerType: providerType}
+			if err := p.InitService("routers", false); err != nil {
+				t.Fatal(err)
+			}
+			var skips importreport.Skips
+			g := p.GetService()
+			g.CollectSkips(&skips)
+			if err := g.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			if got := skips.All(); len(got) != 1 || got[0].Type != want {
+				t.Errorf("%q %s: got %v, want %s", providerType, filter, got, want)
+			}
+		}
 	}
 }
 

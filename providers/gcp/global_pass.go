@@ -6,7 +6,6 @@ import (
 	"log"
 	"slices"
 
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/compute/v1"
 )
 
@@ -64,11 +63,12 @@ func (s *GCPFacade) skipGlobalPass() bool {
 		return true
 	}
 	log.Printf("%s: not read, because it belongs to a region; add one to --regions", s.service.GetName())
-	if counter, ok := s.service.(interface {
-		CountUnread(reason importreport.Reason, resourceType string)
-	}); ok {
+	if routers, ok := s.service.(*RoutersGenerator); ok {
+		types = routers.kinds() // The other services import all their types.
+	}
+	if counter, ok := s.service.(interface{ CountUnselected(resourceType string) }); ok {
 		for _, kind := range types {
-			counter.CountUnread(importreport.ReasonOperatorInput, "google_"+kind)
+			counter.CountUnselected("google_" + kind)
 		}
 	}
 	return true

@@ -5,6 +5,7 @@ package gcp
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"google.golang.org/api/compute/v1"
@@ -19,11 +20,17 @@ type RoutersGenerator struct {
 	GCPService
 }
 
+// kinds lists the types that the filters select.
+func (g *RoutersGenerator) kinds() []string {
+	return slices.DeleteFunc([]string{computeRouter, routerNat}, func(kind string) bool { return !g.selects(kind, computeRouter, routerNat) })
+}
+
 // The router API returns NAT gateways inline, but Terraform manages each as a
 // separate resource. google_compute_router has no argument for them.
 func (g RoutersGenerator) createResources(ctx context.Context, list *compute.RoutersListCall) ([]terraformutils.Resource, error) {
 	project, region := g.GetArgs()["project"].(string), g.GetArgs()["region"].(compute.Region).Name
-	routers, nats := g.selects(computeRouter, routerNat), g.selects(routerNat, computeRouter)
+	kinds := g.kinds()
+	routers, nats := slices.Contains(kinds, computeRouter), slices.Contains(kinds, routerNat)
 	var resources []terraformutils.Resource
 	seen := pageTokens{}
 	if err := list.Pages(ctx, func(page *compute.RouterList) error {
