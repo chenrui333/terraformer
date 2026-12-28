@@ -374,7 +374,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.3
 	github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.1
 	github.com/aws/aws-sdk-go-v2/service/xray v1.48.3
-	github.com/aws/smithy-go v1.32.1
+	github.com/aws/smithy-go v1.33.0
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/ddelnano/terraform-provider-mikrotik/client v0.0.0-20260811171324-606dce9e6e21
