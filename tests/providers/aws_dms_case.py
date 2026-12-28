@@ -3,7 +3,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, unchanged_after
 from aws_json import json_case
 
 
@@ -19,7 +19,7 @@ def case(key):
         "ReplicationSubnetGroup": {"ReplicationSubnetGroupIdentifier": "fixture-private"},
         "VpcSecurityGroups": [{"VpcSecurityGroupId": "sg-0123456789abcdef0", "Status": "active"}],
         "AllocatedStorage": 100, "EngineVersion": "3.5.4", "AutoMinorVersionUpgrade": True,
-        "KmsKeyId": kms, "PubliclyAccessible": False, "MultiAZ": True, "NetworkType": "IPV4",
+        "KmsKeyId": kms, "PubliclyAccessible": False, "MultiAZ": True, "AvailabilityZone": f"{REGION}a", "NetworkType": "IPV4",
         "PreferredMaintenanceWindow": "sun:03:00-sun:04:00",
     }
     source = {
@@ -110,4 +110,7 @@ def case(key):
                        discovery=[*actions, *empty], reads=[*actions, "ListTagsForResource"])
     result["identity"] = identity
     result["check_hcl"] = check_hcl
+    result["check_changes"] = unchanged_after({
+        "a Multi-AZ instance fails over": (instance, {**instance, "AvailabilityZone": f"{REGION}b"}),
+    })
     return result
