@@ -122,13 +122,7 @@ func CheckFiles(dir string) (err error) {
 		return err
 	}
 	link := f.Name() + ".link"
-	defer func() {
-		for _, name := range []string{link, f.Name()} {
-			if removeErr := os.Remove(name); !errors.Is(removeErr, fs.ErrNotExist) {
-				err = errors.Join(err, removeErr)
-			}
-		}
-	}()
+	defer func() { err = errors.Join(err, os.Remove(f.Name())) }()
 	_, err = f.WriteString("terraformer\n")
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
@@ -136,7 +130,7 @@ func CheckFiles(dir string) (err error) {
 	if err := os.Link(f.Name(), link); err != nil {
 		return fmt.Errorf("the file system does not support hard links, which protect existing files; use another folder: %w", err)
 	}
-	return nil
+	return os.Remove(link) // Only now it is certain that the name is ours.
 }
 
 // A Need is the estimated size of the output for one or more folders on one disk.
