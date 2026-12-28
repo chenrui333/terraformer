@@ -105,6 +105,12 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(json.loads((report / 'matrix.json').read_text()), {**old, **better})
 
 
+class KnownCrashTest(unittest.TestCase):
+    def test_a_fixed_stage_does_not_make_a_crash_new(self):
+        old = {'planned': CRASH, 'unchanged': 'with an empty name: update name'}
+        self.assertEqual(list(matrix.worse(old, {'planned': CRASH, 'unchanged': CRASH})), [])
+
+
 class SplitTest(unittest.TestCase):
     def test_no_type_is_lost(self):
         pins = json.loads(Path(__file__).with_name('pins.json').read_text())

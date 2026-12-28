@@ -106,7 +106,7 @@ def worse(old, new):
         elif severity(reason) > severity(previous):
             told.add(reason)
             yield f'{"lost" if previous is None else "worse"} "{stage}": {reason}'
-        elif reason and 'crashes' in reason and 'crashes' not in (previous or ''):
+        elif reason and 'crashes' in reason and reason not in old.values():
             told.add(reason)
             yield f'new crash: {reason}'
     if new.get('untested', 0) > old.get('untested', 0):

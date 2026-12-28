@@ -156,9 +156,7 @@
   "digitalocean": {
     "digitalocean_kubernetes_cluster": {
       "plan": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh",
-      "plan amd_gpu_device_metrics_exporter_plugin": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh",
-      "plan kube_config": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh",
-      "plan node_pool": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh"
+      "plan kube_config": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh"
     }
   },
   "fastly": {
