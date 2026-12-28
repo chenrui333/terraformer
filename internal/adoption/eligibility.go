@@ -24,28 +24,26 @@ func ProposalEligibility(typ string) (canImport, canMove bool) {
 	return eligible && spec.ImportByID, eligible
 }
 
-// vettedType lists the types whose proposals require that a scan with
+// vettedTypes lists the types whose proposals require that a scan with
 // --inspect-managers looked for other managers. The other types had proposals
 // before tags were recorded, or their list responses have no tags. No tag
 // proves nothing by itself: older stacks left it out, so the stacks count too,
 // and tag_evidence.json shows that today's managers tag the type.
-func vettedType(typ string) bool {
-	switch typ {
-	case "aws_internet_gateway", "aws_secretsmanager_secret", "aws_efs_file_system",
-		"aws_vpc_endpoint", "aws_vpc_endpoint_service", "aws_network_acl", "aws_route_table", "aws_vpc_dhcp_options", "aws_vpc_peering_connection",
-		"aws_nat_gateway", "aws_egress_only_internet_gateway", "aws_flow_log", "aws_ec2_managed_prefix_list",
-		"aws_ec2_transit_gateway", "aws_ec2_transit_gateway_route_table", "aws_ec2_transit_gateway_vpc_attachment", "aws_ec2_transit_gateway_peering_attachment",
-		"aws_networkfirewall_firewall", "aws_networkfirewall_firewall_policy",
-		"aws_lb", "aws_autoscaling_group", "aws_rds_cluster_instance", "aws_efs_access_point",
-		"aws_eks_cluster", "aws_eks_node_group", "aws_eks_fargate_profile",
-		"aws_api_gateway_rest_api", "aws_apigatewayv2_api",
-		"aws_s3_bucket", "aws_ecs_cluster", "aws_ecs_capacity_provider", "aws_backup_vault", "aws_backup_plan",
-		"aws_db_parameter_group", "aws_rds_cluster_parameter_group",
-		"aws_cloudwatch_event_bus", "aws_cloudwatch_event_rule", "aws_scheduler_schedule_group":
-		return true
-	}
-	return false
+var vettedTypes = []string{
+	"aws_internet_gateway", "aws_secretsmanager_secret", "aws_efs_file_system",
+	"aws_vpc_endpoint", "aws_vpc_endpoint_service", "aws_network_acl", "aws_route_table", "aws_vpc_dhcp_options", "aws_vpc_peering_connection",
+	"aws_nat_gateway", "aws_egress_only_internet_gateway", "aws_flow_log", "aws_ec2_managed_prefix_list",
+	"aws_ec2_transit_gateway", "aws_ec2_transit_gateway_route_table", "aws_ec2_transit_gateway_vpc_attachment", "aws_ec2_transit_gateway_peering_attachment",
+	"aws_networkfirewall_firewall", "aws_networkfirewall_firewall_policy",
+	"aws_lb", "aws_autoscaling_group", "aws_rds_cluster_instance", "aws_efs_access_point",
+	"aws_eks_cluster", "aws_eks_node_group", "aws_eks_fargate_profile",
+	"aws_api_gateway_rest_api", "aws_apigatewayv2_api",
+	"aws_s3_bucket", "aws_ecs_cluster", "aws_ecs_capacity_provider", "aws_backup_vault", "aws_backup_plan",
+	"aws_db_parameter_group", "aws_rds_cluster_parameter_group",
+	"aws_cloudwatch_event_bus", "aws_cloudwatch_event_rule", "aws_scheduler_schedule_group",
 }
+
+func vettedType(typ string) bool { return slices.Contains(vettedTypes, typ) }
 
 // reviewable reports whether the snapshot can support a proposal at all.
 func reviewable(typ string, r inventory.Resource) bool {
@@ -124,6 +122,9 @@ func policyPathName(arn string) (string, string) {
 // These checks restrict proposals, not exact state matching. In particular
 // private zones and partial older snapshots can still have known owners.
 func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) bool {
+	if vettedType(typ) && !callerVetted(r) {
+		return false
+	}
 	switch typ {
 	case "aws_iam_policy":
 		path, name := policyPathName(r.ID)
@@ -138,47 +139,47 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 	case "aws_secretsmanager_secret":
 		// The service reserves "!" for secrets that another service manages.
 		// AWS appends a hyphen and six characters to the name in the ARN.
-		return callerVetted(r) && r.Name != "" && !strings.Contains(r.Name, "!") && len(r.ID) > 7 && strings.HasSuffix(r.ID[:len(r.ID)-7], ":secret:"+r.Name) &&
+		return r.Name != "" && !strings.Contains(r.Name, "!") && len(r.ID) > 7 && strings.HasSuffix(r.ID[:len(r.ID)-7], ":secret:"+r.Name) &&
 			!slices.ContainsFunc(r.Links, func(l inventory.Link) bool { return l.Relation == "primary_secret" })
 	case "aws_internet_gateway":
 		// EC2 does not label the default VPC's gateway. Require proof that
 		// the attached VPC is neither default nor foreign.
 		vpc := onlyLink(r, "aws_vpc", s)
-		return callerVetted(r) && vpc != "" && !slices.ContainsFunc(r.Links, func(l inventory.Link) bool { return l.Type == "aws_vpc" && l.Inferred }) &&
+		return vpc != "" && !slices.ContainsFunc(r.Links, func(l inventory.Link) bool { return l.Type == "aws_vpc" && l.Inferred }) &&
 			accountOwned(s, "aws_vpc", vpc)
 	case "aws_vpc_endpoint":
 		// GuardDuty can create endpoints for its own service in the account.
 		// Other AWS services create endpoints for private services, which
 		// have no recorded name.
 		service := r.Config["service"]
-		return callerVetted(r) && (strings.HasPrefix(service, "com.amazonaws.") || strings.HasPrefix(service, "cn.com.amazonaws.") || strings.HasPrefix(service, "aws.")) &&
+		return (strings.HasPrefix(service, "com.amazonaws.") || strings.HasPrefix(service, "cn.com.amazonaws.") || strings.HasPrefix(service, "aws.")) &&
 			!strings.Contains(service, "guardduty")
 	case "aws_nat_gateway":
 		// EC2 also lists gateways that failed or were deleted in the last hour.
 		// The provider plans a change right after it imports a regional gateway.
-		return callerVetted(r) && r.Config["state"] == "available" && r.Config["availability_mode"] == "zonal"
+		return r.Config["state"] == "available" && r.Config["availability_mode"] == "zonal"
 	case "aws_flow_log":
-		return callerVetted(r) && r.Config["status"] == "ACTIVE"
+		return r.Config["status"] == "ACTIVE"
 	case "aws_ec2_transit_gateway_route_table":
 		// The gateway creates and deletes its default route table.
-		return callerVetted(r) && r.Config["state"] == "available" && r.Config["default_association"] == "false" && r.Config["default_propagation"] == "false"
+		return r.Config["state"] == "available" && r.Config["default_association"] == "false" && r.Config["default_propagation"] == "false"
 	case "aws_autoscaling_group":
 		// Names can contain template sequences, which HCL would evaluate.
-		return callerVetted(r) && !strings.Contains(r.ID, "${") && !strings.Contains(r.ID, "%{")
+		return !strings.Contains(r.ID, "${") && !strings.Contains(r.ID, "%{")
 	case "aws_s3_bucket":
 		// Elastic Beanstalk creates and uses one bucket per region.
-		return callerVetted(r) && !strings.HasPrefix(r.ID, "elasticbeanstalk-")
+		return !strings.HasPrefix(r.ID, "elasticbeanstalk-")
 	case "aws_ecs_cluster":
 		// AWS Batch runs a cluster for each compute environment, and ECS
 		// creates the default one by itself.
-		return callerVetted(r) && !strings.HasSuffix(r.ID, ":cluster/default") && !strings.HasPrefix(r.Name, "AWSBatch") && !strings.Contains(r.Name, "_Batch_")
+		return !strings.HasSuffix(r.ID, ":cluster/default") && !strings.HasPrefix(r.Name, "AWSBatch") && !strings.Contains(r.Name, "_Batch_")
 	case "aws_backup_plan":
 		// EFS keeps its automatic plan below aws/.
-		return callerVetted(r) && !strings.Contains(r.ID, "/")
+		return !strings.Contains(r.ID, "/")
 	case "aws_cloudwatch_event_bus":
-		return callerVetted(r) && !strings.HasPrefix(r.ID, "aws.partner/")
+		return !strings.HasPrefix(r.ID, "aws.partner/")
 	}
-	return !vettedType(typ) || callerVetted(r)
+	return true
 }
 
 func callerProven(r inventory.Resource) bool { return slices.Contains(r.Evidence, "caller-account") }
