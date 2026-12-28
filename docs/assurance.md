@@ -125,7 +125,7 @@ of one run. Never match numbers between runs.
 | Reason | Meaning |
 |---|---|
 | `managed`, `shared`, `expected_difference`, `context_only`, `ready_for_review` | Information only. It has one owner, several dependents, a difference that `mapping` expects, or comes from `context`. |
-| `handed_over` | Information only. Both sides are the same account and region, and exactly one destination state took it over. It needs no pair. |
+| `handed_over` | Information only. Both sides are the same account and region, and exactly one destination state took it over. It needs no pair. If the two scans show different settings for it, that is still `configuration_drift`. |
 | `missing_destination`, `unexpected_destination` | The resource was observed on one side only. |
 | `configuration_drift` | A paired resource has a different setting. |
 | `unresolved_identity` | Not paired with the other side. Add the pair to `mapping`. A pair keeps it if one of its references leads out of the two inventories, for example from a cluster to a global role. No mapping can settle that. Compare the reference by hand. |
@@ -154,12 +154,12 @@ plain words what is missing and what to do. Three results are easy to misread:
 
 ### Policy decisions
 
-A decision recorded in `policy` never removes a finding. Its status decides
-whether it blocks by itself:
+A decision recorded in `policy` never removes a finding. It states an intent, and proves
+neither identity nor ownership. Its status decides whether it blocks by itself:
 
 | Decision status | Effect on readiness |
 |---|---|
-| `active` | None. The decision matches a resource and has not expired. It is listed for a person to confirm, and the blocker gates pass. |
+| `active` | None. The decision matches a resource and has not expired. It is listed for a person to confirm, and fails no blocker gate by itself. |
 | `expired`, `ambiguous` | `blocked` |
 | `unmatched`, `unverified` | `incomplete` |
 
@@ -185,15 +185,16 @@ but cannot be called resolved. The causes are:
   or moved out of the scan.
 * The evidence for this finding is incomplete now. For example, the scan of its
   type on either side, or a state that claimed it.
-* The inventories are not newer than the previous ones, or a state has no
-  lineage.
+* The inventories are not newer than the previous ones, or a state that owns or
+  owned the resource has no lineage.
+* An earlier review had a scan or a state that is not listed now.
 
-Only the evidence for the finding itself counts. Problems of other resources do
-not stop a blocker from being resolved.
-
-Findings about a whole side, such as state for an object that discovery did not
-observe, always land here once they are gone. Check all of these yourself. The
-blocker gates do not count them.
+Otherwise, only the evidence for the finding itself counts. Problems of other
+resources do not stop a blocker from being resolved. A finding about a whole side,
+such as state for an object that discovery did not observe, needs complete scans and
+states of both sides. Check the unconfirmed ones yourself. The blocker gates do not
+count them. [Progress over several reviews](#follow-a-migration-over-months) uses the
+same rules.
 
 ### New and recurring blockers
 
@@ -237,7 +238,7 @@ terraformer assess --manifest review.json --max-age 24h \
 ```
 
 The order is yours to give. A review whose scan is older than the one before it is an
-error that names its position. So is one for another account, region or partition. For
+error that names its position, also if it is the current one. So is one for another account, region or partition. For
 several regions or accounts, keep one series for each pair of inventories.
 
 The section "Progress" (`progress` in JSON) then follows every finding from the first
@@ -256,20 +257,26 @@ review to this one. A finding is one reason on one resource, or on a whole side:
 `solved` needs all of this: newer scans on both sides than those that last showed the
 finding, a complete scan of its type on both sides, no scan or state that is missing since
 any earlier review, and no other gap on the same resource. A later gap turns `solved`
-back into `unverified`, and `last_confirmed_review` says when it was last proven. A
-finding about owners also needs every state to have a lineage. One about a decision needs
+back into `unverified`, and `last_confirmed_review` says when it was last proven. Every
+state that owns the resource needs a lineage. A finding about a decision needs
 at least one decision in `policy`, because an empty list looks like a forgotten file.
 
 A scan or state that any listed review had and this one lacks makes the evidence incomplete,
 even if `previous` lacked it too. To clear the gap, list it again. For a workspace that was
-retired, list its empty state in one review.
+retired, list its empty state in one review. A new state that owns the same resources also
+explains why the old one is missing.
+
+`resource_gone` needs a scan that can prove it. For some types, AWS or Terraformer never
+promises a complete list, for example Lambda aliases, SNS subscriptions, EC2 fleets, target
+attachments and S3 bucket settings. When such a resource disappears, it stays `unverified`.
 
 "Resources that disappeared" separates those that a complete scan no longer shows from
 those that a missing, old or incomplete scan does not show. The second kind may still exist.
 
 When you retire a source resource, its replacement gets the reason
 `unexpected_destination`. If the series shows that the source resource existed and is gone,
-the finding says so (`source_gone`). The gates still count it.
+the finding says so (`source_gone`). That needs a mapping that still names this pair. The
+gates still count the finding.
 
 A private report does not say which context scans were empty. If you use only the reports,
 with `migration-diff`, such a scan looks missing. `assess` knows better if the manifest
@@ -470,7 +477,7 @@ unless all of them pass. The full report is still printed.
 
 | Gate | Fails on |
 |---|---|
-| `blockers` | Any blocker. An active decision is not one. |
+| `blockers` | Any blocker. An active decision is not one, but it does not clear the other findings of its resource either. A kept resource without a pair still fails this gate. |
 | `new-blockers` | Blockers that `previous` did not have |
 | `ownership-conflicts` | Duplicate owners, claims from both sides, or state for an object that a complete scan did not observe |
 | `incomplete-evidence` | Missing evidence, inventories that fail `--max-age`, or inventories completed after `--as-of` |

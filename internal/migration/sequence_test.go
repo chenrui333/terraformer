@@ -106,6 +106,19 @@ func TestInferredDependencyNeverDecidesAnOrder(t *testing.T) {
 	}
 }
 
+// 1 and 2 are independent, but both need 3, which moves together with 4.
+func TestConsumersOfASetNeedCoordination(t *testing.T) {
+	s := sequence(t, sketch(4, [2]int{1, 3}, [2]int{2, 3}, [2]int{3, 4}, [2]int{4, 3}))
+	if !s.Steps[2].Shared || s.Steps[2].Coordinate&MovesTogether == 0 {
+		t.Fatalf("%+v", s.Steps)
+	}
+	for _, step := range s.Steps {
+		if step.Inherited != NeedsContact {
+			t.Errorf("%+v", step)
+		}
+	}
+}
+
 func TestSequenceSkipsWhatDoesNotMove(t *testing.T) {
 	r := sketch(6, [2]int{2, 1}, [2]int{3, 2}, [2]int{4, 3}, [2]int{5, 4}, [2]int{6, 5})
 	r.replace(1, 1)

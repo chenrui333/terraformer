@@ -609,10 +609,9 @@ func (r *Report) sequence(in *Input) {
 		return
 	}
 	before := tally(in.Previous.Nodes, &in.Before, nil)
-	p.Comparable = r.comparable && !in.Progress.Lost.Added && !incomparable(in.Previous) && !incomparable(&in.Current)
+	p.Comparable = r.measurable
 	if r.Progress != nil {
 		reviews := r.Progress.Reviews
-		reviews[len(reviews)-1].Comparable = p.Comparable
 		before = reviews[len(reviews)-2].Source // knows what an older review had
 	}
 	p.Before = &before

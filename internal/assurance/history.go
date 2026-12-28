@@ -347,34 +347,37 @@ func sideReason(reason string) []string {
 	return nil
 }
 
-// compare joins findings by identity, and adds its limits to those of the
-// evidence itself. Text from the previous file is compared but never copied out.
-func (r *Report) compare(in Input, current [2]side, now *[2]findings, outer map[Change]int) {
-	added, recurring, resolved, unconfirmed := newBucket(), newBucket(), newBucket(), newBucket()
+// difference is what one review shows about the findings of the one before it.
+type difference struct {
+	added, recurring, resolved, unconfirmed Bucket
+	changes, limits                         map[Change]int
+	changed, insufficient                   bool // definitely, or not known
+	comparable                              bool // could have shown any new finding
+	measurable                              bool // both counts rest on the same evidence
+}
+
+// compareReviews joins findings by identity. Text from the earlier review is
+// compared but never copied out. Without a judge, nothing about a side as a
+// whole is solved.
+func compareReviews(earlier, later *migration.Report, before, now *[2]findings, progress *migration.Progress, judge *migration.Settled, outdated bool) *difference {
+	d := &difference{added: newBucket(), recurring: newBucket(), resolved: newBucket(), unconfirmed: newBucket(), changes: map[Change]int{}, limits: map[Change]int{}}
 	type target struct{ side, key string }
 	confirmed := make(map[target]bool)
-	changes, limits := make(map[Change]int), make(map[Change]int)
-	changed, insufficient := false, false
-	for _, e := range in.Progress.Events {
+	for _, e := range progress.Events {
 		switch {
 		// A recurring gap is no obstacle to comparing blockers.
 		case e.Insufficient() && e.Kind != "incomplete_review":
-			limits[Change{Side: e.Side, Kind: e.Kind}]++
+			d.limits[Change{Side: e.Side, Kind: e.Kind}]++
 		case !blockerEvent(e.Kind):
-			changes[Change{Side: e.Side, Kind: e.Kind}]++
+			d.changes[Change{Side: e.Side, Kind: e.Kind}]++
 		}
-		changed = changed || e.Changed()
-		insufficient = insufficient || e.Insufficient()
+		d.changed = d.changed || e.Changed()
+		d.insufficient = d.insufficient || e.Insufficient()
 		if e.Kind == "blocker_resolved" {
 			confirmed[target{e.Side, e.Key}] = true
 		}
 	}
-	previous := sides(in.Previous)
-	before := in.before
-	if before == nil {
-		found := collect(previous)
-		before = &found
-	}
+	current, previous := sides(later), sides(earlier)
 	for i := range current {
 		name, nodes, oldNodes := current[i].name, current[i].report.Nodes, previous[i].report.Nodes
 		former, primary := make(map[string]*migration.Node), make(map[string]bool)
@@ -382,7 +385,7 @@ func (r *Report) compare(in Input, current [2]side, now *[2]findings, outer map[
 		primaryKeys(oldNodes, primary)
 		h := compareFindings(&before[i], &now[i], primary)
 		if n := max(omitted(current[i]), omitted(previous[i])); n > 0 {
-			limits[Change{Side: name, Kind: "too_many_findings"}] = n
+			d.limits[Change{Side: name, Kind: "too_many_findings"}] = n
 		}
 		for j := range oldNodes {
 			if n := &oldNodes[j]; n.Item != 0 && blocked(n) {
@@ -399,63 +402,98 @@ func (r *Report) compare(in Input, current [2]side, now *[2]findings, outer map[
 			held, reasons := blocked(n), pick(n.Reasons, blocks)
 			switch {
 			case held && prior == nil:
-				added.add(item(name, n, reasons))
+				d.added.add(item(name, n, reasons))
 			case held:
-				recurring.add(item(name, n, reasons))
+				d.recurring.add(item(name, n, reasons))
 				// A second problem must not hide behind the first.
 				if more := pick(reasons, func(reason string) bool { return h.gained[scope{n.Key, reason}] > 0 }); len(more) > 0 {
-					added.add(item(name, n, more))
+					d.added.add(item(name, n, more))
 				}
-			case prior != nil && r.outdated == 0 && !in.Progress.Lost.Any() && confirmed[target{name, n.Key}]:
-				resolved.add(item(name, n, nil))
+			case prior != nil && confirmed[target{name, n.Key}]:
+				d.resolved.add(item(name, n, nil))
 			case prior != nil:
-				unconfirmed.add(item(name, n, nil))
+				d.unconfirmed.add(item(name, n, nil))
 			}
 		}
 		for j := range oldNodes {
 			if n := &oldNodes[j]; n.Item != 0 && former[n.Key] == n {
 				gone := item(name, n, nil)
 				gone.Node = 0 // numbered in the previous review only
-				unconfirmed.add(gone)
+				d.unconfirmed.add(gone)
 			}
 		}
 		gained, lost, total := wide(h.gained, primary), wide(h.lost, primary), wide(h.total, primary)
 		for reason, n := range gained {
 			if migration.MissingEvidence(reason) {
-				limits[Change{Side: name, Kind: "new_evidence_gap"}] += n
+				d.limits[Change{Side: name, Kind: "new_evidence_gap"}] += n
 			}
 		}
 		if len(h.unmatched) > 0 {
-			limits[Change{Side: name, Kind: "unmatched_findings"}] = len(h.unmatched)
+			d.limits[Change{Side: name, Kind: "unmatched_findings"}] = len(h.unmatched)
 		}
 		for _, reason := range sideBlockers(total) {
 			if n := gained[reason]; n > 0 {
-				added.add(Item{Side: name, Reasons: []string{reason}, Findings: n})
+				d.added.add(Item{Side: name, Reasons: []string{reason}, Findings: n})
 			}
 			if n := total[reason] - gained[reason]; n > 0 {
-				recurring.add(Item{Side: name, Reasons: []string{reason}, Findings: n})
+				d.recurring.add(Item{Side: name, Reasons: []string{reason}, Findings: n})
 			}
 		}
+		solved := make(map[scope]int)
+		if blockers := sideBlockers(lost); judge != nil && len(blockers) > 0 {
+			newer := later.Newer(earlier)
+			shown := make(map[string]*migration.Node)
+			for j := range nodes {
+				shown[nodes[j].Key] = &nodes[j]
+			}
+			for at, n := range h.lost {
+				if primary[at.key] || !slices.Contains(blockers, at.reason) || now[i].any(at) {
+					continue
+				}
+				if judge.Judge(migration.Former{Side: i, Key: at.key, Reason: at.reason, Newer: newer}, shown[at.key]) == migration.Solved {
+					solved[at] = n
+				}
+			}
+		}
+		confirmedSide := wide(solved, primary)
 		for _, reason := range sideBlockers(lost) {
-			unconfirmed.add(Item{Side: name, Reasons: sideReason(reason), Findings: lost[reason]})
+			if n := confirmedSide[reason]; n > 0 {
+				d.resolved.add(Item{Side: name, Reasons: sideReason(reason), Findings: n})
+			}
+			if n := lost[reason] - confirmedSide[reason]; n > 0 {
+				d.unconfirmed.add(Item{Side: name, Reasons: sideReason(reason), Findings: n})
+			}
 		}
 		if h.details > 0 {
-			changes[Change{Side: name, Kind: "finding_details_changed"}] = h.details
+			d.changes[Change{Side: name, Kind: "finding_details_changed"}] = h.details
 		}
-		changed = changed || h.details > 0 || len(gained)+len(lost) > 0
+		d.changed = d.changed || h.details > 0 || len(gained)+len(lost) > 0
 	}
-	r.comparable = r.outdated == 0 && len(limits) == 0 && !in.Progress.Lost.Any()
-	maps.Copy(outer, limits)
+	d.comparable = !outdated && len(d.limits) == 0 && !progress.Lost.Any()
+	d.measurable = d.comparable && !progress.Lost.Added && !incomparable(earlier) && !incomparable(later)
+	return d
+}
+
+// compare reports the difference, and adds its limits to those of the evidence
+// itself.
+func (r *Report) compare(in Input, outer map[Change]int) {
+	d := in.difference
+	if d == nil {
+		before := collect(sides(in.Previous))
+		d = compareReviews(in.Previous, &in.Current, &before, in.found, &in.Progress, nil, r.outdated > 0)
+	}
+	r.comparable, r.measurable = d.comparable, d.measurable
+	maps.Copy(outer, d.limits)
 	switch {
-	case changed || added.Count > 0:
+	case d.changed || d.added.Count > 0:
 		r.Change = Changed
-	case insufficient || !r.comparable:
+	case d.insufficient || !d.comparable:
 		r.Change = Unknown
 	default:
 		r.Change = None
 	}
-	r.Changes = ordered(changes)
-	r.New, r.Recurring, r.Resolved, r.Unconfirmed = &added, &recurring, &resolved, &unconfirmed
+	r.Changes = ordered(d.changes)
+	r.New, r.Recurring, r.Resolved, r.Unconfirmed = &d.added, &d.recurring, &d.resolved, &d.unconfirmed
 }
 
 // omitted counts claims that a review left out because there were too many.

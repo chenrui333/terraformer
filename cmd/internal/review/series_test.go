@@ -71,7 +71,7 @@ func TestSeriesNeedsEvidenceToSolve(t *testing.T) {
 			// It held nothing by then.
 			map[string]string{drift: "solved", owners: "solved"}},
 		{"never solved, the state is not listed", []func(string) *world{func(day string) *world { return newWorld(t, day) }, func(day string) *world { return newWorld(t, day) }},
-			map[string]string{drift: "solved", owners: "unverified"}},
+			map[string]string{drift: "unverified", owners: "unverified"}},
 		{"the state is listed again", []func(string) *world{func(day string) *world { return newWorld(t, day) }, fixed},
 			map[string]string{drift: "solved", owners: "solved"}},
 		{"back again", []func(string) *world{fixed, broken}, map[string]string{drift: "returned", owners: "returned"}},

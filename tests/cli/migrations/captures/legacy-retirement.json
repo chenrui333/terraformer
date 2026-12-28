@@ -133,8 +133,7 @@
         "reviews": "nothing_left nothing_left nothing_left nothing_left evidence_missing"
       },
       "progress": {
-        "solved": "destination.orders:insufficient_discovery source.audit:policy_expired source.orders:policy_expired source:insufficient_discovery",
-        "unverified": "source.alerts:duplicate_ownership source.alerts:manual_migration source:state_only"
+        "unverified": "destination.orders:insufficient_discovery source.alerts:duplicate_ownership source.alerts:manual_migration source.audit:policy_expired source.orders:policy_expired source:insufficient_discovery source:state_only"
       }
     },
     {

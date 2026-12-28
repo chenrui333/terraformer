@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/adoption"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
@@ -54,15 +55,45 @@ func MissingEvidence(reason string) bool {
 	return false
 }
 
-// NeedsStates reports whether a missing state could hide a finding.
-func NeedsStates(reason string) bool {
-	p := proofs[reason]
-	return p == fromStates || p == fromEverything
+// complete reports whether a side read every resource of a type.
+func (r *Report) complete(side int, kind string) bool {
+	return slices.ContainsFunc(r.Coverage, func(c Coverage) bool {
+		return c.Type == kind && [2]string{c.Source, c.Destination}[side] == inventory.Complete
+	})
 }
 
-// Settled decides from one review alone whether a finding that it does not have
-// is solved. Callers rule out old scans and evidence that is no longer listed.
+// absent reports whether a scan proves that a resource which it does not show
+// is gone. Some services never promise a complete list.
+func (r *Report) absent(side int, kind string, newer bool) bool {
+	return newer && r.complete(side, kind) && adoption.ProvesAbsence(kind)
+}
+
+// Verdict says what a later review shows about a finding that it does not have.
+type Verdict uint8
+
+const (
+	Unsettled Verdict = iota
+	Solved
+	Gone // with its resource
+)
+
+// Former is a finding of an earlier review. Every comparison of reviews, of two
+// or of many, must ask the same judge about it.
+type Former struct {
+	Side      int
+	Key, Type string // of its resource, or empty for a side as a whole
+	Primary   bool   // the resource was under review, not only in a context
+	Reason    string
+	// Nothing in a later review could be recognized as the same finding, for
+	// example because Nameless holds for its resource.
+	Vague bool
+	Newer [2]bool // whether each main scan is newer than that review
+}
+
+// Settled is the judge. It reads one review and what that one lacks.
 type Settled struct {
+	Lost     Lost
+	outdated bool
 	sides    [2]*Report
 	complete [2]map[string]bool
 	gaps     [2]bool // some scan or state is missing or incomplete
@@ -71,8 +102,9 @@ type Settled struct {
 	decided  bool
 }
 
-func (r *Report) Settled() *Settled {
-	s := &Settled{sides: [2]*Report{r, r.Destination}, decided: len(r.Decisions) > 0}
+// Settled judges for this review. Outdated means that a scan has the wrong age.
+func (r *Report) Settled(lost Lost, outdated bool) *Settled {
+	s := &Settled{Lost: lost, outdated: outdated, sides: [2]*Report{r, r.Destination}, decided: len(r.Decisions) > 0}
 	for i, side := range s.sides {
 		s.complete[i], s.paired[i] = make(map[string]bool), make(map[position]bool)
 		for _, c := range side.Coverage {
@@ -90,11 +122,28 @@ func (r *Report) Settled() *Settled {
 	return s
 }
 
-// Complete reports whether a side read every resource of a type.
-func (s *Settled) Complete(side int, kind string) bool { return s.complete[side][kind] }
+// Absent reports whether a resource that this review does not show is gone.
+func (s *Settled) Absent(side int, kind string, newer bool) bool {
+	return !s.outdated && s.sides[side].absent(side, kind, newer)
+}
 
-// Whole judges a finding that concerns a side, not one of its resources.
-func (s *Settled) Whole(side int, reason string) bool {
+// Judge gets the node that has the same key now, or nil.
+func (s *Settled) Judge(f Former, now *Node) Verdict {
+	switch {
+	case f.Primary && (now == nil || now.Item == 0):
+		// A reference to it says nothing about the resource itself.
+		if s.Absent(f.Side, f.Type, f.Newer[f.Side]) {
+			return Gone
+		}
+	case f.Vague || s.outdated || s.Lost.Open || s.Lost.Any() || !f.Newer[0] || !f.Newer[1]:
+	case f.Key == "" && s.whole(f.Side, f.Reason), now != nil && s.resource(f.Side, now, f.Reason):
+		return Solved
+	}
+	return Unsettled
+}
+
+// whole judges a finding that concerns a side, not one of its resources.
+func (s *Settled) whole(side int, reason string) bool {
 	needed := proofs[reason]
 	if needed == fromPolicy {
 		return s.decided
@@ -102,8 +151,8 @@ func (s *Settled) Whole(side int, reason string) bool {
 	return needed != unknownReason && !s.gaps[side] && (needed == fromScan || !s.gaps[1-side]) && s.identified(side, reason)
 }
 
-// Resource judges a finding of a resource that the review still shows.
-func (s *Settled) Resource(side int, n *Node, reason string) bool {
+// resource judges a finding of a resource that the review still shows.
+func (s *Settled) resource(side int, n *Node, reason string) bool {
 	needed := proofs[reason]
 	switch {
 	case needed == unknownReason || slices.Contains(n.Reasons, reason):
@@ -112,7 +161,9 @@ func (s *Settled) Resource(side int, n *Node, reason string) bool {
 		// Without any decision, the file with them may only be missing.
 		return s.decided && !slices.ContainsFunc(n.Reasons, func(other string) bool { return strings.HasPrefix(other, "policy_") && other != "policy_active" })
 	case n.Item == 0:
-		return !s.gaps[side]
+		return !s.gaps[side] && !n.any("missing_dependency", "insufficient_discovery")
+	case s.sides[0].Nameless(side, n):
+		return false
 	case reason == "missing_destination" || reason == "unexpected_destination":
 		return s.paired[side][position{n.Type, n.Item}] // both were seen
 	case !s.complete[side][n.Type], n.any("insufficient_discovery", "unverified_partition"):
@@ -137,9 +188,21 @@ func (s *Settled) owned(side int, n *Node, reason string) bool {
 	return s.identified(side, reason)
 }
 
+// Nameless reports whether a state without a lineage owns a resource. It could
+// be any state. The report is the one of the source.
+func (r *Report) Nameless(side int, n *Node) bool {
+	for i, states := range [2][]int{n.States, n.OtherStates} {
+		o := [2]*Report{r, r.Destination}[(side+i)%2].Observation
+		if o != nil && slices.ContainsFunc(states, func(state int) bool { return o.Lineages[state-1] == "" }) {
+			return true
+		}
+	}
+	return false
+}
+
 // identified is false if a state holds a claim that could be another owner.
 func (s *Settled) identified(side int, reason string) bool {
-	if !NeedsStates(reason) || reason == "review_ownership" {
+	if p := proofs[reason]; p != fromStates && p != fromEverything || reason == "review_ownership" {
 		return true
 	}
 	if reason == "cross_state_conflict" || reason == "other_side_owner" {

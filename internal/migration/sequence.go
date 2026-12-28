@@ -382,10 +382,10 @@ func (r *Report) Sequence() (Sequence, error) {
 	s.keep(verified)
 	s.cross(r, verified, inferred, ahead, opposite)
 	c := verified.group()
-	s.inherit(r, verified, c)
 	moves := func(v int32) bool { return s.Steps[v].Status == Remaining }
 	depth, after := verified.layers(c, moves)
 	s.order(r, c, depth, after)
+	s.inherit(r, verified, c)
 	s.group(verified, c)
 	s.guess(r, at, verified, inferred, c, depth)
 	return s, nil

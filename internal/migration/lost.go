@@ -25,14 +25,25 @@ type Lost struct {
 	// Unlisted means that a state is missing, even if it held nothing before. It
 	// can own something by now.
 	Unlisted bool
-	// Names of the missing scans and states, which identify them. A later review
-	// can list them again.
-	Names map[Missing]bool
+	// Open means that something is still missing, even if another gap hides it.
+	Open bool
 }
 
-// Missing names a state by its lineage, or a scan by its type, its scope or the
-// hash of its scope.
-type Missing struct {
+func (l *Lost) Any() bool {
+	return l.States[0] || l.States[1] || l.Scans[0]+l.Scans[1] > 0
+}
+
+// Memory keeps the evidence that the reviews of a series had and that no later
+// one gave again or replaced. Its zero value is ready to use.
+type Memory struct {
+	scans  map[missing]bool
+	states map[string]*missingState // by lineage
+	first  map[string]int           // the first review with each lineage
+	review int                      // number of reviews before the next one
+}
+
+// missing names a scan by its type, its scope or the hash of its scope.
+type missing struct {
 	kind missingKind
 	side int
 	name string
@@ -41,23 +52,48 @@ type Missing struct {
 type missingKind uint8
 
 const (
-	missingState missingKind = iota
-	missingType
+	missingType missingKind = iota
 	missingScope
 	missingHash
 )
 
-// State reports whether a state is missing, not a scan.
-func (m Missing) State() bool { return m.kind == missingState }
+// A missingState still holds what it held in the last review that listed it.
+type missingState struct {
+	side    int
+	last    int               // number of that review
+	objects map[string]string // types of resources under review, by object
+	other   bool              // something that no review shows as a resource
+}
 
-// Restored removes everything that a review shows or was built from.
-func (r *Report) Restored(names map[Missing]bool, supplied [2]map[string]bool) {
-	if len(names) == 0 {
+// Next compares the next review with the one before it, and with all that is
+// still missing from older ones. It was built from the supplied scopes, some of
+// which can be empty. PrivateReview.Compare must accept both reviews.
+func (m *Memory) Next(earlier, r *Report, supplied [2]map[string]bool) Lost {
+	if m.scans == nil {
+		m.scans, m.states, m.first = map[missing]bool{}, map[string]*missingState{}, map[string]int{}
+	}
+	l := Lost{Owners: [2]map[int]bool{{}, {}}}
+	before, after := [2]*Report{earlier, earlier.Destination}, [2]*Report{r, r.Destination}
+	m.restore(after, supplied)
+	for i := range before {
+		m.lostScans(&l, i, before[i], after[i], supplied[i])
+	}
+	for scan := range m.scans {
+		l.Scans[scan.side]++
+	}
+	m.lostStates(&l, before, after)
+	m.review++
+	l.Open = len(m.scans)+len(m.states) > 0
+	return l
+}
+
+// restore forgets every scan that a review shows or was built from.
+func (m *Memory) restore(after [2]*Report, supplied [2]map[string]bool) {
+	if len(m.scans) == 0 {
 		return
 	}
-	states := lineages([2]*Report{r, r.Destination})
 	var types, shown, hashes [2]map[string]bool
-	for i, side := range []*Report{r, r.Destination} {
+	for i, side := range after {
 		types[i], shown[i], hashes[i] = side.scans(i), side.contexts(), make(map[string]bool)
 		for scope := range supplied[i] {
 			hashes[i][scopeHash(scope)] = true
@@ -68,43 +104,15 @@ func (r *Report) Restored(names map[Missing]bool, supplied [2]map[string]bool) {
 			}
 		}
 	}
-	for m := range names {
-		var back bool
-		switch m.kind {
-		case missingState:
-			back = states[m.name] > 0
+	maps.DeleteFunc(m.scans, func(scan missing, _ bool) bool {
+		switch scan.kind {
 		case missingType:
-			back = types[m.side][m.name]
+			return types[scan.side][scan.name]
 		case missingScope:
-			back = supplied[m.side][m.name] || shown[m.side][m.name]
-		case missingHash:
-			back = hashes[m.side][m.name]
+			return supplied[scan.side][scan.name] || shown[scan.side][scan.name]
 		}
-		if back {
-			delete(names, m)
-		}
-	}
-}
-
-// Recall adds what a review still lacks from reviews before the last one. That
-// neither of the last two has it does not make it irrelevant.
-func (l *Lost) Recall(r *Report, earlier map[Missing]bool, supplied [2]map[string]bool) {
-	names := maps.Clone(earlier)
-	r.Restored(names, supplied)
-	for m := range names {
-		if l.Names[m] {
-			continue
-		}
-		if l.Names == nil {
-			l.Names = map[Missing]bool{}
-		}
-		l.Names[m] = true
-		if m.State() {
-			l.States[m.side] = true
-		} else {
-			l.Scans[m.side]++
-		}
-	}
+		return hashes[scan.side][scan.name]
+	})
 }
 
 func scopeHash(scope string) string { return digest("coverage", strings.TrimSuffix(scope, "/")) }
@@ -129,25 +137,9 @@ func (r *Report) contexts() map[string]bool {
 	return set
 }
 
-func (l *Lost) Any() bool {
-	return l.States[0] || l.States[1] || l.Scans[0]+l.Scans[1] > 0
-}
-
 // Scope names the scan of one type like the start of a graph key.
 func Scope(account, region, kind string) string {
 	return relationships.Identity{Provider: "aws", Account: account, Region: region, Type: kind}.Key()
-}
-
-// LostSince compares two reviews that PrivateReview.Compare accepts. The later
-// one was built from the supplied scopes, some of which can be empty.
-func (r *Report) LostSince(earlier *Report, supplied [2]map[string]bool) Lost {
-	l := Lost{Owners: [2]map[int]bool{{}, {}}, Names: map[Missing]bool{}}
-	before, after := [2]*Report{earlier, earlier.Destination}, [2]*Report{r, r.Destination}
-	for i := range before {
-		l.lostScans(i, before[i], after[i], supplied[i])
-	}
-	l.lostStates(before, after)
-	return l
 }
 
 func scanned(status string) bool {
@@ -158,19 +150,19 @@ func scanned(status string) bool {
 	return false
 }
 
-func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bool) {
+func (m *Memory) lostScans(l *Lost, side int, before, after *Report, supplied map[string]bool) {
 	now := after.scans(side)
 	for kind, ok := range before.scans(side) {
 		// A type that only a context shows is no longer under review.
 		if ok && !now[kind] {
-			l.lose(side, missingType, kind)
+			m.scans[missing{missingType, side, kind}] = true
 		}
 	}
 	// A shared resource counts under its owner, not under the scanned account.
 	earlier, shown := before.contexts(), after.contexts()
 	for scope := range earlier {
 		if !supplied[scope] && !shown[scope] {
-			l.lose(side, missingScope, scope)
+			m.scans[missing{missingScope, side, scope}] = true
 		}
 	}
 	// Without any resource, a gap leaves only the hash of its scope.
@@ -190,7 +182,7 @@ func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bo
 				continue
 			}
 			if scope := hashes[c.Subject]; scope == "" {
-				l.lose(side, missingHash, c.Subject)
+				m.scans[missing{missingHash, side, c.Subject}] = true
 			} else {
 				earlier[scope] = true
 			}
@@ -201,11 +193,6 @@ func (l *Lost) lostScans(side int, before, after *Report, supplied map[string]bo
 	}
 }
 
-func (l *Lost) lose(side int, kind missingKind, name string) {
-	l.Scans[side]++
-	l.Names[Missing{kind, side, name}] = true
-}
-
 func coverageGap(c Claim) bool {
 	return slices.ContainsFunc([]string{inventory.Incomplete, inventory.Denied, inventory.Unavailable}, func(status string) bool {
 		return c.Detail == digest(status)
@@ -213,74 +200,122 @@ func coverageGap(c Claim) bool {
 }
 
 // lostStates accepts the absence of a state only if a new one, or a scan that
-// no longer shows the resource, explains it. A state that both reviews know
-// can own a resource in addition to the missing one, not instead of it.
-func (l *Lost) lostStates(before, after [2]*Report) {
+// no longer shows the resource, explains it. A state that the last review with
+// the missing one knew can own a resource in addition to it, not instead of it.
+func (m *Memory) lostStates(l *Lost, before, after [2]*Report) {
 	known, now := lineages(before), lineages(after)
+	for lineage := range known {
+		if _, ok := m.first[lineage]; !ok {
+			m.first[lineage] = m.review
+		}
+	}
+	for lineage, n := range now {
+		if _, ok := m.first[lineage]; !ok {
+			m.first[lineage] = m.review + 1
+		}
+		// Nothing shows that a state without a lineage is the missing one. It can
+		// still take over, but then it can go missing itself.
+		if lineage != "" && n > 0 {
+			delete(m.states, lineage)
+		}
+	}
 	gone := make(map[string]bool)
 	for lineage, n := range known {
 		if n > now[lineage] {
-			gone[lineage] = true
+			gone[lineage], l.Unlisted = true, true
 		}
 	}
-	if len(gone) == 0 {
-		return
-	}
-	l.Unlisted = true
-	// A new state without a lineage counts, but Compare reports it as unverified.
-	fresh := func(lineage string) bool { return known[lineage] == 0 }
-	supplied := func(side int) bool { return !slices.Contains(after[side].Reasons, "state_not_supplied") }
 	// Within one account, both sides can show the same resource.
+	same := sameScope(before[0], before[1])
 	object := func(side int, key string) string {
-		if !sameScope(before[0], before[1]) {
+		if !same {
 			key = [2]string{"source ", "destination "}[side] + key
 		}
 		return key
 	}
-	type missing struct {
-		owners   int
-		side     int
-		lineages []string
+	hold := func(side int, lineage string) *missingState {
+		s := m.states[lineage]
+		if s == nil {
+			s = &missingState{side: side, last: m.review, objects: map[string]string{}}
+			m.states[lineage] = s
+		}
+		s.last = m.review
+		return s
 	}
-	held := make(map[string]missing)
-	eachOwner(before, func(side int, n *Node, from int, lineage string) {
-		if gone[lineage] {
-			at := object(side, n.Key)
-			held[at] = missing{held[at].owners + 1, from, append(held[at].lineages, lineage)}
-		}
-	})
-	replaced := make(map[string]int)
-	eachOwner(after, func(side int, n *Node, _ int, lineage string) {
-		if at := object(side, n.Key); held[at].owners > 0 && fresh(lineage) {
-			replaced[at]++
-		}
-	})
-	for i, side := range after {
-		for j := range side.Nodes {
-			n := &side.Nodes[j]
-			if n.Item == 0 {
-				continue
+	if len(gone) > 0 {
+		eachOwner(before, func(side int, n *Node, from int, lineage string) {
+			if gone[lineage] {
+				hold(from, lineage).objects[object(side, n.Key)] = n.Type
 			}
-			if at := object(i, n.Key); held[at].owners > replaced[at] {
-				l.Owners[i][n.Number] = true
-				if supplied(held[at].side) {
-					l.States[held[at].side] = true
-					for _, lineage := range held[at].lineages {
-						l.Names[Missing{side: held[at].side, name: lineage}] = true
+		})
+		for i := range before {
+			if lostClaims(before[i], after[i], gone, func(lineage string) bool { return known[lineage] == 0 }) {
+				// The claims are hashes, so any of the missing states may have held them.
+				for _, lineage := range before[i].Observation.Lineages {
+					if gone[lineage] {
+						hold(i, lineage).other = true
 					}
 				}
 			}
 		}
 	}
-	for i := range before {
-		if supplied(i) && lostClaims(before[i], after[i], gone, fresh) {
-			l.States[i] = true
-			// The claims are hashes, so any of the missing states may have held them.
-			for _, lineage := range before[i].Observation.Lineages {
-				if gone[lineage] {
-					l.Names[Missing{side: i, name: lineage}] = true
+	if len(m.states) == 0 {
+		return
+	}
+	type claim struct{ owners, replaced, last int }
+	held := make(map[string]claim)
+	for _, s := range m.states {
+		for at := range s.objects {
+			held[at] = claim{owners: held[at].owners + 1, last: max(held[at].last, s.last)}
+		}
+	}
+	eachOwner(after, func(side int, n *Node, _ int, lineage string) {
+		at := object(side, n.Key)
+		if c := held[at]; c.owners > 0 && m.first[lineage] > c.last {
+			c.replaced++
+			held[at] = c
+		}
+	})
+	shown := make(map[string]bool)
+	for i, side := range after {
+		for j := range side.Nodes {
+			n := &side.Nodes[j]
+			if at := object(i, n.Key); n.Item != 0 && held[at].owners > 0 {
+				shown[at] = true
+				if held[at].owners > held[at].replaced {
+					l.Owners[i][n.Number] = true
 				}
 			}
+		}
+	}
+	newer := after[0].Newer(before[0])
+	for lineage, s := range m.states {
+		hidden := s.other
+		for at, kind := range s.objects {
+			// The key names the side, unless both sides are the same scope.
+			side := s.side
+			if !same && strings.HasPrefix(at, "source ") != (side == 0) {
+				side = 1 - side
+			}
+			switch {
+			case shown[at] && held[at].owners <= held[at].replaced:
+				delete(s.objects, at)
+			case shown[at]:
+				hidden = true
+			case after[side].absent(side, kind, newer[side]):
+				delete(s.objects, at)
+			case after[side].complete(side, kind):
+				hidden = true // the scan cannot show whether it still exists
+			}
+		}
+		if !s.other && len(s.objects) == 0 {
+			delete(m.states, lineage)
+			continue
+		}
+		l.Unlisted = true
+		// Without any state, the review already says that none was supplied.
+		if hidden && !slices.Contains(after[s.side].Reasons, "state_not_supplied") {
+			l.States[s.side] = true
 		}
 	}
 }

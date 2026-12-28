@@ -4,6 +4,7 @@ package assurance
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +20,22 @@ func TestSeriesCopiesNoText(t *testing.T) {
 			side.Observation = &migration.Observation{Account: "111111111111", Region: "us-east-1", Partition: "aws", Completed: time.Date(2027, 3, day, 0, 0, 0, 0, time.UTC)}
 			side.Coverage = []migration.Coverage{{Type: "aws_vpc", Source: "complete", Destination: "complete"}}
 		}
+		r.Destination.Nodes, r.Destination.Reasons = []migration.Node{node(1, "other", "managed")}, []string{"managed"}
 		return r
 	}
 	old := review(1, node(1, "canary-gone", "configuration_drift", "canary-from-file"), node(2, "canary-kept", "external"))
 	now := review(2, node(1, "canary-kept", "configuration_drift"))
-	in := Input{Current: now, Previous: &old, AsOf: time.Date(2027, 3, 2, 12, 0, 0, 0, time.UTC)}
-	if err := in.Order(); err != nil {
+	in := Input{Current: now, History: NewSeries(), AsOf: time.Date(2027, 3, 2, 12, 0, 0, 0, time.UTC)}
+	previous, err := migration.IndexReview(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := migration.IndexReview(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Indexed = &current
+	if err := errors.Join(in.History.Add(previous, in.Supplied, false), in.Order()); err != nil {
 		t.Fatal(err)
 	}
 	r := Assess(in)

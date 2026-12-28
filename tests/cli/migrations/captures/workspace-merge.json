@@ -105,8 +105,7 @@
         "ownership_changes": ["source.alerts: source > unknown"], "reviews": "nothing_left evidence_missing nothing_left"
       },
       "progress": {
-        "solved": "destination.firewall:unresolved_identity destination.net:unresolved_identity destination.orders:unresolved_identity source.firewall:unresolved_identity source.net:unresolved_identity source.orders:unresolved_identity",
-        "unverified": "destination.firewall:blocked_dependency destination.firewall:cross_state_conflict destination.firewall:review_ownership destination.net:cross_state_conflict destination.net:review_ownership destination.orders:cross_state_conflict destination.orders:review_ownership source.firewall:blocked_dependency source.firewall:cross_state_conflict source.net:cross_state_conflict source.orders:cross_state_conflict"
+        "unverified": "destination.firewall:blocked_dependency destination.firewall:cross_state_conflict destination.firewall:review_ownership destination.firewall:unresolved_identity destination.net:cross_state_conflict destination.net:review_ownership destination.net:unresolved_identity destination.orders:cross_state_conflict destination.orders:review_ownership destination.orders:unresolved_identity source.firewall:blocked_dependency source.firewall:cross_state_conflict source.firewall:unresolved_identity source.net:cross_state_conflict source.net:unresolved_identity source.orders:cross_state_conflict source.orders:unresolved_identity"
       }
     },
     {

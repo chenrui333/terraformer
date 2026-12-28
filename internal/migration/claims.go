@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -141,6 +142,31 @@ func (r *Report) claims(snapshot inventory.Snapshot, graph relationships.Report,
 		}
 	}
 	return list.sorted()
+}
+
+// MappedTo reports whether a finding on a destination node says that this very
+// source resource is its missing counterpart. A mapping can name another one by
+// now, and only the claims still show that.
+func (r *Report) MappedTo(source string, n *Node) bool {
+	end := func(o *Observation, key string) [2]string {
+		parts := strings.Split(key, "/")
+		if o == nil || len(parts) != 5 {
+			return [2]string{}
+		}
+		id, err := url.QueryUnescape(parts[4])
+		if err != nil || parts[1] == o.Account {
+			return [2]string{id}
+		}
+		return [2]string{id, parts[1]}
+	}
+	o := r.Destination.Observation
+	left, right := end(r.Observation, source), end(o, n.Key)
+	if o == nil || left[0] == "" || right[0] == "" {
+		return false
+	}
+	return slices.ContainsFunc(o.Claims, func(c Claim) bool {
+		return c.Node == n.Number && c.Reason == "unexpected_destination" && c.Detail == digest(comparison.Endpoints(left[0], left[1], right[0], right[1]))
+	})
 }
 
 func (r *Report) positions() map[position]*Node {

@@ -7,6 +7,7 @@ package assurance
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -31,12 +32,13 @@ const (
 // two reviews and name the types of context nodes; they are never copied out.
 type Input struct {
 	Current     migration.Report
-	Previous    *migration.Report  // nil when no earlier review was supplied
-	Progress    migration.Progress // previous to current, with identities
-	Sequence    migration.Sequence // of the current review
-	Before      migration.Sequence // of the previous review, if any
-	Supplied    [2]map[string]bool // every scope of an inventory on each side
-	History     *Series            // reviews before the previous one, or nil
+	Indexed     *migration.PrivateReview // the current review, to compare it
+	Previous    *migration.Report        // nil when no earlier review was supplied
+	Progress    migration.Progress       // previous to current, with identities
+	Sequence    migration.Sequence       // of the current review
+	Before      migration.Sequence       // of the previous review, if any
+	Supplied    [2]map[string]bool       // every scope of an inventory on each side
+	History     *Series                  // all earlier reviews, or nil
 	Inventories []Inventory
 	NotSupplied []string // manifest keys
 	AsOf        time.Time
@@ -44,35 +46,16 @@ type Input struct {
 	Gates       []string
 	Resources   bool // list each source resource
 
-	found, before *[2]findings
-	tracked       *Progress
+	found      *[2]findings
+	tracked    *Progress
+	difference *difference
 }
 
-// Order proposes the order of both reviews and follows their findings. Assess
-// needs it for its plan and its progress.
-func (in *Input) Order() (err error) {
-	if in.Sequence, err = in.Current.Sequence(); err != nil {
-		return err
-	}
-	found := collect(sides(&in.Current))
-	in.found = &found
+// Order adds the current review to the series, with a proposed order and all
+// that changed. Assess needs it for its plan and its progress.
+func (in *Input) Order() error {
 	if in.History == nil {
 		in.History = NewSeries()
-	}
-	if in.Previous != nil {
-		if in.Before, err = in.Previous.Sequence(); err != nil {
-			return err
-		}
-		before := collect(sides(in.Previous))
-		in.before = &before
-		in.Sequence.Forget(&in.Progress.Lost)
-		e := Entry{Report: in.Previous, found: in.before}
-		if in.History.last == nil {
-			e.Sequence = &in.Before // nothing before it changes its tally
-		}
-		if err := in.History.Add(e); err != nil {
-			return err
-		}
 	}
 	old := 0
 	for _, f := range freshness(*in) {
@@ -80,10 +63,18 @@ func (in *Input) Order() (err error) {
 			old += f.Count
 		}
 	}
-	if err := in.History.Add(Entry{Report: &in.Current, Sequence: &in.Sequence, Lost: &in.Progress.Lost, Supplied: in.Supplied, Outdated: old > 0, found: in.found}); err != nil {
-		return err
+	review := migration.PrivateReview{Report: in.Current}
+	if in.Indexed != nil {
+		review = *in.Indexed
 	}
-	in.tracked = in.History.Progress(false)
+	if err := in.History.Add(review, in.Supplied, old > 0); err != nil {
+		return fmt.Errorf("current review: %w", err)
+	}
+	s := in.History
+	in.Sequence, in.found, in.tracked = s.last.sequence, s.last.found, s.Progress(false)
+	if in.Previous = s.latest.earlier; in.Previous != nil {
+		in.Progress, in.Before, in.difference = s.latest.progress, *s.latest.sequence, s.latest.difference
+	}
 	return nil
 }
 
@@ -132,6 +123,7 @@ type Report struct {
 
 	outdated   int  // inventories from the wrong time, which support no conclusion
 	comparable bool // a comparison could have shown any new finding
+	measurable bool // and the counts of both reviews rest on the same evidence
 	current    *migration.Report
 	steps      []migration.Step
 	lost       migration.Lost
@@ -374,7 +366,7 @@ func Assess(in Input) Report {
 		r.Readiness = Blocked
 	}
 	if in.Previous != nil {
-		r.compare(in, current, found, limits)
+		r.compare(in, limits)
 		r.Progress = in.tracked
 	}
 	if in.tracked != nil {

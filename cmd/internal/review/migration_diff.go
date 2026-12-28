@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/chenrui333/terraformer/internal/assurance"
 	"github.com/chenrui333/terraformer/internal/migration"
@@ -79,27 +80,22 @@ func comparePair(before, after string, show bool) (any, int, error) {
 // compareSeries holds at most two reviews in memory.
 func compareSeries(before []string, after string, show bool) (any, int, error) {
 	series := assurance.NewSeries()
-	add := func(name, path string) (migration.PrivateReview, error) {
+	for i, path := range append(slices.Clone(before), after) {
 		r, err := readReview(path)
 		if err == nil {
-			err = follow(series, &r.Report)
+			err = follow(series, r)
 		}
 		if err != nil {
-			err = fmt.Errorf("%s: %w", name, err)
-		}
-		return r, err
-	}
-	var last migration.PrivateReview
-	var err error
-	for i, path := range before {
-		if last, err = add(fmt.Sprintf("--before review %d", i+1), path); err != nil {
-			return nil, 0, err
+			name := "--after review"
+			if i < len(before) {
+				name = fmt.Sprintf("--before review %d", i+1)
+			}
+			return nil, 0, fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	current, err := add("--after review", after)
-	if err != nil {
-		return nil, 0, err
+	latest := series.Latest()
+	if !show {
+		latest.Redact()
 	}
-	result, err := last.Compare(current, [2]map[string]bool{}, show)
-	return seriesDiff{result, series.Progress(show)}, result.ExitCode, err
+	return seriesDiff{latest, series.Progress(show)}, latest.ExitCode, nil
 }

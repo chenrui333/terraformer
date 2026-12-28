@@ -402,7 +402,7 @@ follow account-split
 
 ### Merge the workspaces of one account
 
-`workspace-merge/` brings three workspaces of one account under a new one. Nothing is moved or created. While both sides claim an object, neither may remove it. In the fourth capture somebody forgets the state of the `legacy` workspace. The conflicts that were solved before are now `unverified`, because that state could claim anything. Expect exit **0**:
+`workspace-merge/` brings three workspaces of one account under a new one. Nothing is moved or created. While both sides claim an object, neither may remove it. In the fourth capture somebody forgets the state of the `legacy` workspace. Everything that was solved before is now `unverified`, because that state could claim anything. Expect exit **0**:
 
 ```sh
 follow workspace-merge 4

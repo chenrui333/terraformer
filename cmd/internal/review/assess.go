@@ -220,7 +220,7 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, erro
 		key := fmt.Sprintf("history, entry %d", i+1)
 		older, err := readReview(path)
 		if err == nil {
-			err = follow(in.History, &older.Report)
+			err = follow(in.History, older)
 		}
 		if err != nil {
 			return in, manifestError(inputError{key, err})
@@ -228,17 +228,15 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, erro
 	}
 	previous, err := readReview(m.Previous)
 	if err == nil {
-		err = in.History.Check(&previous.Report)
+		err = follow(in.History, previous)
+	}
+	if err == nil && !migration.SameScopes(&previous.Report, &current.Report) {
+		err = migration.ErrScopes
 	}
 	if err != nil {
 		return in, manifestError(inputError{"previous", err})
 	}
-	if in.Progress, err = previous.Compare(current, in.Supplied, true); err != nil {
-		return in, manifestError(inputError{"previous", err})
-	}
-	// Drop the index of the previous review with the rest of it.
-	report := previous.Report
-	in.Previous = &report
+	in.Indexed = &current
 	return in, nil
 }
 
@@ -252,11 +250,11 @@ func readReview(path string) (migration.PrivateReview, error) {
 }
 
 // follow adds a review that the operator listed after all others.
-func follow(s *assurance.Series, r *migration.Report) error {
-	if err := s.Check(r); err != nil {
+func follow(s *assurance.Series, r migration.PrivateReview) error {
+	if err := s.Check(&r.Report); err != nil {
 		return err
 	}
-	return s.Add(assurance.Entry{Report: r})
+	return s.Add(r, [2]map[string]bool{}, false)
 }
 
 // prepare rejects a review to keep if a later comparison would refuse it.

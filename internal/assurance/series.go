@@ -105,9 +105,8 @@ type track struct {
 	before, now              details
 	fields                   []string // that drifted
 	sourceGone               bool
-	// It came from a mapped pair that neither scan shows. Only the mapping, which
-	// no review keeps, could say whether the pair was removed or solved.
-	pairOnly bool
+	primary                  bool // its resource was under review
+	vague                    bool // see migration.Former
 }
 
 // details tell two findings with the same reason on one resource apart.
@@ -130,24 +129,39 @@ type Series struct {
 	seed      maphash.Seed
 	points    []ReviewPoint
 	completed [][2]time.Time
-	last      *migration.Report
-	missing   map[migration.Missing]bool
+	last      reviewed
+	latest    comparison // of the last two reviews
+	memory    migration.Memory
 	tracks    map[trackKey]*track
 	seen      [2]map[string]*resource
 }
 
+// reviewed is a review with everything that was derived from it.
+type reviewed struct {
+	migration.PrivateReview
+	sequence migration.Sequence
+	found    *[2]findings
+}
+
+// comparison is nil in its parts for the first review of a series.
+type comparison struct {
+	earlier    *migration.Report
+	sequence   *migration.Sequence // of the earlier review
+	progress   migration.Progress
+	difference *difference
+}
+
 func NewSeries() *Series {
-	return &Series{seed: maphash.MakeSeed(), missing: map[migration.Missing]bool{}, tracks: map[trackKey]*track{},
-		seen: [2]map[string]*resource{{}, {}}}
+	return &Series{seed: maphash.MakeSeed(), tracks: map[trackKey]*track{}, seen: [2]map[string]*resource{{}, {}}}
 }
 
 // Check rejects a review that cannot follow the last one of the series.
 func (s *Series) Check(r *migration.Report) error {
-	if s.last == nil {
+	n := len(s.points)
+	if n == 0 {
 		return nil
 	}
-	n := len(s.points)
-	if !migration.SameScopes(s.last, r) {
+	if !migration.SameScopes(&s.last.Report, r) {
 		return fmt.Errorf("reviews %d and %d cover different accounts, regions or partitions and cannot be compared", n, n+1)
 	}
 	for i, side := range []*migration.Report{r, r.Destination} {
@@ -158,59 +172,52 @@ func (s *Series) Check(r *migration.Report) error {
 	return nil
 }
 
-// Entry is the next review of a series. Lost and Supplied may be left out for
-// reviews that were read from a file.
-type Entry struct {
-	Report   *migration.Report
-	Sequence *migration.Sequence
-	Lost     *migration.Lost
-	Supplied [2]map[string]bool
-	Outdated bool // some scan has the wrong age
-	found    *[2]findings
-}
-
-// Add accepts any review with identities. Check first if its order matters.
-func (s *Series) Add(e Entry) error {
-	r := e.Report
-	if e.Sequence == nil {
-		sequence, err := r.Sequence()
+// Add compares the next review with the last one, and follows its findings. The
+// first two can have any order, because a pair alone reports that by itself. The
+// supplied scopes may be left out for a review that was read from a file.
+// Outdated means that one of its scans has the wrong age.
+func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, outdated bool) error {
+	if len(s.points) > 1 {
+		if err := s.Check(&next.Report); err != nil {
+			return err
+		}
+	}
+	now := reviewed{PrivateReview: next}
+	r := &now.Report
+	var err error
+	if now.sequence, err = r.Sequence(); err != nil {
+		return err
+	}
+	found := collect(sides(r))
+	now.found = &found
+	var lost migration.Lost
+	if len(s.points) > 0 {
+		lost = s.memory.Next(&s.last.Report, r, supplied)
+		now.sequence.Forget(&lost)
+	}
+	settled := r.Settled(lost, outdated)
+	at := len(s.points) + 1
+	point := ReviewPoint{Review: at, EvidenceComplete: r.ExitCode != 3 && !outdated && !lost.Any(), Source: tally(r.Nodes, &now.sequence, lost.Owners[0])}
+	s.latest = comparison{}
+	if at > 1 {
+		progress, err := s.last.Compare(next, settled)
 		if err != nil {
 			return err
 		}
-		e.Sequence = &sequence
+		earlier, sequence := s.last.Report, s.last.sequence
+		s.latest = comparison{&earlier, &sequence, progress, compareReviews(&earlier, r, s.last.found, now.found, &progress, settled, outdated)}
+		point.Comparable = s.latest.difference.measurable
 	}
-	lost := e.Lost
-	if s.last != nil && lost == nil {
-		computed := r.LostSince(s.last, e.Supplied)
-		lost = &computed
-		e.Sequence.Forget(lost)
-	}
-	if lost == nil {
-		lost = &migration.Lost{}
-	}
-	lost.Recall(r, s.missing, e.Supplied)
-	s.missing = lost.Names
-	if e.found == nil {
-		found := collect(sides(r))
-		e.found = &found
-	}
-	at := len(s.points) + 1
 	var completed [2]time.Time
 	for i, side := range []*migration.Report{r, r.Destination} {
 		if side.Observation != nil {
 			completed[i] = side.Observation.Completed
 		}
 	}
-	point := ReviewPoint{Review: at, EvidenceComplete: r.ExitCode != 3 && !e.Outdated && !lost.Any(), Source: tally(r.Nodes, e.Sequence, lost.Owners[0])}
-	if s.last != nil {
-		newer := r.Newer(s.last)
-		point.Comparable = newer[0] && newer[1] && !e.Outdated && !lost.Any() && !lost.Added && !incomparable(s.last) && !incomparable(r)
-	}
 	s.completed = append(s.completed, completed)
 
-	settled := r.Settled()
-	nodes := s.observe(r, e.Sequence, at)
-	s.report(r, e.found, nodes, at)
+	nodes := s.observe(r, &now.sequence, at)
+	s.report(r, now.found, nodes, at)
 	for _, t := range s.tracks {
 		if t.last == at {
 			point.Findings++
@@ -221,7 +228,7 @@ func (s *Series) Add(e Entry) error {
 			if seen.last == at {
 				continue
 			}
-			seen.gone = !e.Outdated && s.newer(i, seen.last, at) && settled.Complete(i, seen.kind)
+			seen.gone = settled.Absent(i, seen.kind, s.newer(i, seen.last, at))
 			if i == 0 && seen.gone {
 				point.Gone++
 			} else if i == 0 {
@@ -229,38 +236,33 @@ func (s *Series) Add(e Entry) error {
 			}
 		}
 	}
+	// It came from a mapped pair that neither scan shows. Only the mapping, which
+	// no review keeps, could say whether the pair was removed or solved.
 	if t := s.tracks[trackKey{0, scope{"", "insufficient_discovery"}}]; t != nil && t.last == at {
-		t.pairOnly = slices.ContainsFunc(r.Changes, func(c migration.Change) bool { return c.Left == 0 && c.Right == 0 && c.Field == "presence" })
+		t.vague = slices.ContainsFunc(r.Changes, func(c migration.Change) bool { return c.Left == 0 && c.Right == 0 && c.Field == "presence" })
 	}
 	approved := expected(r)
 	for key, t := range s.tracks {
 		if t.last != at {
-			s.judge(key, t, settled, nodes[key.side], r, approved, e.Outdated, at)
+			s.judge(key, t, settled, nodes[key.side], r, approved, at)
 			continue
 		}
 		if seen := s.seen[1][key.key]; key.reason == "unexpected_destination" && seen != nil {
 			source := s.seen[0][seen.pair]
-			t.sourceGone = source != nil && source.gone
+			t.sourceGone = source != nil && source.gone && r.MappedTo(seen.pair, &r.Destination.Nodes[nodes[1][key.key]])
 		}
 	}
 	s.points = append(s.points, point)
-	s.last = r
+	s.last = now
 	return nil
 }
+
+// Latest is what changed between the last two reviews, with identities.
+func (s *Series) Latest() migration.Progress { return s.latest.progress }
 
 func (s *Series) newer(side, before, now int) bool {
 	old := s.completed[before-1][side]
 	return !old.IsZero() && s.completed[now-1][side].After(old)
-}
-
-// lacks reports whether evidence from any earlier review is still missing.
-func (s *Series) lacks(states bool) bool {
-	for name := range s.missing {
-		if states || !name.State() {
-			return true
-		}
-	}
-	return false
 }
 
 // observe records every resource under review and indexes all nodes by key.
@@ -330,9 +332,13 @@ func (s *Series) report(r *migration.Report, found *[2]findings, nodes [2]map[st
 				t.changed = at
 			}
 			t.before, t.now, t.node = t.now, details{}, 0
+			t.primary, t.vague = false, false
 			if j, ok := nodes[i][key.key]; ok && key.key != "" {
-				t.node = side.Nodes[j].Number
-				t.kind, _ = describe(&side.Nodes[j])
+				n := &side.Nodes[j]
+				t.node = n.Number
+				t.kind, _ = describe(n)
+				t.primary = n.Item != 0
+				t.vague = t.primary && r.Nameless(i, n)
 			}
 		}
 	}
@@ -389,26 +395,23 @@ func expected(r *migration.Report) map[string]bool {
 }
 
 // judge decides why a review does not have a finding any more.
-func (s *Series) judge(key trackKey, t *track, settled *migration.Settled, nodes map[string]int, r *migration.Report, approved map[string]bool, outdated bool, at int) {
-	state := FindingUnverified
-	side := [2]*migration.Report{r, r.Destination}[key.side]
-	j, shown := nodes[key.key]
+func (s *Series) judge(key trackKey, t *track, settled *migration.Settled, nodes map[string]int, r *migration.Report, approved map[string]bool, at int) {
+	var now *migration.Node
 	t.node = 0
-	if shown && key.key != "" {
-		t.node = side.Nodes[j].Number
+	if j, shown := nodes[key.key]; shown && key.key != "" {
+		now = &[2]*migration.Report{r, r.Destination}[key.side].Nodes[j]
+		t.node = now.Number
 	}
-	switch seen := s.seen[key.side][key.key]; {
-	case !shown && seen != nil && seen.gone:
+	last := t.last
+	if seen := s.seen[key.side][key.key]; seen != nil && seen.last != at {
+		last = max(last, seen.last) // a resource that is gone was seen since
+	}
+	state := FindingUnverified
+	switch settled.Judge(migration.Former{Side: key.side, Key: key.key, Type: t.kind, Primary: t.primary, Reason: key.reason, Vague: t.vague,
+		Newer: [2]bool{s.newer(0, last, at), s.newer(1, last, at)}}, now) {
+	case migration.Gone:
 		state = FindingGone
-	case outdated || t.pairOnly || !s.newer(0, t.last, at) || !s.newer(1, t.last, at) || s.lacks(migration.NeedsStates(key.reason)):
-	case key.key == "":
-		if settled.Whole(key.side, key.reason) {
-			state = FindingSolved
-		}
-	case shown:
-		if !settled.Resource(key.side, &side.Nodes[j], key.reason) {
-			break
-		}
+	case migration.Solved:
 		state = FindingSolved
 		if slices.ContainsFunc(t.fields, func(field string) bool { return approved[key.key+"\x00"+field] }) {
 			state = FindingAccepted
