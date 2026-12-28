@@ -4,6 +4,7 @@
 package selection
 
 import (
+	_ "embed" // for the flags
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,9 +31,12 @@ const ReleaseTags = "disable_grpc_modules,grpcnotrace,validator_novalidatefn"
 // for them. The standard library and our shared packages keep it, and so do the
 // AWS clients except their types: without it, their binary is 54 MiB larger.
 // -trimpath replaces the build machine's directories in stack traces.
-const ReleaseFlags = "-trimpath -gcflags=all=-l " +
-	"-gcflags=std= -gcflags=github.com/aws/...= -gcflags=github.com/aws/aws-sdk-go-v2/service/.../types=-l " +
-	"-gcflags=github.com/chenrui333/terraformer/cmd/...= -gcflags=github.com/chenrui333/terraformer/internal/...= -gcflags=github.com/chenrui333/terraformer/terraformutils/...="
+//
+// Shell build steps read the same file, so that it describes the revision they
+// build. Older revisions have no such file, and no such flags.
+//
+//go:embed release-flags
+var ReleaseFlags string
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 

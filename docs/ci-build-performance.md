@@ -307,7 +307,9 @@ without it, the AWS binary grew from 84 to 138 MiB
 ([run 52174964787](https://github.com/chenrui333/terraformer/actions/runs/52174964787)).
 `-trimpath` shortens source paths.
 Stack traces show module paths instead of the build machine's directories.
-`TestReleaseFlagsAgree` keeps the copies in the release files equal.
+The flags are in `build/internal/selection/release-flags`. Release, comparison
+and functional qualification read that file from the revision that they build:
+a recovered tag older than v0.23 has no file and gets no flags.
 
 [Run 52180562353](https://github.com/chenrui333/terraformer/actions/runs/52180562353)
 built the same source with and without these flags, in MiB:
@@ -320,15 +322,18 @@ built the same source with and without these flags, in MiB:
 | windows/amd64 | not published | 86.48 to 82.79 | 23.81 to 23.25 |
 | windows/arm64 | not published | 79.99 to 76.12 | 21.81 to 21.17 |
 
-The cost is CPU time in the provider plugin client: 13 to 17%, or 19 to 41 µs
-for each resource, without the provider's own network calls
+The cost is CPU time while resources are refreshed. `BenchmarkRefreshRPC` took
+13 to 17% longer, 19 to 41 µs for each resource
 ([nine alternating rounds](https://github.com/chenrui333/terraformer/actions/runs/52183604663)).
+Its test server runs in the same process and was compiled with the same flags,
+so this is the cost of both sides together. The client alone, and imports with
+real plugins, were not timed.
 Replay, state writing and startup did not change beyond noise. Keeping inlining
-in cty, HCL, msgpack and protobuf halves that cost, but then a typical provider
+in cty, HCL, msgpack and protobuf halves that difference, but then a typical provider
 binary shrinks by only 0.13 MiB.
 
 Pull request jobs do not use these flags: no cache has objects compiled with
-them. `check-provider-size.sh` therefore measures larger binaries than the
+them. The linux/amd64 release job repeats the AWS linkage check with them. `check-provider-size.sh` therefore measures larger binaries than the
 release, with the same limits.
 
 Measured and not adopted:

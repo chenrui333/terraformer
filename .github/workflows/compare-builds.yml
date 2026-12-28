@@ -66,7 +66,10 @@ jobs:
               # Build each revision with the tags and flags it ships.
               tags=$(sed -n 's/.*go build -tags=\([a-z_,]*\) .*/\1/p' .github/workflows/release.yaml)
               test -n "$tags"
-              read -ra flags < <(sed -n 's/.*go build -tags=[a-z_,]* \(.*\)-ldflags .*/\1/p' .github/workflows/release.yaml)
+              flags=()
+              if [[ -f build/internal/selection/release-flags ]]; then
+                read -ra flags < build/internal/selection/release-flags
+              fi
               python3 "$GITHUB_WORKSPACE/.github/scripts/build-metrics.py" "$phase" \
                 go build -mod=readonly -buildvcs=false -tags="$tags" "${flags[@]}" \
                   -ldflags="-s -w -X $version_pkg.Version=snapshot-${revision::8} -X $version_pkg.GitCommit=$revision" \
