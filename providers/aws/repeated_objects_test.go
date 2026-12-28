@@ -175,9 +175,9 @@ func TestObjectsThatAWSReturnsTwice(t *testing.T) {
 			refused: true,
 		},
 		{
-			name: "rejected VPC endpoint", kind: "aws_vpc_endpoint", id: "vpce-1",
+			name: "VPC endpoint", kind: "aws_vpc_endpoint", id: "vpce-1",
 			service: func(s AWSService) terraformutils.ServiceGenerator { return &VpcEndpointGenerator{AWSService: s} },
-			ready:   "available", pending: "pendingAcceptance", gone: "rejected",
+			ready:   "available", pending: "rejected", gone: "deleting",
 			list: "DescribeVpcEndpoints",
 			answers: map[string]string{
 				"DescribeVpcEndpoints": `<vpcEndpointSet><item><vpcEndpointId>vpce-1</vpcEndpointId><state>STATE</state></item></vpcEndpointSet><nextToken>NEXT</nextToken>`,

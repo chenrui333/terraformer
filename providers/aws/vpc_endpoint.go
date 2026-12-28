@@ -36,7 +36,11 @@ func (g *VpcEndpointGenerator) createResources(vpceps *ec2.DescribeVpcEndpointsO
 		}
 		// EC2 also returns lower-case states.
 		if !strings.EqualFold(state, string(types.StateAvailable)) {
-			reason := awsStateReason(state)
+			// A rejected or expired endpoint still exists until its owner deletes it.
+			reason := importreport.ReasonNotReady
+			if strings.HasPrefix(strings.ToLower(state), "delet") {
+				reason = importreport.ReasonDeleted
+			}
 			if reason == importreport.ReasonNotReady && awsIDFilterAllows(selected, id) {
 				log.Printf("Skipping VPC endpoint %s: its state is %s, not available", id, state)
 			}
