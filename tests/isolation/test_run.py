@@ -117,12 +117,12 @@ class ParentTest(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def hidden(self, output):
-        """Check what PROBE printed."""
+    def hidden(self, output, added=()):
+        """Check what PROBE printed. The script itself added some names."""
         seen = json.loads(re.search('^SEEN(.*)$', output, re.M)[1])
         denied = errno.ENETUNREACH if LINUX else errno.EPERM
         self.assertEqual(
-            {**seen, 'names': set(seen['names']) - run.ALLOWED - {'__CF_USER_TEXT_ENCODING'}},
+            {**seen, 'names': set(seen['names']) - run.ALLOWED - {'__CF_USER_TEXT_ENCODING', *added}},
             {'names': set(), 'values': [], 'files': [], 'dial': denied, 'child': denied, 'sockets': [], 'uid': os.getuid()})
         self.assertNotIn(SENTINEL, output)
 
@@ -284,7 +284,7 @@ class HarnessTest(ParentTest):
         terraform = self.script('terraform', TERRAFORM.replace('SOURCE', 'hashicorp/random'))
         with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(fetch, 'provider', fake_provider):
             schema = qualify.exported_schema(terraform, 'hashicorp/random', '1.0.0')
-        self.hidden(schema['seen'])
+        self.hidden(schema['seen'], ('TF_CLI_CONFIG_FILE', 'TF_IN_AUTOMATION'))
 
     def test_state(self):
         binary = self.script('cmd.test', f'''
