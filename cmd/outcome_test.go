@@ -650,6 +650,41 @@ func TestCancelledImportOutcome(t *testing.T) {
 	}
 }
 
+// Most services and some SDKs take no context, so an interrupt must not wait
+// until their current list ends.
+func TestInterruptStopsBlockedDiscovery(t *testing.T) {
+	quietLog(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	release := make(chan struct{})
+	defer close(release)
+	run, dir := &importRun{ctx: ctx}, t.TempDir()
+	done := make(chan error, 1)
+	go func() {
+		done <- importSample(t, run, dir, "one", map[string]*outcomeService{
+			"a": {discover: func(*terraformutils.Service) error {
+				cancel()
+				<-release
+				return nil
+			}},
+			"b": disks("b"),
+		})
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("still waiting for discovery after the interrupt")
+	}
+	o, err := readOutcome(t, run, err)
+	if code, _ := ExitStatus(err); code != 1 || !errors.Is(err, context.Canceled) {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	services := o.Scopes[0].Services
+	if files(t, dir) != 0 || o.Complete || o.Published || services[0].Reasons[0].Code != importreport.ReasonCancelled || services[1].Status != importreport.ServiceNotStarted {
+		t.Errorf("%+v", o)
+	}
+}
+
 // A region that lacks an ID says nothing until every region has answered.
 func TestImportFindsRequestedIDs(t *testing.T) {
 	quietLog(t)

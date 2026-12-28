@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -609,6 +610,32 @@ func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 	}
 }
 
+// interruptGrace lets a service that takes the context end its requests.
+const interruptGrace = time.Second
+
+// interruptible stops waiting for discovery soon after an interrupt. Many
+// services and some SDKs take no context. They only read, and the command
+// publishes nothing after an interrupt, so they can be left behind until the
+// process exits.
+func interruptible(ctx context.Context, discover func() error) error {
+	done := make(chan error, 1)
+	go func() {
+		defer close(done)
+		done <- discover()
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(interruptGrace):
+		return ctx.Err()
+	}
+}
+
 func initServiceResources(service string, provider terraformutils.ProviderGenerator,
 	options ImportOptions, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) (*terraformutils.FilterCheck, error) {
 	log.Println(provider.GetName() + " importing... " + service)
@@ -625,12 +652,11 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
 	}
 	check := terraformutils.NewFilterCheck(options.Filter, selected)
+	discover := selected.InitResources
 	if initializer, ok := selected.(contextResourceInitializer); ok {
-		err = initializer.InitResourcesContext(options.context())
-	} else {
-		err = selected.InitResources()
+		discover = func() error { return initializer.InitResourcesContext(options.context()) }
 	}
-	if err != nil {
+	if err := interruptible(options.context(), discover); err != nil {
 		return nil, importreport.ProviderFailure("resource discovery", err)
 	}
 	if err := checkDiscoveredFilters(provider.GetName(), options.Filter, selected.GetResources()); err != nil {

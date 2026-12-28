@@ -421,11 +421,12 @@ func Pages[T any, C comparable](ctx context.Context, read func(context.Context, 
 Each provider keeps a small adapter for its own totals, links and page sizes.
 Start with Yandex Cloud, Vultr and IBM, which already have this shape.
 
-**Interrupts.** The import command passes its context to services that
-implement `InitResourcesContext`. Only Myra Security, Octopus Deploy and two
-IBM services do. Every other service finishes its current discovery after the
-first interrupt, and a second interrupt ends the process. Implement the method
-in new services and pass the context to every request, instead of calling
+**Interrupts.** After the first interrupt, the import command waits one second
+for the current discovery, then stops and publishes nothing. A service that
+does not take the context can still send requests until the process exits. The
+command passes its context to services that implement `InitResourcesContext`,
+such as Myra Security and Octopus Deploy. Implement the method in new services
+and pass the context to every request, instead of calling
 `context.Background()`.
 
 **Concurrency.** Limit parallel requests by a constant, not by the number of
