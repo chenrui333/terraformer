@@ -1,0 +1,150 @@
+.github/scripts/release-prebuilt-assets.sh
+  h_9df9c32c3f321d 272,277
+README.md
+  h_9df9c32c3f321d 505-508
+RELEASE.md
+  h_9df9c32c3f321d 93-94
+cmd/internal/review/assess.go
+  h_9df9c32c3f321d 218-227,229-234,236,239,243-259
+cmd/internal/review/assess_history_test.go
+  h_9df9c32c3f321d 35-38,70-72
+cmd/internal/review/assess_manifest.go
+  h_9df9c32c3f321d 40,49,143-151,261,310
+cmd/internal/review/assess_plan_test.go
+  h_9df9c32c3f321d 137,243,453,458-463
+cmd/internal/review/assess_schema_test.go
+  h_9df9c32c3f321d 78-83,137-143
+cmd/internal/review/evidence_test.go
+  h_9df9c32c3f321d 1-874
+cmd/internal/review/migration_diff.go
+  h_9df9c32c3f321d 8,10,12,17-22,24-25,27-58,64-101
+cmd/internal/review/series_test.go
+  h_9df9c32c3f321d 1-308
+cmd/internal/review/testdata/private-v0.21.0.json
+  h_9df9c32c3f321d 1
+docs/assurance.md
+  h_9df9c32c3f321d 60-61,75,131,134,144,160-161,165,185,189-201,223-225,234-290,352-362,375-376,384-385,401-402,412-414,435,438-454,461,470-478,499
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 394
+docs/migration-review.md
+  h_9df9c32c3f321d 105-117,180,182
+docs/migration-walkthroughs.md
+  h_9df9c32c3f321d 370-454
+docs/schemas/assess-manifest-v1.schema.json
+  h_9df9c32c3f321d 8-9,16-20
+docs/schemas/assess-report-v1.schema.json
+  h_9df9c32c3f321d 138-142,145-218,298-301,356-380
+internal/adoption/composite.go
+  h_9df9c32c3f321d 61-63
+internal/adoption/state.go
+  h_9df9c32c3f321d 16,434
+internal/assurance/assess.go
+  h_9df9c32c3f321d 10,35-41,48-51,54-68,70-76,81-86,122,126,130,297,313-317,333,346-348,350,354-357,367,374-378,384,396,424,502
+internal/assurance/assess_test.go
+  h_9df9c32c3f321d 11,39,41,48-54
+internal/assurance/explain.go
+  h_9df9c32c3f321d 31,33-35,37,47
+internal/assurance/gates.go
+  h_9df9c32c3f321d 64,91
+internal/assurance/history.go
+  h_9df9c32c3f321d 79-89,97,326,350-364,368,370,372-373,375,383,400,402,405,407-408,410,417,422-423,427,431,434,437-453,455-460,463,465-482,484-485,487,489,494-495
+internal/assurance/page.go
+  h_9df9c32c3f321d 12,37,185,188-214,220-222,227
+internal/assurance/page.html
+  h_9df9c32c3f321d 2-25,30-40,43-47,49,52,64,68,75,78,81-82,92-93,99-131,133-139,141-142,145-162,166-179,188-216,221,247-252,265,292,294,297-304,306-340
+internal/assurance/plan.go
+  h_9df9c32c3f321d 11,42-43,88-113,291-326,339-341,343-346,348-352,413,418,420,423,434-438,442-455,479,504,519-553,612-616,620,624
+internal/assurance/render.go
+  h_9df9c32c3f321d 78,86,89-95,104,116,120-256,294-331,339-341,445,453-459,523-525
+internal/assurance/series.go
+  h_9df9c32c3f321d 1-507
+internal/assurance/series_test.go
+  h_9df9c32c3f321d 1-117
+internal/comparison/compare.go
+  h_9df9c32c3f321d 21-24,55-60,93-174,305,312,404-406,413
+internal/comparison/links.go
+  h_9df9c32c3f321d 59,75-76
+internal/comparison/trust_test.go
+  h_9df9c32c3f321d 9-10,52-84
+internal/document/page.html
+  h_9df9c32c3f321d 28,34,37,41,50,52
+internal/hcltoken/scan_tokens.go
+  h_9df9c32c3f321d 1-5938
+internal/hcltoken/token.go
+  h_9df9c32c3f321d 1-168
+internal/hcltoken/token_test.go
+  h_9df9c32c3f321d 1-78
+internal/inventory/catalog.go
+  h_9df9c32c3f321d 72-92
+internal/migration/bilateral.go
+  h_9df9c32c3f321d 18
+internal/migration/claims.go
+  h_9df9c32c3f321d 10,147-189
+internal/migration/evidence.go
+  h_9df9c32c3f321d 1-233
+internal/migration/evidence_test.go
+  h_9df9c32c3f321d 1-22
+internal/migration/handover.go
+  h_9df9c32c3f321d 1-85
+internal/migration/handover_test.go
+  h_9df9c32c3f321d 1-98
+internal/migration/lost.go
+  h_9df9c32c3f321d 6,10,24-26,32-33,40-53,56-86,89,91-94,96-105,109-163,172-174,176-177,181,184,190-196,204,221-252,254-272,274-276,279-286,288-292,295-309,311-342,345-346,349-375,377-395,399-409,412,465-466,472-474
+internal/migration/progress.go
+  h_9df9c32c3f321d 70-71,482-513,516-521,523-527,537,542,601,616
+internal/migration/review.go
+  h_9df9c32c3f321d 74,257-258
+internal/migration/sequence.go
+  h_9df9c32c3f321d 25,50,57,68-70,75-84,382,388,472-495,560,568,633-634,667,712-746
+internal/migration/sequence_test.go
+  h_9df9c32c3f321d 109-121,490-517
+internal/migration/stages_test.go
+  h_9df9c32c3f321d 93-94,96-97
+internal/migration/writable_test.go
+  h_9df9c32c3f321d 151-152
+internal/relationships/graph.go
+  h_9df9c32c3f321d 156-157,226,301,310,433-453
+internal/relationships/provenance_test.go
+  h_9df9c32c3f321d 1-85
+internal/upgrade/config.go
+  h_9df9c32c3f321d 16,103,109-110,116,120,127,136,138,143,145,153,162,166,172,174,180,193,195,289,320,347,428,437,443-444,447,449,452,455,483,492,498,500-511,516,518,539,548,551,567,572-573,575,579,582-584,586,589,613,615-616,622,624,626,629,644-645,648,657-658,665-666,670,674-675,685-686,692,698,700,702,710,716,842-843,874
+tests/cli/migrations/captures/account-split.json
+  h_9df9c32c3f321d 1-186
+tests/cli/migrations/captures/aurora.json
+  h_9df9c32c3f321d 35-36,46-47,53,65,67-68,76-77,81,86-91,96-97,106,109,117-118,127-128,131-134,140-141
+tests/cli/migrations/captures/builder.py
+  h_9df9c32c3f321d 16-17,22,31,33,54,73-74,81-87,95-101,104,108-109,127,129-131,137,151-154,156-159,166-167,192,208,223,225,236,240,247-249,266,275-277,321,323-325,331,350
+tests/cli/migrations/captures/interrupted.json
+  h_9df9c32c3f321d 44-45,83-85
+tests/cli/migrations/captures/legacy-retirement.json
+  h_9df9c32c3f321d 1-188
+tests/cli/migrations/captures/network.json
+  h_9df9c32c3f321d 76-78,127,139
+tests/cli/migrations/captures/rds-replica.json
+  h_9df9c32c3f321d 22-23,29-30,40-42,45-46,49,51-53
+tests/cli/migrations/captures/rollback-claims.json
+  h_9df9c32c3f321d 67-68
+tests/cli/migrations/captures/run.py
+  h_9df9c32c3f321d 26,140-142,216-217,234-291,310-311,320-334,350,388-391
+tests/cli/migrations/captures/shared-database.json
+  h_9df9c32c3f321d 1-157
+tests/cli/migrations/captures/shared-identity.json
+  h_9df9c32c3f321d 1-80
+tests/cli/migrations/captures/stale-evidence.json
+  h_9df9c32c3f321d 72-73,75-76
+tests/cli/migrations/captures/workspace-merge.json
+  h_9df9c32c3f321d 1-130
+tools/migration-html/render.py
+  h_9df9c32c3f321d 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ca7de12e6f02a61d57d803aaf9e6d6868da8ce77",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
