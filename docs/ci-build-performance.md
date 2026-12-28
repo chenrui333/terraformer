@@ -334,7 +334,7 @@ binary shrinks by only 0.13 MiB.
 
 Pull request jobs do not use these flags: no cache has objects compiled with
 them. The linux/amd64 release job repeats the AWS linkage check with them. `check-provider-size.sh` therefore measures larger binaries than the
-release, with the same limits.
+release, with its own limits, which stop a little earlier than the release limits.
 
 Measured and not adopted:
 
