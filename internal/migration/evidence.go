@@ -180,7 +180,7 @@ func (s *Settled) resource(side int, n *Node, reason string) bool {
 	case needed == fromPolicy && (!s.decided || slices.ContainsFunc(n.Reasons, func(other string) bool { return strings.HasPrefix(other, "policy_") && other != "policy_active" })):
 		return false // without any decision, the file with them may only be missing
 	case n.Item == 0:
-		return !s.gaps[side] && !n.any("missing_dependency", "insufficient_discovery")
+		return !s.gaps[side] && !n.any("missing_dependency", "insufficient_discovery") && s.identified(side, reason)
 	case reason == "missing_destination" || reason == "unexpected_destination":
 		return s.paired[side][position{n.Type, n.Item}] // both were seen
 	case !s.complete[side][n.Type], n.any("insufficient_discovery", "unverified_partition"):
