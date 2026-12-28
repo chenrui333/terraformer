@@ -1,0 +1,14 @@
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 635,642,658
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a6d216bb8af2870dcf8ac07d5d5aff958c0ff2f8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
