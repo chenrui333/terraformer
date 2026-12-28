@@ -3,7 +3,9 @@
 package ibm
 
 import (
+	"bytes"
 	"encoding/json"
+	"log"
 	"maps"
 	"net/http"
 	"slices"
@@ -346,6 +348,34 @@ func TestCISRefusalsSkipOneType(t *testing.T) {
 	for _, handler := range []http.HandlerFunc{later, jsonResponse(`null`), jsonResponse(`{"result":[{"kind":"zone"}]}`)} {
 		if _, _, err := importRulesets(t, nil, map[string]http.HandlerFunc{rulesetsPath: handler}); err == nil {
 			t.Error("accepted an incomplete list of rulesets")
+		}
+	}
+}
+
+func TestCISRulesetWarning(t *testing.T) {
+	var logs bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	for _, tc := range []struct {
+		types []string
+		want  int
+	}{
+		{[]string{"ibm_cis", "ibm_cis_domain", "ibm_cis_filter"}, 0},
+		{[]string{"ibm_cis_ruleset"}, 1},
+		{[]string{"ibm_cis_ruleset_rule"}, 1},
+		{[]string{"ibm_cis_domain", "ibm_cis_ruleset_entrypoint_version", "ibm_cis_ruleset_entrypoint_version", "ibm_cis_ruleset"}, 1},
+	} {
+		logs.Reset()
+		g := &CISGenerator{}
+		for _, kind := range tc.types {
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource("id", "name", kind, "ibm", nil))
+		}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(logs.String(), "[WARN]"); got != tc.want {
+			t.Errorf("%v: got %d warnings, want %d: %s", tc.types, got, tc.want, logs.String())
 		}
 	}
 }
