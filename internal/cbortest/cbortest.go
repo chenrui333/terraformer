@@ -25,11 +25,19 @@ type (
 // Encode returns the CBOR encoding of a value (RFC 8949).
 func Encode(v Value) []byte { return v.append(nil) }
 
-// head starts an item of a major type with its number or length.
+// head starts an item of a major type with its number or length, in the
+// shortest form as services do.
 func head(b []byte, major byte, n uint64) []byte {
 	major <<= 5
-	if n < 24 {
+	switch {
+	case n < 24:
 		return append(b, major|byte(n))
+	case n <= math.MaxUint8:
+		return append(b, major|24, byte(n))
+	case n <= math.MaxUint16:
+		return binary.BigEndian.AppendUint16(append(b, major|25), uint16(n))
+	case n <= math.MaxUint32:
+		return binary.BigEndian.AppendUint32(append(b, major|26), uint32(n))
 	}
 	return binary.BigEndian.AppendUint64(append(b, major|27), n)
 }
