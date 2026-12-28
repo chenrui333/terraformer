@@ -4,7 +4,7 @@
     "configuration": "The importer cannot recover a setting, or the scan cannot tell a chosen setting from a default.",
     "external_controller": "Another tool or an AWS service can manage the object without a sign of it: the scan reads no tags, a known manager does not tag this type, or a service changes it without a tag.",
     "identity": "The scan does not record the owner account, or its key is not the import ID.",
-    "missing_fixture": "No fixture plans this type without changes with the pinned provider.",
+    "missing_fixture": "No fixture plans the proposed blocks without changes with the pinned provider.",
     "no_importer": "The pinned provider cannot import this type.",
     "partial_discovery": "A complete scan can miss objects of this type, or the scan is never complete.",
     "sensitive_field": "The configuration can need a secret that AWS does not return."

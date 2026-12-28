@@ -172,7 +172,7 @@ def case(key):
             reused = node == appliance
             if ("primary_network_interface" in names) != reused or bool(settings & names) == reused:
                 raise RuntimeError(f"{node} does not describe its network once: {sorted(names)}")
-            if names & {"associate_public_ip_address", "ebs_block_device"} or ("host_id" in names) != (node == pinned):
+            if names & {"associate_public_ip_address", "ebs_block_device", "host_id"}:
                 raise RuntimeError(f"{node} is configured as it runs now, not as it was made")
             if "security_groups" in names:
                 raise RuntimeError(f"{node} names a group that it already identifies")
@@ -197,6 +197,7 @@ def case(key):
         "an instance with its own interface gets an Elastic IP": (instances[appliance], instance(
             3, [interface(3, created=True, association=elastic), interface(3, device=1, created=True)], ipAddress=elastic["publicIp"])),
         "an instance moves to another host": (instances[roaming], instance(6, [interface(6)], placement=on_host(8, "default"))),
+        "AWS recovers the host of a pinned instance": (instances[pinned], instance(7, [interface(7)], placement=on_host(9, "host"))),
         "a first data volume is attached": (instances[roaming], instance(
             6, [interface(6)], volumes=[volume(6), data], placement=on_host(6, "default"))),
         "another data volume is attached": (instances[web], instance(

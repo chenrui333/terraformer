@@ -289,7 +289,7 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `configuration` | The importer cannot recover a setting, or the scan cannot tell a chosen setting from a default. | 12 | 0 |
 | `external_controller` | Another tool or an AWS service can manage the object without a sign of it: the scan reads no tags, a known manager does not tag this type, or a service changes it without a tag. | 105 | 105 |
 | `identity` | The scan does not record the owner account, or its key is not the import ID. | 27 | 12 |
-| `missing_fixture` | No fixture plans this type without changes with the pinned provider. | 17 | 7 |
+| `missing_fixture` | No fixture plans the proposed blocks without changes with the pinned provider. | 17 | 7 |
 | `no_importer` | The pinned provider cannot import this type. | 1 | 0 |
 | `partial_discovery` | A complete scan can miss objects of this type, or the scan is never complete. | 22 | 3 |
 | `sensitive_field` | The configuration can need a secret that AWS does not return. | 7 | 0 |
