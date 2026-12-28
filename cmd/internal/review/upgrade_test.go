@@ -292,6 +292,10 @@ func TestUpgradeSharedNames(t *testing.T) {
 	// Another object now has the old address.
 	r = reviewUpgrade(t, 2, "--old", old.folder(t), "--new", add("canary").folder(t))
 	expect(t, &r.Inferred, "changed-address replace aws_vpc shared-name x1", "address-collision replace aws_vpc x1")
+	// 0.21.0 gave a number to all but the first.
+	numbered := (&output{}).add("aws_vpc", "canary_2", object{"id": "vpc-0123456789abcdef0"}, "cidr_block")
+	r = reviewUpgrade(t, 2, "--old", numbered.folder(t), "--new", add("canary_1").folder(t))
+	expect(t, &r.Inferred, "changed-address replace aws_vpc shared-name x1", "new-object create aws_subnet new x1", "new-object create aws_vpc new x1")
 	// A moved block in the new configuration settles it.
 	next := add("canary_1")
 	next.config.WriteString("moved {\n  from = aws_vpc.canary\n  to = aws_vpc.canary_0\n}\n")

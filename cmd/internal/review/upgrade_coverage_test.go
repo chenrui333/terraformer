@@ -442,6 +442,10 @@ func TestUpgradeUnclearAddress(t *testing.T) {
 			t.Errorf("%+v", f)
 		}
 	}
+	r = reviewUpgrade(t, 3, "--old", old, "--old-state", extra, "--old-state", again, "--new", tree(t, map[string]*output{"vpc": vpc("canary", 0).add("aws_subnet", "canary_n", object{"id": "subnet-0123456789abcdef0"})}))
+	if !slices.ContainsFunc(r.Inferred.Findings, func(f upgrade.Finding) bool { return f.Code == "new-address" }) {
+		t.Errorf("%+v", r.Inferred.Findings)
+	}
 }
 
 // An object that is forgotten under its old type and imported under the new one
@@ -516,6 +520,8 @@ func TestUpgradeLeftOutArguments(t *testing.T) {
 	expect(t, &r.Inferred, "argument-removed none aws_instance security_groups changes-outside x1")
 	r = reviewUpgrade(t, 2, "--old", instance(block+settings), "--new", instance(block))
 	expect(t, &r.Inferred, "argument-removed none aws_instance subnet_id rejected x1", "argument-removed none aws_instance vpc_security_group_ids rejected x1")
+	r = reviewUpgrade(t, 2, "--old", instance("  ipv6_address_count = 1\n  ipv6_addresses = [\"canary\"]\n"), "--new", instance("  ipv6_addresses = [\"canary\"]\n"))
+	expect(t, &r.Inferred, "argument-removed none aws_instance ipv6_address_count rejected x1")
 	database := func(arguments string) string {
 		o := (&output{}).add("aws_db_instance", "canary", object{"id": "canary"})
 		o.config.Reset()

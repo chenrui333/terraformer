@@ -294,6 +294,13 @@ func (r *review) match(news objectIndex) []int32 {
 	return matched
 }
 
+// sharesName reports a name that several objects have, or that name with the
+// number that 0.21.0 and earlier added.
+func sharesName(name, shared string) bool {
+	number, ok := strings.CutPrefix(name, shared)
+	return ok && (number == "" || number[0] == '_' && len(number) > 1 && strings.Trim(number[1:], "0123456789") == "")
+}
+
 // sameLevel compares folder names. The two flags can name different levels of
 // the same tree.
 func sameLevel(a, b string) bool {
@@ -486,7 +493,7 @@ func (r *review) comparePair(o, n *object, pair int32, homes []int32, tied map[[
 			break
 		}
 		g := group{code: "changed-address", effect: Replace}
-		if shared := r.new.roots[at].shared[n.base]; shared != "" && o.typ+"."+shared == o.base {
+		if shared := r.new.roots[at].shared[n.base]; shared != "" && sharesName(o.base, o.typ+"."+shared) {
 			g.rule = "shared-name"
 		}
 		if !proven {

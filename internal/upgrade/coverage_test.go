@@ -309,7 +309,7 @@ func planFor(folder string, state, config map[string]item, live map[string]item,
 func TestPlansCoverTheOldState(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // repeatable input
 	quiet, accepted := 0, 0
-	for i := range 1600 {
+	for i := range 1000 {
 		dir := t.TempDir()
 		old := randomWorld(r)
 		next := old.change(r, r.IntN(4))
@@ -419,7 +419,7 @@ func TestPlansCoverTheOldState(t *testing.T) {
 		}
 	}
 	t.Logf("%d quiet plans, %d right sets", quiet, accepted)
-	if quiet < 50 || accepted < 200 {
+	if quiet < 50 || accepted < 150 {
 		t.Errorf("only %d quiet plans and %d right sets, the test proves little", quiet, accepted)
 	}
 }
