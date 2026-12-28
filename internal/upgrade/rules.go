@@ -31,6 +31,40 @@ func watched(typ, argument string) *mapRule {
 
 var watchedMaps = map[string][]string{"heroku_app": {"config_vars"}}
 
+// The provider reads the primary interface of an instance into its own block and
+// into these arguments, and rejects a configuration with both.
+var instanceInterface = []string{
+	"associate_public_ip_address", "enable_primary_ipv6", "ipv6_address_count", "ipv6_addresses", "private_ip",
+	"secondary_private_ips", "security_groups", "source_dest_check", "subnet_id", "vpc_security_group_ids",
+}
+
+// Current imports leave these out. Their values change outside of Terraform:
+// by a failover, a finished step, or a volume or group that another resource
+// manages. The old configuration can then replace or move the object.
+var changesOutside = map[string][]string{
+	"aws_db_instance":              {"availability_zone"},
+	"aws_dms_replication_instance": {"availability_zone"},
+	"aws_emr_cluster":              {"step"},
+	"aws_instance":                 {"associate_public_ip_address", "ebs_block_device", "host_id"},
+	"aws_redshift_cluster":         {"availability_zone"},
+}
+
+// leftOut tells why a current import leaves out an argument that the old
+// configuration still has. Add one only with a functional case that imports it.
+func leftOut(typ, argument string, old []string) string {
+	has := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(old, name) })
+	}
+	const block = "primary_network_interface"
+	switch {
+	case typ == "aws_instance" && (argument == block && has(instanceInterface...) || has(block) && slices.Contains(instanceInterface, argument)):
+		return "rejected"
+	case typ == "aws_instance" && argument == "security_groups" && has("vpc_security_group_ids"), slices.Contains(changesOutside[typ], argument):
+		return "changes-outside"
+	}
+	return ""
+}
+
 // The effect of a finding if someone applies the new configuration to the old
 // state. A plan shows the real one.
 const (
@@ -50,9 +84,11 @@ const leaveState = "Do not apply the new configuration to the old state. Run ter
 
 // Finding codes. docs/upgrade-review.md explains each.
 var codes = map[string]meaning{
-	"new-object":          {"Only the new output has the object. With the old state, Terraform would try to create it.", "Import it into the old state, or leave its configuration out."},
+	"new-object":          {"Only the new output has the object. With the old state, Terraform would try to create it.", "Add an import block with its ID, run terraform import, or leave its configuration out."},
 	"possible-move":       {"A resource with the same type and ID has another address or folder. IDs of this form can repeat under another parent, region or account.", "Compare both resources first. Only if they are the same object, add a moved block or run terraform state mv."},
 	"removed-block":       {"A removed block names the resource and does not say destroy = false. Terraform deletes the object by default, OpenTofu keeps it.", "Add a lifecycle block with destroy = false to keep the object."},
+	"new-address":         {"The old configuration does not have this address. Without the old state, nobody can tell if the object is new or had another address.", "Supply the old state, then review again."},
+	"already-gone":        {"The live object no longer exists. The refresh of the plan found that.", "Nothing is left to delete. Check that this was intended."},
 	"planned-destroy":     {"Terraform plans to delete the object.", "Stop unless you want to delete it. To keep it, run terraform state rm for the address or restore its configuration."},
 	"planned-replace":     {"Terraform plans to delete the object and create it again.", "Stop and find the argument that forces it. A changed address needs a moved block or terraform state mv."},
 	"planned-update":      {"Terraform plans to change the object.", "Compare the change with the live object before you apply."},

@@ -56,7 +56,9 @@ type side struct {
 	moved      map[place]string
 	elsewhere  map[string]int32 // objects in separate state files, -1 if several
 	stateless  []place          // blocks without an object
-	removed    map[place]bool   // true if the block keeps the object
+	unclear    []place          // blocks that several state files have
+	imports    map[place]bool
+	removed    map[place]bool // true if the block keeps the object
 	references map[place]int
 	providers  map[[2]string]bool
 	gaps       map[string]int
@@ -70,7 +72,7 @@ type side struct {
 
 func newSide(name string) *side {
 	return &side{name: name, blocks: make(map[place]int32), anywhere: make(map[string]int32), occupied: make(map[place]int32), elsewhere: make(map[string]int32),
-		moved: make(map[place]string), removed: make(map[place]bool), references: make(map[place]int),
+		moved: make(map[place]string), removed: make(map[place]bool), imports: make(map[place]bool), references: make(map[place]int),
 		providers: make(map[[2]string]bool), gaps: make(map[string]int), names: make(map[string]string)}
 }
 
@@ -123,7 +125,8 @@ func (s *side) addFolder(ctx context.Context, path string) error {
 		if strings.HasSuffix(name, ".tfstate") && name != stateName {
 			info, err := os.Stat(path)
 			if err != nil {
-				return err
+				s.gaps["unreadable-folder"]++ // the error has the path
+				return nil                    //nolint:nilerr // the report has the gap
 			}
 			s.ignored = append(s.ignored, info)
 			found = true
@@ -143,7 +146,7 @@ func (s *side) addFolder(ctx context.Context, path string) error {
 		if !ok {
 			relative, err := filepath.Rel(resolved, dir)
 			if err != nil {
-				return err
+				return errors.New("cannot name a folder below --" + s.name)
 			}
 			at = int32(len(s.roots)) //nolint:gosec // bounded by the number of folders
 			folders[dir] = at
@@ -259,6 +262,9 @@ func (s *side) add(part *fragment, at int32) {
 	for _, block := range part.removed {
 		s.removed[place{at, block.from}] = block.keep
 	}
+	for _, address := range part.imports {
+		s.imports[place{at, address}] = true
+	}
 	for _, address := range part.references {
 		s.references[place{at, address}]++
 	}
@@ -370,6 +376,7 @@ func (s *side) finish() {
 			s.stateless = append(s.stateless, key)
 		case files > 1:
 			s.gaps["ambiguous-address"]++
+			s.unclear = append(s.unclear, key)
 		}
 	}
 	for _, info := range s.ignored {

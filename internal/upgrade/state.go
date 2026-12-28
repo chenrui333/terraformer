@@ -55,6 +55,7 @@ type object struct {
 	foreign    bool                // it belongs to another service
 	tainted    bool
 	deposed    bool
+	leftover   string // key of a deposed object
 }
 
 var errState = errors.New("state cannot be read")
@@ -90,7 +91,7 @@ func readState(ctx context.Context, src io.Reader, visit func(*object, []string)
 		}
 		for i := range r.Instances {
 			in := &r.Instances[i]
-			o := object{address: base, base: base, typ: r.Type, provider: r.Provider + in.Provider, tainted: in.Status == "tainted", deposed: in.Deposed != ""}
+			o := object{address: base, base: base, typ: r.Type, provider: r.Provider + in.Provider, tainted: in.Status == "tainted", deposed: in.Deposed != "", leftover: in.Deposed}
 			switch k := in.Index.(type) {
 			case nil:
 			case float64:
@@ -282,6 +283,12 @@ func (a *identity) compatible(b *identity) bool {
 // sameARN reports that two resources have one ARN, which no other object has.
 func (a *identity) sameARN(b *identity) bool {
 	return a.compatible(b) && a.arn != digest{} && a.arn == b.arn
+}
+
+// proves reports that an old and a new resource stand for one object. A small ID
+// alone does not: it can repeat under another parent, region or account.
+func (o *object) proves(n *object) bool {
+	return o.opaque || o.sameARN(&n.identity) || o.attributes == n.attributes
 }
 
 // same reports proof that two resources of one side stand for one object.

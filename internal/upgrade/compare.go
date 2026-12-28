@@ -294,16 +294,32 @@ func (r *review) match(news objectIndex) []int32 {
 	return matched
 }
 
+// sameLevel compares folder names. The two flags can name different levels of
+// the same tree.
+func sameLevel(a, b string) bool {
+	return a == b || strings.HasSuffix(a, "/"+b) || strings.HasSuffix(b, "/"+a)
+}
+
 func (r *review) sameFolder(o, n *object) bool { return r.old.folder(o) == r.new.folder(n) }
 
 // folders pairs each old folder with the new one that has most of its objects,
 // and the other way around.
-func (r *review) folders(matched []int32) (pairs, homes []int32) {
+func (r *review) folders(matched []int32) (pairs, homes []int32, tied map[[2]int32]bool) {
 	type pair struct{ old, new int32 }
 	votes := make(map[pair]int)
+	tied = make(map[[2]int32]bool)
 	for i, j := range matched {
-		if j >= 0 {
-			votes[pair{r.old.objects[i].root, r.new.objects[j].root}] += 2
+		if j < 0 {
+			continue
+		}
+		o, n := &r.old.objects[i], &r.new.objects[j]
+		// An object that moved to another service says nothing about folders.
+		if o.typ != n.typ || o.foreign || n.foreign {
+			continue
+		}
+		votes[pair{o.root, n.root}] += 2
+		if o.proves(n) {
+			tied[[2]int32{o.root, n.root}] = true
 		}
 	}
 	for i := range r.old.roots {
@@ -330,12 +346,12 @@ func (r *review) folders(matched []int32) (pairs, homes []int32) {
 		return list
 	}
 	return best(len(r.old.roots), len(r.new.roots), func(a, b int32) int { return votes[pair{a, b}] }),
-		best(len(r.new.roots), len(r.old.roots), func(a, b int32) int { return votes[pair{b, a}] })
+		best(len(r.new.roots), len(r.old.roots), func(a, b int32) int { return votes[pair{b, a}] }), tied
 }
 
 func (r *review) compare(news objectIndex) {
 	matched := r.match(news)
-	pairs, homes := r.folders(matched)
+	pairs, homes, tied := r.folders(matched)
 	r.matchTypes(matched)
 	// The first old resource of an object stands for it. The others are
 	// duplicates, which inspect reports.
@@ -376,14 +392,12 @@ func (r *review) compare(news objectIndex) {
 			r.compareAlone(o, j, pair, taken)
 		case j < 0:
 		case owner[j] == int32(i):
-			r.comparePair(o, &r.new.objects[j], pair, homes)
+			r.comparePair(o, &r.new.objects[j], pair, homes, tied)
 		case o.foreign:
 			r.single(o, &r.new.objects[j], group{code: "wrong-service", effect: Destroy})
 		}
 	}
-	if len(r.old.objects) == 0 {
-		r.compareAddresses(pairs, taken)
-	}
+	r.compareAddresses(pairs, taken)
 	for i, j := range matched {
 		if j != ambiguous {
 			continue
@@ -398,14 +412,36 @@ func (r *review) compare(news objectIndex) {
 // reportNew reports what no old resource stands for. An older release may have
 // missed it, and Terraform would create it again.
 func (r *review) reportNew(reported map[int32]bool, taken map[place]bool) {
+	g := group{code: "new-object", side: "new", effect: Create}
+	for _, gap := range []string{"state-missing", "unreadable-state", "no-identity", "empty-folder", "ambiguous-address"} {
+		if r.old.gaps[gap] != 0 {
+			g.code, g.effect = "new-address", Unknown // it can have had another address
+		}
+	}
+	report := func(typ string, at place, address, folder string, dependents int) {
+		if r.new.imports[place{at.root, address}] {
+			r.accepted++
+			return
+		}
+		g.typ = typ
+		r.find(g, "", address, folder, dependents)
+	}
 	for j := range r.new.objects {
-		if n := &r.new.objects[j]; !reported[int32(j)] && !n.deposed {
-			r.find(group{code: "new-object", side: "new", effect: Create, typ: n.typ}, "", n.address, r.new.folder(n), r.new.dependents(n))
+		n := &r.new.objects[j]
+		if reported[int32(j)] || n.deposed {
+			continue
+		}
+		at := place{n.root, n.base}
+		if block, _ := r.new.block(n.root, n.base); block != nil {
+			at.root = block.root
+		}
+		if !taken[at] {
+			report(n.typ, at, n.address, r.new.folder(n), r.new.dependents(n))
 		}
 	}
 	for _, at := range r.new.stateless {
 		if !taken[at] {
-			r.find(group{code: "new-object", side: "new", effect: Create, typ: r.new.resources[r.new.blocks[at]].typ}, "", at.address, r.new.roots[at.root].name, 0)
+			report(r.new.resources[r.new.blocks[at]].typ, at, at.address, r.new.roots[at.root].name, 0)
 		}
 	}
 }
@@ -420,8 +456,11 @@ func (r *review) single(o, n *object, g group) {
 	r.find(g, o.address, address, r.old.folder(o), r.old.dependents(o))
 }
 
-func (r *review) comparePair(o, n *object, pair int32, homes []int32) {
+func (r *review) comparePair(o, n *object, pair int32, homes []int32, tied map[[2]int32]bool) {
 	detail := retirement(o.typ)
+	settled := func(at int32) bool {
+		return r.new.removed[place{at, o.base}] && r.new.imports[place{at, n.address}]
+	}
 	before, _ := r.old.block(o.root, o.base)
 	after, _ := r.new.block(n.root, n.base)
 	at := n.root // of the configuration
@@ -431,8 +470,10 @@ func (r *review) comparePair(o, n *object, pair int32, homes []int32) {
 	if o.typ == n.typ && o.attributes != n.attributes {
 		r.unequal++
 	}
-	proven := o.opaque || o.sameARN(&n.identity) || o.attributes == n.attributes
+	proven := o.proves(n)
 	switch {
+	case settled(at): // forgotten at the old address and imported at the new one
+		r.accepted++
 	case o.foreign:
 		r.single(o, n, group{code: "wrong-service", effect: Destroy})
 	case o.typ != n.typ:
@@ -452,7 +493,8 @@ func (r *review) comparePair(o, n *object, pair int32, homes []int32) {
 			g.code = "possible-move"
 		}
 		r.single(o, n, g)
-	case !proven && before != nil && after != nil && r.old.roots[before.root].name != r.new.roots[after.root].name:
+	case !proven && before != nil && after != nil && !tied[[2]int32{o.root, n.root}] &&
+		!sameLevel(r.old.roots[before.root].name, r.new.roots[after.root].name):
 		// Another folder can be another region or account.
 		r.single(o, n, group{code: "possible-move", effect: Replace})
 	}
@@ -531,10 +573,10 @@ func (s *side) configuration(at int32) int32 {
 	return found
 }
 
-// compareAddresses is all that configuration without any old state allows.
+// compareAddresses is all that old configuration without a state allows.
 func (r *review) compareAddresses(pairs []int32, taken map[place]bool) {
-	for key, i := range r.old.blocks {
-		before := &r.old.resources[i]
+	for _, key := range slices.Concat(r.old.stateless, r.old.unclear) {
+		before := &r.old.resources[r.old.blocks[key]]
 		o := &object{address: key.address, base: key.address, typ: before.typ, root: key.root}
 		if detail := retirement(o.typ); detail != "" {
 			r.single(o, nil, group{code: "removed-integration", effect: Destroy, detail: detail})
@@ -624,6 +666,8 @@ func (r *review) compareArguments(o *object, before, after *resourceBlock, addre
 				g.rule = "credential"
 			} else if rule := watched(o.typ, name); rule != nil {
 				g.effect, g.detail = None, rule.guide
+			} else if g.rule = leftOut(o.typ, name, before.args); g.rule != "" {
+				g.effect = None
 			}
 			found(g)
 		}

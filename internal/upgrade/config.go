@@ -34,6 +34,7 @@ type fragment struct {
 	resources  []resourceBlock
 	moved      [][2]string
 	removed    []removal
+	imports    []string // addresses with a literal ID
 	references []string
 	providers  [][2]string // source or name, version constraint
 	modules    int
@@ -269,7 +270,29 @@ func (p *tokens) topLevel() error {
 		})
 	case "module":
 		p.f.modules++
-	case "provider", "data", "output", "variable", "locals", "import", "check", "ephemeral":
+	case "import":
+		// Terraform adopts the object instead of creating it.
+		var to string
+		literal := false
+		err := p.body(func(name string, _ []string, block bool) error {
+			if block {
+				return p.skipBody()
+			}
+			quoted := p.peek() == hclsyntax.TokenOQuote
+			e, err := p.expression(false)
+			switch name {
+			case "to":
+				to = e.address
+			case "id":
+				literal = quoted && !e.open && !e.template
+			}
+			return err
+		})
+		if literal && to != "" {
+			p.f.imports = append(p.f.imports, to)
+		}
+		return err
+	case "provider", "data", "output", "variable", "locals", "check", "ephemeral":
 	default:
 		p.f.unknown++
 	}
@@ -494,12 +517,13 @@ func isClosing(t hclsyntax.TokenType) bool {
 type expression struct {
 	null bool
 	// open values can turn out to be null: variables, calls and conditions.
-	open    bool
-	list    bool
-	word    string   // the whole value is one name, such as true
-	address string   // the whole value is a.b, module.a.b.c or a.b["key"]
-	names   []string // list entries that are only a name
-	keys    []string // of an object with literal keys only, not nil then
+	open     bool
+	template bool // it has ${}
+	list     bool
+	word     string   // the whole value is one name, such as true
+	address  string   // the whole value is a.b, module.a.b.c or a.b["key"]
+	names    []string // list entries that are only a name
+	keys     []string // of an object with literal keys only, not nil then
 }
 
 // expression reads the value of an argument, up to the end of its line.
@@ -590,6 +614,7 @@ func (p *tokens) references(value []hclsyntax.Token) {
 
 func (e *expression) describe(value []hclsyntax.Token) {
 	first := value[0].Type
+	e.template = slices.ContainsFunc(value, func(t hclsyntax.Token) bool { return t.Type == hclsyntax.TokenTemplateInterp })
 	e.list = first == hclsyntax.TokenOBrack
 	switch {
 	case first == hclsyntax.TokenOQuote && len(value) > 2 && value[1].Type == hclsyntax.TokenTemplateInterp:

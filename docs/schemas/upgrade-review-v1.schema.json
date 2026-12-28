@@ -274,7 +274,9 @@
             "deposed",
             "new-object",
             "possible-move",
-            "removed-block"
+            "removed-block",
+            "new-address",
+            "already-gone"
           ]
         },
         "side": {
@@ -311,7 +313,9 @@
             "deposed",
             "shared-name",
             "still-imported",
-            "unknown"
+            "unknown",
+            "rejected",
+            "changes-outside"
           ],
           "description": "Why, if it is known for these resources."
         },

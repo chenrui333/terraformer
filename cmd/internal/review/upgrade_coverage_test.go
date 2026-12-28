@@ -79,7 +79,7 @@ func TestUpgradeReportsNewObjects(t *testing.T) {
 	apart(t, old, "a")
 	apart(t, after, "a")
 	r = reviewUpgrade(t, 3, "--old", old, "--new", after)
-	expect(t, &r.Inferred, "new-object create aws_subnet new x1")
+	expect(t, &r.Inferred, "new-address unknown aws_subnet new x1")
 }
 
 func TestUpgradeCollisionInSeparateState(t *testing.T) {
@@ -309,4 +309,188 @@ func TestUpgradeDeepNesting(t *testing.T) {
 	if got := gaps(&r); !slices.Contains(got, "new unreadable-configuration") {
 		t.Error(got)
 	}
+}
+
+// The layout that 0.21.0 wrote: docdb holds the Aurora clusters of rds too.
+func TestUpgradeDatabaseFolders(t *testing.T) {
+	cluster := func(o *output, typ, name, engine string) *output {
+		return o.add(typ, name, object{"id": name, "arn": "arn:aws:rds:us-east-1:111111111111:cluster:" + name, "engine": engine}, "engine")
+	}
+	aurora := func(o *output, typ string) *output {
+		return cluster(cluster(o, typ, "canary-a", "aurora-mysql"), typ, "canary-b", "aurora-postgresql")
+	}
+	old := tree(t, map[string]*output{"aws/rds": aurora(&output{}, "aws_rds_cluster"), "aws/docdb": cluster(aurora(&output{}, "aws_docdb_cluster"), "aws_docdb_cluster", "canary-c", "docdb")})
+	next := tree(t, map[string]*output{"aws/rds": aurora(&output{}, "aws_rds_cluster"), "aws/docdb": cluster(&output{}, "aws_docdb_cluster", "canary-c", "docdb")})
+	r := reviewUpgrade(t, 2, "--old", old, "--new", next)
+	expect(t, &r.Inferred, "duplicate-owner destroy aws_docdb_cluster x2", "duplicate-owner destroy aws_rds_cluster x2", "wrong-service destroy aws_docdb_cluster aws_rds_cluster x2")
+}
+
+// drifted is an entry of resource_drift: what a refresh found.
+func drifted(typ, name string, before, after any) object {
+	action := "update"
+	if after == nil {
+		action = "delete"
+	}
+	return change(typ+"."+name, typ, name, before, after, action)
+}
+
+// Old output is often months old. A refresh then finds deleted and changed
+// objects, and the plan is still right.
+func TestUpgradePlanAfterDrift(t *testing.T) {
+	const id = "vpc-0123456789abcdef0"
+	e := evidence{t, t.TempDir()}
+	queue := object{"id": "canary-queue"}
+	old := (&output{}).add("aws_vpc", "canary", object{"id": id, "tags": object{"canary": "canary"}}).add("aws_sqs_queue", "canary", queue)
+	next := (&output{}).add("aws_vpc", "canary", object{"id": id, "tags": object{}})
+	live := object{"id": id, "tags": object{}}
+	drift := []object{drifted("aws_vpc", "canary", object{"id": id, "tags": object{"canary": "canary"}}, live), drifted("aws_sqs_queue", "canary", queue, nil)}
+	plan := e.write("canary.json", planOf(object{"resource_drift": drift}, kept("aws_vpc", "canary", live)))
+	r := reviewUpgrade(t, 2, "--old", old.folder(t), "--new", next.folder(t), "--plan", plan)
+	expect(t, r.Planned, "already-gone none aws_sqs_queue x1")
+	expect(t, &r.Inferred, "omitted destroy aws_sqs_queue unknown x1")
+	// The same plan without its drift did not start from the old state.
+	plan = e.write("canary.json", planOf(nil, kept("aws_vpc", "canary", live)))
+	r = reviewUpgrade(t, 3, "--old", old.folder(t), "--new", next.folder(t), "--plan", plan)
+	if got := gaps(&r); !slices.Equal(got, []string{"old plan-other-state"}) {
+		t.Error(got)
+	}
+}
+
+// Terraform must replace a tainted object and delete a deposed one. A plan that
+// does not is a plan of another state.
+func TestUpgradePlanOfTaintedState(t *testing.T) {
+	const id, leftover = "i-0123456789abcdef0", "i-0123456789abcdef1"
+	e := evidence{t, t.TempDir()}
+	next := (&output{}).add("aws_instance", "canary", object{"id": id})
+	replaced := change("aws_instance.canary", "aws_instance", "canary", object{"id": id}, object{}, "delete", "create")
+	deposed := change("aws_instance.canary", "aws_instance", "canary", object{"id": leftover}, nil, "delete")
+	deposed["deposed"] = "01234567"
+	for name, tc := range map[string]struct {
+		instances []object
+		changes   []object
+		exit      int
+	}{
+		"tainted, new state": {[]object{{"status": "tainted", "attributes": object{"id": id}}}, []object{kept("aws_instance", "canary", object{"id": id})}, 3},
+		"tainted, old state": {[]object{{"status": "tainted", "attributes": object{"id": id}}}, []object{replaced}, 2},
+		"deposed, new state": {[]object{{"attributes": object{"id": id}}, {"deposed": "01234567", "attributes": object{"id": leftover}}}, []object{kept("aws_instance", "canary", object{"id": id})}, 3},
+		"deposed, old state": {[]object{{"attributes": object{"id": id}}, {"deposed": "01234567", "attributes": object{"id": leftover}}}, []object{kept("aws_instance", "canary", object{"id": id}), deposed}, 2},
+	} {
+		old := (&output{}).add("aws_instance", "canary", object{"id": id})
+		old.resources[0]["instances"] = tc.instances
+		r := reviewUpgrade(t, tc.exit, "--old", old.folder(t), "--new", next.folder(t), "--plan", e.write("canary.json", planOf(nil, tc.changes...)))
+		if got := gaps(&r); (tc.exit == 3) != slices.Equal(got, []string{"old plan-other-state"}) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// Following the advice for a new object must settle the finding.
+func TestUpgradeImportBlocks(t *testing.T) {
+	const id = "subnet-0123456789abcdef0"
+	e := evidence{t, t.TempDir()}
+	next := func(block string) *output {
+		o := vpc("canary", 0).add("aws_subnet", "canary_b", object{"id": id})
+		o.config.WriteString(block)
+		return o
+	}
+	imported := kept("aws_subnet", "canary_b", object{"id": id})
+	imported["change"].(object)["importing"] = object{"id": id}
+	plan := e.write("canary.json", planOf(nil, keptVPC("canary", 0), imported))
+	r := reviewUpgrade(t, 0, "--old", vpc("canary", 0).folder(t), "--new", next("import {\n  to = aws_subnet.canary_b\n  id = \""+id+"\"\n}\n").folder(t), "--plan", plan)
+	if expect(t, &r.Inferred); r.Declared != 1 {
+		t.Errorf("declared %d", r.Declared)
+	}
+	for _, block := range []string{"import {\n  to = aws_subnet.canary_b\n  id = var.canary\n}\n", "import {\n  to = aws_subnet.canary_c\n  id = \"canary\"\n}\n"} {
+		r = reviewUpgrade(t, 2, "--old", vpc("canary", 0).folder(t), "--new", next(block).folder(t))
+		expect(t, &r.Inferred, "new-object create aws_subnet new x1")
+	}
+}
+
+// Without the old state, a new object at an old address is not new.
+func TestUpgradeWithoutOldState(t *testing.T) {
+	folders := func() map[string]*output {
+		return map[string]*output{"vpc": vpc("canary", 0), "sg": (&output{}).add("aws_security_group", "canary", object{"id": "sg-0123456789abcdef0"})}
+	}
+	for _, stateless := range [][]string{{"vpc", "sg"}, {"vpc"}} {
+		old := tree(t, folders())
+		for _, folder := range stateless {
+			apart(t, old, folder)
+		}
+		r := reviewUpgrade(t, 3, "--old", old, "--new", tree(t, folders()))
+		expect(t, &r.Inferred)
+		if got := gaps(&r); !slices.Equal(got, []string{"old state-missing", "new address-only"}) {
+			t.Error(got)
+		}
+	}
+	// A new address can be a new object or a new name.
+	old := tree(t, map[string]*output{"vpc": vpc("canary", 0)})
+	apart(t, old, "vpc")
+	r := reviewUpgrade(t, 3, "--old", old, "--new", tree(t, map[string]*output{"vpc": vpc("canary_b", 0)}))
+	expect(t, &r.Inferred, "address-missing unknown aws_vpc x1", "new-address unknown aws_vpc new x1")
+}
+
+func TestUpgradeUnreadableFolder(t *testing.T) {
+	old := tree(t, map[string]*output{"vpc": vpc("canary", 0), "canary-closed": vpc("canary", 1)})
+	closed := filepath.Join(old, "canary-closed")
+	if err := os.WriteFile(filepath.Join(closed, "canary.tfstate"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(closed, 0o444); err != nil { //nolint:gosec // can be listed, but not entered
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) //nolint:gosec // for the cleanup
+	if _, err := os.Stat(filepath.Join(closed, "canary.tfstate")); err == nil {
+		t.Skip("this user or system ignores the mode")
+	}
+	r := reviewUpgrade(t, 3, "--old", old, "--new", tree(t, map[string]*output{"vpc": vpc("canary", 0)}))
+	if !slices.Contains(gaps(&r), "old unreadable-folder") {
+		t.Error(gaps(&r))
+	}
+}
+
+// The two flags can name different levels of the same tree.
+func TestUpgradeFolderLevels(t *testing.T) {
+	names := func(value string, more ...string) *output {
+		o := (&output{}).add("aws_iam_role_policy", "canary", object{"id": "canary:inline", "policy": value})
+		if len(more) != 0 {
+			o.add("aws_vpc", "canary", object{"id": more[0]})
+		}
+		return o
+	}
+	r := reviewUpgrade(t, 0, "--old", tree(t, map[string]*output{"iam": names("canary-1")}), "--new", tree(t, map[string]*output{"aws/iam": names("canary-2")}))
+	expect(t, &r.Inferred)
+	const proof = "vpc-0123456789abcdef0"
+	r = reviewUpgrade(t, 0, "--old", tree(t, map[string]*output{"left": names("canary-1", proof)}), "--new", tree(t, map[string]*output{"right": names("canary-2", proof)}))
+	expect(t, &r.Inferred)
+	r = reviewUpgrade(t, 2, "--old", tree(t, map[string]*output{"us/iam": names("canary-1")}), "--new", tree(t, map[string]*output{"eu/iam": names("canary-2")}))
+	expect(t, &r.Inferred, "possible-move replace aws_iam_role_policy x1")
+}
+
+// 0.21.0 wrote arguments that the provider does not accept together.
+func TestUpgradeLeftOutArguments(t *testing.T) {
+	instance := func(arguments string) string {
+		o := (&output{}).add("aws_instance", "canary", object{"id": "i-0123456789abcdef0"})
+		config := strings.Replace(o.config.String(), "\n}", "\n"+arguments+"}", 1)
+		o.config.Reset()
+		o.config.WriteString(config)
+		return o.folder(t)
+	}
+	const block = "  primary_network_interface {\n    network_interface_id = \"canary\"\n  }\n"
+	const settings = "  subnet_id = \"canary\"\n  vpc_security_group_ids = [\"canary\"]\n"
+	r := reviewUpgrade(t, 2, "--old", instance(block+settings+"  security_groups = [\"canary\"]\n"), "--new", instance(settings))
+	expect(t, &r.Inferred, "argument-removed none aws_instance primary_network_interface rejected x1", "argument-removed none aws_instance security_groups rejected x1")
+	r = reviewUpgrade(t, 2, "--old", instance(settings+"  security_groups = [\"canary\"]\n"), "--new", instance(settings))
+	expect(t, &r.Inferred, "argument-removed none aws_instance security_groups changes-outside x1")
+	r = reviewUpgrade(t, 2, "--old", instance(block+settings), "--new", instance(block))
+	expect(t, &r.Inferred, "argument-removed none aws_instance subnet_id rejected x1", "argument-removed none aws_instance vpc_security_group_ids rejected x1")
+	database := func(arguments string) string {
+		o := (&output{}).add("aws_db_instance", "canary", object{"id": "canary"})
+		o.config.Reset()
+		o.config.WriteString("resource \"aws_db_instance\" \"canary\" {\n" + arguments + "}\n")
+		return o.folder(t)
+	}
+	r = reviewUpgrade(t, 2, "--old", database("  availability_zone = \"canary\"\n"), "--new", database(""))
+	expect(t, &r.Inferred, "argument-removed none aws_db_instance availability_zone changes-outside x1")
+	r = reviewUpgrade(t, 2, "--old", instance(settings), "--new", instance(""))
+	expect(t, &r.Inferred, "argument-removed unknown aws_instance subnet_id x1", "argument-removed unknown aws_instance vpc_security_group_ids x1")
 }
