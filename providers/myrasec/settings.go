@@ -3,12 +3,15 @@ package myrasec
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
 	mgo "github.com/Myra-Security-GmbH/myrasec-go/v2"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // SettingGenerator
@@ -46,35 +49,88 @@ func (g *SettingsGenerator) createSettingResources(ctx context.Context, api *mgo
 }
 
 // PostConvertHook leaves out each setting that a level does not store. The
-// provider reads it as false, zero or empty, and lists only the stored ones in
-// available_attributes. Any other setting in the configuration would override
-// what the level inherits.
+// provider reads it as false, zero or empty. In the configuration it would
+// override what the level inherits.
 func (g *SettingsGenerator) PostConvertHook() error {
+	if err := g.SkipRefreshed(importreport.ReasonUnsupported, "myrasec_settings",
+		"the provider does not say which settings this level stores", func(r *terraformutils.Resource) bool {
+			return storedSettings(r) == nil && overridden(r) != ""
+		}); err != nil {
+		return err
+	}
 	for i := range g.Resources {
 		r := &g.Resources[i]
-		state := r.InstanceState.Attributes
-		if _, ok := state["available_attributes.#"]; !ok {
-			continue
+		stored := storedSettings(r)
+		maps.DeleteFunc(r.Item, func(name string, value any) bool { return overrides(stored, name, value) })
+		// This empty set is a value: the CDN keeps no metadata.
+		if stored["keep_image_metadata"] && r.Item["keep_image_metadata"] == nil {
+			r.Item["keep_image_metadata"] = []any{}
 		}
-		stored := make(map[string]bool)
-		for key, name := range state {
-			if strings.HasPrefix(key, "available_attributes.") && !strings.HasSuffix(key, "#") {
-				stored[name] = true
+	}
+	return nil
+}
+
+// ValidateImportPlan refuses what PostConvertHook leaves out. A saved plan can
+// come from an earlier build, or can be edited.
+func (p *MyrasecProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
+	for _, rows := range services {
+		for i := range rows {
+			r := &rows[i]
+			if r.InstanceInfo == nil || r.InstanceInfo.Type != "myrasec_settings" {
+				continue
 			}
-		}
-		for name := range r.Item {
-			if name != "subdomain_name" && !stored[name] {
-				delete(r.Item, name)
-			}
-		}
-		// A stored empty set overrides the set of the parent level.
-		for name := range stored {
-			if r.Item[name] == nil && state[name+".#"] == "0" {
-				r.Item[name] = []any{}
+			if name := overridden(r); name != "" {
+				return fmt.Errorf("cannot publish myrasec_settings %q: its state does not show that this level stores %s, and the configuration would override an inherited value; regenerate the plan in a new output directory", r.InstanceState.ID, name)
 			}
 		}
 	}
 	return nil
+}
+
+func overridden(r *terraformutils.Resource) string {
+	stored := storedSettings(r)
+	for name, value := range r.Item {
+		if overrides(stored, name, value) {
+			return name
+		}
+	}
+	return ""
+}
+
+// overrides reports a setting in the configuration that the level does not
+// store. Provider 1.85.0 also lists a certificate pair that is unset, as empty
+// sets. Only for keep_image_metadata does the provider keep an empty set.
+func overrides(stored map[string]bool, name string, value any) bool {
+	set, ok := value.([]any)
+	return name != "subdomain_name" && (!stored[name] || ok && len(set) == 0 && name != "keep_image_metadata")
+}
+
+// storedSettings reads available_attributes, in which the provider lists the
+// settings that the level stores. It is nil if the state does not have the list.
+func storedSettings(r *terraformutils.Resource) map[string]bool {
+	if r.InstanceState == nil {
+		return nil
+	}
+	var state struct {
+		Stored []string `json:"available_attributes"`
+	}
+	if len(r.InstanceState.TypedAttributes) > 0 {
+		if json.Unmarshal(r.InstanceState.TypedAttributes, &state) != nil || state.Stored == nil {
+			return nil
+		}
+	} else if _, ok := r.InstanceState.Attributes["available_attributes.#"]; !ok {
+		return nil
+	}
+	stored := make(map[string]bool)
+	for _, name := range state.Stored {
+		stored[name] = true
+	}
+	for key, name := range r.InstanceState.Attributes {
+		if strings.HasPrefix(key, "available_attributes.") && !strings.HasSuffix(key, "#") {
+			stored[name] = true
+		}
+	}
+	return stored
 }
 
 // InitResources
