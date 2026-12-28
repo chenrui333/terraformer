@@ -1,5 +1,125 @@
 # Changelog
 
+## Unreleased
+
+This release helps you upgrade and recover safely. A new offline command shows
+what a newer Terraformer version would change. Imports say exactly what they
+published, and generated state is checked against real provider plans for many
+more resource types.
+
+### Check an upgrade before you use new output
+
+* [`upgrade-review`](docs/upgrade-review.md) compares the output of two versions
+  offline. It lists objects that are missing now, new and changed addresses,
+  objects with several owners, retired types, and arguments that the provider
+  rejects or that can replace a healthy resource.
+* Add one plan per folder with `--plan`. The report separates what a plan shows
+  from what the files only suggest, and says when they do not cover everything.
+  It has no addresses, IDs or values, and never approves an apply.
+* It is tested with real output of 0.21.0 and 0.22.0. `terraformer-review` has
+  the command, too.
+
+### Imports say what they published
+
+* If a command fails, it lists each region or project as published, withheld,
+  failed or needs-recovery. The import outcome has the same `output.status`.
+* Terraformer finds interrupted output, folders that it cannot write to and an
+  existing report file before discovery starts. It does not replace output that
+  another import wrote in the meantime.
+* After an interruption, the error has the complete `recover` command. [What each
+  backend can and cannot guarantee](docs/publication.md) is documented.
+* Ctrl-C stops discovery within about a second. If a provider plugin crashes, the
+  report names the resources that were not read.
+
+### Plans without surprises
+
+* Imports write an empty value where the provider would set its default instead,
+  for example the comment of a Route 53 zone. Before, the next plan changed or
+  replaced such objects. This applies to provider versions that were tested.
+* A saved plan remembers its provider version. `terraformer import plan` stops if
+  the version is damaged, or if it cannot tell which plugin Terraform would use.
+* Azure virtual machines, Keycloak LDAP federations and Glue jobs no longer get
+  values that their provider refuses. Athena queries and several AWS policies
+  keep their exact text.
+* An offline check now plans 1,322 of 2,055 resource types with the real provider
+  plugins, up from about 180. The tests with synthetic services come on top. A
+  [matrix](tests/providers/matrix.json) gives a reason for every type that the
+  check does not plan.
+
+### AWS
+
+* `adopt` proposes imports for 44 types and moves for 48, up from 12 and 13. Most
+  need a scan with `--inspect-managers`, which reads CloudFormation stacks and
+  missing tags. It needs [a few more permissions](docs/inventory.md). Every
+  withheld type has a [reason](docs/adoption.md).
+* The inventory covers 191 types and 752 settings, up from 169 and 595.
+* 298 imported types have a provider test that plans no change, up from 261.
+* `aws_ec2_fleet` can be imported. CloudFront functions no longer plan to publish
+  their development stage. Glue tables leave out `partition_index`, which could
+  replace the table.
+
+### Follow a migration over months
+
+* List older private reviews under `history`, or repeat `migration-diff --before`,
+  to see which findings are new, recurring, returned, solved or unverified.
+  Missing or old evidence never counts as solved.
+* `assess` lists what must hold before the source can be retired, and what no scan
+  can show. The offline HTML page has searchable findings and history.
+
+### Other providers
+
+* **Cloudflare:** zone settings no longer use the endpoint that Cloudflare ends on
+  March 31, 2027.
+* **Google:** with `--regions=global`, regional services are reported as not read
+  instead of empty.
+* **New Relic:** scripted monitors are imported with the right type. A monitor
+  whose script holds a recognized credential is skipped.
+* **Azure:** Synapse managed private endpoints can be imported. AzureAD discovery
+  follows `ARM_ENVIRONMENT`.
+* **IBM Cloud, Auth0:** public IBM images and the global Auth0 application are
+  left out. `ibm_kp` reads the selected region only.
+* ID filters accept import IDs, such as `ACCOUNT/ID`, and more full type names.
+
+### Smaller binaries
+
+* The Linux binary with all providers shrinks from 174.5 to about 164 MiB, AWS by
+  about 4 MiB and the offline review binary by about 1 MiB.
+
+### Removed
+
+* `ARM_ENVIRONMENT=german`. Microsoft closed Azure Germany in 2021. Use `public`
+  for the German regions of global Azure.
+
+### Upgrading from 0.22.0
+
+1. Run `terraformer upgrade-review` on your old and new output first.
+2. Regenerated files can differ, because values that equal a provider default are
+   handled differently now.
+3. Remove `partition_index` from Glue tables in older output.
+4. **New Relic:** scripted monitors have a new type and ID. Import into a new
+   directory and read [the guide](docs/relic.md).
+5. With `--regions=global --strict`, name a region too, or accept
+   `operator-input`.
+6. `adopt` needs a scan with `--inspect-managers` for `aws_secretsmanager_secret`,
+   `aws_internet_gateway` and `aws_efs_file_system`. It no longer proposes imports
+   of `aws_rds_cluster`, because the first plan can change the cluster.
+7. An existing `--report` file stops the command before it starts.
+8. AzureAD refuses `ARM_METADATA_HOSTNAME`. Select the cloud with
+   `ARM_ENVIRONMENT`.
+
+### Known limits
+
+* The provider tests use synthetic services, not live accounts. They do not prove
+  what a real API returns.
+* `upgrade-review` does not compare changed values, and it cannot check the ID in
+  an `import` block. A plan can.
+* `--inspect-managers` checks tags and the CloudFormation stacks of one region. It
+  cannot see tools that leave neither.
+* If a review of a series lists a state without a lineage, the series cannot
+  settle who owns what.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.22.0...main
+
 ## 0.22.0 — 2026-12-28
 
 Imported AWS databases and instances could be replaced by a later plan. That is
