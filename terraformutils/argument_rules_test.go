@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
@@ -161,7 +162,7 @@ func TestGitHubMergeSettingsAreNotWrittenEmpty(t *testing.T) {
 func TestVersionsOfDefaults(t *testing.T) {
 	for kind, versions := range argumentDefaults() {
 		for tested, paths := range versions {
-			if !selectsOnlyTested(tested, tested) || len(paths) == 0 {
+			if !providerwrapper.Accepts(tested, tested) || len(paths) == 0 {
 				t.Errorf("%s: version %q with %d arguments", kind, tested, len(paths))
 			}
 		}

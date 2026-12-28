@@ -33,18 +33,21 @@ func TestStateCompatibility(t *testing.T) {
 		t.Skip("run tests/providers/qualify.py with --state")
 	}
 	name := os.Getenv("TERRAFORMER_STATE_PROVIDER")
-	list := func(variable string) (kinds []string) {
+	load := func(variable string, target any) {
 		data, err := os.ReadFile(filepath.Clean(os.Getenv(variable))) //nolint:gosec // qualify.py sets this path
 		if err == nil {
-			err = json.Unmarshal(data, &kinds)
+			err = json.Unmarshal(data, target)
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		return kinds
 	}
-	kinds, seeded := list("TERRAFORMER_STATE_TYPES"), make(map[string]bool)
-	for _, kind := range list("TERRAFORMER_STATE_SEEDED") {
+	var kinds []string
+	var found discovery
+	load("TERRAFORMER_STATE_TYPES", &kinds)
+	load("TERRAFORMER_STATE_DISCOVERY", &found)
+	seeded := make(map[string]bool)
+	for _, kind := range found.Seeded {
 		seeded[kind] = true
 	}
 	log.SetOutput(io.Discard) // Hooks name each resource that they skip.
@@ -84,7 +87,7 @@ func TestStateCompatibility(t *testing.T) {
 				t.Logf("%s: not configured: %s", name, connection)
 			}
 		}
-		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners, Seeded: seeded}
+		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners, AllowEmpty: found.Empty, Seeded: seeded}
 		wg.Go(func() {
 			for i := range jobs {
 				start := time.Now()

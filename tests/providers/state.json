@@ -1,5 +1,8 @@
 {
   "aws": {
+    "aws_api_gateway_integration": {
+      "plan timeout_milliseconds": "AWS returns at least 50 milliseconds; the provider refuses 0, and without the argument it sets its default"
+    },
     "aws_appintegrations_event_integration": {
       "untested configuration": "needs an event source name"
     },
@@ -85,11 +88,18 @@
     "azurerm_application_gateway": {
       "untested configuration": "needs nested gateway settings that refer to each other"
     },
+    "azurerm_container_registry": {
+      "plan export_policy_enabled": "Azure allows this only for a Premium registry without public network access; the generated one is neither"
+    },
     "azurerm_mssql_database": {
-      "invalid create_mode": "only a configuration has the import block; no import sets it"
+      "invalid create_mode": "only a configuration has the import block; no import sets it",
+      "plan transparent_data_encryption_enabled": "Azure allows this only for data warehouse SKUs; the generated database has no such SKU"
     },
     "azurerm_private_link_service": {
       "untested configuration": "needs a real subnet ID in each address configuration"
+    },
+    "azurerm_redis_cache": {
+      "plan access_keys_authentication_enabled": "Azure allows this only with Entra authentication; the generated cache does not have it"
     },
     "azurerm_ssh_public_key": {
       "untested configuration": "needs a real SSH key"
@@ -225,6 +235,12 @@
       "invalid": "the generated repository has no type; the API returns one for each repository"
     }
   },
+  "keycloak": {
+    "keycloak_authentication_subflow": {
+      "config": "every generated name is \"example\", so the object is its own parent; aliases in a realm are unique",
+      "invalid": "every generated name is \"example\", so the object is its own parent; aliases in a realm are unique"
+    }
+  },
   "kubernetes": {
     "*": {
       "untested service": "A cluster lists the services, so no hook runs here. The functional cases cover them."
@@ -296,6 +312,14 @@
     "panos_ike_crypto_profile": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
     },
+    "panos_layer2_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
+    },
+    "panos_layer3_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
+    },
     "panos_loopback_interface": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
     },
@@ -304,6 +328,14 @@
     },
     "panos_panorama_ike_crypto_profile": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_panorama_layer2_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
+    },
+    "panos_panorama_layer3_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
     },
     "panos_panorama_loopback_interface": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"

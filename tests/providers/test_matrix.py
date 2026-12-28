@@ -11,7 +11,6 @@ import unittest.mock
 
 import matrix
 
-CRASH = 'untested: with rule: the provider crashes while it plans'
 API = 'untested: the provider asks its API while it plans'
 RESULTS = [
     {'type': 'test_a', 'stages': {}, 'variants': [{'check': 'variant', 'path': 'rule', 'detail': 'too many combinations'}]},
@@ -61,7 +60,6 @@ class MatrixTest(unittest.TestCase):
              ['test_a: lost "decoded": x', 'test_a: invalid state: state name']),
             (lambda types: types['test_b'].update(planned='the provider refuses to plan', unchanged='the provider refuses to plan'),
              ['test_b: worse "planned": the provider refuses to plan']),
-            (lambda types: types['test_b'].update(planned=CRASH, unchanged=CRASH), [f'test_b: new crash: {CRASH}']),
             (lambda types: types['test_a'].update(untested=3), ['test_a: 3 untested variants instead of 1']),
             (lambda types: types['test_a'].update(planned=API), [f'test_a: lost "planned": {API}']),
             (lambda types: types['test_a'].update(unchanged='with rule: replace name'), ['test_a: new replacement: with rule: replace name']),
@@ -105,10 +103,15 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(json.loads((report / 'matrix.json').read_text()), {**old, **better})
 
 
-class KnownCrashTest(unittest.TestCase):
-    def test_a_fixed_stage_does_not_make_a_crash_new(self):
-        old = {'planned': CRASH, 'unchanged': 'with an empty name: update name'}
-        self.assertEqual(list(matrix.worse(old, {'planned': CRASH, 'unchanged': CRASH})), [])
+class CrashTest(unittest.TestCase):
+    def test_a_new_crash_behind_another_reason(self):
+        old, new = ({'planned': API, 'unchanged': API, 'untested': 2, 'crashes': crashes} for crashes in (['plan'], ['plan', 'plan with rule']))
+        self.assertEqual(list(matrix.worse(old, new)), ['new crash: plan with rule'])
+        self.assertEqual(list(matrix.worse(new, old)), [])
+
+    def test_crashes_are_recorded(self):
+        results = [{'type': 'test_a', 'stages': {}, 'crashes': ['plan with rule']}]
+        self.assertEqual(matrix.release('1.0.0', '', ['test_a'], results, {'test_a': 'P'})['types'], {'test_a': {'crashes': ['plan with rule']}})
 
 
 class SplitTest(unittest.TestCase):
@@ -131,7 +134,7 @@ class RecordTest(unittest.TestCase):
         for name, releases in self.record.items():
             for item in releases.values():
                 for kind, row in item['types'].items():
-                    for stage in row.keys() - {'findings', 'untested'}:
+                    for stage in row.keys() - {'findings', 'untested', 'crashes'}:
                         with self.subTest(provider=name, type=kind, stage=stage):
                             self.assertIn(stage, matrix.STAGES)
                             self.assertTrue(row[stage].strip())

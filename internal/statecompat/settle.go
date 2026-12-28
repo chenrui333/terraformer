@@ -37,7 +37,8 @@ type verdict int
 
 const (
 	unknown verdict = iota // The plugin crashed, asked its API or ran out of calls.
-	no
+	refused                // The provider does not accept it.
+	no                     // It plans a change.
 	yes
 )
 
@@ -326,6 +327,7 @@ func (s *subject) settleAll(base tree) {
 	crashes := 0
 	s.eachBlock(base, func(t tree, at location) {
 		path := strings.TrimSuffix(at.plain(), ".")
+		s.at(path, false)
 		if s.unsettled != "" {
 			return
 		}
@@ -400,10 +402,11 @@ func (s *subject) findVariants() {
 			with := c.config.clone()
 			c.at.in(with)[name] = empty
 			before := s.state(state)
+			s.at(at.plain(), true)
 			omitted, paths := s.keeps(before, s.shape.value(c.config))
 			written, _ := s.keeps(before, s.shape.value(with))
 			v := variant{path: at.plain(), empty: true, state: state, kept: max(omitted, written)}
-			if v.kept == no && (omitted == unknown || written == unknown) {
+			if v.kept != yes && (omitted == unknown || written == unknown) {
 				v.kept = unknown
 			}
 			// An import writes each zero and false anyway.
@@ -416,17 +419,17 @@ func (s *subject) findVariants() {
 
 // keeps tells if the provider accepts a configuration and plans no change.
 func (s *subject) keeps(prior, config cty.Value) (verdict, []string) {
-	refused, err := s.validate(config)
+	problems, err := s.validate(config)
 	if err != nil {
 		return unknown, nil
 	}
-	if len(refused) != 0 {
-		return no, nil
+	if len(problems) != 0 {
+		return refused, nil
 	}
 	found, err := s.change(prior, config)
 	switch {
 	case isRefusal(err):
-		return no, nil
+		return refused, nil
 	case err != nil:
 		return unknown, nil
 	case found.action != "":
@@ -518,29 +521,42 @@ func (s *subject) comparePlans(gen generator, c *comparison) {
 
 func (s *subject) comparePlan(gen generator, v variant, c *comparison) {
 	text := label(v.path, v.empty)
+	s.at(v.path, v.empty)
 	unproven := func(stage, reason string) { c.untested(v.path, text, stage, reason) }
-	// blame records a fault of Terraformer, unless no configuration is better.
-	blame := func(stage, reason, check, path string) {
+	// fail records a fault of Terraformer.
+	fail := func(stage, reason, check, path string) {
+		c.stages.stop(stage, text+reason)
+		known := c.first // Each block and each empty value would show the same.
+		if v.empty {
+			known = c.last
+		} else {
+			c.last = reason
+		}
+		if v.path == "" {
+			c.first = reason
+		} else if reason == known {
+			return
+		}
+		c.add(check, path, text+reason)
+	}
+	// reject does so if the provider accepts any configuration for the value.
+	reject := func(stage, reason, check, path string) {
 		switch {
-		case v.empty && v.kept == no:
-			c.unkept = append(c.unkept, v.path)
 		case v.empty && v.kept == unknown:
 			unproven(stage, "no other configuration could be tested")
+		case v.empty && v.kept == refused:
+			unproven(stage, "the provider accepts no configuration")
 		default:
-			c.stages.stop(stage, text+reason)
-			known := c.first // Each block and each empty value would show the same.
-			if v.empty {
-				known = c.last
-			} else {
-				c.last = reason
-			}
-			if v.path == "" {
-				c.first = reason
-			} else if reason == known {
-				return
-			}
-			c.add(check, path, text+reason)
+			fail(stage, reason, check, path)
 		}
+	}
+	// drift does so if another configuration has no change.
+	drift := func(reason, check, path string) {
+		if v.empty && (v.kept == no || v.kept == refused) {
+			c.unkept = append(c.unkept, v.path)
+			return
+		}
+		reject(stageStable, reason, check, path)
 	}
 	if !v.empty {
 		c.last = ""
@@ -552,7 +568,7 @@ func (s *subject) comparePlan(gen generator, v variant, c *comparison) {
 		return
 	}
 	if err != nil {
-		blame(stageBuilt, "Terraformer cannot convert the object", "output", v.path)
+		fail(stageBuilt, "Terraformer cannot convert the object", "output", v.path)
 		return
 	}
 	prior, problems, err := s.Plugin.Upgrade(s.kind, out.instance.SchemaVersion, out.instance.Attributes, s.typ)
@@ -562,7 +578,7 @@ func (s *subject) comparePlan(gen generator, v variant, c *comparison) {
 		return
 	}
 	if err != nil || len(problems) != 0 {
-		blame(stageRead, "the provider does not read the state", "state", v.path)
+		fail(stageRead, "the provider does not read the state", "state", v.path)
 		return
 	}
 	if !v.empty { // A hook can clear a value on purpose, such as a secret.
@@ -574,22 +590,22 @@ func (s *subject) comparePlan(gen generator, v variant, c *comparison) {
 		unproven(stageValid, s.unsettled)
 		return
 	}
-	config, err := s.decodeWith(out.config, prior)
+	config, err := s.decode(out.config)
 	if err != nil {
-		blame(stageValid, "the configuration is not valid", "invalid", v.path)
+		fail(stageValid, "the configuration is not valid", "invalid", v.path)
 		return
 	}
-	refused, err := s.validate(config)
+	problems, err = s.validate(config)
 	if err != nil {
 		unproven(stageValid, reasonFor(err, "validates"))
 		return
 	}
-	if len(refused) != 0 {
+	if len(problems) != 0 {
 		path := v.path
-		if !v.empty && len(refused[0].Path) != 0 {
-			path = strings.Join(refused[0].Path, ".")
+		if !v.empty && len(problems[0].Path) != 0 {
+			path = strings.Join(problems[0].Path, ".")
 		}
-		blame(stageValid, "the provider does not accept the configuration: "+messageOf(refused[0]), "invalid", path)
+		reject(stageValid, "the provider does not accept the configuration: "+messageOf(problems[0]), "invalid", path)
 		return
 	}
 	if s.unsettled != "" {
@@ -603,18 +619,18 @@ func (s *subject) comparePlan(gen generator, v variant, c *comparison) {
 	found, err := s.change(prior, config)
 	switch {
 	case isRefusal(err):
-		blame(stagePlan, "the provider refuses to plan", "plan", v.path)
+		reject(stagePlan, "the provider refuses to plan", "plan", v.path)
 	case errors.Is(err, errCrashed) && v.kept == yes && v.empty:
-		blame(stagePlan, "the provider crashes", "plan", v.path)
+		fail(stagePlan, "the provider crashes", "plan", v.path)
 	case err != nil:
 		unproven(stagePlan, reasonFor(err, "plans"))
 	case found.action == "":
 	case !v.empty:
-		blame(stageStable, found.String(), "plan", v.path)
+		drift(found.String(), "plan", v.path)
 	case v.required:
-		blame(stageStable, found.String(), "default", v.path) // It belongs into argument_defaults.json.
+		drift(found.String(), "default", v.path) // It belongs into argument_defaults.json.
 	default: // Many arguments can cause the same change.
-		blame(stageStable, found.String(), "plan", append(found.paths, v.path)[0])
+		drift(found.String(), "plan", append(found.paths, v.path)[0])
 	}
 }
 

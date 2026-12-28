@@ -243,6 +243,13 @@ After reviewing/customizing the planfile, begin the import by running `import pl
 $ terraformer import plan generated/google/my-project/terraformer/global/plan.json
 ```
 
+A planfile records the provider version that converted its resources, because
+some arguments depend on the defaults of that version. `import plan` writes this
+version as the constraint. It stops if another minor version or an earlier patch
+of the provider is installed. Older planfiles do not have the version. For them
+the constraint still comes from the installed provider, or is left out if there
+is none.
+
 ### Resource structure
 
 Terraformer by default separates each resource into a file, which is put into a given service directory.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -36,22 +37,15 @@ func treatsEmptyAsUnset(block *configschema.Block) bool {
 func blockRules(name, version string, block *configschema.Block) *argumentRules {
 	rules := newArgumentRules(block.Attributes, block.BlockTypes, !treatsEmptyAsUnset(block))
 	for tested, paths := range argumentDefaults()[name] {
-		if selectsOnlyTested(version, tested) {
+		// Generated files accept later patches of the installed provider, but no
+		// other minor version. Only those have the defaults that the check found.
+		if providerwrapper.Accepts(tested, version) {
 			for _, path := range paths {
 				rules.keepAt(path)
 			}
 		}
 	}
 	return rules
-}
-
-// Generated files accept later patches of the installed provider, but no other
-// minor version. Only those have the defaults that the check found.
-func selectsOnlyTested(installed, tested string) bool {
-	minor, patch, ok := strings.Cut(strings.TrimPrefix(installed, tested[:strings.LastIndexByte(tested, '.')]), ".")
-	have, err := strconv.Atoi(patch)
-	want, _ := strconv.Atoi(tested[strings.LastIndexByte(tested, '.')+1:])
-	return ok && minor == "" && err == nil && have >= want
 }
 
 // The old plugin SDK gives an argument that is left out its default, so an empty

@@ -457,3 +457,53 @@ func writeReplayPlan(t *testing.T, plan ImportPlan) string {
 	}
 	return path
 }
+
+// The conversion writes defaults of one provider version, so the output must
+// not select another one.
+func TestReplayKeepsProviderVersion(t *testing.T) {
+	for name, tc := range map[string]struct{ converted, installed, want, fails string }{
+		"no plugin":           {converted: "1.2.3", want: `"~> 1.2.3"`},
+		"later patch":         {converted: "1.2.3", installed: "1.2.4", want: `"~> 1.2.3"`},
+		"earlier patch":       {converted: "1.2.3", installed: "1.2.2", fails: "1.2.2 is installed"},
+		"other minor version": {converted: "1.2.3", installed: "1.3.3", fails: "1.3.3 is installed"},
+		"old plan":            {installed: "1.3.3", want: `"~> 1.3.3"`},
+		"edited version":      {converted: `1.2.3" x`, fails: "invalid provider version"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			provider, plan, dir := replayFixture(t)
+			t.Chdir(t.TempDir())
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("TF_DATA_DIR", ".terraform")
+			if tc.installed != "" {
+				folder := filepath.Join(".terraform", "providers", "registry.terraform.io", "hashicorp", "sample", tc.installed, runtime.GOOS+"_"+runtime.GOARCH)
+				if err := os.MkdirAll(folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(folder, "terraform-provider-sample_v"+tc.installed), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan.Version, plan.ProviderVersion = version.Version, tc.converted
+			loaded, err := LoadPlanfile(writeReplayPlan(t, *plan))
+			if err == nil {
+				err = ImportFromPlan(provider, loaded)
+			}
+			if tc.fails != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.fails) {
+					t.Errorf("error = %v, want %q", err, tc.fails)
+				}
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					t.Errorf("a refused replay touched the output: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Terraform reads this escape as ">".
+			if got := strings.ReplaceAll(string(savedFile(t, filepath.Join(dir, "provider.tf"))), `\u003e`, ">"); !strings.Contains(got, tc.want) {
+				t.Errorf("provider.tf has no %s:\n%s", tc.want, got)
+			}
+		})
+	}
+}

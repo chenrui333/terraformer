@@ -33,7 +33,7 @@ var errHookCrashed = errors.New("the hook crashed")
 
 // generate passes a refreshed state through the same steps as an import. The
 // service can be nil, which leaves out its own changes.
-func generate(wrapper *providerwrapper.ProviderWrapper, provider, kind string, state cty.Value, service terraformutils.ServiceGenerator) (out output, err error) {
+func generate(wrapper *providerwrapper.ProviderWrapper, provider, kind string, state cty.Value, allowEmpty []string, service terraformutils.ServiceGenerator) (out output, err error) {
 	defer func() {
 		if cause := recover(); cause != nil {
 			err = fmt.Errorf("panic: %v", cause)
@@ -41,7 +41,7 @@ func generate(wrapper *providerwrapper.ProviderWrapper, provider, kind string, s
 	}()
 	schema := wrapper.GetSchema()
 	resourceSchema := schema.ResourceTypes[kind]
-	r := terraformutils.NewSimpleResource("example", "example", kind, provider, nil)
+	r := terraformutils.NewSimpleResource("example", "example", kind, provider, allowEmpty)
 	r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(state, schema.ResourceType(resourceSchema.Block), int(resourceSchema.Version))
 	resources := []terraformutils.Resource{r}
 	if err := terraformutils.PopulateIgnoreKeys(resources, wrapper); err != nil {

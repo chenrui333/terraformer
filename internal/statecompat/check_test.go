@@ -539,9 +539,8 @@ func TestUnprovenStages(t *testing.T) {
 		"arguments from discovery": {
 			typ: fakeType{block: plain}, seeded: true, stage: stageBuilt, reason: "untested: discovery decides about some arguments, and it does not run here",
 		},
-		"reference to a value of the resource": {typ: fakeType{block: plain}, hook: set("name", "${example_thing.tfer--example.name}")},
-		"reference to a missing attribute": {
-			typ: fakeType{block: plain}, hook: set("name", "${example_thing.tfer--example.missing}"), stage: stageValid, reason: "the configuration is not valid", findings: []string{"invalid"},
+		"reference to itself": {
+			typ: fakeType{block: plain}, hook: set("name", "${example_thing.tfer--example.name}"), stage: stageValid, reason: "the configuration is not valid", findings: []string{"config", "invalid"},
 		},
 		"replacement next to an update": {
 			typ: fakeType{block: nested, plan: func(prior, proposed map[string]cty.Value) (bool, error) {
@@ -625,5 +624,91 @@ func TestRestartIsNotRepeated(t *testing.T) {
 	}
 	if _, err := p.call("ValidateResourceConfig", nil); err == nil || launched != 1 {
 		t.Errorf("error = %v after %d restarts", err, launched)
+	}
+}
+
+// A value that no configuration keeps excuses only the change in the plan.
+func TestEmptyValueWithoutConfiguration(t *testing.T) {
+	note := &configschema.Attribute{Type: cty.String, Optional: true}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": {Type: cty.String, Required: true}, "note": note}}
+	isEmpty := func(value cty.Value) bool { return value != cty.NilVal && !value.IsNull() && value.AsString() == "" }
+	drifts := func(prior, proposed map[string]cty.Value) (bool, error) {
+		if prior == nil {
+			proposed["id"] = cty.UnknownVal(cty.String)
+		} else if isEmpty(prior["note"]) {
+			proposed["note"] = cty.StringVal("default")
+		}
+		return false, nil
+	}
+	accept := func(cty.Value) []Problem { return nil }
+	for title, tc := range map[string]struct {
+		hook   func(*fakeService)
+		stage  string
+		reason string
+	}{
+		"change": {hook: func(*fakeService) {}},
+		"configuration that cannot be read": {
+			hook: func(s *fakeService) {
+				if note, set := s.Resources[0].InstanceState.Attributes["note"]; set && note == "" {
+					s.Resources[0].Item["missing"] = "x"
+				}
+			}, stage: stageValid, reason: "with an empty note: the configuration is not valid",
+		},
+	} {
+		t.Run(title, func(t *testing.T) {
+			result := checkService(t, fakeType{block: block, validate: accept, plan: drifts}, &fakeService{hook: func(s *fakeService) error { tc.hook(s); return nil }})
+			want := make(Stages)
+			if tc.stage != "" {
+				want.stop(tc.stage, tc.reason)
+			}
+			if !maps.Equal(result.Stages, want) || tc.stage == "" && !slices.Equal(result.Unkept, []string{"note"}) {
+				t.Errorf("stages = %q, unkept = %q, want %q", result.Stages, result.Unkept, want)
+			}
+		})
+	}
+}
+
+// Another untested variant must not hide a crash.
+func TestCrashesAreListed(t *testing.T) {
+	size := configschema.Block{Attributes: map[string]*configschema.Attribute{"size": {Type: cty.Number, Required: true}}}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": {Type: cty.String, Required: true}},
+		BlockTypes: map[string]*configschema.NestedBlock{"api": {Nesting: configschema.NestingList, Block: size}, "broken": {Nesting: configschema.NestingList, Block: size}}}
+	has := func(object map[string]cty.Value, name string) bool {
+		return object[name] != cty.NilVal && !object[name].IsNull() && object[name].LengthInt() != 0
+	}
+	result := checkService(t, fakeType{block: block, validate: func(cty.Value) []Problem { return nil }, plan: func(_, proposed map[string]cty.Value) (bool, error) {
+		switch {
+		case has(proposed, "broken"):
+			return false, status.Error(codes.Unavailable, "error reading from server: EOF")
+		case has(proposed, "api"):
+			return false, errors.New("dial tcp: connection refused")
+		}
+		return false, nil
+	}}, &fakeService{hook: func(*fakeService) error { return nil }})
+	if want := []string{"plan with broken"}; !slices.Equal(result.Crashes, want) {
+		t.Errorf("crashes = %q, want %q; stages = %q", result.Crashes, want, result.Stages)
+	}
+}
+
+// Discovery decides which empty values an import writes.
+func TestEmptyValueRulesOfDiscovery(t *testing.T) {
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": {Type: cty.String, Required: true}, "note": {Type: cty.String, Optional: true}}}
+	typ := fakeType{block: block, validate: func(cty.Value) []Problem { return nil }, plan: func(prior, proposed map[string]cty.Value) (bool, error) {
+		switch {
+		case prior == nil:
+			proposed["id"] = cty.UnknownVal(cty.String)
+		case proposed["note"].IsNull():
+			proposed["note"] = prior["note"]
+		case proposed["note"].AsString() == "":
+			proposed["note"] = cty.StringVal("default")
+		}
+		return false, nil
+	}}
+	for _, rules := range [][]string{nil, {"^note$"}} {
+		checker := &Checker{Plugin: startFake(t, map[string]fakeType{"example_thing": typ}), Provider: "example", AllowEmpty: map[string][]string{"example_thing": rules}}
+		result := checker.Check("example_thing")
+		if _, changes := result.Stages[stageStable]; changes != (rules != nil) {
+			t.Errorf("rules %q: stages = %q", rules, result.Stages)
+		}
 	}
 }

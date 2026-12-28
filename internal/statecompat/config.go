@@ -12,19 +12,12 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
-func (s *subject) decode(source []byte) (cty.Value, error) { return s.decodeWith(source, cty.NilVal) }
-
-// decodeWith resolves a reference to the only resource of the check from its
-// state. A reference to any other resource stays unknown.
-func (s *subject) decodeWith(source []byte, state cty.Value) (cty.Value, error) {
+// decode reads a configuration. References to other resources stay unknown.
+func (s *subject) decode(source []byte) (cty.Value, error) {
 	if s.spec == nil {
 		s.spec = s.block.DecoderSpec()
 	}
-	values := make(map[string]cty.Value)
-	if state != cty.NilVal {
-		values[s.kind] = cty.ObjectVal(map[string]cty.Value{resourceName: state})
-	}
-	value, diags := configschema.DecodeResourceWith(source, s.spec, values)
+	value, diags := configschema.DecodeResourceAs(source, s.spec, s.kind, resourceName)
 	if diags.HasErrors() {
 		return cty.NilVal, diagnosticsError(diags)
 	}

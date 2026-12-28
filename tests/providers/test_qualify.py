@@ -101,14 +101,18 @@ class JudgeTest(unittest.TestCase):
     def reports(self, directory, **files):
         for file, (version, kinds) in files.items():
             types = [{'type': kind, 'stages': {}, 'defaults': ['name'] if kind == 'test_a' else None} for kind in kinds]
-            (directory / f'test-{file}.json').write_text(json.dumps({'provider': 'test', 'version': version, 'connection': '', 'types': types}))
+            (directory / f'test-{file}.json').write_text(json.dumps({'provider': 'test', 'version': version, 'connection': '', 'types': types,
+                                                                           'requested': kinds, 'exit': 0}))
 
-    def judge(self, **files):
+    def judge(self, change=None, extra=None, **files):
         with tempfile.TemporaryDirectory() as work:
             directory, defaults = Path(work, 'report'), Path(work, 'defaults.json')
             directory.mkdir()
             self.reports(directory, **files)
-            defaults.write_text(dump_defaults({'test_a': {'2.0.0': ['name']}, 'test_b': {'2.0.0': ['gone']}}))
+            if change:
+                file = directory / f'test-{change[0]}.json'
+                file.write_text(json.dumps(json.loads(file.read_text()) | change[1]))
+            defaults.write_text(dump_defaults({'test_a': {'2.0.0': ['name']}, 'test_b': {'2.0.0': ['gone']}, **(extra or {})}))
             with mock.patch.object(qualify, 'DEFAULTS', defaults), mock.patch.object(matrix, 'stale', return_value=[]), mock.patch('builtins.print'):
                 return list(qualify.judge(self.PINS, self.INVENTORY, {}, ['test'], directory))
 
@@ -116,9 +120,21 @@ class JudgeTest(unittest.TestCase):
         stale = "defaults.json: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
         self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a']), two=('2.0.0', ['test_b'])), [stale])
         self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a'])),
-                         ['test 2.0.0: test_b: no result', 'test: test_b: the state check did not finish', stale])
+                         ['test 2.0.0: test_b: no runner checked it', 'test: test_b: the state check did not finish', stale])
         self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a', 'test_b']), two=('2.0.0', ['test_b'])),
-                         ['test 2.0.0: test_b: 2 results', stale])
+                         ['test 2.0.0: test_b: 2 runners checked it', stale])
+
+    def test_a_later_patch_needs_evidence(self):
+        files = {'old': ('1.0.0', ['test_old']), 'new': ('2.0.0', ['test_a', 'test_b']), 'later': ('2.0.1', ['test_a'])}
+        stale = "defaults.json: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
+        self.assertEqual(self.judge(**files), [stale])
+        broken = {'types': [], 'exit': 125}
+        errors = self.judge(change=('later', broken), **files)
+        self.assertEqual(errors[:2], ['test 2.0.1: the state check ended with status 125', 'test 2.0.1: test_a: no result'])
+
+    def test_a_full_run_drops_types_without_evidence(self):
+        self.assertIn("defaults.json: test_gone: has {'2.0.0': ['name']}, but the plugins need None",
+                      self.judge(extra={'test_gone': {'2.0.0': ['name']}}, one=('2.0.0', ['test_a', 'test_b']), old=('1.0.0', ['test_old'])))
 
     def test_candidate_against_the_primary_pin(self):
         with tempfile.TemporaryDirectory() as work:

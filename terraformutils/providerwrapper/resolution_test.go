@@ -62,3 +62,27 @@ func TestResolveProviderPackage(t *testing.T) {
 		t.Fatalf("missing locked package fell back to %q (%v)", got, err)
 	}
 }
+
+func TestConstraintOfConvertedOutput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TF_DATA_DIR", ".terraform")
+	check := func(converted, want string) {
+		t.Helper()
+		got, err := Constraint("datadog", converted)
+		if got != want || (err != nil) != (want == "" && converted != "") {
+			t.Errorf("%q: got %q, %v; want %q", converted, got, err, want)
+		}
+	}
+	check("", "") // No plugin is installed.
+	check("1.10.0", "~> 1.10.0")
+	writeProviderBinary(t, filepath.Join(".terraform", "providers", registryHost, "datadog", "datadog", "1.10.2", runtime.GOOS+"_"+runtime.GOARCH), "terraform-provider-datadog_v1.10.2")
+	check("", "~> 1.10.2")
+	check("1.10.0", "~> 1.10.0")
+	check("1.10.2", "~> 1.10.2")
+	check("1.10.3", "")
+	check("1.1.2", "")
+	check("1.9.0", "")
+	check("2.10.0", "")
+	check("1.10.0-beta1", "")
+}

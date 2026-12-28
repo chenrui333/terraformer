@@ -12,6 +12,7 @@ on:
       - 'terraformutils/**/*.go'
       - 'internal/**/*.go'
       - 'internal/credentials/sensitive.json'
+      - 'terraformutils/argument_defaults.json'
       - 'tests/providers/**'
       - 'tests/kubernetes/**'
       - 'go.mod'

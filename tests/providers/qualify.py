@@ -56,34 +56,44 @@ def exported_schema(terraform, source, version, mirror=None, inspect=None):
         return schema[address]
 
 
-def check_state(binary, name, types, seeded, selected, report, collected, package, part=''):
+def check_state(binary, name, types, discovery, report, collected, package, part=''):
     """Compare generated configuration and state with a plugin.
 
     The container has no interface except loopback, so a provider with synthetic
-    settings cannot reach its API. Imports use the recorded defaults of the
-    selected version. A candidate gets those of its pin, so only a different
-    default is a finding."""
+    settings cannot reach its API. An import uses the recorded defaults only with
+    the versions that they belong to, also here."""
     plugin, = (file for file in package.glob('*/terraform-provider-*') if file.is_file())
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         (root / 'types.json').write_text(json.dumps(sorted(types)))
-        (root / 'seeded.json').write_text(json.dumps(sorted(set(seeded).intersection(types))))
-        subprocess.run([
+        (root / 'discovery.json').write_text(json.dumps(discovery))
+        process = subprocess.run([
             'docker', 'run', '--rm', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
             '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', '/tmp:rw,exec,nosuid,size=512m',
             '-v', f'{root}:/work', '-v', f'{plugin.resolve()}:/plugin/{plugin.name}:ro', '-v', f'{binary.resolve()}:/state.test:ro',
             '-e', 'HOME=/tmp',
-            '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}', '-e', f'TERRAFORMER_STATE_VERSION={selected}',
+            '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}', '-e', f'TERRAFORMER_STATE_VERSION={package.name}',
             '-v', f"{PINS.parents[2] / 'docs'}:/docs:ro", '-e', 'TERRAFORMER_STATE_DOCS=/docs',
             '-e', 'TERRAFORMER_STATE_SETTINGS=' + json.dumps(json.loads(OFFLINE.read_text())[name]),
-            '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_SEEDED=/work/seeded.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
+            '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_DISCOVERY=/work/discovery.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
             IMAGE, '/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'], check=False)
         result = (json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists()
                   else {'connection': 'the state check did not finish', 'types': []})
-    result = {'provider': name, 'version': package.name, **result}
+    result = {'provider': name, 'version': package.name, 'requested': sorted(types), 'exit': process.returncode, **result}
     report.mkdir(exist_ok=True)
     (report / f'{name}-{package.name}{part}.json').write_text(json.dumps(result, indent=2))
     collected[package.name] = result
+
+
+def report_errors(report):
+    """A report is evidence only if it is complete."""
+    where = f"{report['provider']} {report['version']}"
+    if report['exit']:
+        yield f"{where}: the state check ended with status {report['exit']}"
+    kinds = [result['type'] for result in report['types']]
+    for kind in report['requested']:
+        if kinds.count(kind) != 1:
+            yield f"{where}: {kind}: {kinds.count(kind) or 'no'} result{'s' if kinds.count(kind) > 1 else ''}"
 
 
 def state_errors(table, types, results, stale=True):
@@ -294,6 +304,8 @@ def judge(pins, inventory, decisions, names, directory):
     for file in sorted(directory.glob('*-*.json')):
         report = json.loads(file.read_text())
         reports.setdefault((report['provider'], report['version']), []).append(report)
+        if report['provider'] in names:
+            yield from report_errors(report)
     record, evidence = {}, []
     for name in names:
         pin, versions, everything = pins[name], inventory[name], []
@@ -301,12 +313,12 @@ def judge(pins, inventory, decisions, names, directory):
         for version in sorted(set(versions.values())):
             types, parts = types_for_version(pin, versions, version), reports.pop((name, version), [])
             results = [result for part in parts for result in part['types']]
-            kinds = [result['type'] for result in results]
-            for kind in sorted(set(kinds)):
-                if kinds.count(kind) > 1:
-                    yield f'{name} {version}: {kind}: {kinds.count(kind)} results'
-            for kind in sorted(types - set(kinds)):
-                yield f'{name} {version}: {kind}: no result'
+            requested = [kind for part in parts for kind in part['requested']]
+            for kind in sorted(set(requested)):
+                if requested.count(kind) > 1:
+                    yield f'{name} {version}: {kind}: {requested.count(kind)} runners checked it'
+            for kind in sorted(types - set(requested)):
+                yield f'{name} {version}: {kind}: no runner checked it'
             connection = max((part['connection'] for part in parts), default='the state check did not finish')
             record[name][role_of(pin, version)] = matrix.release(version, connection, types, results, claims_for(pin, version))
             evidence.append((name, version, results))
@@ -318,9 +330,10 @@ def judge(pins, inventory, decisions, names, directory):
             evidence.append((name, pin, [result for part in parts for result in part['types']]))
     print(matrix.summary(record))
     yield from matrix.stale(record, directory)
-    old = json.loads(DEFAULTS.read_text())
-    checked = {kind for name in names for kind in inventory[name]}
-    table = {kind: versions for kind, versions in old.items() if kind not in checked} | find_defaults(evidence, decisions)
+    old, table = json.loads(DEFAULTS.read_text()), find_defaults(evidence, decisions)
+    if set(names) != set(pins):  # The other providers were not checked.
+        checked = {kind for name in names for kind in inventory[name]}
+        table = {kind: versions for kind, versions in old.items() if kind not in checked} | table
     (directory / DEFAULTS.name).write_text(dump_defaults(table))
     for kind in sorted(old.keys() | table.keys()):
         if old.get(kind) != table.get(kind):
@@ -332,6 +345,7 @@ def compare_candidate(name, pin, versions, decisions, directory, candidate):
     version = pin['version']
     types = types_for_version(pin, versions, version)
     old, new = (json.loads((directory / f'{name}-{v}.json').read_text()) for v in (version, candidate))
+    yield from report_errors(new)
     before, after = ({name: {'primary': matrix.release(v, report['connection'], types, report['types'], claims_for(pin, version))}}
                      for v, report in ((version, old), (candidate, new)))
     yield from matrix.compare(before, after)
@@ -365,7 +379,7 @@ def main():
         if failures := list(judge(pins, inventory, state_decisions, names, args.state_report)):
             raise SystemExit('\n'.join(failures))
         return
-    conditions, seeded = (json.loads(args.inventory.with_name(file).read_text()) for file in ('conditions.json', 'seeded.json'))
+    conditions, discovery = (json.loads(args.inventory.with_name(file).read_text()) for file in ('conditions.json', 'discovery.json'))
     terraform = shutil.which('terraform')
     if not terraform:
         parser.error('terraform must be installed')
@@ -395,7 +409,7 @@ def main():
             state = {}
 
             def inspect(chosen):
-                return args.state and partial(check_state, args.state, name, chosen, seeded, version, args.state_report, state, part=suffix)
+                return args.state and partial(check_state, args.state, name, chosen, discovery, args.state_report, state, part=suffix)
 
             schema = exported_schema(terraform, source, version, args.mirror if primary else None, inspect(sorted(types)[part - 1::parts]))
             sensitive.update(sensitive_paths(schema, types))

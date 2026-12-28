@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
@@ -22,10 +23,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Terraform allows no other version in the folder of a plugin.
+var releaseVersion = lazyregexp.New(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$`)
+
 type ImportPlan struct {
 	Version          string
 	Provider         string
 	ProviderSource   string `json:",omitempty"`
+	ProviderVersion  string `json:",omitempty"` // of the plugin that converted the resources
 	VerifiedScope    string `json:",omitempty"`
 	Options          ImportOptions
 	Args             []string
@@ -228,6 +233,8 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 			dst = &plan.Provider
 		case strings.EqualFold(name, "ProviderSource"):
 			dst = &plan.ProviderSource
+		case strings.EqualFold(name, "ProviderVersion"):
+			dst = &plan.ProviderVersion
 		case strings.EqualFold(name, "VerifiedScope"):
 			dst = &plan.VerifiedScope
 		case strings.EqualFold(name, "Options"):
@@ -354,6 +361,9 @@ func (plan *ImportPlan) checkCompatibility() error {
 	want := terraformutils.ProviderSource(plan.Provider)
 	if (requiresSource || plan.ProviderSource != "") && !strings.EqualFold(plan.ProviderSource, want) {
 		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
+	}
+	if plan.ProviderVersion != "" && !releaseVersion.MatchString(plan.ProviderVersion) {
+		return errors.New("invalid provider version in the plan; regenerate the plan")
 	}
 	if plan.Version != terraformerVersion.Version {
 		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)

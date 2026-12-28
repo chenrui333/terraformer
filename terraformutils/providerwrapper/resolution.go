@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils/internal/provideraddr"
@@ -150,6 +151,31 @@ func GetProviderVersion(name string) string {
 		return ""
 	}
 	return "~> " + packageVersion(path)
+}
+
+// Constraint is what output needs whose arguments were converted with a version
+// of the provider. The defaults that a conversion writes belong to its minor
+// version, so it refuses an installed plugin that the constraint excludes.
+// Without a version it follows the installed plugin.
+func Constraint(name, converted string) (string, error) {
+	installed := GetProviderVersion(name)
+	if converted == "" {
+		return installed, nil
+	}
+	if have := strings.TrimPrefix(installed, "~> "); have != "" && !Accepts(converted, have) {
+		return "", fmt.Errorf("the configuration was made with version %s of provider %s, but %s is installed; install the same minor version with that patch or a later one, or regenerate the plan", converted, name, have)
+	}
+	return "~> " + converted, nil
+}
+
+// Accepts tells if "~> version" selects another version. It is strict about
+// prereleases.
+func Accepts(version, other string) bool {
+	at := strings.LastIndexByte(version, '.') + 1
+	minor, patch := version[:at], version[at:]
+	want, err := strconv.Atoi(patch)
+	have, otherErr := strconv.Atoi(strings.TrimPrefix(other, minor))
+	return version == other || minor != "" && strings.HasPrefix(other, minor) && err == nil && otherErr == nil && have >= want
 }
 
 // A package is in VERSION/PLATFORM/FILE.

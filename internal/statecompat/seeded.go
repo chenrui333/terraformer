@@ -17,20 +17,9 @@ import (
 // discovery: it ignores arguments or adds some. It only reads the source, so it
 // names too many types rather than too few.
 func Seeded(directory string, kinds []string) ([]string, error) {
-	packages, err := parser.ParseDir(token.NewFileSet(), directory, func(file fs.FileInfo) bool { //nolint:staticcheck // no types needed
-		return !strings.HasSuffix(file.Name(), "_test.go")
-	}, 0)
+	s, err := readSource(directory, kinds)
 	if err != nil {
 		return nil, err
-	}
-	s := &source{bodies: make(map[string][]ast.Node), values: make(map[string]ast.Expr), kinds: make(map[string]bool)}
-	for _, kind := range kinds {
-		s.kinds[kind] = true
-	}
-	for _, files := range packages {
-		for _, file := range files.Files {
-			s.add(file)
-		}
 	}
 	found := make(map[string]bool)
 	var pending []string // functions that change a type named by a caller
@@ -64,18 +53,44 @@ func Seeded(directory string, kinds []string) ([]string, error) {
 	return slices.Sorted(maps.Keys(found)), nil
 }
 
+func readSource(directory string, kinds []string) (*source, error) {
+	packages, err := parser.ParseDir(token.NewFileSet(), directory, func(file fs.FileInfo) bool { //nolint:staticcheck // no types needed
+		return !strings.HasSuffix(file.Name(), "_test.go")
+	}, 0)
+	if err != nil {
+		return nil, err
+	}
+	s := &source{bodies: make(map[string][]ast.Node), values: make(map[string]ast.Expr), kinds: make(map[string]bool), declarations: make(map[string][]*ast.FuncDecl), files: make(map[*ast.FuncDecl]*ast.File)}
+	for _, kind := range kinds {
+		s.kinds[kind] = true
+	}
+	for _, files := range packages {
+		for _, file := range files.Files {
+			s.add(file)
+		}
+	}
+	return s, nil
+}
+
 type source struct {
 	bodies map[string][]ast.Node // of functions and package variables
 	values map[string]ast.Expr   // package constants and variables
 	kinds  map[string]bool
+
+	declarations map[string][]*ast.FuncDecl
+	files        map[*ast.FuncDecl]*ast.File
+	prefixes     []string // that the package puts in front of a type
 }
 
 func (s *source) add(file *ast.File) {
+	s.prefixes = append(s.prefixes, prefixes(file)...)
 	for _, declaration := range file.Decls {
 		switch declaration := declaration.(type) {
 		case *ast.FuncDecl:
 			if declaration.Body != nil {
 				s.bodies[declaration.Name.Name] = append(s.bodies[declaration.Name.Name], declaration.Body)
+				s.declarations[declaration.Name.Name] = append(s.declarations[declaration.Name.Name], declaration)
+				s.files[declaration] = file
 			}
 		case *ast.GenDecl:
 			for _, spec := range declaration.Specs {
@@ -92,6 +107,8 @@ func (s *source) add(file *ast.File) {
 	}
 }
 
+var discoveryFields = map[string]bool{"IgnoreKeys": true, "AdditionalFields": true, "AllowEmptyValues": true}
+
 // changes tells if a function sets what only discovery knows.
 func (s *source) changes(body ast.Node) (found bool) {
 	ast.Inspect(body, func(node ast.Node) bool {
@@ -101,12 +118,12 @@ func (s *source) changes(body ast.Node) (found bool) {
 				if index, ok := target.(*ast.IndexExpr); ok {
 					target = index.X
 				}
-				if field, ok := target.(*ast.SelectorExpr); ok && (field.Sel.Name == "IgnoreKeys" || field.Sel.Name == "AdditionalFields") {
+				if field, ok := target.(*ast.SelectorExpr); ok && discoveryFields[field.Sel.Name] {
 					found = true
 				}
 			}
 		case *ast.KeyValueExpr:
-			if key, ok := node.Key.(*ast.Ident); ok && (key.Name == "IgnoreKeys" || key.Name == "AdditionalFields") && !s.empty(node.Value) {
+			if key, ok := node.Key.(*ast.Ident); ok && discoveryFields[key.Name] && !s.empty(node.Value) {
 				found = true
 			}
 		case *ast.CallExpr:
@@ -158,8 +175,14 @@ func (s *source) names(body ast.Node) map[string]bool {
 		ast.Inspect(node, func(node ast.Node) bool {
 			switch node := node.(type) {
 			case *ast.BasicLit:
-				if text, err := strconv.Unquote(node.Value); err == nil && s.kinds[text] {
-					found[text] = true
+				text, err := strconv.Unquote(node.Value)
+				if err != nil {
+					return true
+				}
+				for _, prefix := range append([]string{""}, s.prefixes...) {
+					if s.kinds[prefix+text] {
+						found[prefix+text] = true
+					}
 				}
 			case *ast.Ident:
 				if value := s.values[node.Name]; value != nil && !visited[node.Name] {

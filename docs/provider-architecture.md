@@ -544,8 +544,10 @@ A type passes a stage only if its files take the same path as in an import, and
 the worst result of all blocks and empty values counts. A reason that starts with
 `untested:` says that the check proves nothing there, for example because
 discovery ignores some arguments, a hook skips the object or the plugin crashes.
-`untested` counts the blocks and empty values that the stages do not prove. The
-report names them.
+The check uses the `AllowEmptyValues` rules that the source of a service gives to
+a type. If they are not constant, the type is untested. `untested` counts the
+blocks and empty values that the stages do not prove. The report names them.
+`crashes` lists each call that stops the plugin.
 
 The run compares its result with this file. It fails if a stage gets worse, if a
 plan now replaces or changes an object, if the plugin crashes in a new place, if
@@ -557,7 +559,10 @@ compare two files yourself, for example before a provider upgrade:
 python3 tests/providers/matrix.py tests/providers/matrix.json state-report/matrix.json
 ```
 
-A run with a `candidate` version compares it with the pin in the same way.
+A run with a `candidate` version compares it with the pin in the same way. The
+candidate is converted like an import with that version. In another minor version
+the recorded defaults do not apply, so the run lists each of them as a change.
+They go away when you change the pin and record the defaults again.
 
 A run for all providers uses three runners. The job `state result` combines their
 reports and fails if a type has no result or more than one.

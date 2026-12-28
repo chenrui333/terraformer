@@ -128,7 +128,7 @@ func TestProviderQualificationInventory(t *testing.T) {
 		}
 	}
 	if os.Getenv("TERRAFORMER_EXPORT_INVENTORY") == "1" && !t.Failed() {
-		for name, data := range map[string]any{"inventory.json": inventory, "conditions.json": conditions, "seeded.json": seededTypes(t, inventory)} {
+		for name, data := range map[string]any{"inventory.json": inventory, "conditions.json": conditions, "discovery.json": discoveryRules(t, inventory)} {
 			file, err := os.OpenFile(filepath.Join("..", name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
 				t.Fatal(err)
@@ -142,32 +142,56 @@ func TestProviderQualificationInventory(t *testing.T) {
 	}
 }
 
-// seededTypes lists the types that the offline check cannot prove, because
-// their discovery decides about arguments. The check has no source code.
-func seededTypes(t *testing.T, inventory map[string]map[string]string) []string {
+// discovery is what the offline check has to know about code that it does not run.
+type discovery struct {
+	// Seeded types get arguments from discovery that the source does not show.
+	Seeded []string `json:"seeded"`
+	// Empty has the rules for empty values of the other types.
+	Empty map[string][]string `json:"empty"`
+}
+
+func discoveryRules(t *testing.T, inventory map[string]map[string]string) discovery {
 	t.Helper()
-	var kinds []string
+	kinds := make(map[string]bool)
 	for _, types := range inventory {
-		kinds = slices.AppendSeq(kinds, maps.Keys(types))
+		for kind := range types {
+			kinds[kind] = true
+		}
 	}
 	entries, err := os.ReadDir(filepath.Join("..", "providers"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var found []string
+	names := slices.Sorted(maps.Keys(kinds))
+	seeded, empty := make(map[string]bool), make(map[string][]string)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		seeded, err := statecompat.Seeded(filepath.Join("..", "providers", entry.Name()), kinds)
+		directory := filepath.Join("..", "providers", entry.Name())
+		changed, err := statecompat.Seeded(directory, names)
 		if err != nil {
 			t.Fatal(err)
 		}
-		found = append(found, seeded...)
+		rules, unclear, err := statecompat.EmptyRules(directory, names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range append(changed, unclear...) {
+			seeded[kind] = true
+		}
+		maps.Copy(empty, rules)
 	}
-	if len(found) == 0 {
-		t.Fatal("no type with arguments from discovery")
+	for kind := range kinds {
+		if _, ok := empty[kind]; !ok {
+			seeded[kind] = true
+		}
 	}
-	slices.Sort(found)
-	return slices.Compact(found)
+	for kind := range seeded {
+		delete(empty, kind)
+	}
+	if len(seeded) == 0 || len(empty) == 0 {
+		t.Fatal("the source of the providers has no resources")
+	}
+	return discovery{slices.Sorted(maps.Keys(seeded)), empty}
 }

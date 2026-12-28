@@ -39,6 +39,8 @@ def release(version, connection, types, results, claims):
         # The report names these blocks and empty values.
         if result and result.get('variants'):
             rows[kind]['untested'] = len(result['variants'])
+        if result and result.get('crashes'):
+            rows[kind]['crashes'] = result['crashes']
         findings = sorted({describe(part) for part in (result or {}).get('findings') or []})
         if findings:
             rows[kind]['findings'] = findings
@@ -106,9 +108,8 @@ def worse(old, new):
         elif severity(reason) > severity(previous):
             told.add(reason)
             yield f'{"lost" if previous is None else "worse"} "{stage}": {reason}'
-        elif reason and 'crashes' in reason and reason not in old.values():
-            told.add(reason)
-            yield f'new crash: {reason}'
+    for crash in sorted(set(new.get('crashes', [])) - set(old.get('crashes', []))):
+        yield f'new crash: {crash}'
     if new.get('untested', 0) > old.get('untested', 0):
         yield f"{new['untested']} untested variants instead of {old.get('untested', 0)}"
     for finding in sorted(set(new.get('findings', [])) - set(old.get('findings', []))):

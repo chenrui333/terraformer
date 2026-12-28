@@ -27,6 +27,8 @@ type Checker struct {
 	Services func() map[string]terraformutils.ServiceGenerator
 	// Owners names the services that import a type.
 	Owners map[string][]string
+	// AllowEmpty has the rules that discovery adds for empty values.
+	AllowEmpty map[string][]string
 	// Seeded has the types whose configuration depends on their discovery, which
 	// this check does not run.
 	Seeded map[string]bool
@@ -52,6 +54,9 @@ type Result struct {
 	Stages Stages `json:"stages"`
 	// Variants explains which blocks and empty values the stages do not prove.
 	Variants []Finding `json:"variants,omitempty"`
+	// Crashes lists each call that stopped the plugin. Another reason can hide
+	// one in the stages.
+	Crashes []string `json:"crashes,omitempty"`
 	// Unkept lists empty values that no configuration keeps.
 	Unkept []string `json:"unkept,omitempty"`
 	// Defaults lists arguments whose empty value a configuration has to have.
@@ -85,6 +90,8 @@ type subject struct {
 	sample    tree // the state for the stages before a plan
 	// crashed has an error for each method that stopped the plugin.
 	crashed map[string]string
+	where   string          // the variant that is being tested
+	crashes map[string]bool // each method and variant that stopped the plugin
 }
 
 // A type can have thousands of combinations. Count calls instead of time, so
@@ -119,9 +126,9 @@ func (c *Checker) Check(kind string) Result {
 		result.Stages.stop(stageSchema, "the provider does not have this type")
 		return result
 	}
-	s := &subject{Checker: c, kind: kind, block: block, shape: shapeOf(block), typ: plainType(schema.ResourceType(block)), legacy: legacySDK(block)}
+	s := &subject{Checker: c, kind: kind, block: block, shape: shapeOf(block), typ: plainType(schema.ResourceType(block)), legacy: legacySDK(block), crashes: make(map[string]bool)}
 	plain := func(state cty.Value) (output, error) {
-		return generate(c.Plugin.Wrapper(), c.Provider, kind, state, nil)
+		return generate(c.Plugin.Wrapper(), c.Provider, kind, state, c.AllowEmpty[kind], nil)
 	}
 	s.scale = 1 + s.shape.size()/largeType
 	base, reason := s.base()
@@ -147,6 +154,7 @@ func (c *Checker) Check(kind string) Result {
 	for _, method := range slices.Sorted(maps.Keys(s.crashed)) {
 		result.Findings = append(result.Findings, Finding{"crash", method, shorten(s.crashed[method])})
 	}
+	result.Crashes = slices.Sorted(maps.Keys(s.crashes))
 	return result
 }
 
@@ -233,7 +241,7 @@ func (r *serviceRun) generate(state cty.Value) (output, error) {
 	}
 	done := make(chan answer, 1)
 	go func() {
-		out, err := generate(r.Plugin.Wrapper(), r.Provider, r.kind, state, r.service)
+		out, err := generate(r.Plugin.Wrapper(), r.Provider, r.kind, state, r.AllowEmpty[r.kind], r.service)
 		done <- answer{out, err}
 	}()
 	select {
@@ -289,6 +297,9 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 
 // crash starts the plugin again if it stopped. A later part must not hide it.
 func (s *subject) crash(method string, err error) error {
+	if errors.Is(err, errCrashed) && !networkMessage.MatchString(err.Error()) {
+		s.crashes[strings.TrimSpace(method+" "+s.where)] = true
+	}
 	if errors.Is(err, errCrashed) && method != "plan" { // The stages explain that one.
 		if s.crashed == nil {
 			s.crashed = make(map[string]string)
@@ -297,6 +308,8 @@ func (s *subject) crash(method string, err error) error {
 	}
 	return errors.Join(err, s.Plugin.restart())
 }
+
+func (s *subject) at(path string, empty bool) { s.where = strings.TrimSuffix(label(path, empty), ": ") }
 
 // base finds a configuration that the provider accepts.
 func (s *subject) base() (tree, string) {
@@ -323,6 +336,7 @@ func (s *subject) base() (tree, string) {
 // for a type has a result to explain what could not be tested.
 func (s *subject) compare(gen generator, base tree, result, reached *Result) []Finding {
 	s.calls, s.blocks = otherCalls/s.scale, maxBlocks/s.scale
+	s.at("", false)
 	found := make(map[string]Finding)
 	add := func(check, path, detail string) {
 		f := Finding{check, path, shorten(detail)}
@@ -562,6 +576,7 @@ func (s *subject) eachBlock(base tree, visit func(tree, location), skip func(pat
 				continue
 			}
 			t := current.tree
+			s.at(at.plain(), false)
 			if at.in(t)[name] == nil {
 				t = t.clone()
 				at.in(t)[name] = child.minimal()
