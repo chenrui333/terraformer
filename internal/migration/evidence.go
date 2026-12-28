@@ -104,8 +104,6 @@ type Settled struct {
 	stateful [2]bool
 	paired   [2]map[position]bool
 	context  [2]map[string]bool // keys of resources that only a context shows
-	nameless map[string]bool    // what a state without a lineage owns, also on the opposite side
-	objects  *succession        // of this review alone, to name them
 	decided  bool
 }
 
@@ -127,13 +125,6 @@ func (r *Report) Settled(lost Lost, outdated bool) *Settled {
 			return reason == "insufficient_discovery" || reason == "state_not_supplied" || reason == "no_observations"
 		})
 	}
-	s.objects = &succession{same: sameScope(r, r.Destination)}
-	s.nameless = make(map[string]bool)
-	eachOwner(s.sides, func(side int, n *Node, _ int, lineage string) {
-		if lineage == "" {
-			s.nameless[s.objects.key(side, n.Key)] = true
-		}
-	})
 	for _, m := range r.Matches {
 		s.paired[0][position{m.Type, m.Left}] = true
 		s.paired[1][position{m.Type, m.Right}] = true
@@ -177,7 +168,7 @@ func (s *Settled) whole(side int, reason string) bool {
 	if needed == fromPolicy {
 		return s.decided
 	}
-	return needed != unknownReason && (needed == fromScan || needed == fromBothScans || s.Lost.Doubts == [2]int{}) && !s.gaps[side] && (needed == fromScan || !s.gaps[1-side]) && s.identified(side, reason)
+	return needed != unknownReason && !s.gaps[side] && (needed == fromScan || !s.gaps[1-side]) && s.identified(side, reason)
 }
 
 // resource judges a finding of a resource that the review still shows.
@@ -190,8 +181,6 @@ func (s *Settled) resource(side int, n *Node, reason string) bool {
 		return false // without any decision, the file with them may only be missing
 	case n.Item == 0:
 		return !s.gaps[side] && !n.any("missing_dependency", "insufficient_discovery")
-	case s.nameless[s.objects.key(side, n.Key)]:
-		return false
 	case reason == "missing_destination" || reason == "unexpected_destination":
 		return s.paired[side][position{n.Type, n.Item}] // both were seen
 	case !s.complete[side][n.Type], n.any("insufficient_discovery", "unverified_partition"):
@@ -206,21 +195,28 @@ func (s *Settled) resource(side int, n *Node, reason string) bool {
 		return s.owned(side, n, reason)
 	case fromEverything:
 		// Whatever it needs may no longer be visible.
-		return s.Lost.Doubts == [2]int{} && !n.any("missing_dependency") && s.stateful[side] && s.identified(side, reason)
+		return !n.any("missing_dependency") && s.stateful[side] && s.identified(side, reason)
 	}
 	return true
 }
 
 func (s *Settled) owned(side int, n *Node, reason string) bool {
-	if s.Lost.Owners[side][n.Number] || !s.stateful[side] || reason != "unsupported" && n.any("unsupported") || reason == "review_ownership" && len(n.States) == 0 && !n.any(handedOver) {
+	if !s.stateful[side] || reason != "unsupported" && n.any("unsupported") || reason == "review_ownership" && len(n.States) == 0 && !n.any(handedOver) {
 		return false
 	}
 	return s.identified(side, reason)
 }
 
-// identified is false if a state holds a claim that could be another owner.
+// identified is false if a state holds a claim that could be another owner, or
+// if nothing can follow a state. One of either side can own any resource.
 func (s *Settled) identified(side int, reason string) bool {
-	if p := proofs[reason]; p != fromStates && p != fromEverything || reason == "review_ownership" {
+	if p := proofs[reason]; p != fromStates && p != fromEverything {
+		return true
+	}
+	if s.Lost.Nameless[0] || s.Lost.Nameless[1] {
+		return false
+	}
+	if reason == "review_ownership" {
 		return true
 	}
 	if reason == "cross_state_conflict" || reason == "other_side_owner" {
@@ -229,7 +225,7 @@ func (s *Settled) identified(side int, reason string) bool {
 		}
 	}
 	for _, r := range s.sides {
-		if o := r.Observation; o != nil && (o.Unresolved > 0 || o.ClaimsOmitted > 0 || slices.Contains(o.Lineages, "")) {
+		if o := r.Observation; o != nil && (o.Unresolved > 0 || o.ClaimsOmitted > 0) {
 			return false
 		}
 	}

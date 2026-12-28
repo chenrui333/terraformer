@@ -21,9 +21,9 @@ type Lost struct {
 	Owners [2]map[int]bool
 	States [2]bool
 	Scans  [2]int // types of one account and region
-	// Doubts counts what a state without a lineage may still own. Nothing about
-	// such a state can be followed. See Memory.
-	Doubts [2]int
+	// Nameless means that any review of the series lists a state without a lineage
+	// on this side. Nothing can follow it, so nothing here settles who owns what.
+	Nameless [2]bool
 	// Added means that a context shows a type that the earlier one did not.
 	Added bool
 	// Unlisted means that a state is missing, even if it held nothing before. It
@@ -37,9 +37,9 @@ func (l *Lost) Any() bool {
 	return l.States[0] || l.States[1] || l.Scans[0]+l.Scans[1] > 0
 }
 
-// Incomplete reports whether anything is missing at all. Doubts do not concern
-// what the scans themselves show, such as drift.
-func (l *Lost) Incomplete() bool { return l.Any() || l.Doubts[0]+l.Doubts[1] > 0 }
+// Incomplete reports whether anything is missing at all. A state without a
+// lineage does not concern what the scans themselves show, such as drift.
+func (l *Lost) Incomplete() bool { return l.Any() || l.Nameless[0] || l.Nameless[1] }
 
 // Memory keeps the evidence that the reviews of a series had and that no later
 // one gave again or replaced. Its zero value is ready to use.
@@ -47,10 +47,10 @@ type Memory struct {
 	scans  map[missing]bool
 	states map[string]*missingState // by lineage
 	// What listed states owned before a scan stopped showing it. They may still.
-	hidden map[string]*missingState
-	doubt  nameless
-	first  map[string]int // the first review with each lineage
-	review int            // number of reviews before the next one
+	hidden   map[string]*missingState
+	nameless [2]bool        // see Lost
+	first    map[string]int // the first review with each lineage
+	review   int            // number of reviews before the next one
 }
 
 // missing names a scan by its type, its scope or the hash of its scope.
@@ -95,7 +95,12 @@ func (m *Memory) Next(earlier, r *Report, supplied [2]map[string]bool) Lost {
 	}
 	o := &succession{before, after, sameScope(earlier, earlier.Destination), r.Newer(earlier)}
 	m.lostStates(&l, o)
-	m.doubt.next(&l, o)
+	for _, sides := range [][2]*Report{before, after} {
+		for i, side := range sides {
+			m.nameless[i] = m.nameless[i] || side.Observation != nil && slices.Contains(side.Observation.Lineages, "")
+		}
+	}
+	l.Nameless = m.nameless
 	m.review++
 	l.Open = len(m.scans)+len(m.states) > 0
 	return l

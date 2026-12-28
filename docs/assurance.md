@@ -188,8 +188,9 @@ but cannot be called resolved. The causes are:
   or moved out of the scan.
 * The evidence for this finding is incomplete now. For example, the scan of its
   type on either side, or a state that claimed it.
-* The inventories are not newer than the previous ones, or a state that owns the
-  resource has no lineage. In a handover, that can be a state of the other side.
+* The inventories are not newer than the previous ones.
+* It is about owners, and a review lists a
+  [state without a lineage](#states-without-a-lineage) on either side.
 * An earlier review had a scan or a state that is not listed now.
 
 Otherwise, only the evidence for the finding itself counts. Problems of other
@@ -261,8 +262,8 @@ review to this one. A finding is one reason on one resource, or on a whole side:
 `solved` needs all of this: newer scans on both sides than those that last showed the
 finding, a complete scan of its type on both sides, no scan or state that is missing since
 any earlier review, and no other gap on the same resource. A later gap turns `solved`
-back into `unverified`, and `last_confirmed_review` says when it was last proven. Every
-state that owns the resource needs a lineage. A finding about a decision needs
+back into `unverified`, and `last_confirmed_review` says when it was last proven. A
+finding about owners also needs a lineage for every state of the series. A finding about a decision needs
 at least one decision in `policy`, because an empty list looks like a forgotten file.
 
 A scan or state that any listed review had and this one lacks makes the evidence incomplete,
@@ -350,16 +351,14 @@ list its empty state in one review and use that review as the next `previous`.
 
 ### States without a lineage
 
-Such a state never proves anything across reviews, because nothing shows that it is the
-same one as before. If it owned a resource together with, before or after another state,
-that resource stays in doubt: its owner is unknown, the limit is `owner_without_lineage`,
-and `blockers`, `new-blockers` and `ownership-conflicts` are `not_evaluable`. The doubt ends
-when two complete reviews in a row show exactly one owner that has a lineage, and that side
-has no state without one in either review. A resource that no scan ever showed cannot meet
-this. Confirm it by hand and start a new `history`.
+Terraform gives every state a lineage. Nothing shows that a state without one is the same as
+before. If any review in `history`, `previous` or the current one lists such a state, the
+series cannot settle who owns what. No finding about owners becomes `solved`, the limit is
+`owner_without_lineage`, and `blockers`, `new-blockers` and `ownership-conflicts` cannot pass.
+They are `not_evaluable`, or `fail` if there is a definite problem.
 
-A state without a lineage that is the only owner in every review causes no doubt. It also
-never replaces a state that is not listed any more.
+To get out, give the state a lineage and start a new `history`. A single assessment without
+`previous` is not affected.
 
 ### Limits
 
@@ -374,7 +373,7 @@ never replaces a state that is not listed any more.
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
 | `state_no_longer_supplied`, `scan_no_longer_supplied` | An earlier review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
-| `owner_without_lineage` | A state without a lineage touched a conflict or a change of owner. See [States without a lineage](#states-without-a-lineage). |
+| `owner_without_lineage` | A review of the series lists a state without a lineage. See [States without a lineage](#states-without-a-lineage). |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
 | Others, such as `freshness_unverified` or `incomplete_coverage` | The same evidence gaps that `migration-diff` reports. |
 

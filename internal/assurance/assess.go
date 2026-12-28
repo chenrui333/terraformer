@@ -294,7 +294,7 @@ func conflict(reason string) bool {
 const (
 	stateLost = "state_no_longer_supplied"
 	scanLost  = "scan_no_longer_supplied"
-	doubtful  = "owner_without_lineage"
+	nameless  = "owner_without_lineage"
 )
 
 func newBucket() Bucket { return Bucket{Items: []Item{}} }
@@ -351,9 +351,9 @@ func Assess(in Input) Report {
 			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, scanLost, 0})
 			limits[Change{Side: current[i].name, Kind: scanLost}] = n
 		}
-		if n := in.Progress.Lost.Doubts[i]; n > 0 {
-			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, doubtful, n})
-			limits[Change{Side: current[i].name, Kind: doubtful}] = n
+		if in.Progress.Lost.Nameless[i] {
+			r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{current[i].name, nameless, 0})
+			limits[Change{Side: current[i].name, Kind: nameless}] = 1
 		}
 	}
 	r.addDecisions(&in.Current, current, in.AsOf)
