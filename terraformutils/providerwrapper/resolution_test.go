@@ -85,4 +85,35 @@ func TestConstraintOfConvertedOutput(t *testing.T) {
 	check("1.9.0", "")
 	check("2.10.0", "")
 	check("1.10.0-beta1", "")
+
+	folder := filepath.Join(".terraform", "providers", registryHost, "datadog", "datadog")
+	lock := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(".terraform.lock.hcl", []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked := func(version string) string {
+		return `provider "registry.terraform.io/datadog/datadog" { version = "` + version + `" }`
+	}
+	// Terraform could select either one.
+	writeProviderBinary(t, filepath.Join(folder, "2.0.0", runtime.GOOS+"_"+runtime.GOARCH), "terraform-provider-datadog_v2.0.0")
+	check("1.10.0", "")
+	if got, err := Constraint("datadog", ""); err == nil {
+		t.Errorf("two plugins: got %q", got)
+	}
+	lock(locked("1.10.2"))
+	check("1.10.0", "~> 1.10.0")
+	lock("provider {")
+	check("1.10.0", "")
+	// The locked plugin is not installed, but Terraform would install it.
+	lock(locked("1.10.4"))
+	check("1.10.0", "~> 1.10.0")
+	lock(locked("3.0.0"))
+	check("1.10.0", "")
+	// Terraform matches a prerelease only exactly.
+	lock(locked("1.2.3-beta.2"))
+	check("1.2.3-beta.2", "1.2.3-beta.2")
+	check("1.2.3-beta.1", "")
+	check("1.2.3", "")
 }

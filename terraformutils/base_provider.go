@@ -13,6 +13,8 @@ type ProviderGenerator interface {
 	GetService() ServiceGenerator
 	GetConfig() cty.Value
 	GetSupportedService() map[string]ServiceGenerator
+	// GetProviderData renders the provider block. The argument is the version
+	// constraint of the output. Without it, the installed plugin decides.
 	GetProviderData(arg ...string) map[string]interface{}
 	GetResourceConnections() map[string]map[string][]string
 }

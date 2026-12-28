@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -505,5 +506,26 @@ func TestReplayKeepsProviderVersion(t *testing.T) {
 				t.Errorf("provider.tf has no %s:\n%s", tc.want, got)
 			}
 		})
+	}
+}
+
+// Only a plan from an older build has no version. An edited one must not look
+// like that.
+func TestReplayRefusesClearedProviderVersion(t *testing.T) {
+	_, plan, _ := replayFixture(t)
+	plan.Version, plan.ProviderVersion = version.Version, "1.2.3"
+	saved := string(savedFile(t, writeReplayPlan(t, *plan)))
+	field := regexp.MustCompile(`"ProviderVersion": ?"1\.2\.3"`)
+	if !field.MatchString(saved) {
+		t.Fatal("the plan has no provider version")
+	}
+	for _, edited := range []string{
+		`"ProviderVersion":null`, `"ProviderVersion":""`, `"ProviderVersion":123`, `"ProviderVersion":"1.2"`,
+		`"ProviderVersion":"1.2.3","ProviderVersion":"1.2.3"`, `"ProviderVersion":"1.2.3","providerversion":null`,
+	} {
+		var decoded ImportPlan
+		if err := json.Unmarshal([]byte(field.ReplaceAllLiteralString(saved, edited)), &decoded); !errors.Is(err, errProviderVersion) {
+			t.Errorf("%s: error = %v", edited, err)
+		}
 	}
 }

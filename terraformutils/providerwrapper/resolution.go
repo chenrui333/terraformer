@@ -80,8 +80,11 @@ func getProviderFileName(name string) (string, error) {
 			return file, err
 		}
 	}
-	missing := fmt.Errorf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))
-	return "", errors.Join(missing, readErr)
+	missing := &notInstalled{locked, fmt.Sprintf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))}
+	if readErr != nil {
+		return "", errors.Join(missing, readErr)
+	}
+	return "", missing
 }
 
 func findPackage(root, namespace, typ, locked string) (string, error) {
@@ -143,6 +146,15 @@ func matchesProviderBinary(file, typ, version string) bool {
 	return file == prefix || file == prefix+"_x5" || file == prefix+"_x6"
 }
 
+// notInstalled is the only reason to go on without a plugin. The lock file can
+// still name its version.
+type notInstalled struct {
+	locked  string
+	message string
+}
+
+func (e *notInstalled) Error() string { return e.message }
+
 // GetProviderVersion reports the same installed package selected for refresh.
 func GetProviderVersion(name string) string {
 	path, err := getProviderFileName(name)
@@ -150,32 +162,57 @@ func GetProviderVersion(name string) string {
 		log.Printf("Cannot determine provider version: %v", err)
 		return ""
 	}
-	return "~> " + packageVersion(path)
+	return versionConstraint(packageVersion(path))
+}
+
+// versionConstraint selects later patches. Terraform matches a prerelease only
+// exactly.
+func versionConstraint(version string) string {
+	if strings.Contains(version, "-") {
+		return version
+	}
+	return "~> " + version
 }
 
 // Constraint is what output needs whose arguments were converted with a version
 // of the provider. The defaults that a conversion writes belong to its minor
-// version, so it refuses an installed plugin that the constraint excludes.
-// Without a version it follows the installed plugin.
+// version, so it refuses an installed or locked plugin that the constraint
+// excludes. Without a version it follows the installed plugin.
 func Constraint(name, converted string) (string, error) {
-	installed := GetProviderVersion(name)
-	if converted == "" {
-		return installed, nil
+	var selected string
+	path, err := getProviderFileName(name)
+	if missing, ok := errors.AsType[*notInstalled](err); ok {
+		log.Printf("No plugin to compare with: %v", err)
+		selected = missing.locked
+	} else if err != nil {
+		return "", err
+	} else {
+		selected = packageVersion(path)
 	}
-	if have := strings.TrimPrefix(installed, "~> "); have != "" && !Accepts(converted, have) {
-		return "", fmt.Errorf("the configuration was made with version %s of provider %s, but %s is installed; install the same minor version with that patch or a later one, or regenerate the plan", converted, name, have)
+	switch {
+	case converted == "" && err != nil:
+		return "", nil
+	case converted == "":
+		return versionConstraint(selected), nil
+	case selected != "" && !Accepts(converted, selected):
+		return "", fmt.Errorf("the configuration was made with version %s of provider %s, but %s is selected; install the same minor version with that patch or a later one, or regenerate the plan", converted, name, selected)
 	}
-	return "~> " + converted, nil
+	return versionConstraint(converted), nil
 }
 
-// Accepts tells if "~> version" selects another version. It is strict about
-// prereleases.
+// Accepts tells if the constraint for a version selects another one.
 func Accepts(version, other string) bool {
+	if version == other {
+		return true
+	}
+	if strings.Contains(version+other, "-") {
+		return false
+	}
 	at := strings.LastIndexByte(version, '.') + 1
-	minor, patch := version[:at], version[at:]
-	want, err := strconv.Atoi(patch)
-	have, otherErr := strconv.Atoi(strings.TrimPrefix(other, minor))
-	return version == other || minor != "" && strings.HasPrefix(other, minor) && err == nil && otherErr == nil && have >= want
+	patch, ok := strings.CutPrefix(other, version[:at])
+	want, err := strconv.ParseUint(version[at:], 10, 64)
+	have, otherErr := strconv.ParseUint(patch, 10, 64)
+	return ok && at > 0 && err == nil && otherErr == nil && have >= want
 }
 
 // A package is in VERSION/PLATFORM/FILE.

@@ -575,8 +575,11 @@ func (p *AzureProvider) GetName() string {
 	return "azurerm"
 }
 
-func (p *AzureProvider) GetProviderData(_ ...string) map[string]interface{} {
-	return azureProviderData(p.GetName(), providerwrapper.GetProviderVersion(p.GetName()))
+func (p *AzureProvider) GetProviderData(version ...string) map[string]interface{} {
+	if len(version) == 0 {
+		version = []string{providerwrapper.GetProviderVersion(p.GetName())}
+	}
+	return azureProviderData(p.GetName(), version[0])
 }
 
 // azureProviderData builds the provider block. azurerm >= 2.0 requires a

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Verify Terraform's signed installs; never configure a provider or use live state."""
 import argparse
+from collections import Counter
 from functools import partial, reduce
 import json
 import os
@@ -79,21 +80,21 @@ def check_state(binary, name, types, discovery, report, collected, package, part
             IMAGE, '/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'], check=False)
         result = (json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists()
                   else {'connection': 'the state check did not finish', 'types': []})
-    result = {'provider': name, 'version': package.name, 'requested': sorted(types), 'exit': process.returncode, **result}
-    report.mkdir(exist_ok=True)
+    result = {'provider': name, 'version': package.name, 'exit': process.returncode, **result}
+    report.mkdir(parents=True, exist_ok=True)
     (report / f'{name}-{package.name}{part}.json').write_text(json.dumps(result, indent=2))
     collected[package.name] = result
 
 
-def report_errors(report):
-    """A report is evidence only if it is complete."""
-    where = f"{report['provider']} {report['version']}"
-    if report['exit']:
-        yield f"{where}: the state check ended with status {report['exit']}"
-    kinds = [result['type'] for result in report['types']]
-    for kind in report['requested']:
-        if kinds.count(kind) != 1:
-            yield f"{where}: {kind}: {kinds.count(kind) or 'no'} result{'s' if kinds.count(kind) > 1 else ''}"
+def report_errors(name, version, expected, reports):
+    """Reports are evidence only if they have exactly one result for each expected type."""
+    for report in reports:
+        if report['exit']:
+            yield f"{name} {version}: the state check ended with status {report['exit']}"
+    results = Counter(result['type'] for report in reports for result in report['types'])
+    for kind in sorted(expected | results.keys()):
+        if results[kind] != (kind in expected):
+            yield f"{name} {version}: {kind}: {results[kind] or 'no'} result{'s' if results[kind] > 1 else ''}{'' if kind in expected else ', but nothing asked for it'}"
 
 
 def state_errors(table, types, results, stale=True):
@@ -303,31 +304,35 @@ def judge(pins, inventory, decisions, names, directory):
     reports = {}
     for file in sorted(directory.glob('*-*.json')):
         report = json.loads(file.read_text())
-        reports.setdefault((report['provider'], report['version']), []).append(report)
         if report['provider'] in names:
-            yield from report_errors(report)
+            reports.setdefault((report['provider'], report['version']), []).append(report)
     record, evidence = {}, []
     for name in names:
-        pin, versions, everything = pins[name], inventory[name], []
+        pin, versions, everything, decided = pins[name], inventory[name], [], decisions.get(name, {})
         record[name] = {}
         for version in sorted(set(versions.values())):
             types, parts = types_for_version(pin, versions, version), reports.pop((name, version), [])
+            yield from report_errors(name, version, types, parts)
             results = [result for part in parts for result in part['types']]
-            requested = [kind for part in parts for kind in part['requested']]
-            for kind in sorted(set(requested)):
-                if requested.count(kind) > 1:
-                    yield f'{name} {version}: {kind}: {requested.count(kind)} runners checked it'
-            for kind in sorted(types - set(requested)):
-                yield f'{name} {version}: {kind}: no runner checked it'
             connection = max((part['connection'] for part in parts), default='the state check did not finish')
             record[name][role_of(pin, version)] = matrix.release(version, connection, types, results, claims_for(pin, version))
             evidence.append((name, version, results))
             everything.extend(results)
-        yield from (f'{name}: {err}' for err in state_errors(decisions.get(name, {}), versions, everything))
-    for (name, version), parts in sorted(reports.items()):
-        # A later patch counts for the version that selects it.
-        if name in names and (pin := next((v for v in set(inventory[name].values()) if v.rsplit('.', 1)[0] == version.rsplit('.', 1)[0]), None)):
-            evidence.append((name, pin, [result for part in parts for result in part['types']]))
+            # The runners note which patch they had to ask about these types, too.
+            if later := {part['later'] for part in parts} - {None}:
+                patch, expected = max(later), {result['type'] for part in parts if part['later'] for result in with_defaults(part)}
+                if len(later) > 1:
+                    yield f'{name} {version}: the runners asked different patches: {sorted(later)}; run it again'
+                parts = reports.pop((name, patch), [])
+                yield from report_errors(name, patch, expected, parts)
+                newer = {'connection': max((part['connection'] for part in parts), default='the state check did not finish'),
+                         'types': [result for part in parts for result in part['types'] if result['type'] in expected]}
+                older = {'connection': connection, 'types': [result for result in results if result['type'] in expected]}
+                yield from (f'{name} {patch}: {err}' for err in regressions(expected, older, newer, decided))
+                evidence.append((name, version, newer['types']))
+        yield from (f'{name}: {err}' for err in state_errors(decided, versions, everything))
+    for name, version in sorted(reports):
+        yield f'{name} {version}: nothing asked for this report'
     print(matrix.summary(record))
     yield from matrix.stale(record, directory)
     old, table = json.loads(DEFAULTS.read_text()), find_defaults(evidence, decisions)
@@ -340,19 +345,27 @@ def judge(pins, inventory, decisions, names, directory):
             yield f'{DEFAULTS.name}: {kind}: has {old.get(kind)}, but the plugins need {table.get(kind)}'
 
 
-def compare_candidate(name, pin, versions, decisions, directory, candidate):
-    """A new release may not be worse than the pin in any way that the check can see."""
-    version = pin['version']
-    types = types_for_version(pin, versions, version)
-    old, new = (json.loads((directory / f'{name}-{v}.json').read_text()) for v in (version, candidate))
-    yield from report_errors(new)
-    before, after = ({name: {'primary': matrix.release(v, report['connection'], types, report['types'], claims_for(pin, version))}}
-                     for v, report in ((version, old), (candidate, new)))
+def with_defaults(report):
+    return [result for result in report['types'] if result.get('defaults')]
+
+
+def regressions(types, old, new, decisions):
+    """A later version may not be worse in any way that the check can see."""
+    before, after = ({'provider': {'primary': matrix.release('', report['connection'], types, report['types'], {})}} for report in (old, new))
     yield from matrix.compare(before, after)
     # The matrix does not have the parts that the check could not test at all.
     known = {err.split(': ')[1] + err.split(': ')[0] for err in state_errors(decisions, types, old['types'], stale=False)}
     yield from (err for err in state_errors(decisions, types, new['types'], stale=False)
                 if err.split(': ')[1] + err.split(': ')[0] not in known)
+
+
+def compare_candidate(name, pin, versions, decisions, directory, candidate):
+    """The candidate has a folder of its own, because it is no evidence for the pin."""
+    types = types_for_version(pin, versions, pin['version'])
+    old, new = (json.loads(file.read_text()) for file in (
+        directory / f"{name}-{pin['version']}.json", directory / 'candidate' / f'{name}-{candidate}.json'))
+    yield from report_errors(name, candidate, types, [new])
+    yield from regressions(types, old, new, decisions)
 
 
 def main():
@@ -408,22 +421,26 @@ def main():
             print(source, version, len(types), 'managed types', flush=True)
             state = {}
 
-            def inspect(chosen):
-                return args.state and partial(check_state, args.state, name, chosen, discovery, args.state_report, state, part=suffix)
+            def inspect(chosen, directory=args.state_report):
+                return args.state and partial(check_state, args.state, name, chosen, discovery, directory, state, part=suffix)
 
             schema = exported_schema(terraform, source, version, args.mirror if primary else None, inspect(sorted(types)[part - 1::parts]))
             sensitive.update(sensitive_paths(schema, types))
             schemas.append(schema)
             errors = list(verify(schema, types))
             failures.extend(f'{source} {version}: {err}' for err in errors)
-            with_defaults = [result['type'] for result in state.get(version, {'types': []})['types'] if result.get('defaults')]
-            if with_defaults and (later := newest_patch(releases, version)):
-                print(source, later, len(with_defaults), 'types with defaults', flush=True)
-                exported_schema(terraform, source, later, None, inspect(with_defaults))
+            if args.state:
+                found = with_defaults(state[version])
+                later = newest_patch(releases, version) if found else None
+                file = args.state_report / f'{name}-{version}{suffix}.json'
+                file.write_text(json.dumps(state[version] | {'later': later}, indent=2))
+                if later:
+                    print(source, later, len(found), 'types with defaults', flush=True)
+                    exported_schema(terraform, source, later, None, inspect([result['type'] for result in found]))
             if args.candidate and primary and not errors:
                 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', args.candidate) or not set(releases.get(args.candidate, [])) & {'5.0', '6.0'}:
                     raise ValueError('candidate must be a published stable v5/v6 protocol provider')
-                candidate = exported_schema(terraform, source, args.candidate, None, inspect(types))
+                candidate = exported_schema(terraform, source, args.candidate, None, inspect(types, args.state_report / 'candidate'))
                 failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
                 if args.state:
                     failures.extend(f'{source} {args.candidate}: {err}' for err in compare_candidate(

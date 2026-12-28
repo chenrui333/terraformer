@@ -23,6 +23,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var errProviderVersion = errors.New("invalid provider version in the plan; regenerate the plan")
+
 // Terraform allows no other version in the folder of a plugin.
 var releaseVersion = lazyregexp.New(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$`)
 
@@ -206,6 +208,7 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 	// JSON null decoded directly into a string becomes "", which can select
 	// a different provider variant or fall back to environment credentials.
 	var args []*string
+	versioned := false
 	plan := &ImportPlan{decoded: true}
 	dec := json.NewDecoder(input)
 	dec.UseNumber()
@@ -234,7 +237,15 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 		case strings.EqualFold(name, "ProviderSource"):
 			dst = &plan.ProviderSource
 		case strings.EqualFold(name, "ProviderVersion"):
-			dst = &plan.ProviderVersion
+			if versioned {
+				return nil, errProviderVersion
+			}
+			var value *string // Only an older plan has no version at all.
+			if err := dec.Decode(&value); err != nil || value == nil || !releaseVersion.MatchString(*value) {
+				return nil, errProviderVersion
+			}
+			versioned, plan.ProviderVersion = true, *value
+			continue
 		case strings.EqualFold(name, "VerifiedScope"):
 			dst = &plan.VerifiedScope
 		case strings.EqualFold(name, "Options"):
@@ -363,7 +374,7 @@ func (plan *ImportPlan) checkCompatibility() error {
 		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
 	}
 	if plan.ProviderVersion != "" && !releaseVersion.MatchString(plan.ProviderVersion) {
-		return errors.New("invalid provider version in the plan; regenerate the plan")
+		return errProviderVersion
 	}
 	if plan.Version != terraformerVersion.Version {
 		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)

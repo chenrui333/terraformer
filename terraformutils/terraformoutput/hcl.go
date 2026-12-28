@@ -58,14 +58,7 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 	}
 
 	// create provider file
-	providerData := provider.GetProviderData()
-	if version != "" { // Okta repeats it in its provider block.
-		if blocks, ok := providerData["provider"].(map[string]interface{}); ok {
-			if block, ok := blocks[provider.GetName()].(map[string]interface{}); ok && block["version"] != nil {
-				block["version"] = version
-			}
-		}
-	}
+	providerData := provider.GetProviderData(version)
 	providerData["terraform"] = map[string]interface{}{
 		"required_providers": []map[string]interface{}{{
 			provider.GetName(): providerConfig,

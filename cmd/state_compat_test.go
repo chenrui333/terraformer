@@ -87,7 +87,7 @@ func TestStateCompatibility(t *testing.T) {
 				t.Logf("%s: not configured: %s", name, connection)
 			}
 		}
-		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners, AllowEmpty: found.Empty, Seeded: seeded}
+		checker := &statecompat.Checker{Plugin: plugin, Provider: name, Services: services, Owners: owners, AllowEmpty: found.Empty, Seeded: seeded}
 		wg.Go(func() {
 			for i := range jobs {
 				start := time.Now()

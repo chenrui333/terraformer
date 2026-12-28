@@ -263,8 +263,8 @@ jobs:
   # Each runner checks some providers. Only all of them together have a verdict.
   state:
     name: state result
-    needs: qualify
-    if: ${{ always() && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider }}
+    needs: [new-branch, qualify]
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
