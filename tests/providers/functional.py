@@ -299,7 +299,8 @@ def check_adoption(case, root, run, states):
             for cli in ('terraform', 'tofu'):
                 run(work, cli, 'init', '-input=false', '-no-color', '-backend=false')
                 run(work, cli, 'plan', '-input=false', '-no-color', '-out=adopt.plan')
-                shown = run(work, cli, 'show', '-json', 'adopt.plan')
+                # This includes every value that the provider refreshed, also secret ones.
+                shown = run(work, cli, 'show', '-json', 'adopt.plan', private=True)
                 plan = json.loads(next(line for line in shown.splitlines() if line.startswith(b'{')))
                 check_adopted(cli, verb, plan, picked, suffix, case)
     if missing := set(wanted) - found:
@@ -353,10 +354,11 @@ def qualify(key, case, root, server):
         if any(secret in data for secret in protected):
             raise RuntimeError(f'credential or remote response leaked into {stage}')
 
-    def run(directory, *args, expect_failure=False, allow=()):
+    def run(directory, *args, expect_failure=False, allow=(), private=False):
         proc = subprocess.run(args, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=120)
-        check(proc.stdout, args[0])
+        if not private:
+            check(proc.stdout, args[0])
         # A crash or signal is also nonzero, but it is not a handled denial.
         if proc.returncode != int(expect_failure) and proc.returncode not in allow:
             print(proc.stdout.decode(errors='replace')[-2800:])

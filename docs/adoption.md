@@ -185,7 +185,7 @@ terraformer adopt --inventory network.json --state app.tfstate \
 
 Use only non-secret identifiers. No destination is inferred from tags, names, evidence or state order. Only complete, account-owned, explicitly targeted objects are eligible. Targets must be unused resource addresses in the selected state. For safety the command reserves the entire destination resource, not just one key. It accepts ASCII identifiers and literal integer or simple quoted keys, not expressions, interpolation or arbitrary escapes.
 
-- An unmatched object can produce an `import` block for a VPC ID, subnet ID, security group ID, IAM role name, RDS cluster identifier, [EKS pod association](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/pod_identity_association.go) (`cluster,a-…`) or [customer KMS alias](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/alias.go) (`alias/…`). An `aws_db_instance` matches by immutable DB resource ID; the optional display name does not establish a current importer identifier, so no DB instance import is proposed.
+- An unmatched object can produce an `import` block for a VPC ID, subnet ID, security group ID, IAM role name, [EKS pod association](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/pod_identity_association.go) (`cluster,a-…`) or [customer KMS alias](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/alias.go) (`alias/…`). An `aws_db_instance` matches by immutable DB resource ID; the optional display name does not establish a current importer identifier, so no DB instance import is proposed. No `aws_rds_cluster` import is proposed either: the importer does not read `manage_master_user_password`, so the first plan changes a cluster whose password Secrets Manager holds.
 - A customer-managed IAM policy can use its full ARN when the observed name and path match and the path is not reserved for service or platform management. A named, explicitly public Route 53 hosted zone can use its zone ID. Private zones and policies with incomplete identity evidence remain ineligible. Verify the policy document and zone configuration separately; these proposals identify the target, not configuration parity.
 - One matching active owner can produce a `moved` block only in that same state, for the same resource type, with no taint, deposed object or sibling instance at the source. No cross-state moves are proposed.
 
@@ -229,7 +229,7 @@ The types below support import and same-type moves only if discovery recorded th
 
 A supplied ARN must name the same object, not only the same account and region. Every import and move in this section is also [planned without changes](../tests/providers/functional.py) by Terraform and OpenTofu with the pinned provider and a simulated AWS API.
 
-Three types have settings that only Terraform state holds. After any import, the first plan is an update that records them: `skip_final_snapshot` of an `aws_rds_cluster`, `recovery_window_in_days` and `force_overwrite_replica_secret` of an `aws_secretsmanager_secret`, and `force_delete`, `force_delete_warm_pool`, `ignore_failed_scaling_activities` and `wait_for_capacity_timeout` of an `aws_autoscaling_group`. The tests require that nothing else differs. This update leaves the object as it is.
+Two types have settings that only Terraform state holds. After any import, the first plan is an update that records them: `recovery_window_in_days` and `force_overwrite_replica_secret` of an `aws_secretsmanager_secret`; `force_delete`, `force_delete_warm_pool`, `ignore_failed_scaling_activities` and `wait_for_capacity_timeout` of an `aws_autoscaling_group`. The tests require that nothing else differs. This update leaves the object as it is.
 
 ### Objects that another tool manages
 
@@ -286,13 +286,14 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | Reason | Meaning | Imports | Moves |
 | --- | --- | ---: | ---: |
 | `composite_ownership` | Another resource type, or a block of the parent resource, can manage the same configuration. | 31 | 31 |
-| `configuration` | The importer cannot recover a setting, or the scan cannot tell a chosen setting from a default. | 12 | 0 |
+| `configuration` | The importer cannot recover a setting, or the scan cannot tell a chosen setting from a default. | 13 | 0 |
 | `external_controller` | Another tool or an AWS service can manage the object without a sign of it: the scan reads no tags, a known manager does not tag this type, or a service changes it without a tag. | 105 | 105 |
 | `identity` | The scan does not record the owner account, or its key is not the import ID. | 27 | 12 |
-| `missing_fixture` | No fixture plans the proposed blocks without changes with the pinned provider. | 17 | 7 |
+| `missing_fixture` | No fixture plans this type without changes with the pinned provider. | 1 | 0 |
 | `no_importer` | The pinned provider cannot import this type. | 1 | 0 |
 | `partial_discovery` | A complete scan can miss objects of this type, or the scan is never complete. | 22 | 3 |
 | `sensitive_field` | The configuration can need a secret that AWS does not return. | 7 | 0 |
+| `unreviewed` | The type itself plans without changes. No fixture plans its proposed blocks yet, and nobody has checked which managers tag it. | 7 | 7 |
 
 | Type | Import | Move |
 | --- | --- | --- |
@@ -308,7 +309,7 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_cloudfront_origin_access_control` | `external_controller`, `identity` | `external_controller`, `identity` |
 | `aws_cloudfront_origin_request_policy` | `external_controller` | `external_controller` |
 | `aws_cloudfront_response_headers_policy` | `external_controller` | `external_controller` |
-| `aws_cloudtrail` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_cloudtrail` | `external_controller` | `external_controller` |
 | `aws_cloudwatch_composite_alarm` | `external_controller` | `external_controller` |
 | `aws_cloudwatch_event_archive` | `external_controller` | `external_controller` |
 | `aws_cloudwatch_log_group` | `external_controller` | `external_controller` |
@@ -328,13 +329,13 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_dms_replication_config` | `external_controller` | `external_controller` |
 | `aws_dms_replication_instance` | `external_controller` | `external_controller` |
 | `aws_dms_replication_subnet_group` | `external_controller` | `external_controller` |
-| `aws_docdb_cluster` | `missing_fixture` | `missing_fixture` |
-| `aws_docdb_cluster_instance` | `missing_fixture` | `missing_fixture` |
+| `aws_docdb_cluster` | `unreviewed` | `unreviewed` |
+| `aws_docdb_cluster_instance` | `unreviewed` | `unreviewed` |
 | `aws_dynamodb_global_table` | `composite_ownership`, `identity` | `composite_ownership`, `identity` |
 | `aws_dynamodb_table` | `composite_ownership`, `external_controller` | `composite_ownership`, `external_controller` |
-| `aws_ebs_snapshot` | `composite_ownership`, `missing_fixture` | `composite_ownership` |
-| `aws_ebs_volume` | `composite_ownership`, `missing_fixture` | `composite_ownership` |
-| `aws_ec2_fleet` | `external_controller`, `identity`, `missing_fixture`, `partial_discovery` | `external_controller`, `identity` |
+| `aws_ebs_snapshot` | `composite_ownership` | `composite_ownership` |
+| `aws_ebs_volume` | `composite_ownership` | `composite_ownership` |
+| `aws_ec2_fleet` | `external_controller`, `identity`, `partial_discovery` | `external_controller`, `identity` |
 | `aws_ec2_transit_gateway_route` | `composite_ownership`, `identity`, `partial_discovery` | `composite_ownership`, `identity` |
 | `aws_ec2_transit_gateway_route_table_association` | `composite_ownership`, `identity` | `composite_ownership`, `identity` |
 | `aws_ec2_transit_gateway_route_table_propagation` | `composite_ownership`, `identity`, `partial_discovery` | `composite_ownership`, `identity` |
@@ -360,8 +361,8 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_elasticache_subnet_group` | `external_controller` | `external_controller` |
 | `aws_elasticache_user` | `external_controller`, `sensitive_field` | `external_controller` |
 | `aws_elasticache_user_group` | `composite_ownership`, `external_controller` | `composite_ownership`, `external_controller` |
-| `aws_elb` | `external_controller`, `missing_fixture` | `external_controller` |
-| `aws_iam_account_password_policy` | `missing_fixture` | `missing_fixture` |
+| `aws_elb` | `external_controller` | `external_controller` |
+| `aws_iam_account_password_policy` | `unreviewed` | `unreviewed` |
 | `aws_iam_group` | `external_controller` | `external_controller` |
 | `aws_iam_group_policy` | `composite_ownership` | `composite_ownership` |
 | `aws_iam_group_policy_attachment` | `composite_ownership` | `composite_ownership` |
@@ -372,14 +373,14 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_iam_user` | `external_controller` | `external_controller` |
 | `aws_iam_user_policy` | `composite_ownership` | `composite_ownership` |
 | `aws_iam_user_policy_attachment` | `composite_ownership` | `composite_ownership` |
-| `aws_instance` | `missing_fixture` | `missing_fixture` |
-| `aws_kinesis_stream` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_instance` | `unreviewed` | `unreviewed` |
+| `aws_kinesis_stream` | `external_controller` | `external_controller` |
 | `aws_kms_key` | `external_controller` | `external_controller` |
 | `aws_lambda_alias` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
 | `aws_lambda_event_source_mapping` | `external_controller` | `external_controller` |
 | `aws_lambda_function` | `configuration`, `external_controller`, `partial_discovery` | `external_controller`, `partial_discovery` |
 | `aws_lambda_function_url` | `external_controller`, `partial_discovery` | `external_controller` |
-| `aws_launch_configuration` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_launch_configuration` | `external_controller` | `external_controller` |
 | `aws_launch_template` | `identity` | `identity` |
 | `aws_lb_listener` | `external_controller`, `sensitive_field` | `external_controller` |
 | `aws_lb_listener_certificate` | `external_controller` | `external_controller` |
@@ -389,9 +390,9 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_msk_cluster` | `external_controller`, `partial_discovery` | `external_controller`, `partial_discovery` |
 | `aws_msk_configuration` | `external_controller` | `external_controller` |
 | `aws_msk_serverless_cluster` | `external_controller`, `partial_discovery` | `external_controller`, `partial_discovery` |
-| `aws_neptune_cluster` | `missing_fixture` | `missing_fixture` |
-| `aws_neptune_cluster_instance` | `missing_fixture` | `missing_fixture` |
-| `aws_network_interface` | `composite_ownership`, `missing_fixture` | `composite_ownership` |
+| `aws_neptune_cluster` | `unreviewed` | `unreviewed` |
+| `aws_neptune_cluster_instance` | `unreviewed` | `unreviewed` |
+| `aws_network_interface` | `composite_ownership` | `composite_ownership` |
 | `aws_networkfirewall_rule_group` | `external_controller` | `external_controller` |
 | `aws_opensearch_domain` | `external_controller`, `identity`, `sensitive_field` | `external_controller` |
 | `aws_opensearch_outbound_connection` | `external_controller` | `external_controller` |
@@ -399,10 +400,11 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_ram_principal_association` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
 | `aws_ram_resource_association` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
 | `aws_ram_resource_share` | `external_controller` | `external_controller` |
+| `aws_rds_cluster` | `configuration` | proposed |
 | `aws_rds_cluster_endpoint` | `external_controller` | `external_controller` |
 | `aws_rds_cluster_role_association` | `composite_ownership` | `composite_ownership` |
 | `aws_rds_global_cluster` | `external_controller` | `external_controller` |
-| `aws_redshift_cluster` | `missing_fixture` | `missing_fixture` |
+| `aws_redshift_cluster` | `unreviewed` | `unreviewed` |
 | `aws_route53_delegation_set` | `external_controller` | `external_controller` |
 | `aws_route53_health_check` | `external_controller` | `external_controller` |
 | `aws_route53_query_log` | `external_controller` | `external_controller` |
@@ -428,7 +430,7 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_s3_bucket_server_side_encryption_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
 | `aws_s3_bucket_versioning` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
 | `aws_scheduler_schedule` | `external_controller` | `external_controller` |
-| `aws_sfn_state_machine` | `external_controller`, `missing_fixture` | `external_controller` |
+| `aws_sfn_state_machine` | `external_controller` | `external_controller` |
 | `aws_sns_topic_subscription` | `external_controller`, `partial_discovery` | `external_controller` |
 | `aws_sqs_queue` | `external_controller`, `identity` | `external_controller` |
 | `aws_ssm_parameter` | `external_controller`, `sensitive_field` | `external_controller` |

@@ -25,7 +25,7 @@ func TestProposalManagerEvidence(t *testing.T) {
 		"aws_subnet":                       {resource: inventory.Resource{ID: "subnet-0123456789abcdef0"}},
 		"aws_security_group":               {resource: inventory.Resource{ID: "sg-0123456789abcdef0", Name: "app"}},
 		"aws_db_instance":                  {resource: inventory.Resource{ID: "db-ABCDEFGHIJKLMNOPQRSTUVWXYZ"}, move: true},
-		"aws_rds_cluster":                  {resource: inventory.Resource{ID: "orders"}},
+		"aws_rds_cluster":                  {resource: inventory.Resource{ID: "orders"}, move: true},
 		"aws_eks_pod_identity_association": {resource: inventory.Resource{ID: "dev,a-123", Config: map[string]string{"cluster_name": "dev"}}},
 		"aws_iam_role":                     {resource: inventory.Resource{ID: "app"}, untagged: true},
 		"aws_iam_policy":                   {resource: inventory.Resource{ID: policy, Name: "Read", Config: map[string]string{"path": "/team/"}}, untagged: true},

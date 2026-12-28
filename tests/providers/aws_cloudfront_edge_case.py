@@ -54,6 +54,8 @@ def case(key):
             return 200, lists[path], XML
         if path in reads and (not query or set(query) == {"Stage"}):
             return 200, reads[path], {**XML, "ETag": "fixture-version"}
+        if path == f"{api}/tagging" and query == {"Resource": [summary["FunctionMetadata"]["FunctionARN"]]}:
+            return 200, xml(Tags={"Items": []}), XML
         if path == f"{api}/function/{rewrite}" and set(query) == {"Stage"}:
             return 200, code, {"Content-Type": "application/octet-stream", "ETag": "fixture-version"}
         return None

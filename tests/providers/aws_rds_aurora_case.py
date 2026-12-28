@@ -212,5 +212,5 @@ def case(key):
         return respond(action, params)
 
     return adoptable(result, {"aws_rds_cluster": [aurora, multi_az, primary], "aws_rds_cluster_instance": list(members)},
-                     state_only={"aws_rds_cluster": ["skip_final_snapshot"]},
+                     moves_only=["aws_rds_cluster"],
                      scan=query_case(key, "", "rds", scan, expected={}, discovery=[], reads=[]))
