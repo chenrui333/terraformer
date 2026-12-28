@@ -520,7 +520,9 @@ func (g *SettingsGenerator) appendZoneSettingResources(ctx context.Context, api 
 	ids := slices.Sorted(maps.Keys(cloudflareZoneSettingImportAllowlist))
 	for _, filter := range g.Filter { // An ID filter names the settings to read.
 		if filter.FieldPath == "id" && filter.AcceptableValues != nil && filter.IsApplicable("zone_setting") {
-			ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(filter.AcceptableValues, id) })
+			ids = slices.DeleteFunc(ids, func(id string) bool {
+				return !slices.Contains(filter.AcceptableValues, id) && !slices.Contains(filter.AcceptableValues, zone.ID+"/"+id)
+			})
 		}
 	}
 	for _, id := range ids {
