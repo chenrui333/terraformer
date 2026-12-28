@@ -18,6 +18,8 @@ type LossCheck struct {
 	skips    *importreport.Skips
 	rows     []lossRow
 	recorded map[string]int
+	// objects that an ID filter names
+	requested map[*tfcompat.InstanceInfo]bool
 }
 
 // Hooks move, copy and rename resources, but keep these pointers. The rest is
@@ -43,6 +45,14 @@ func NewLossCheck(service ServiceGenerator, filters []ResourceFilter, skips *imp
 		check.rows[i] = lossRow{r.InstanceInfo, r.InstanceState, r.Item, r.Provider}
 	}
 	return check
+}
+
+// remember tells the check which objects the user asked for by ID.
+func (c *LossCheck) remember(check *FilterCheck) *LossCheck {
+	if c != nil && check != nil {
+		c.requested = check.objects
+	}
+	return c
 }
 
 // Finish counts what neither the remaining resources, nor a filter, nor a
@@ -77,6 +87,9 @@ func (c *LossCheck) Finish(remaining []Resource, others ...[]Resource) {
 		})
 		if states[row.state] || infos[row.info] || duplicate || c.filtered(r) {
 			continue
+		}
+		if c.requested[row.info] {
+			c.skips.Lost(row.info.Type)
 		}
 		unexplained[row.info.Type]++
 	}

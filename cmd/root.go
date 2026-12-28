@@ -95,7 +95,12 @@ func Execute() error {
 	defer stop()
 	// A second interrupt must still terminate a blocked discovery SDK.
 	context.AfterFunc(ctx, stop)
-	err := newCmdRoot(run).ExecuteContext(ctx)
+	return run.execute(ctx, newCmdRoot(run))
+}
+
+// execute runs a command to its report and final error.
+func (run *importRun) execute(ctx context.Context, root *cobra.Command) error {
+	err := root.ExecuteContext(ctx)
 	if err == nil && run.report != nil && run.report.HasFailures() {
 		err = errors.New("import reported failures")
 	}

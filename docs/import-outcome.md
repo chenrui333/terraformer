@@ -6,7 +6,8 @@ this to scripts:
 
 - `--report FILE --report-format outcome` writes a summary without names or IDs.
 - `--strict` publishes nothing if the import is incomplete. `--strict-accept`
-  names reasons that you accept.
+  names known skips that you accept. The import is then published, but stays
+  incomplete.
 
 Both work with `terraformer import PROVIDER` and `terraformer plan PROVIDER`. The
 summary also works with `terraformer import plan`. Without these options, output,
@@ -17,15 +18,85 @@ terraformer import aws --resources=vpc,sns --regions=us-east-1 \
   --strict --report=outcome.json --report-format=outcome
 ```
 
+## Complete, accepted and published
+
+These are three separate answers:
+
+- **Complete**: discovery finished, nothing failed, and Terraformer left out only
+  what it should leave out by design (an [expected reason](#reason-codes)).
+  `--strict-accept` never changes this answer.
+- **Accepted**: with `--strict`, every reason is expected or accepted, and you
+  accepted at least one with `--strict-accept`. This is your policy, not a
+  property of the import.
+- **Published**: the output was written. It is *partly* published if some
+  regions, projects or accounts were written and others were not. `published` at
+  the top of the summary is then `false`, and `output.published` of each entry in
+  `scopes` says which ones were written.
+
+What can be missing from an import:
+
+- An **expected exclusion** has an expected reason. The import stays complete.
+- A **known skip** is an object that Terraformer saw and left out, or a list that
+  it did not request because it needs a filter or option from you. You can accept
+  four codes.
+- An **unread list** was denied, failed or came back in part. Nobody knows what
+  it contains, so you cannot accept it.
+- A **missing ID** is in your `--filter`, but nothing has it. You cannot accept
+  it.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | The import finished. With `--strict`, every scope is complete and was published. |
-| 1 | The command failed, was interrupted, or could not write the output or the report. |
-| 8 | `--strict` refused an incomplete import. Nothing was published. The reasons are on stderr and in the report. |
+| 0 | The import finished and was published. Without `--strict`, or with `--strict-accept`, it can be incomplete. |
+| 1 | The command failed, was interrupted, or could not check or write the output or the report. Regions or projects that it already wrote stay. |
+| 8 | `--strict` refused the import, because it lacks something that is neither expected nor accepted. Nothing was published. The reasons are on stderr and in the report. |
+
+With `--strict`, a service or object that cannot be read leads to 8, because
+the command still finishes its check. An error that ends the command leads to 1,
+also if another region would lead to 8.
 
 Codes 2 to 7 belong to the [review commands](getting-started.md#automation).
+
+This table shows a command for several regions. The problem is in the last one,
+and the others are complete. Projects, accounts and services work in the same way.
+"–" means that there is nothing to accept, or no `--strict`.
+
+| Situation | Options | Complete | Accepted | Published | Exit code |
+|---|---|---|---|---|---|
+| Nothing is left out | none | true | – | yes | 0 |
+| Nothing is left out | `--strict` | true | – | yes | 0 |
+| Only expected exclusions, such as an object that the platform manages | none | true | – | yes | 0 |
+| Only expected exclusions, such as an object that the platform manages | `--strict` | true | – | yes | 0 |
+| A known skip, such as an object with a secret | none | false | – | yes | 0 |
+| A known skip, such as an object with a secret | `--strict` | false | no | no | 8 |
+| A known skip, such as an object with a secret | `--strict-accept` | false | yes | yes | 0 |
+| Two known skips, but you accept only one code | `--strict-accept` | false | no | no | 8 |
+| A list that needs a filter or option from you | none | false | – | yes | 0 |
+| A list that needs a filter or option from you | `--strict` | false | no | no | 8 |
+| A list that needs a filter or option from you | `--strict-accept` | false | yes | yes | 0 |
+| An unread list, such as an optional service that denies access | none | false | – | yes | 0 |
+| An unread list, such as an optional service that denies access | `--strict-accept` | false | no | no | 8 |
+| A service or object that failed | none | false | – | partly | 1 |
+| A service or object that failed | `--strict-accept` | false | no | no | 8 |
+| An ID in a filter that nothing has | none | false | – | yes | 0 |
+| An ID in a filter that nothing has | `--strict-accept` | false | no | no | 8 |
+| A skipped object that a filter names by ID | none | false | – | yes | 0 |
+| A skipped object that a filter names by ID | `--strict-accept` | false | no | no | 8 |
+| An interruption during discovery | none | false | – | partly | 1 |
+| An interruption during discovery | `--strict` | false | no | no | 1 |
+| A failed check before writing, such as an output folder with a foreign state file | none | false | – | partly | 1 |
+| A failed check before writing, such as an output folder with a foreign state file | `--strict` | false | no | no | 1 |
+| A failure while writing the last region | none | false | – | partly | 1 |
+| A failure while writing the last region | `--strict` | false | no | partly | 1 |
+| An interruption after the first region was written | `--strict` | false | no | partly | 1 |
+
+`--strict-accept` in the table includes `--strict`, which it needs. Many services
+fail instead of skipping an object that a filter names by ID. Without `--strict`,
+the command then exits 1.
+
+If the command cannot write the report, it exits 1, even if it published the
+output or refused it. There is no summary then.
 
 Both options need at least one service. If `--excludes` removes all of them, the
 command exits 1.
@@ -35,7 +106,7 @@ the import starts, for example because it cannot connect to the target. Only an
 unknown or invalid option leaves no report.
 
 A strict command first discovers and checks every region and project, and then
-publishes. If one of them is incomplete, existing files stay as they were.
+publishes. If it refuses one of them, existing files stay as they were.
 Without `--strict`, a command publishes each region or project as soon as it is
 ready.
 
@@ -73,15 +144,16 @@ entry in `scopes` is one region, project or account, in the order of the command
 |---|---|
 | `not_found` | IDs in `--filter` options that no region, project or service has. |
 | `unmatched_filters` | Other filters that matched nothing. This is not a failure. |
-| `accepted` | The codes that you passed to `--strict-accept`. |
+| `accepted` at the top | The codes that you passed to `--strict-accept`. It does not say that they were enough. |
+| `accepted` in a reason | You accepted this reason. The import stays incomplete. |
 | `requested` | IDs that your `--filter` options name. 0 means that no filter names an ID. A service counts only the filters for its own name and the types that it found. |
 | `observed` | Objects that discovery found for the request, including the ones that it skipped. |
 | `imported` | Objects in the written output. |
 | `skipped` | Objects that Terraformer left out on purpose. |
 | `failed` | Objects that Terraformer could not read or convert. |
-| `unread_lists` | Lists that Terraformer could not read. Nobody knows what they contain. |
-| `complete` | Discovery finished, and every reason is expected. |
-| `published` | The output was written. |
+| `unread_lists` | Lists that Terraformer could not read, or did not request because they need a filter or option from you. |
+| `complete` | Discovery finished, and every reason is expected. Accepted reasons do not count as expected. A failure to write the output is a reason, too. |
+| `published` | The output was written. At the top, it means every region, project and account. |
 | `output.status` | `published`, `withheld`, `failed` or `needs-recovery`. See [the table](publication.md#if-a-command-fails). |
 | `action` | What you have to do. |
 
@@ -134,8 +206,8 @@ All other reasons do:
 | `unsupported` | Terraformer cannot represent the object or does not know the service. |
 
 To pass `--strict` with an object that Terraformer cannot import, exclude its
-service with `--excludes`, or select the other objects by ID with `--filter`.
-Manage the object by hand.
+service with `--excludes`, select the other objects by ID with `--filter`, or
+[accept the skip](#accept-known-skips). Manage the object by hand.
 
 A failed service always makes an import incomplete, whatever its reason. So does
 an object that you select by ID and that Terraformer leaves out. Its reason has
@@ -150,6 +222,11 @@ that failed or stopped early does not claim that an ID is missing. With several
 ID filters for one type, only the IDs that all of them name count. Name each object
 once: a second form of its ID, such as a full name next to a short one, can count
 as missing.
+
+The object itself must be found. Objects that refer to it are not enough. With
+`--resources=subnet --filter=vpc=vpc-123`, the VPC counts as missing, and the
+filter does not limit the subnets. To select them, use one of their own fields:
+`--filter="Type=subnet;Name=vpc_id;Value=vpc-123"`.
 
 The summary counts missing IDs, but does not show them. With `--strict` and
 `--report-format events`, the private report names them.
@@ -166,11 +243,17 @@ terraformer import aws --resources=s3control --regions=us-east-1 \
 ```
 
 It takes `credential`, `not-ready`, `operator-input` and `unsupported`. In these
-cases Terraformer knows what it left out. The scope still has `complete: false`,
-and the accepted reasons have `accepted`. The option never accepts a failure, a
-denied request, an object that you select by ID, a service that did not start, or
-a list that Terraformer did not read. One kind of list is an exception: with `operator-input` you accept lists
-that need a filter from you.
+cases Terraformer knows what it left out. The import is published and exits 0,
+but the scope still has `complete: false`, and the accepted reasons have
+`accepted: true`.
+
+The option never accepts a failure, a denied request, an internal error, an
+unread list, an object that you select by ID, or a service that did not start. It
+refuses them even if they have one of the four codes, and even if the same
+service also has skips that you accept.
+
+With `operator-input` you also accept lists that Terraformer did not request,
+because they need a filter or option from you. They count in `unread_lists`.
 
 For example, S3 does not say if four equal public access settings of an account
 come from the account or from an Organizations policy. Terraformer skips them

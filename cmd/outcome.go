@@ -118,8 +118,8 @@ func (run *importRun) reportEarly(failure error) {
 	}
 }
 
-// publishPending ends a strict command. It publishes every scope, or nothing
-// if one of them is incomplete.
+// publishPending ends a strict command. It publishes nothing if a scope lacks
+// something that is neither expected nor accepted.
 func (run *importRun) publishPending() error {
 	if !run.strict || run.report == nil {
 		return nil

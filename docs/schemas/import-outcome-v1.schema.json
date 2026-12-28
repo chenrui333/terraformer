@@ -19,14 +19,14 @@
     "strict": {"type": "boolean", "description": "True if the command used --strict."},
     "accepted": {
       "type": "array",
-      "description": "The codes of --strict-accept.",
+      "description": "The codes of --strict-accept. They do not make an import complete, and do not say that --strict accepted it.",
       "items": {"enum": ["credential", "not-ready", "operator-input", "unsupported"]}
     },
     "complete": {
       "type": "boolean",
-      "description": "True if every scope is complete and the command did not stop early."
+      "description": "True if every scope is complete and the command did not stop early. It can be false for an import that --strict-accept let pass."
     },
-    "published": {"type": "boolean", "description": "True if every scope was written and the command did not stop early."},
+    "published": {"type": "boolean", "description": "True if every scope was written and the command did not stop early. If it is false, output.published of a scope says if that one was written."},
     "not_found": {"$ref": "#/$defs/count", "description": "IDs in filters that matched nothing in any scope."},
     "unmatched_filters": {"$ref": "#/$defs/count", "description": "Other filters that matched nothing in any scope."},
     "scopes": {
@@ -47,7 +47,7 @@
             "type": "object",
             "required": ["published", "kind", "state", "location"],
             "properties": {
-              "published": {"type": "boolean"},
+              "published": {"type": "boolean", "description": "True if this scope was written, even if a later one failed."},
               "status": {
                 "enum": ["published", "withheld", "failed", "needs-recovery"],
                 "description": "Since v0.23.0. withheld means that Terraformer did not try to write the scope. failed means that discovery, a check or the write failed. In both cases this command did not change its files. needs-recovery means that this or an earlier import was interrupted: run terraformer recover. If published is also true, the new output is complete."
@@ -126,7 +126,7 @@
     },
     "complete": {
       "type": "boolean",
-      "description": "True if discovery finished and every reason is expected. It does not mean that the output was written."
+      "description": "True if discovery finished and every reason is expected. Accepted reasons do not count as expected. It does not mean that the output was written."
     },
     "counts": {
       "type": "object",
@@ -159,12 +159,12 @@
             "type": "boolean",
             "description": "True if an ID filter names the objects. Leaving them out is never expected then."
           },
-          "accepted": {"type": "boolean", "description": "True if --strict-accept names the code. It does not make a scope complete."},
+          "accepted": {"type": "boolean", "description": "True if --strict-accept accepts this reason. It is false for a failure, an unread list and an object that a filter names by ID, even if the code is in the list. It does not make a scope complete."},
           "type": {"type": "string", "description": "The Terraform resource type.", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"},
           "objects": {"$ref": "#/$defs/count"},
           "unread_lists": {
             "$ref": "#/$defs/count",
-            "description": "Lists that Terraformer could not read. It does not know what they contain."
+            "description": "Lists that Terraformer could not read, or did not request because they need a filter or option from the user. Only the second kind can be accepted."
           },
           "action": {"type": "string", "description": "What you have to do.", "minLength": 1}
         }
