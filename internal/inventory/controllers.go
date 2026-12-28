@@ -12,6 +12,10 @@ import (
 // observed, including in snapshots written before it was introduced.
 const TagsInspected = "tags-inspected"
 
+// StacksInspected is evidence that no CloudFormation stack in the region has the
+// resource. Tags cannot show that: CloudFormation did not always write them.
+const StacksInspected = "stacks-inspected"
+
 // OwnerUnverified is evidence that the response names no owner account.
 const OwnerUnverified = "owner-unverified"
 
@@ -39,6 +43,19 @@ func (r *Resource) VetControllers(tags map[string]string) {
 		r.Evidence = slices.Compact(controllers)
 	} else if inspected {
 		r.Evidence = append(r.Evidence, TagsInspected)
+	}
+}
+
+// VetStacks records whether a complete list of all stack resources in the region
+// names the resource. Only VetControllers can show that no other tool does.
+func (r *Resource) VetStacks(member bool) {
+	if r.Ownership != "account" && !slices.Contains(r.Evidence, OwnerUnverified) {
+		return
+	}
+	if member {
+		r.Ownership, r.Evidence = "external", []string{"cloudformation-stack-member"}
+	} else {
+		r.Evidence = append(r.Evidence, StacksInspected)
 	}
 }
 
@@ -77,12 +94,14 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return "cloudformation-stack-tag", false
 	case prefixed("aws:servicecatalog:"):
 		return "service-catalog-tag", false
-	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB", "application-autoscaling:"):
+	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB", "aws:dlm:", "application-autoscaling:"):
 		return "aws-service-tag", false
 	case prefixed("aws:"):
 		// Only AWS writes this namespace, but some of its tags record an
 		// origin, such as a restored backup, rather than a manager.
 		return "", false
+	case prefixed("k8s.io/cluster-autoscaler/"):
+		return "", false // The autoscaler can change the size and end instances.
 	case prefixed("kubernetes.io/cluster/"):
 		// Terraform modules also mark their own resources as owned.
 		return "", value != "owned"

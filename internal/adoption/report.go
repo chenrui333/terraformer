@@ -533,7 +533,7 @@ func ownership(typ string, r inventory.Resource) string {
 		return r.Ownership
 	}
 	for _, code := range r.Evidence {
-		if code != "caller-account" && code != inventory.TagsInspected {
+		if code != "caller-account" && code != inventory.TagsInspected && code != inventory.StacksInspected {
 			return "unknown"
 		}
 	}
@@ -616,14 +616,14 @@ func (f *Finding) classify() {
 	}
 }
 
-// Some list responses never include tags, and older snapshots do not record
-// whether they were inspected.
+// Some list responses never include tags, and only a scan with
+// --inspect-managers reads the CloudFormation stacks.
 const managerUnverified = "manager_unverified"
 
 func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
 	defer func() {
-		if f.Block != "" && !slices.Contains(r.Evidence, inventory.TagsInspected) {
+		if f.Block != "" && !managersInspected(r) {
 			f.Note = managerUnverified
 		}
 	}()

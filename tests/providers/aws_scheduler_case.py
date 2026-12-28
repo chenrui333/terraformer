@@ -89,4 +89,4 @@ def case(key):
         discovery=discovery, reads=[f"/schedules/{daily}", f"/schedules/{generated}", f"/schedule-groups/{reports}"],
     )
     result["identity"] = identity
-    return adoptable(result, {"aws_scheduler_schedule_group": [reports]}, inspect_tags=True)
+    return adoptable(result, {"aws_scheduler_schedule_group": [reports]})

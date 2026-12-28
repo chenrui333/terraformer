@@ -157,4 +157,4 @@ def case(key):
         "reads": [TARGET + op for op in ("DescribeClusters", "DescribeServices", "DescribeDaemon",
                                          "DescribeDaemonRevisions", "ListTagsForResource", "DescribeTaskDefinition",
                                          "DescribeTaskSets")],
-    }, {"aws_ecs_cluster": [cluster]}, inspect_tags=True)
+    }, {"aws_ecs_cluster": [cluster]})

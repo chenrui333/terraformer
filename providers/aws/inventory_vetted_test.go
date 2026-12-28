@@ -87,7 +87,7 @@ func vettedReaders() []vettedReader {
 			"/clusters/dev/node-groups/web": `{"nodegroup":{"clusterName":"dev","nodegroupName":"web","nodegroupArn":"` + vettedCluster + `nodegroup/dev/web/uuid","nodeRole":"` + vettedRole + `","status":"ACTIVE"%t}}`}),
 		eks("aws_eks_fargate_profile", map[string]string{"/clusters/dev/fargate-profiles": `{"fargateProfileNames":["web"]}`,
 			"/clusters/dev/fargate-profiles/web": `{"fargateProfile":{"clusterName":"dev","fargateProfileName":"web","fargateProfileArn":"` + vettedCluster + `fargateprofile/dev/web/uuid","podExecutionRoleArn":"` + vettedRole + `","status":"ACTIVE"%t}}`}),
-		{kind: "aws_api_gateway_rest_api", empty: `,"tags":{}`, tag: mapTag, responses: map[string]string{"": `{"item":[{"id":"abcdef1234","name":"orders"%t}]}`}},
+		{kind: "aws_api_gateway_rest_api", empty: `,"tags":{}`, tag: mapTag, responses: map[string]string{"": `{"item":[{"id":"abcdef1234","name":"orders","apiStatus":"AVAILABLE"%t}]}`}},
 		{kind: "aws_apigatewayv2_api", empty: `,"tags":{}`, tag: mapTag, responses: map[string]string{"": `{"items":[{"apiId":"abcdef1234","name":"orders"%t}]}`}},
 		{kind: "aws_efs_access_point", empty: `,"Tags":[]`, tag: `,"Tags":[{"Key":"%k","Value":"private-response"}]`,
 			responses: map[string]string{"": `{"AccessPoints":[{"AccessPointId":"fsap-11111111","FileSystemId":"fs-11111111","OwnerId":"123456789012","LifeCycleState":"available"%t}]}`}},
@@ -153,7 +153,7 @@ func TestInventoryVettedManagers(t *testing.T) {
 		"aws_iam_role": true, "aws_iam_policy": true, "aws_kms_alias": true, "aws_route53_zone": true,
 	}
 	for kind := range inventoryTagReads {
-		covered[kind] = true // Tested with --inspect-tags.
+		covered[kind] = true // Tested with --inspect-managers.
 	}
 	for _, reader := range vettedReaders() {
 		covered[reader.kind] = true

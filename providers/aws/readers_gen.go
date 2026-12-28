@@ -405,6 +405,10 @@ func (c *cloudformationSDKReader) ListStackInstances(ctx context.Context, in *cl
 	return (*cloudformation.Client)(c).ListStackInstances(ctx, in, opts...)
 }
 
+func (c *cloudformationSDKReader) ListStackResources(ctx context.Context, in *cloudformation.ListStackResourcesInput, opts ...func(*cloudformation.Options)) (*cloudformation.ListStackResourcesOutput, error) {
+	return (*cloudformation.Client)(c).ListStackResources(ctx, in, opts...)
+}
+
 func (c *cloudformationSDKReader) ListStackSets(ctx context.Context, in *cloudformation.ListStackSetsInput, opts ...func(*cloudformation.Options)) (*cloudformation.ListStackSetsOutput, error) {
 	return (*cloudformation.Client)(c).ListStackSets(ctx, in, opts...)
 }

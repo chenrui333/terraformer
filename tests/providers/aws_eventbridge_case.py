@@ -156,4 +156,4 @@ def case(key):
         "reads": [f"AWSEvents.{operation}" for operation in (
             "DescribeEventBus", "DescribeRule", "ListTargetsByRule", "DescribeArchive", "DescribeApiDestination")],
         "identity": identity,
-    }, {"aws_cloudwatch_event_bus": [bus], "aws_cloudwatch_event_rule": [nightly, f"{bus}/{generated}"]}, inspect_tags=True)
+    }, {"aws_cloudwatch_event_bus": [bus], "aws_cloudwatch_event_rule": [nightly, f"{bus}/{generated}"]})

@@ -67,8 +67,8 @@ EC2 names the owner account of each object here except for launch configurations
 | Type | Permission | State ID | What the scan records |
 | --- | --- | --- | --- |
 | `aws_instance` | `ec2:DescribeInstances` | Instance ID | Type, purchase lifecycle, tenancy, EBS optimization, monitoring, source/destination check, hibernation, CPU options and metadata service options. Links to its network, volumes, interfaces and placement group. Terminated instances are left out. Instances of an Auto Scaling group are external. User data is not requested. |
-| `aws_ebs_volume` | `ec2:DescribeVolumes` | Volume ID | Type, size, IOPS, throughput, encryption, multi-attach and zone. IOPS of a `gp2` volume follow from its size and are `(not set)`. A volume can also be a block of its instance. |
-| `aws_ebs_snapshot` | `ec2:DescribeSnapshots` | Snapshot ID | Volume size, encryption and storage tier of the snapshots that this account owns. Large accounts can have many. |
+| `aws_ebs_volume` | `ec2:DescribeVolumes` | Volume ID | Type, size, IOPS, throughput, encryption, multi-attach and zone ID, because accounts can use different names for one zone. IOPS of a `gp2` volume follow from its size and are `(not set)`. A volume can also be a block of its instance. |
+| `aws_ebs_snapshot` | `ec2:DescribeSnapshots` | Snapshot ID | Volume size, encryption and storage tier of the snapshots that this account owns. Large accounts can have many. EC2 can hide snapshots of managed resources, so a snapshot that is not in the list is never reported as absent. |
 | `aws_network_interface` | `ec2:DescribeNetworkInterfaces` | Interface ID | Interface type, source/destination check and the number of addresses, not the addresses. Interfaces that a service requested are external. |
 | `aws_placement_group` | `ec2:DescribePlacementGroups` | Group name | Strategy, partition count and spread level |
 | `aws_launch_configuration` | `autoscaling:DescribeLaunchConfigurations` | Name | Type, EBS optimization, public address, monitoring, tenancy, spot price and metadata service options. The response can contain user data, which inventory discards. |

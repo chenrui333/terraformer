@@ -29,7 +29,6 @@ func tagReads() []tagRead {
 	const (
 		scoped = ":us-east-1:123456789012:"
 		plan   = "11111111-2222-4333-8444-555555555555"
-		topic  = "arn:aws:sns" + scoped + "alerts"
 		ecs    = "arn:aws:ecs" + scoped
 		xmlTag = `<Tag><Key>%k</Key><Value>private-response</Value></Tag>`
 		awsTag = `{"Key":"%k","Value":"private-response"}`
@@ -43,9 +42,6 @@ func tagReads() []tagRead {
 	return []tagRead{
 		{kind: "aws_s3_bucket", id: "logs", tags: "/logs?tagging=", tag: xmlTag, body: `<Tagging><TagSet>%t</TagSet></Tagging>`,
 			list: map[string]string{"/": `<ListAllMyBucketsResult><Buckets><Bucket><Name>logs</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`}},
-		{kind: "aws_sns_topic", id: topic, tags: "ListTagsForResource", tag: `<member><Key>%k</Key><Value>private-response</Value></member>`,
-			body: query("ListTagsForResource", `<Tags>%t</Tags>`),
-			list: map[string]string{"ListTopics": query("ListTopics", `<Topics><member><TopicArn>`+topic+`</TopicArn></member></Topics>`)}},
 		{kind: "aws_ecs_cluster", id: ecs + "cluster/prod", tags: "DescribeClusters TAGS", tag: ecsTag, body: `{"clusters":[` + cluster + `,"tags":[%t]}]}`,
 			list: map[string]string{"ListClusters": `{"clusterArns":["` + ecs + `cluster/prod"]}`, "DescribeClusters": `{"clusters":[` + cluster + `}]}`}},
 		{kind: "aws_ecs_capacity_provider", id: ecs + "capacity-provider/workers", unowned: true, tags: "DescribeCapacityProviders TAGS", tag: ecsTag,
@@ -114,6 +110,17 @@ func tagRequest(t *testing.T, r *http.Request) string {
 	return r.Form.Get("Action")
 }
 
+// One stack with a resource that no test scans, and a deleted one.
+var unrelatedStack = stackAnswers(`<member><PhysicalResourceId>other</PhysicalResourceId><ResourceStatus>CREATE_COMPLETE</ResourceStatus></member>`)
+
+func stackAnswers(resources string) map[string]string {
+	return map[string]string{
+		"ListStacks": `<ListStacksResponse><ListStacksResult><StackSummaries><member><StackId>app</StackId><StackStatus>UPDATE_COMPLETE</StackStatus></member>
+			<member><StackId>old</StackId><StackStatus>DELETE_COMPLETE</StackStatus></member></StackSummaries></ListStacksResult></ListStacksResponse>`,
+		"ListStackResources": `<ListStackResourcesResponse><ListStackResourcesResult><StackResourceSummaries>` + resources + `</StackResourceSummaries></ListStackResourcesResult></ListStackResourcesResponse>`,
+	}
+}
+
 func (v tagRead) scan(t *testing.T, enrich inventoryRead, answer func() (*http.Response, error)) (inventory.Collection, bool) {
 	t.Helper()
 	read := false
@@ -124,6 +131,9 @@ func (v tagRead) scan(t *testing.T, enrich inventoryRead, answer func() (*http.R
 			return answer()
 		}
 		if body, ok := v.list[name]; ok {
+			return discoveryXML(200, body)
+		}
+		if body, ok := unrelatedStack[name]; ok {
 			return discoveryXML(200, body)
 		}
 		t.Fatalf("unexpected request %q", name)
@@ -153,9 +163,9 @@ func TestInventoryTags(t *testing.T) {
 				key, ownership string
 				evidence       []string
 			}{
-				{"", "account", []string{"caller-account", inventory.TagsInspected}},
-				{"team", "account", []string{"caller-account", inventory.TagsInspected}},
-				{"managed-by", "account", []string{"caller-account"}},
+				{"", "account", []string{"caller-account", inventory.StacksInspected, inventory.TagsInspected}},
+				{"team", "account", []string{"caller-account", inventory.StacksInspected, inventory.TagsInspected}},
+				{"managed-by", "account", []string{"caller-account", inventory.StacksInspected}},
 				{"aws:cloudformation:stack-id", "external", []string{"cloudformation-stack-tag"}},
 				{"services.k8s.aws/namespace", "external", []string{"kubernetes-controller-tag"}},
 			} {
@@ -163,7 +173,7 @@ func TestInventoryTags(t *testing.T) {
 				if tc.key != "" {
 					tag = strings.Replace(v.tag, "%k", tc.key, 1)
 				}
-				c, read := v.scan(t, inventoryTags, respond(tag)) //nolint:bodyclose // The SDK closes the body.
+				c, read := v.scan(t, inventoryManagers(), respond(tag)) //nolint:bodyclose // The SDK closes the body.
 				if !read || c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership || !slices.Equal(c.Resources[0].Evidence, tc.evidence) {
 					t.Fatalf("tag %q: %+v", tc.key, c)
 				}
@@ -171,8 +181,14 @@ func TestInventoryTags(t *testing.T) {
 					t.Fatalf("exported a tag: %s, %v", raw, err)
 				}
 			}
+			// A successful response without the list is not an empty list.
+			bare := strings.NewReplacer(`,"tags":[%t]`, "", `"Tags":[%t]`, "", `"Tags":{%t}`, "", `<TagSet>%t</TagSet>`, "", `<TagList>%t</TagList>`, "").Replace(v.body)
+			c, read = v.scan(t, inventoryManagers(), func() (*http.Response, error) { return discoveryXML(200, bare) })
+			if bare == v.body || !read || c.Status != inventory.Incomplete || slices.Contains(c.Resources[0].Evidence, inventory.TagsInspected) {
+				t.Fatalf("a missing list proved that there are no tags: %+v", c)
+			}
 			for _, code := range []string{"AccessDenied", "ThrottlingException"} {
-				c, read := v.scan(t, inventoryTags, func() (*http.Response, error) {
+				c, read := v.scan(t, inventoryManagers(), func() (*http.Response, error) {
 					res, err := discoveryXML(400, `<ErrorResponse><Error><Code>`+code+`</Code><Message>no</Message></Error><Code>`+code+`</Code></ErrorResponse>`)
 					if strings.HasPrefix(v.body, "{") {
 						res, err = discoveryXML(400, `{"__type":"`+code+`","message":"no"}`)
@@ -195,7 +211,7 @@ func TestInventoryTags(t *testing.T) {
 }
 
 func TestInventoryBucketWithoutTags(t *testing.T) {
-	c, _ := tagReads()[0].scan(t, inventoryTags, func() (*http.Response, error) {
+	c, _ := tagReads()[0].scan(t, inventoryManagers(), func() (*http.Response, error) {
 		return discoveryXML(404, `<Error><Code>NoSuchTagSet</Code></Error>`)
 	})
 	if c.Status != inventory.Complete || !slices.Contains(c.Resources[0].Evidence, inventory.TagsInspected) {
@@ -214,7 +230,7 @@ func TestInventoryTagPages(t *testing.T) {
 			`{"Tags":{},"NextToken":"more"}`:                   inventory.Incomplete,
 		} {
 			page := 0
-			c, _ := v.scan(t, inventoryTags, func() (*http.Response, error) {
+			c, _ := v.scan(t, inventoryManagers(), func() (*http.Response, error) {
 				page++
 				if page == 1 {
 					return discoveryXML(200, `{"Tags":{"team":"data"},"NextToken":"more"}`)
@@ -229,9 +245,23 @@ func TestInventoryTagPages(t *testing.T) {
 }
 
 func TestInventoryTagsScope(t *testing.T) {
-	for _, kinds := range [][]string{nil, {"aws_vpc"}, {"aws_sqs_queue"}} {
-		if _, err := InventoryWithTags(t.Context(), "", "us-east-1", kinds, inventory.Version); err == nil || !strings.Contains(err.Error(), "--inspect-tags") {
-			t.Fatalf("%v: %v", kinds, err)
+	if _, err := InventoryWithManagers(t.Context(), "", "global", []string{"aws_iam_role"}, inventory.Version); err == nil || !strings.Contains(err.Error(), "--inspect-managers") {
+		t.Fatal(err)
+	}
+}
+
+// ECS still describes a cluster after its deletion, but the provider does not
+// find it.
+func TestInventoryInactiveCluster(t *testing.T) {
+	for _, v := range tagReads() {
+		if v.kind != "aws_ecs_cluster" {
+			continue
+		}
+		c, _ := v.scan(t, inventoryManagers(), func() (*http.Response, error) {
+			return discoveryXML(200, strings.NewReplacer("%t", "", `"ACTIVE"`, `"INACTIVE"`).Replace(v.body))
+		})
+		if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" {
+			t.Fatalf("%+v", c)
 		}
 	}
 }

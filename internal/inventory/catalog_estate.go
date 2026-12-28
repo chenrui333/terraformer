@@ -16,7 +16,7 @@ func init() {
 	Register("aws_instance", Capability{Service: "ec2_instance", StateID: lazyregexp.New(`^i` + id),
 		fields: "instance_type instance_lifecycle tenancy ebs_optimized monitoring source_dest_check hibernation cpu_core_count cpu_threads_per_core http_endpoint http_tokens http_put_response_hop_limit instance_metadata_tags"})
 	Register("aws_ebs_volume", Capability{Service: "ebs", StateID: lazyregexp.New(`^vol` + id),
-		fields: "type size iops throughput encrypted multi_attach_enabled availability_zone"})
+		fields: "type size iops throughput encrypted multi_attach_enabled availability_zone_id"})
 	Register("aws_ebs_snapshot", Capability{Service: "ebs", StateID: lazyregexp.New(`^snap` + id), fields: "volume_size encrypted storage_tier"})
 	Register("aws_network_interface", Capability{Service: "eni", StateID: lazyregexp.New(`^eni` + id),
 		fields: "interface_type source_dest_check private_ip_count ipv6_address_count"})

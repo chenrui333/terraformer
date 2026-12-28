@@ -115,4 +115,4 @@ def case(key):
     )
     result.update(identity=identity, check_hcl=check_hcl, imports={
         (kind, name): name for kind, names in result["expected"].items() for name in names})
-    return adoptable(result, {"aws_backup_vault": [archive]}, inspect_tags=True)
+    return adoptable(result, {"aws_backup_vault": [archive]})

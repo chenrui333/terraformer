@@ -17,7 +17,7 @@ func init() {
 	Register("aws_eks_pod_identity_association", Capability{Service: "eks", fields: "cluster_name namespace service_account role_arn", StateID: lazyregexp.New(`^` + cluster + `,a-[a-z0-9]+$`), ImportByID: true})
 	Register("aws_eks_access_entry", Capability{Service: "eks", fields: "type kubernetes_groups", StateID: lazyregexp.New(`^` + cluster + `:` + principal + `$`)})
 	Register("aws_eks_access_policy_association", Capability{Service: "eks", fields: "scope namespaces", StateID: lazyregexp.New(`^` + cluster + `#` + principal + `#arn:aws[a-z0-9-]*:eks::aws:cluster-access-policy/[A-Za-z0-9_-]+$`)})
-	Register("aws_autoscaling_group", Capability{Service: "auto_scaling", fields: "min_size max_size desired_capacity health_check_type health_check_grace_period max_instance_lifetime on_demand_percentage", StateID: lazyregexp.New(`^[^[:cntrl:]]{1,255}$`), ImportByID: true})
+	Register("aws_autoscaling_group", Capability{Service: "auto_scaling", fields: "min_size max_size desired_capacity health_check_type health_check_grace_period max_instance_lifetime on_demand_percentage", StateID: lazyregexp.New(`^[^[:cntrl:]]{1,255}$`)})
 	// Schedule state retains only the action name, which can repeat across groups.
 	Register("aws_autoscaling_schedule", Capability{Service: "auto_scaling", fields: "min_size max_size desired_capacity start_time end_time recurrence time_zone", StateID: lazyregexp.New(`^arn:aws[a-z0-9-]*:autoscaling:[a-z0-9-]+:[0-9]{12}:scheduledUpdateGroupAction:[^:]+:autoScalingGroupName/[^[:cntrl:]]{1,255}:scheduledActionName/[^[:cntrl:]]{1,255}$`)})
 	Register("aws_launch_template", Capability{Service: "auto_scaling", fields: "default_version latest_version", StateID: lazyregexp.New(`^lt-[0-9a-f]{17}$`)})

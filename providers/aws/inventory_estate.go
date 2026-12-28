@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	gatewayschemas "github.com/aws/aws-sdk-go-v2/service/apigateway/schemas"
+	gatewaytypes "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -217,6 +218,9 @@ func inventoryRestAPIs(ctx context.Context, cfg aws.Config, account string, c *i
 		if err != nil {
 			return nil, err
 		}
+		if p.Items == nil {
+			return nil, errDataShape
+		}
 		for i := range p.Items {
 			// The list also returns the resource policy. Never copy it.
 			v := &p.Items[i]
@@ -235,6 +239,7 @@ func inventoryRestAPIs(ctx context.Context, cfg aws.Config, account string, c *i
 			// API Gateway lists only the APIs of the caller's account.
 			r := addObservation(c, account, id, aws.ToString(v.Name), account, false, fields)
 			r.VetControllers(v.Tags)
+			networkNotReady(r, v.ApiStatus == gatewaytypes.ApiStatusAvailable)
 			if e := v.EndpointConfiguration; e != nil && r.Ownership != "external" {
 				computeLinks(r, "vpc-endpoint", "aws_vpc_endpoint", e.VpcEndpointIds...)
 			}

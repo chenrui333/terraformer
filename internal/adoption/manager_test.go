@@ -96,8 +96,19 @@ func TestProposalManagerEvidence(t *testing.T) {
 			if tc.untagged {
 				return
 			}
-			if _, f := review(observe(map[string]string{"team": "data"})); f.Block == "" || f.Note != "" {
-				t.Fatalf("inspected tags still need a note: %+v", f)
+			// Older stacks left the tags out.
+			vetted := observe(map[string]string{"team": "data"})
+			if _, f := review(vetted); f.Block == "" || f.Note != "manager_unverified" {
+				t.Fatalf("took missing tags for a missing stack: %+v", f)
+			}
+			member := vetted
+			member.VetStacks(true)
+			if _, f := review(member); f.Block != "" || f.Ownership != "external" {
+				t.Fatalf("proposed a member of a stack: %+v", f)
+			}
+			vetted.VetStacks(false)
+			if _, f := review(vetted); f.Block == "" || f.Note != "" {
+				t.Fatalf("inspected tags and stacks still need a note: %+v", f)
 			}
 			for _, tags := range []map[string]string{
 				{"aws:cloudformation:stack-id": "x"}, {"aws:servicecatalog:provisionedProductArn": "x"}, {"managed-by": "external-secrets"}, {"services.k8s.aws/namespace": "x"},

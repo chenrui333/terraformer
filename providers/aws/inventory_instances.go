@@ -38,7 +38,7 @@ func inventoryInstances(ctx context.Context, cfg aws.Config, account string, c *
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
-		p, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{NextToken: token})
+		p, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{NextToken: token, IncludeManagedResources: aws.Bool(true)})
 		if err != nil {
 			return nil, err
 		}
@@ -46,6 +46,9 @@ func inventoryInstances(ctx context.Context, cfg aws.Config, account string, c *
 			return nil, errComputeMetadata
 		}
 		for _, reservation := range p.Reservations {
+			if reservation.Instances == nil {
+				return nil, errComputeMetadata
+			}
 			for i := range reservation.Instances {
 				v := &reservation.Instances[i]
 				if v.State == nil || !seen.first(aws.ToString(v.InstanceId)) {
@@ -118,7 +121,7 @@ func inventoryVolumes(ctx context.Context, cfg aws.Config, account string, c *in
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
-		p, err := client.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{NextToken: token})
+		p, err := client.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{NextToken: token, IncludeManagedResources: aws.Bool(true)})
 		if err != nil {
 			return nil, err
 		}
@@ -139,7 +142,8 @@ func inventoryVolumes(ctx context.Context, cfg aws.Config, account string, c *in
 				continue
 			}
 			inventory.SetOptional(fields, "type", string(v.VolumeType), false)
-			inventory.SetOptional(fields, "availability_zone", aws.ToString(v.AvailabilityZone), false)
+			// Accounts can use different names for one zone, but not another ID.
+			inventory.SetOptional(fields, "availability_zone_id", aws.ToString(v.AvailabilityZoneId), false)
 			dataInt(fields, "size", v.Size, false)
 			// EC2 derives the IOPS of a gp2 volume from its size.
 			derived := v.VolumeType == ec2types.VolumeTypeGp2
@@ -204,7 +208,7 @@ func inventoryInterfaces(ctx context.Context, cfg aws.Config, account string, c 
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
-		p, err := client.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{NextToken: token})
+		p, err := client.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{NextToken: token, IncludeManagedResources: aws.Bool(true)})
 		if err != nil {
 			return nil, err
 		}

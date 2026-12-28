@@ -26,6 +26,8 @@ func TestVetControllers(t *testing.T) {
 		{"OpenTofu", "account", map[string]string{"managed_by": " OpenTofu "}, []string{"caller-account", TagsInspected}},
 		{"HCP Terraform", "account", map[string]string{"managed-by": "Terraform Cloud"}, []string{"caller-account", TagsInspected}},
 		{"EFS backup setting", "account", map[string]string{"aws:elasticfilesystem:default-backup": "enabled"}, []string{"caller-account", TagsInspected}},
+		{"Data Lifecycle Manager", "external", map[string]string{"aws:dlm:lifecycle-policy-id": "policy-1"}, []string{"aws-service-tag"}},
+		{"Cluster Autoscaler", "account", map[string]string{"k8s.io/cluster-autoscaler/enabled": "true", "k8s.io/cluster-autoscaler/prod": "owned"}, []string{"caller-account"}},
 		{"SageMaker domain", "external", map[string]string{"ManagedByAmazonSageMakerResource": "x"}, []string{"aws-service-tag"}},
 		{"Terragrunt", "account", map[string]string{"ManagedBy": "terragrunt"}, []string{"caller-account", TagsInspected}},
 		{"reserved origin", "account", map[string]string{"aws:backup:source-resource": "x"}, []string{"caller-account"}},

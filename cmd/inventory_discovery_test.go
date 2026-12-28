@@ -59,9 +59,9 @@ func TestInventoryOptIn(t *testing.T) {
 		{[]string{"--ecs-config-links=false"}, 0, 0},
 		{[]string{"--ecs-config-links"}, 1, 0},
 		{[]string{"--ecs-config-links", "--snapshot-version=2"}, 2, 0},
-		{[]string{"--inspect-tags=false"}, 0, 0},
-		{[]string{"--inspect-tags"}, 0, 1},
-		{[]string{"--inspect-tags", "--snapshot-version=2"}, 0, 2},
+		{[]string{"--inspect-managers=false"}, 0, 0},
+		{[]string{"--inspect-managers"}, 0, 1},
+		{[]string{"--inspect-managers", "--snapshot-version=2"}, 0, 2},
 	} {
 		direct := func(_ context.Context, _, region string, kinds []string) (inventory.Snapshot, error) {
 			return inventory.Snapshot{Version: 1, Provider: "aws", Account: "123456789012", Region: region, Collections: []inventory.Collection{{Type: kinds[0], Status: inventory.Complete, Resources: []inventory.Resource{}}}}, nil

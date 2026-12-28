@@ -7,7 +7,6 @@ package aws
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
@@ -50,7 +49,7 @@ func inventoryAlarms(ctx context.Context, cfg aws.Config, account string, c *inv
 				fields := map[string]string{}
 				dataInt(fields, "suppressor_wait_period", v.ActionsSuppressorWaitPeriod, aws.ToString(v.ActionsSuppressor) == "")
 				dataInt(fields, "suppressor_extension_period", v.ActionsSuppressorExtensionPeriod, aws.ToString(v.ActionsSuppressor) == "")
-				if err := s.alarm(v.AlarmName, v.AlarmArn, v.ActionsEnabled, v.AlarmActions, v.OKActions, v.InsufficientDataActions, seen, fields); err != nil {
+				if err := s.alarm(v.AlarmName, v.AlarmArn, v.ActionsEnabled, v.AlarmActions, v.OKActions, v.InsufficientDataActions, false, seen, fields); err != nil {
 					return nil, err
 				}
 			}
@@ -76,7 +75,7 @@ func inventoryAlarms(ctx context.Context, cfg aws.Config, account string, c *inv
 			dataInt(fields, "period", v.Period, expression)
 			// An anomaly detection band replaces the threshold.
 			dataFloat(fields, "threshold", v.Threshold, aws.ToString(v.ThresholdMetricId) != "")
-			if err := s.alarm(v.AlarmName, v.AlarmArn, v.ActionsEnabled, v.AlarmActions, v.OKActions, v.InsufficientDataActions, seen, fields); err != nil {
+			if err := s.alarm(v.AlarmName, v.AlarmArn, v.ActionsEnabled, v.AlarmActions, v.OKActions, v.InsufficientDataActions, targetTrackingAlarm(*v), seen, fields); err != nil {
 				return nil, err
 			}
 		}
@@ -84,7 +83,7 @@ func inventoryAlarms(ctx context.Context, cfg aws.Config, account string, c *inv
 	})
 }
 
-func (s dataScope) alarm(name, raw *string, enabled *bool, alarm, ok, insufficient []string, seen computeSeen, fields map[string]string) error {
+func (s dataScope) alarm(name, raw *string, enabled *bool, alarm, ok, insufficient []string, managed bool, seen computeSeen, fields map[string]string) error {
 	id := aws.ToString(name)
 	if !computeID(s.c.Type, id) || !seen.first(id) {
 		return errDataShape
@@ -95,7 +94,7 @@ func (s dataScope) alarm(name, raw *string, enabled *bool, alarm, ok, insufficie
 	fields["insufficient_data_action_count"] = strconv.Itoa(len(insufficient))
 	r := s.observe(id, raw, "cloudwatch", "alarm:"+id, true, fields)
 	// Target tracking policies create, change and delete these alarms.
-	if strings.HasPrefix(id, "TargetTracking-") {
+	if managed {
 		dataServiceOwned(r)
 	}
 	for relation, actions := range map[string][]string{"alarm-action": alarm, "ok-action": ok, "insufficient-data-action": insufficient} {

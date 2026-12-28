@@ -100,4 +100,4 @@ def case(key):
     result.update(request_name=lambda host, path, query: normal(path) or path, identity=identity, check_hcl=check_hcl, imports={
         **{("aws_backup_plan", id): id for id in details},
         **{("aws_backup_selection", selection): f"{plan}|{selection}" for plan, selection in selections}})
-    return adoptable(result, {"aws_backup_plan": [nightly, archive]}, inspect_tags=True)
+    return adoptable(result, {"aws_backup_plan": [nightly, archive]})

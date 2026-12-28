@@ -103,12 +103,12 @@ func estateCases() []estateCase {
 			links: []string{"aws_placement_group/rack", "aws_subnet/subnet-01234567"}, external: []string{"<key>team</key>", "<key>aws:autoscaling:groupName</key>"}, unknown: []string{"running", "shutting-down"}},
 		{kind: "aws_ebs_volume", id: "vol-0123456789abcdef0", owner: "account", empty: `<DescribeVolumesResponse><volumeSet/></DescribeVolumesResponse>`,
 			list: ec2("DescribeVolumes", "volumeSet", `<volumeId>vol-0123456789abcdef0</volumeId><ownerId>123456789012</ownerId><status>in-use</status><volumeType>gp3</volumeType><size>100</size><iops>3000</iops><throughput>125</throughput>
-				<encrypted>true</encrypted><kmsKeyId>`+key+`</kmsKeyId><multiAttachEnabled>false</multiAttachEnabled><availabilityZone>us-east-1a</availabilityZone><snapshotId>snap-01234567</snapshotId>`+tag),
-			want:  map[string]string{"type": "gp3", "size": "100", "iops": "3000", "throughput": "125", "encrypted": "true", "multi_attach_enabled": "false", "availability_zone": "us-east-1a"},
+				<encrypted>true</encrypted><kmsKeyId>`+key+`</kmsKeyId><multiAttachEnabled>false</multiAttachEnabled><availabilityZone>us-east-1a</availabilityZone><availabilityZoneId>use1-az4</availabilityZoneId><snapshotId>snap-01234567</snapshotId>`+tag),
+			want:  map[string]string{"type": "gp3", "size": "100", "iops": "3000", "throughput": "125", "encrypted": "true", "multi_attach_enabled": "false", "availability_zone_id": "use1-az4"},
 			links: []string{"aws_ebs_snapshot/snap-01234567", "aws_kms_key/" + kms}, external: []string{tag, stack}, unknown: []string{"in-use", "deleting"}},
 		{kind: "aws_ebs_snapshot", id: "snap-0123456789abcdef0", owner: "account", empty: `<DescribeSnapshotsResponse><snapshotSet/></DescribeSnapshotsResponse>`,
 			list: ec2("DescribeSnapshots", "snapshotSet", `<snapshotId>snap-0123456789abcdef0</snapshotId><ownerId>123456789012</ownerId><status>completed</status><volumeId>vol-01234567</volumeId><volumeSize>8</volumeSize><encrypted>false</encrypted><storageTier>standard</storageTier><description>private-response</description>`+tag),
-			want: map[string]string{"volume_size": "8", "encrypted": "false", "storage_tier": "standard"}, links: []string{"aws_ebs_volume/vol-01234567"}, external: []string{tag, stack}, unknown: []string{"completed", "pending"}},
+			want: map[string]string{"volume_size": "8", "encrypted": "false", "storage_tier": "standard"}, links: []string{"aws_ebs_volume/vol-01234567"}, external: []string{"<key>team</key>", "<key>aws:dlm:lifecycle-policy-id</key>"}, unknown: []string{"completed", "pending"}},
 		{kind: "aws_network_interface", id: "eni-0123456789abcdef0", owner: "account", empty: `<DescribeNetworkInterfacesResponse><networkInterfaceSet/></DescribeNetworkInterfacesResponse>`,
 			list: ec2("DescribeNetworkInterfaces", "networkInterfaceSet", `<networkInterfaceId>eni-0123456789abcdef0</networkInterfaceId><ownerId>123456789012</ownerId><requesterManaged>false</requesterManaged><interfaceType>interface</interfaceType><sourceDestCheck>true</sourceDestCheck>
 				<privateIpAddressesSet><item><privateIpAddress>10.0.0.7</privateIpAddress></item></privateIpAddressesSet><groupSet><item><groupId>sg-01234567</groupId></item></groupSet><description>private-response</description>`+tag),
@@ -150,7 +150,7 @@ func estateCases() []estateCase {
 			want: map[string]string{"shard_count": "4", "retention_period": "24", "encryption_type": "NONE", "stream_mode": "PROVISIONED", "max_record_size_in_kib": "1024"}, unknown: []string{"ACTIVE", "CREATING"}},
 		{kind: "aws_sfn_state_machine", id: "arn:aws:states" + scoped + "stateMachine:orders", owner: "account", empty: `{"stateMachines":[]}`,
 			list: map[string]string{"ListStateMachines": `{"stateMachines":[{"stateMachineArn":"arn:aws:states` + scoped + `stateMachine:orders","name":"orders","type":"STANDARD","creationDate":1700000000}]}`}, want: map[string]string{"type": "STANDARD"}},
-		{kind: "aws_api_gateway_rest_api", id: "abcdef1234", owner: "account", list: map[string]string{"/restapis": `{"item":[{"id":"abcdef1234","name":"orders","apiKeySource":"HEADER","disableExecuteApiEndpoint":false,"endpointConfiguration":{"types":["PRIVATE"],"ipAddressType":"dualstack","vpcEndpointIds":["vpce-01234567"]},"policy":"private-response","tags":{}}]}`},
+		{kind: "aws_api_gateway_rest_api", id: "abcdef1234", owner: "account", empty: `{"item":[]}`, unknown: []string{"AVAILABLE", "FAILED"}, list: map[string]string{"/restapis": `{"item":[{"id":"abcdef1234","name":"orders","apiStatus":"AVAILABLE","apiKeySource":"HEADER","disableExecuteApiEndpoint":false,"endpointConfiguration":{"types":["PRIVATE"],"ipAddressType":"dualstack","vpcEndpointIds":["vpce-01234567"]},"policy":"private-response","tags":{}}]}`},
 			want:  map[string]string{"api_key_source": "HEADER", "endpoint_types": "PRIVATE", "ip_address_type": "dualstack", "disable_execute_api_endpoint": "false", "minimum_compression_size": estateNotSet, "binary_media_type_count": "0"},
 			links: []string{"aws_vpc_endpoint/vpce-01234567"}, external: []string{`"tags":{}`, `"tags":{"aws:cloudformation:stack-id":"x"}`}},
 		{kind: "aws_apigatewayv2_api", id: "abcdef1234", owner: "account", empty: `{"items":[]}`, list: map[string]string{"/v2/apis": `{"items":[{"apiId":"abcdef1234","name":"orders","protocolType":"HTTP","ipAddressType":"ipv4","routeSelectionExpression":"$request.method","apiKeySelectionExpression":"$request.header.x-api-key","disableExecuteApiEndpoint":true,"corsConfiguration":{"allowOrigins":["https://private-response"]}}]}`},
@@ -195,6 +195,11 @@ func (tc estateCase) scan(t *testing.T, edits []string, first string) inventory.
 			} else {
 				_, rest, _ := strings.Cut(string(body), "Action=")
 				name, _, _ = strings.Cut(rest, "&")
+				// EC2 hides managed resources from these lists by default.
+				hidden := name == "DescribeInstances" || name == "DescribeVolumes" || name == "DescribeNetworkInterfaces"
+				if hidden && !strings.Contains(string(body), "IncludeManagedResources=true") {
+					t.Fatalf("%s does not ask for managed resources", name)
+				}
 			}
 		}
 		if first != "" {
@@ -270,10 +275,19 @@ func TestInventoryEstate(t *testing.T) {
 
 // Services create these objects, or report them in another account's name.
 func TestInventoryEstateManaged(t *testing.T) {
-	alarm := cbor.Map{"MetricAlarms": cbor.List{cbor.Map{"AlarmName": cbor.String("TargetTracking-table/x-AlarmHigh"), "AlarmArn": cbor.String("arn:aws:cloudwatch:us-east-1:123456789012:alarm:TargetTracking-table/x-AlarmHigh")}}}
-	c := estateCase{kind: "aws_cloudwatch_metric_alarm", cbor: alarm}.scan(t, nil, "")
+	const topic, policy = "arn:aws:sns:us-east-1:123456789012:alerts", "arn:aws:autoscaling:us-east-1:123456789012:scalingPolicy:1:resource/dynamodb/table/x:policyName/reads"
+	alarm := cbor.Map{"AlarmName": cbor.String("TargetTracking-table/x"), "AlarmArn": cbor.String("arn:aws:cloudwatch:us-east-1:123456789012:alarm:TargetTracking-table/x"),
+		"AlarmDescription": cbor.String(targetTrackingAlarmDescription + " " + policy), "AlarmActions": cbor.List{cbor.String(policy)}}
+	c := estateCase{kind: "aws_cloudwatch_metric_alarm", cbor: cbor.Map{"MetricAlarms": cbor.List{alarm}}}.scan(t, nil, "")
 	if len(c.Resources) != 1 || c.Resources[0].Ownership != "external" || c.Resources[0].Config["threshold"] != "" {
 		t.Fatalf("scaling policy alarm: %+v", c)
+	}
+	// Customers can use the prefix too, and no policy creates composite alarms.
+	alarm["AlarmDescription"], alarm["AlarmActions"] = cbor.String(""), cbor.List{cbor.String(topic)}
+	for kind, body := range map[string]cbor.Map{"aws_cloudwatch_metric_alarm": {"MetricAlarms": cbor.List{alarm}}, "aws_cloudwatch_composite_alarm": {"CompositeAlarms": cbor.List{alarm}}} {
+		if c := (estateCase{kind: kind, cbor: body}).scan(t, nil, ""); len(c.Resources) != 1 || c.Resources[0].Ownership != "account" || len(c.Resources[0].Links) != 1 {
+			t.Fatalf("customer alarm: %+v", c)
+		}
 	}
 	for _, tc := range estateCases() {
 		switch tc.kind {
@@ -285,6 +299,9 @@ func TestInventoryEstateManaged(t *testing.T) {
 		case "aws_instance":
 			if c := tc.scan(t, []string{"running", "terminated"}, ""); c.Status != inventory.Complete || len(c.Resources) != 0 {
 				t.Fatalf("terminated instance: %+v", c)
+			}
+			if c := tc.scan(t, nil, `<DescribeInstancesResponse><reservationSet><item><ownerId>123456789012</ownerId></item></reservationSet></DescribeInstancesResponse>`); c.Status == inventory.Complete {
+				t.Fatalf("a reservation without its instances proved absence: %+v", c)
 			}
 		case "aws_kinesis_stream":
 			if c := tc.scan(t, []string{"PROVISIONED", "ON_DEMAND"}, ""); c.Resources[0].Config["shard_count"] != estateNotSet {

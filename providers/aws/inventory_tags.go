@@ -7,7 +7,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -21,30 +20,33 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
 	schedulertypes "github.com/aws/aws-sdk-go-v2/service/scheduler/types"
-	"github.com/aws/aws-sdk-go-v2/service/sns"
-	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
-// InventoryWithTags also reads the tags of types whose list response has none.
-// It needs one more permission and request for each object.
-func InventoryWithTags(ctx context.Context, profile, region string, kinds []string, schema int) (inventory.Snapshot, error) {
+// InventoryWithManagers also looks for other managers of each object. It reads
+// the tags of types whose list response has none, with a request for each
+// object, and the resources of every CloudFormation stack in the region.
+func InventoryWithManagers(ctx context.Context, profile, region string, kinds []string, schema int) (inventory.Snapshot, error) {
 	if schema != inventory.Version && schema != inventory.Version2 {
 		return inventory.Snapshot{}, errors.New("unsupported inventory schema")
 	}
-	if !slices.ContainsFunc(kinds, func(kind string) bool { return inventoryTagReads[kind] != nil }) {
-		return inventory.Snapshot{}, errors.New("--inspect-tags requires --types with a type whose tags need their own read; see docs/inventory.md")
+	if region == "global" {
+		return inventory.Snapshot{}, errors.New("--inspect-managers requires a region: stacks and the tags of global types are not read")
 	}
-	return inventoryWithVersion(ctx, profile, region, kinds, schema, inventoryTags)
+	return inventoryWithVersion(ctx, profile, region, kinds, schema, inventoryManagers())
 }
+
+// A response without its tag list does not show that an object has no tags.
+var errMissingTags = errors.New("the response has no tag list")
+
+var errNotActive = errors.New("the object is no longer active")
 
 // inventoryTagRead returns all tags of an object, by its inventory key.
 type inventoryTagRead func(ctx context.Context, cfg aws.Config, account, id string) (map[string]string, error)
 
 var inventoryTagReads = map[string]inventoryTagRead{
 	"aws_s3_bucket":                   bucketTags,
-	"aws_sns_topic":                   topicTags,
 	"aws_ecs_cluster":                 ecsClusterTags,
 	"aws_ecs_capacity_provider":       ecsCapacityProviderTags,
 	"aws_backup_vault":                backupTags("backup-vault:"),
@@ -54,6 +56,29 @@ var inventoryTagReads = map[string]inventoryTagRead{
 	"aws_cloudwatch_event_bus":        eventTags("event-bus/"),
 	"aws_cloudwatch_event_rule":       eventTags("rule/"),
 	"aws_scheduler_schedule_group":    scheduleGroupTags,
+}
+
+// inventoryManagers reads the stacks once for all collections of a scan.
+func inventoryManagers() inventoryRead {
+	var stacks stackMembers
+	return func(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+		if err := inventoryTags(ctx, cfg, account, c); err != nil {
+			return err
+		}
+		if stacks == nil {
+			members, err := readStackMembers(ctx, cfg)
+			if err != nil {
+				c.Status = inventory.Incomplete
+				return err
+			}
+			stacks = members
+		}
+		for i := range c.Resources {
+			r := &c.Resources[i]
+			r.VetStacks(stacks.contain(r.ID))
+		}
+		return nil
+	}
 }
 
 // inventoryTags fails the whole collection if one read fails: a proposal must
@@ -73,13 +98,17 @@ func inventoryTags(ctx context.Context, cfg aws.Config, account string, c *inven
 		if r.Ownership != "account" {
 			continue
 		}
+		//listcheck:allow error an inactive object keeps no owner, and other errors return
 		tags, err := read(ctx, cfg, account, r.ID)
+		if errors.Is(err, errNotActive) {
+			networkNotReady(r, false)
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		if tags == nil {
-			// The request asks for nothing but tags, so an empty answer is one.
-			tags = map[string]string{}
+			return errMissingTags
 		}
 		r.VetControllers(tags)
 	}
@@ -95,19 +124,11 @@ func bucketTags(ctx context.Context, cfg aws.Config, account, id string) (map[st
 	if err != nil {
 		var api smithy.APIError
 		if errors.As(err, &api) && api.ErrorCode() == "NoSuchTagSet" {
-			return nil, nil
+			return map[string]string{}, nil
 		}
 		return nil, err
 	}
 	return tagMap(out.TagSet, func(t *s3types.Tag) (*string, *string) { return t.Key, t.Value }), nil
-}
-
-func topicTags(ctx context.Context, cfg aws.Config, _, id string) (map[string]string, error) {
-	out, err := sns.NewFromConfig(cfg).ListTagsForResource(ctx, &sns.ListTagsForResourceInput{ResourceArn: &id})
-	if err != nil {
-		return nil, err
-	}
-	return tagMap(out.Tags, func(t *snstypes.Tag) (*string, *string) { return t.Key, t.Value }), nil
 }
 
 func ecsTags(list []ecstypes.Tag) map[string]string {
@@ -121,6 +142,10 @@ func ecsClusterTags(ctx context.Context, cfg aws.Config, _, id string) (map[stri
 	}
 	if len(out.Failures) != 0 || len(out.Clusters) != 1 || aws.ToString(out.Clusters[0].ClusterArn) != id {
 		return nil, errComputeMetadata
+	}
+	// ECS also describes a cluster for a while after its deletion.
+	if aws.ToString(out.Clusters[0].Status) != "ACTIVE" {
+		return nil, errNotActive
 	}
 	return ecsTags(out.Clusters[0].Tags), nil
 }
@@ -147,6 +172,9 @@ func backupTags(prefix string) inventoryTagRead {
 			out, err := client.ListTags(ctx, input)
 			if err != nil {
 				return nil, err
+			}
+			if out.Tags == nil {
+				return nil, errMissingTags
 			}
 			for key, value := range out.Tags {
 				tags[key] = value

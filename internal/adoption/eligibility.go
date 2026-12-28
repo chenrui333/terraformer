@@ -24,29 +24,22 @@ func ProposalEligibility(typ string) (canImport, canMove bool) {
 	return eligible && spec.ImportByID, eligible
 }
 
-// vettedType lists the types whose proposals require that discovery inspected
-// the tags. The other types had proposals before tags were recorded, or their
-// list responses have no tags. No tag proves nothing by itself: a type belongs
-// here only if tag_evidence.json shows that the known managers do tag it.
+// vettedType lists the types whose proposals require that a scan with
+// --inspect-managers looked for other managers. The other types had proposals
+// before tags were recorded, or their list responses have no tags. No tag
+// proves nothing by itself: older stacks left it out, so the stacks count too,
+// and tag_evidence.json shows that today's managers tag the type.
 func vettedType(typ string) bool {
 	switch typ {
-	case "aws_internet_gateway", "aws_secretsmanager_secret", "aws_efs_file_system":
-		return true
-	}
-	return newlyVetted(typ)
-}
-
-func newlyVetted(typ string) bool {
-	switch typ {
-	case "aws_vpc_endpoint", "aws_vpc_endpoint_service", "aws_network_acl", "aws_route_table", "aws_vpc_dhcp_options", "aws_vpc_peering_connection",
+	case "aws_internet_gateway", "aws_secretsmanager_secret", "aws_efs_file_system",
+		"aws_vpc_endpoint", "aws_vpc_endpoint_service", "aws_network_acl", "aws_route_table", "aws_vpc_dhcp_options", "aws_vpc_peering_connection",
 		"aws_nat_gateway", "aws_egress_only_internet_gateway", "aws_flow_log", "aws_ec2_managed_prefix_list",
 		"aws_ec2_transit_gateway", "aws_ec2_transit_gateway_route_table", "aws_ec2_transit_gateway_vpc_attachment", "aws_ec2_transit_gateway_peering_attachment",
 		"aws_networkfirewall_firewall", "aws_networkfirewall_firewall_policy",
 		"aws_lb", "aws_autoscaling_group", "aws_rds_cluster_instance", "aws_efs_access_point",
 		"aws_eks_cluster", "aws_eks_node_group", "aws_eks_fargate_profile",
 		"aws_api_gateway_rest_api", "aws_apigatewayv2_api",
-		// Only a scan with --inspect-tags records the tags of these types.
-		"aws_s3_bucket", "aws_sns_topic", "aws_ecs_cluster", "aws_ecs_capacity_provider", "aws_backup_vault", "aws_backup_plan",
+		"aws_s3_bucket", "aws_ecs_cluster", "aws_ecs_capacity_provider", "aws_backup_vault", "aws_backup_plan",
 		"aws_db_parameter_group", "aws_rds_cluster_parameter_group",
 		"aws_cloudwatch_event_bus", "aws_cloudwatch_event_rule", "aws_scheduler_schedule_group":
 		return true
@@ -54,10 +47,13 @@ func newlyVetted(typ string) bool {
 	return false
 }
 
-// reviewable reports whether the snapshot can support a proposal at all. One
-// without tags for a newer type keeps the result that it had before.
+// reviewable reports whether the snapshot can support a proposal at all.
 func reviewable(typ string, r inventory.Resource) bool {
-	return !newlyVetted(typ) || slices.Contains(r.Evidence, inventory.TagsInspected)
+	return !vettedType(typ) || managersInspected(r)
+}
+
+func managersInspected(r inventory.Resource) bool {
+	return slices.Contains(r.Evidence, inventory.TagsInspected) && slices.Contains(r.Evidence, inventory.StacksInspected)
 }
 
 // importID returns the key that the importer accepts, which is not always the
@@ -89,7 +85,7 @@ func parentType(typ string) string {
 func proveOwner(typ string, r inventory.Resource, s *inventory.Snapshot) inventory.Resource {
 	parent := parentType(typ)
 	if parent == "" || r.Ownership != "unknown" || !slices.Contains(r.Evidence, inventory.OwnerUnverified) || !reviewable(typ, r) || slices.ContainsFunc(r.Evidence, func(code string) bool {
-		return code != inventory.OwnerUnverified && code != inventory.TagsInspected
+		return code != inventory.OwnerUnverified && code != inventory.TagsInspected && code != inventory.StacksInspected
 	}) {
 		return r
 	}
@@ -173,8 +169,9 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 		// Elastic Beanstalk creates and uses one bucket per region.
 		return callerVetted(r) && !strings.HasPrefix(r.ID, "elasticbeanstalk-")
 	case "aws_ecs_cluster":
-		// AWS Batch runs a cluster for each compute environment.
-		return callerVetted(r) && !strings.HasPrefix(r.Name, "AWSBatch") && !strings.Contains(r.Name, "_Batch_")
+		// AWS Batch runs a cluster for each compute environment, and ECS
+		// creates the default one by itself.
+		return callerVetted(r) && !strings.HasSuffix(r.ID, ":cluster/default") && !strings.HasPrefix(r.Name, "AWSBatch") && !strings.Contains(r.Name, "_Batch_")
 	case "aws_backup_plan":
 		// EFS keeps its automatic plan below aws/.
 		return callerVetted(r) && !strings.Contains(r.ID, "/")
@@ -186,11 +183,9 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 
 func callerProven(r inventory.Resource) bool { return slices.Contains(r.Evidence, "caller-account") }
 
-// callerVetted requires both ownership and tag evidence. Discovery records a
-// controller named by a tag as an external owner.
-func callerVetted(r inventory.Resource) bool {
-	return callerProven(r) && slices.Contains(r.Evidence, inventory.TagsInspected)
-}
+// callerVetted requires that the caller owns the object and that no tag or
+// stack names another manager.
+func callerVetted(r inventory.Resource) bool { return callerProven(r) && managersInspected(r) }
 
 func accountOwned(s *inventory.Snapshot, typ, id string) bool {
 	for _, col := range s.Collections {

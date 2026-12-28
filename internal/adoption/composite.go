@@ -69,6 +69,10 @@ func positiveMatchOnly(typ string) bool {
 	case "aws_sns_topic_subscription":
 		// PendingConfirmation hides ARNs already returned to the provider.
 		return true
+	case "aws_ebs_snapshot":
+		// EC2 hides the snapshots of Fast Launch and other managed resources,
+		// and DescribeSnapshots has no option to include them.
+		return true
 	case "aws_ec2_fleet":
 		// DescribeFleets without IDs omits instant fleets. See listedFleet.
 		return true

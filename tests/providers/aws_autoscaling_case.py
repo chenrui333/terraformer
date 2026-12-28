@@ -141,5 +141,5 @@ def case(key):
         return None
 
     return adoptable(fixture, {"aws_autoscaling_group": ["blue"]},
-                     state_only={"aws_autoscaling_group": ["force_delete", "force_delete_warm_pool", "ignore_failed_scaling_activities", "wait_for_capacity_timeout"]},
+                     moves_only=["aws_autoscaling_group"],
                      scan=query_case(key, "", "autoscaling", scan, expected={}, discovery=[], reads=[]))

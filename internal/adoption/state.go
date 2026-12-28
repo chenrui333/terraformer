@@ -580,6 +580,13 @@ func (c *comparison) addState(data []byte, n int) error {
 			if typ == "aws_rds_cluster_instance" && scanDB {
 				c.recordOwner(s, identity("aws_db_instance", i.Attributes.DBIResourceID), owner)
 			}
+			// The same instance can already be in state as a standalone one. Its
+			// ARN proves the identifier that a member scan uses as key.
+			if typ == "aws_db_instance" && r.Type == typ && scanMembers && i.Attributes.Identifier != "" {
+				if member := identity("aws_rds_cluster_instance", i.Attributes.Identifier); s != current || c.observes(member) {
+					c.recordOwner(s, member, owner)
+				}
+			}
 			if i.variants != nil {
 				if s == current {
 					stateID = c.observedVariant(typ, i.Attributes.ID, i.variants)

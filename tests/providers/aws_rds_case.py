@@ -102,5 +102,4 @@ def case(key):
                "DescribeDBClusterParameterGroups", "DescribeDBClusterParameters", "ListTagsForResource"],
     )
     result["identity"] = identity
-    return adoptable(result, {"aws_db_parameter_group": [parameter_group], "aws_rds_cluster_parameter_group": [cluster_group]},
-                     inspect_tags=True)
+    return adoptable(result, {"aws_db_parameter_group": [parameter_group], "aws_rds_cluster_parameter_group": [cluster_group]})

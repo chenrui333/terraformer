@@ -30,20 +30,24 @@ An optional setting that a successful read shows to be unused has the value [`(n
 
 Account ownership is not proof that a resource is unmanaged. Default network resources, service-linked roles, foreign-owned resources and cluster-managed database members are not independent adoption candidates. Network resources without enough evidence to rule out a default are marked `unknown` unless already known to be external. Neither a snapshot nor a comparison authorizes applying changes.
 
-## Reading tags for adoption
+## Looking for other managers
 
-Some list responses have no tags, so a plain scan cannot show whether CloudFormation or another tool manages the object. Add `--inspect-tags` to read them:
+[Adoption suggestions](adoption.md) for most types need proof that no other tool manages the object. A plain scan cannot give it. Many list responses have no tags. CloudFormation also did not tag every type from the start, so an object of an older stack can have no tags. Add `--inspect-managers` to look for both:
 
 ```sh
-terraformer inventory aws --profile audit --region us-west-2 --types aws_s3_bucket,aws_sns_topic --inspect-tags > review.json
+terraformer inventory aws --profile audit --region us-west-2 --types aws_s3_bucket,aws_lb --inspect-managers > review.json
 ```
 
-The option is off by default, because it needs more permissions and one more request for each account-owned object. A snapshot without it stays valid. It then gives no [adoption suggestion](adoption.md) for these types:
+The option reads two things:
+
+- **Stacks:** all resources of all CloudFormation stacks in the region. This needs `cloudformation:ListStacks` and `cloudformation:ListStackResources`, and at least one request for each stack. An object that a stack has becomes `external`. The comparison uses names and IDs without the type, so it can also exclude an object that shares its name with one in a stack.
+- **Tags:** those of the types in this table, with one request for each account-owned object.
+
+It is off by default because of these permissions and requests. A snapshot without it stays valid, but gives no suggestion for the [types that need the proof](adoption.md#objects-that-another-tool-manages).
 
 | Type | Additional permission |
 | --- | --- |
 | `aws_s3_bucket` | `s3:GetBucketTagging` |
-| `aws_sns_topic` | `sns:ListTagsForResource` |
 | `aws_ecs_cluster` | `ecs:DescribeClusters` |
 | `aws_ecs_capacity_provider` | `ecs:DescribeCapacityProviders` |
 | `aws_backup_vault`, `aws_backup_plan` | `backup:ListTags` |
@@ -51,9 +55,9 @@ The option is off by default, because it needs more permissions and one more req
 | `aws_cloudwatch_event_bus`, `aws_cloudwatch_event_rule` | `events:ListTagsForResource` |
 | `aws_scheduler_schedule_group` | `scheduler:ListTagsForResource` |
 
-The snapshot records that tags were read and which kind of manager they name. It never contains a tag key or value. If one read is denied or throttled, or a page is missing, the whole collection is `incomplete` and the command exits nonzero. No object in it is proposed. The option cannot be combined with `--ecs-config-links`, and it needs at least one of these types.
+The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or throttled, or a response has no list, the whole collection is `incomplete` and the command exits nonzero. This also happens while a stack creates a resource that has no ID yet: scan again after the stack operation. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`.
 
-Other types stay out for a reason. CloudFormation does not put its system tags on SQS queues, KMS keys, CloudFront distributions, ElastiCache groups, RAM shares, IAM OIDC providers and Route 53 health checks, so their tags cannot rule it out. [Its type schemas](https://docs.aws.amazon.com/cloudformation-cli/latest/userguide/resource-type-schema.html) report this in `cloudFormationSystemTags`. [The adoption guide](adoption.md#why-other-types-are-withheld) lists the evidence for each type.
+Other types stay out for a reason. Elastic Beanstalk and Amplify create SNS topics without a tag or a stack resource. CloudFormation does not put its system tags on SQS queues, KMS keys, CloudFront distributions, ElastiCache groups, RAM shares, IAM OIDC providers and Route 53 health checks, so their tags cannot rule it out. [Its type schemas](https://docs.aws.amazon.com/cloudformation-cli/latest/userguide/resource-type-schema.html) report this in `cloudFormationSystemTags`. [The adoption guide](adoption.md#why-other-types-are-withheld) lists the evidence for each type.
 
 ## Snapshot versions and provenance
 

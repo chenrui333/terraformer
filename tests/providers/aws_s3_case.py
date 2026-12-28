@@ -140,4 +140,4 @@ def case(key):
     result["request_name"] = request_name
     result["identity"] = identity
     result["check_hcl"] = check_hcl
-    return adoptable(result, {"aws_s3_bucket": [bucket]}, inspect_tags=True)
+    return adoptable(result, {"aws_s3_bucket": [bucket]})

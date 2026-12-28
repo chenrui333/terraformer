@@ -131,12 +131,11 @@ func vettedCases() []vettedCase {
 		{kind: "aws_networkfirewall_firewall", arn: wall, resource: inventory.Resource{ID: wall}},
 		{kind: "aws_networkfirewall_firewall_policy", arn: policy, resource: inventory.Resource{ID: policy}},
 		{kind: "aws_lb", arn: lb, resource: inventory.Resource{ID: lb}},
-		{kind: "aws_autoscaling_group", arn: "arn:aws:autoscaling" + scoped + "autoScalingGroup:" + uid + ":autoScalingGroupName/web blue", resource: inventory.Resource{ID: "web blue"}},
+		{kind: "aws_autoscaling_group", arn: "arn:aws:autoscaling" + scoped + "autoScalingGroup:" + uid + ":autoScalingGroupName/web blue", moveOnly: true, resource: inventory.Resource{ID: "web blue"}},
 		{kind: "aws_rds_cluster_instance", arn: "arn:aws:rds" + scoped + "db:app-1", resource: inventory.Resource{ID: "app-1"}},
 		{kind: "aws_s3_bucket", arn: "arn:aws:s3:::app-logs", resource: inventory.Resource{ID: "app-logs"}},
 		{kind: "aws_api_gateway_rest_api", arn: "arn:aws:apigateway:us-east-1::/restapis/abcdef1234", resource: inventory.Resource{ID: "abcdef1234"}},
 		{kind: "aws_apigatewayv2_api", arn: "arn:aws:apigateway:us-east-1::/apis/abcdef1234", resource: inventory.Resource{ID: "abcdef1234"}},
-		{kind: "aws_sns_topic", arn: "arn:aws:sns" + scoped + "alerts", resource: inventory.Resource{ID: "arn:aws:sns" + scoped + "alerts"}},
 		{kind: "aws_ecs_cluster", arn: "arn:aws:ecs" + scoped + "cluster/prod", importID: "prod", resource: inventory.Resource{ID: "arn:aws:ecs" + scoped + "cluster/prod", Name: "prod"}, edits: []edit{
 			func(r *inventory.Resource) { r.Name = "AWSBatch-jobs-0123" },
 			func(r *inventory.Resource) { r.Name = "jobs_Batch_0123" },
@@ -162,6 +161,7 @@ func TestVettedProposalProof(t *testing.T) {
 		t.Run(tc.kind, func(t *testing.T) {
 			resource := tc.fresh()
 			resource.VetControllers(map[string]string{"team": "data"})
+			resource.VetStacks(false)
 			parents := tc.parents()
 			attributes := `"id":"` + tc.resource.ID + `"`
 			if tc.arn != "" {
@@ -216,7 +216,20 @@ func TestVettedProposalProof(t *testing.T) {
 			edits := slices.Concat(tc.edits, []edit{
 				func(r *inventory.Resource) { r.Evidence = nil },
 				func(r *inventory.Resource) { *r = tc.fresh() }, // An older snapshot, or no tags in the response.
-				func(r *inventory.Resource) { r.Evidence = []string{inventory.TagsInspected} },
+				func(r *inventory.Resource) { r.Evidence = []string{inventory.TagsInspected, inventory.StacksInspected} },
+				func(r *inventory.Resource) { // CloudFormation did not always tag every type.
+					*r = tc.fresh()
+					r.VetControllers(map[string]string{})
+				},
+				func(r *inventory.Resource) { // Neither tags nor an unfamiliar manager.
+					*r = tc.fresh()
+					r.VetStacks(false)
+				},
+				func(r *inventory.Resource) {
+					*r = tc.fresh()
+					r.VetControllers(map[string]string{})
+					r.VetStacks(true)
+				},
 				func(r *inventory.Resource) {
 					*r = tc.fresh()
 					r.VetControllers(map[string]string{"managed-by": "external-secrets"})
@@ -284,7 +297,7 @@ func TestVettedProposalProof(t *testing.T) {
 // even after another object took over the default role.
 func TestDefaultNetworkOwners(t *testing.T) {
 	for kind, id := range map[string]string{"aws_route_table": "rtb-0123456789abcdef0", "aws_network_acl": "acl-0123456789abcdef0"} {
-		c := inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: id, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected}}}}
+		c := inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: id, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}}}
 		state := identityState(t, "", "aws_default_"+strings.TrimPrefix(kind, "aws_")+` "attributes":{"id":"`+id+`"}`)
 		r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", c), []string{state}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + kind + ".new=" + id}, "")
 		if err != nil || len(r.Findings) != 1 || r.Findings[0].Status != "managed" || r.Findings[0].Withheld != "different_resource_type" || r.Findings[0].Block != "" {
@@ -300,17 +313,38 @@ func TestReservedProposalNames(t *testing.T) {
 		{"aws_secretsmanager_secret", secrets + "team/db-AbC123", "db"},
 		{"aws_autoscaling_group", "web${self.id}", "web${self.id}"},
 		{"aws_s3_bucket", "elasticbeanstalk-us-east-1-123456789012", ""},
+		{"aws_ecs_cluster", "arn:aws:ecs:us-east-1:123456789012:cluster/default", "default"},
 		{"aws_backup_plan", "aws/efs/11111111-2222-4333-8444-555555555555", ""},
 		{"aws_cloudwatch_event_bus", "aws.partner/example.com/orders", ""},
 		{"aws_autoscaling_group", "web%{if true}", "web%{if true}"},
 	} {
-		c := inventory.Collection{Type: tc.kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: tc.id, Name: tc.name, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected}}}}
+		c := inventory.Collection{Type: tc.kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: tc.id, Name: tc.name, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}}}
 		s := identitySnapshot(t, "us-east-1", c)
 		for _, path := range []string{identityState(t, ""), identityState(t, "", tc.kind+` "attributes":{"id":"`+tc.id+`"}`)} {
 			r, err := CompareSnapshot(s, []string{path}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + tc.kind + ".new=" + tc.id}, "")
 			if err != nil || len(r.Findings) != 1 || r.Findings[0].Withheld != "unverified_ownership_or_coverage" || r.Findings[0].Block != "" {
 				t.Fatalf("%s: %+v, %v", tc.id, r, err)
 			}
+		}
+	}
+}
+
+// Terraform can already manage a cluster member as a standalone instance.
+func TestStandaloneOwnerOfClusterMember(t *testing.T) {
+	const kind = "aws_rds_cluster_instance"
+	member := inventory.Resource{ID: "orders-reader", Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}
+	c := inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{member}}
+	standalone := func(name string) string {
+		return `aws_db_instance "attributes":{"id":"db-ABCDEFGHIJKLMNOPQRSTUVWXYZ","identifier":"` + name + `","arn":"arn:aws:rds:us-east-1:123456789012:db:` + name + `"}`
+	}
+	for name, managed := range map[string]bool{"orders-reader": true, "billing": false} {
+		r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", c), []string{identityState(t, "", standalone(name))}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + kind + ".new=orders-reader"}, "")
+		n := slices.IndexFunc(r.Findings, func(f Finding) bool { return f.Type == kind })
+		if err != nil || n < 0 {
+			t.Fatalf("%s: %+v, %v", name, r, err)
+		}
+		if f := r.Findings[n]; managed != (f.Status == "managed" && f.Block == "" && f.Withheld == "different_resource_type") || !managed && !strings.HasPrefix(f.Block, "import {") {
+			t.Fatalf("%s: %+v", name, f)
 		}
 	}
 }

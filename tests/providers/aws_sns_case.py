@@ -4,7 +4,7 @@
 import json
 from xml.sax.saxutils import escape
 
-from aws_api import ACCOUNT, REGION, XML, adoptable, query_case
+from aws_api import ACCOUNT, REGION, XML, query_case
 
 
 def case(key):
@@ -136,4 +136,4 @@ def case(key):
     result["identity"] = identity
     # The colons belong to the ID, so it needs quotes.
     result["missing_filter"] = f"sns_topic='{prefix}fixture-absent'"
-    return adoptable(result, {"aws_sns_topic": sorted(topics)}, inspect_tags=True)
+    return result

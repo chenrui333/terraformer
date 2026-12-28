@@ -33,7 +33,6 @@
   "aws_s3_bucket": {"cloudformation": "AWS::S3::Bucket", "ack": "s3/bucket"},
   "aws_scheduler_schedule_group": {"cloudformation": "AWS::Scheduler::ScheduleGroup"},
   "aws_secretsmanager_secret": {"cloudformation": "AWS::SecretsManager::Secret", "ack": "secretsmanager/secret"},
-  "aws_sns_topic": {"cloudformation": "AWS::SNS::Topic", "ack": "sns/topic"},
   "aws_vpc_dhcp_options": {"cloudformation": "AWS::EC2::DHCPOptions", "ack": "ec2/dhcp_options"},
   "aws_vpc_endpoint": {"cloudformation": "AWS::EC2::VPCEndpoint", "ack": "ec2/vpc_endpoint"},
   "aws_vpc_endpoint_service": {"cloudformation": "AWS::EC2::VPCEndpointService", "ack": "ec2/vpc_endpoint_service_configuration"},

@@ -90,4 +90,4 @@ def case(key):
     fixture["identity"] = identity
     fixture["check_hcl"] = check_hcl
     fixture["imports"] = {("aws_ecs_capacity_provider", identifier): identifier for identifier in owned}
-    return adoptable(fixture, {"aws_ecs_capacity_provider": sorted(owned)}, inspect_tags=True)
+    return adoptable(fixture, {"aws_ecs_capacity_provider": sorted(owned)})

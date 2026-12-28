@@ -22,7 +22,7 @@ def case(key):
         "Effect": "Allow", "Principal": "*", "Action": "execute-api:Invoke", "Resource": "*",
         "Condition": {"StringEquals": {"aws:PrincipalTag/team": "${aws:SourceAccount}"}}}]}
     tags = {"Environment": "fixture"}
-    rest = {"id": api, "name": "petstore", "createdDate": 1700000000, "apiKeySource": "HEADER", "tags": tags,
+    rest = {"id": api, "name": "petstore", "apiStatus": "AVAILABLE", "createdDate": 1700000000, "apiKeySource": "HEADER", "tags": tags,
             "endpointConfiguration": {"types": ["REGIONAL"], "ipAddressType": "ipv4"},
             "binaryMediaTypes": ["application/octet-stream"], "minimumCompressionSize": 1024,
             # The service returns the document with its quotes escaped.
