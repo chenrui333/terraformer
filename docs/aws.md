@@ -432,6 +432,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_placement_group`
 *   `ec2_instance`
     * `aws_instance`
+      * An instance keeps `primary_network_interface` if its first interface was created separately and has source/destination checking on. Otherwise the configuration has the subnet, security groups and addresses instead, because the provider does not accept both.
 *   `ecr`
     * `aws_ecr_account_setting`
     * `aws_ecr_lifecycle_policy`

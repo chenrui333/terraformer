@@ -132,11 +132,42 @@ func (g *Ec2Generator) instanceIDs() map[string]bool {
 	return ids
 }
 
+// Settings of the primary interface that the provider also reads as part of
+// primary_network_interface, and does not accept together with it.
+var instanceInterfaceSettings = []string{
+	"associate_public_ip_address", "enable_primary_ipv6", "ipv6_address_count", "ipv6_addresses", "private_ip",
+	"secondary_private_ips", "security_groups", "source_dest_check", "subnet_id", "vpc_security_group_ids",
+}
+
+// resolveInstanceConflicts describes the primary interface once. The import
+// drops one of two conflicting arguments by itself, but not a whole block: the
+// schema does not say that the provider also computes this one.
+func resolveInstanceConflicts(r terraformutils.Resource) {
+	state := r.InstanceState.Attributes
+	// EC2 deletes the interface that it creates with an instance. One that
+	// outlives it was made first, so a new instance has to use it again.
+	// The provider assumes source_dest_check when the block is present, so an
+	// interface without that check needs the settings instead.
+	reused := state["primary_network_interface.0.delete_on_termination"] == "false" && state["source_dest_check"] == "true"
+	if reused {
+		for _, name := range instanceInterfaceSettings {
+			delete(r.Item, name)
+		}
+	} else {
+		delete(r.Item, "primary_network_interface")
+	}
+	// Changing a group name replaces the instance. Changing an ID does not.
+	if r.Item["vpc_security_group_ids"] != nil {
+		delete(r.Item, "security_groups")
+	}
+}
+
 func (g *Ec2Generator) PostConvertHook() error {
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_instance" {
 			continue
 		}
+		resolveInstanceConflicts(r)
 		if r.Item["root_block_device"] == nil {
 			continue
 		}

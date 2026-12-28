@@ -160,6 +160,7 @@
       "aws_iam_user_group_membership": "P",
       "aws_iam_user_policy": "P",
       "aws_iam_user_policy_attachment": "P",
+      "aws_instance": "P",
       "aws_internet_gateway": "P",
       "aws_kms_alias": "P",
       "aws_kms_grant": "P",
