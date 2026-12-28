@@ -12,8 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/chenrui333/terraformer/internal/hcltoken"
 )
 
 // A resourceBlock has the names in a resource, never its values.
@@ -99,31 +98,31 @@ func readConfig(src io.Reader, visit func(*fragment)) error {
 func startsLine(part []byte, n int) bool { return n == len(part) || part[len(part)-n-1] == '\n' }
 
 type tokens struct {
-	list  []hclsyntax.Token
+	list  []hcltoken.Token
 	f     *fragment
 	depth int
 }
 
 func (f *fragment) parse(data []byte) error {
-	list, diags := hclsyntax.LexConfig(data, "", hcl.InitialPos)
-	if diags.HasErrors() {
+	list, ok := hcltoken.Lex(data)
+	if !ok {
 		return errConfig
 	}
 	// Only a comment that ends its line separates arguments.
 	kept := list[:0]
 	for _, t := range list {
-		if t.Type == hclsyntax.TokenComment {
+		if t.Type == hcltoken.TokenComment {
 			if !bytes.HasSuffix(t.Bytes, []byte("\n")) {
 				continue
 			}
-			t.Type = hclsyntax.TokenNewline
+			t.Type = hcltoken.TokenNewline
 		}
 		kept = append(kept, t)
 	}
 	p := tokens{list: kept, f: f}
 	for {
 		p.skipNewlines()
-		if p.peek() == hclsyntax.TokenEOF {
+		if p.peek() == hcltoken.TokenEOF {
 			return nil
 		}
 		if err := p.topLevel(); err != nil {
@@ -132,16 +131,16 @@ func (f *fragment) parse(data []byte) error {
 	}
 }
 
-func (p *tokens) peek() hclsyntax.TokenType {
+func (p *tokens) peek() hcltoken.TokenType {
 	if len(p.list) == 0 {
-		return hclsyntax.TokenEOF
+		return hcltoken.TokenEOF
 	}
 	return p.list[0].Type
 }
 
-func (p *tokens) take() hclsyntax.Token {
+func (p *tokens) take() hcltoken.Token {
 	if len(p.list) == 0 {
-		return hclsyntax.Token{Type: hclsyntax.TokenEOF}
+		return hcltoken.Token{Type: hcltoken.TokenEOF}
 	}
 	t := p.list[0]
 	p.list = p.list[1:]
@@ -149,7 +148,7 @@ func (p *tokens) take() hclsyntax.Token {
 }
 
 func (p *tokens) skipNewlines() {
-	for p.peek() == hclsyntax.TokenNewline {
+	for p.peek() == hcltoken.TokenNewline {
 		p.take()
 	}
 }
@@ -158,25 +157,25 @@ func (p *tokens) skipNewlines() {
 // has no labels, and ok is false.
 func (p *tokens) header() (kind string, labels []string, ok bool, err error) {
 	t := p.take()
-	if t.Type != hclsyntax.TokenIdent {
+	if t.Type != hcltoken.TokenIdent {
 		return "", nil, false, errConfig
 	}
 	kind = string(t.Bytes)
-	if p.peek() == hclsyntax.TokenEqual {
+	if p.peek() == hcltoken.TokenEqual {
 		p.take()
 		return kind, nil, false, nil
 	}
 	for {
 		switch t := p.take(); t.Type {
-		case hclsyntax.TokenIdent:
+		case hcltoken.TokenIdent:
 			labels = append(labels, string(t.Bytes))
-		case hclsyntax.TokenOQuote:
+		case hcltoken.TokenOQuote:
 			label, ok := p.literal()
 			if !ok {
 				return "", nil, false, errConfig
 			}
 			labels = append(labels, label)
-		case hclsyntax.TokenOBrace:
+		case hcltoken.TokenOBrace:
 			return kind, labels, true, nil
 		default:
 			return "", nil, false, errConfig
@@ -189,9 +188,9 @@ func (p *tokens) literal() (string, bool) {
 	var text []byte
 	for {
 		switch t := p.take(); t.Type {
-		case hclsyntax.TokenQuotedLit:
+		case hcltoken.TokenQuotedLit:
 			text = append(text, t.Bytes...)
-		case hclsyntax.TokenCQuote:
+		case hcltoken.TokenCQuote:
 			return string(text), !bytes.ContainsAny(text, `\`) && !bytes.Contains(text, []byte("$${")) && !bytes.Contains(text, []byte("%%{"))
 		default:
 			return "", false
@@ -286,7 +285,7 @@ func (p *tokens) body(visit func(name string, labels []string, block bool) error
 	seen := make(map[string]bool)
 	for {
 		p.skipNewlines()
-		if p.peek() == hclsyntax.TokenCBrace {
+		if p.peek() == hcltoken.TokenCBrace {
 			p.take()
 			return p.endOfLine()
 		}
@@ -313,7 +312,7 @@ func (p *tokens) body(visit func(name string, labels []string, block bool) error
 
 func (p *tokens) endOfLine() error {
 	switch p.peek() {
-	case hclsyntax.TokenNewline, hclsyntax.TokenEOF, hclsyntax.TokenCBrace:
+	case hcltoken.TokenNewline, hcltoken.TokenEOF, hcltoken.TokenCBrace:
 		return nil
 	}
 	return errConfig
@@ -394,7 +393,7 @@ func (r *resourceBlock) argument(name string, e expression) {
 // requirement reads one entry of required_providers.
 func (p *tokens) requirement(name string) error {
 	source, version := name, ""
-	if p.peek() == hclsyntax.TokenOQuote { // only a version, as before 0.13
+	if p.peek() == hcltoken.TokenOQuote { // only a version, as before 0.13
 		p.take()
 		text, ok := p.literal()
 		if !ok {
@@ -403,25 +402,25 @@ func (p *tokens) requirement(name string) error {
 		p.f.providers = append(p.f.providers, [2]string{source, text})
 		return nil
 	}
-	if p.take().Type != hclsyntax.TokenOBrace {
+	if p.take().Type != hcltoken.TokenOBrace {
 		return errConfig
 	}
 	for {
 		p.skipNewlines()
 		switch t := p.take(); t.Type {
-		case hclsyntax.TokenComma:
-		case hclsyntax.TokenCBrace:
+		case hcltoken.TokenComma:
+		case hcltoken.TokenCBrace:
 			p.f.providers = append(p.f.providers, [2]string{source, version})
 			return nil
-		case hclsyntax.TokenIdent, hclsyntax.TokenOQuote:
+		case hcltoken.TokenIdent, hcltoken.TokenOQuote:
 			key := string(t.Bytes)
-			if t.Type == hclsyntax.TokenOQuote {
+			if t.Type == hcltoken.TokenOQuote {
 				key, _ = p.literal()
 			}
-			if t := p.take().Type; t != hclsyntax.TokenEqual && t != hclsyntax.TokenColon {
+			if t := p.take().Type; t != hcltoken.TokenEqual && t != hcltoken.TokenColon {
 				return errConfig
 			}
-			if p.peek() != hclsyntax.TokenOQuote { // configuration_aliases
+			if p.peek() != hcltoken.TokenOQuote { // configuration_aliases
 				if err := p.nested(); err != nil {
 					return err
 				}
@@ -449,7 +448,7 @@ func (p *tokens) nested() error {
 	if closing(p.peek()) == 0 {
 		return errConfig
 	}
-	var stack []hclsyntax.TokenType
+	var stack []hcltoken.TokenType
 	for {
 		t := p.take()
 		if end := closing(t.Type); end != 0 {
@@ -458,33 +457,33 @@ func (p *tokens) nested() error {
 			if stack = stack[:len(stack)-1]; len(stack) == 0 {
 				return nil
 			}
-		} else if t.Type == hclsyntax.TokenEOF || isClosing(t.Type) {
+		} else if t.Type == hcltoken.TokenEOF || isClosing(t.Type) {
 			return errConfig
 		}
 	}
 }
 
-func closing(t hclsyntax.TokenType) hclsyntax.TokenType {
+func closing(t hcltoken.TokenType) hcltoken.TokenType {
 	switch t {
-	case hclsyntax.TokenOBrace:
-		return hclsyntax.TokenCBrace
-	case hclsyntax.TokenOBrack:
-		return hclsyntax.TokenCBrack
-	case hclsyntax.TokenOParen:
-		return hclsyntax.TokenCParen
-	case hclsyntax.TokenOQuote:
-		return hclsyntax.TokenCQuote
-	case hclsyntax.TokenOHeredoc:
-		return hclsyntax.TokenCHeredoc
-	case hclsyntax.TokenTemplateInterp, hclsyntax.TokenTemplateControl:
-		return hclsyntax.TokenTemplateSeqEnd
+	case hcltoken.TokenOBrace:
+		return hcltoken.TokenCBrace
+	case hcltoken.TokenOBrack:
+		return hcltoken.TokenCBrack
+	case hcltoken.TokenOParen:
+		return hcltoken.TokenCParen
+	case hcltoken.TokenOQuote:
+		return hcltoken.TokenCQuote
+	case hcltoken.TokenOHeredoc:
+		return hcltoken.TokenCHeredoc
+	case hcltoken.TokenTemplateInterp, hcltoken.TokenTemplateControl:
+		return hcltoken.TokenTemplateSeqEnd
 	}
 	return 0
 }
 
-func isClosing(t hclsyntax.TokenType) bool {
+func isClosing(t hcltoken.TokenType) bool {
 	switch t {
-	case hclsyntax.TokenCBrace, hclsyntax.TokenCBrack, hclsyntax.TokenCParen, hclsyntax.TokenCQuote, hclsyntax.TokenCHeredoc, hclsyntax.TokenTemplateSeqEnd:
+	case hcltoken.TokenCBrace, hcltoken.TokenCBrack, hcltoken.TokenCParen, hcltoken.TokenCQuote, hcltoken.TokenCHeredoc, hcltoken.TokenTemplateSeqEnd:
 		return true
 	}
 	return false
@@ -505,7 +504,7 @@ type expression struct {
 // expression reads the value of an argument, up to the end of its line.
 func (p *tokens) expression(wantKeys bool) (expression, error) {
 	var e expression
-	var stack []hclsyntax.TokenType
+	var stack []hcltoken.TokenType
 	list := p.list
 	operand := false // the last token at depth 0 ends an operand
 	n := 0
@@ -514,10 +513,10 @@ func (p *tokens) expression(wantKeys bool) (expression, error) {
 			break
 		}
 		t := list[n].Type
-		if len(stack) == 0 && (t == hclsyntax.TokenNewline || t == hclsyntax.TokenEOF || t == hclsyntax.TokenCBrace) {
+		if len(stack) == 0 && (t == hcltoken.TokenNewline || t == hcltoken.TokenEOF || t == hcltoken.TokenCBrace) {
 			break
 		}
-		if t == hclsyntax.TokenEOF {
+		if t == hcltoken.TokenEOF {
 			return e, errConfig
 		}
 		if len(stack) != 0 {
@@ -533,29 +532,29 @@ func (p *tokens) expression(wantKeys bool) (expression, error) {
 			continue
 		}
 		switch t {
-		case hclsyntax.TokenIdent, hclsyntax.TokenNumberLit, hclsyntax.TokenOQuote, hclsyntax.TokenOHeredoc, hclsyntax.TokenOBrace:
+		case hcltoken.TokenIdent, hcltoken.TokenNumberLit, hcltoken.TokenOQuote, hcltoken.TokenOHeredoc, hcltoken.TokenOBrace:
 			if operand {
 				return e, errConfig
 			}
 			operand = true
-		case hclsyntax.TokenOBrack, hclsyntax.TokenOParen: // also an index or a call
-		case hclsyntax.TokenMinus:
+		case hcltoken.TokenOBrack, hcltoken.TokenOParen: // also an index or a call
+		case hcltoken.TokenMinus:
 			operand = false
-		case hclsyntax.TokenBang:
+		case hcltoken.TokenBang:
 			if operand {
 				return e, errConfig
 			}
-		case hclsyntax.TokenQuestion:
+		case hcltoken.TokenQuestion:
 			e.open = true
 			fallthrough
-		case hclsyntax.TokenDot, hclsyntax.TokenStar, hclsyntax.TokenSlash, hclsyntax.TokenPlus, hclsyntax.TokenPercent, hclsyntax.TokenColon,
-			hclsyntax.TokenEqualOp, hclsyntax.TokenNotEqual, hclsyntax.TokenLessThan, hclsyntax.TokenLessThanEq,
-			hclsyntax.TokenGreaterThan, hclsyntax.TokenGreaterThanEq, hclsyntax.TokenAnd, hclsyntax.TokenOr:
+		case hcltoken.TokenDot, hcltoken.TokenStar, hcltoken.TokenSlash, hcltoken.TokenPlus, hcltoken.TokenPercent, hcltoken.TokenColon,
+			hcltoken.TokenEqualOp, hcltoken.TokenNotEqual, hcltoken.TokenLessThan, hcltoken.TokenLessThanEq,
+			hcltoken.TokenGreaterThan, hcltoken.TokenGreaterThanEq, hcltoken.TokenAnd, hcltoken.TokenOr:
 			// "a.*" is the one case of two in a row.
-			if !operand && (t != hclsyntax.TokenStar || n == 0 || list[n-1].Type != hclsyntax.TokenDot) {
+			if !operand && (t != hcltoken.TokenStar || n == 0 || list[n-1].Type != hcltoken.TokenDot) {
 				return e, errConfig
 			}
-			operand = t == hclsyntax.TokenStar && list[n-1].Type == hclsyntax.TokenDot
+			operand = t == hcltoken.TokenStar && list[n-1].Type == hcltoken.TokenDot
 		default:
 			return e, errConfig
 		}
@@ -579,23 +578,23 @@ func (p *tokens) expression(wantKeys bool) (expression, error) {
 
 // references lists the resources that a value names. An object key or a data
 // source has another form.
-func (p *tokens) references(value []hclsyntax.Token) {
+func (p *tokens) references(value []hcltoken.Token) {
 	for i := 0; i+2 < len(value); i++ {
-		if value[i].Type == hclsyntax.TokenIdent && value[i+1].Type == hclsyntax.TokenDot && value[i+2].Type == hclsyntax.TokenIdent &&
-			(i == 0 || value[i-1].Type != hclsyntax.TokenDot) && bytes.IndexByte(value[i].Bytes, '_') > 0 {
+		if value[i].Type == hcltoken.TokenIdent && value[i+1].Type == hcltoken.TokenDot && value[i+2].Type == hcltoken.TokenIdent &&
+			(i == 0 || value[i-1].Type != hcltoken.TokenDot) && bytes.IndexByte(value[i].Bytes, '_') > 0 {
 			p.f.references = append(p.f.references, string(value[i].Bytes)+"."+string(value[i+2].Bytes))
 		}
 	}
 }
 
-func (e *expression) describe(value []hclsyntax.Token) {
+func (e *expression) describe(value []hcltoken.Token) {
 	first := value[0].Type
-	e.list = first == hclsyntax.TokenOBrack
+	e.list = first == hcltoken.TokenOBrack
 	switch {
-	case first == hclsyntax.TokenOQuote && len(value) > 2 && value[1].Type == hclsyntax.TokenTemplateInterp:
+	case first == hcltoken.TokenOQuote && len(value) > 2 && value[1].Type == hcltoken.TokenTemplateInterp:
 		// "${a.b}" has the value of a.b itself.
 		e.open = e.open || mayBeNull(value[2:])
-	case first == hclsyntax.TokenIdent || first == hclsyntax.TokenOParen:
+	case first == hcltoken.TokenIdent || first == hcltoken.TokenOParen:
 		if len(value) == 1 {
 			e.word = string(value[0].Bytes)
 			switch e.word {
@@ -610,11 +609,11 @@ func (e *expression) describe(value []hclsyntax.Token) {
 		e.address = addressOf(value)
 	}
 	if e.list {
-		ends := func(t hclsyntax.TokenType) bool {
-			return t == hclsyntax.TokenOBrack || t == hclsyntax.TokenCBrack || t == hclsyntax.TokenComma || t == hclsyntax.TokenNewline
+		ends := func(t hcltoken.TokenType) bool {
+			return t == hcltoken.TokenOBrack || t == hcltoken.TokenCBrack || t == hcltoken.TokenComma || t == hcltoken.TokenNewline
 		}
 		for i := 1; i+1 < len(value); i++ {
-			if value[i].Type == hclsyntax.TokenIdent && ends(value[i-1].Type) && ends(value[i+1].Type) && value[i+1].Type != hclsyntax.TokenOBrack {
+			if value[i].Type == hcltoken.TokenIdent && ends(value[i-1].Type) && ends(value[i+1].Type) && value[i+1].Type != hcltoken.TokenOBrack {
 				e.names = append(e.names, string(value[i].Bytes))
 			}
 		}
@@ -623,25 +622,25 @@ func (e *expression) describe(value []hclsyntax.Token) {
 
 // mayBeNull accepts only an attribute of a resource or a data source. Imports
 // write such references for values that exist.
-func mayBeNull(value []hclsyntax.Token) bool {
-	if len(value) < 3 || value[0].Type != hclsyntax.TokenIdent || value[1].Type != hclsyntax.TokenDot {
+func mayBeNull(value []hcltoken.Token) bool {
+	if len(value) < 3 || value[0].Type != hcltoken.TokenIdent || value[1].Type != hcltoken.TokenDot {
 		return true
 	}
 	root := string(value[0].Bytes)
 	if root != "data" && strings.IndexByte(root, '_') <= 0 {
 		return true
 	}
-	return slices.ContainsFunc(value, func(t hclsyntax.Token) bool {
-		return t.Type == hclsyntax.TokenOParen || t.Type == hclsyntax.TokenQuestion
+	return slices.ContainsFunc(value, func(t hcltoken.Token) bool {
+		return t.Type == hcltoken.TokenOParen || t.Type == hcltoken.TokenQuestion
 	})
 }
 
-func addressOf(value []hclsyntax.Token) string {
+func addressOf(value []hcltoken.Token) string {
 	var text strings.Builder
 	for _, t := range value {
 		switch t.Type {
-		case hclsyntax.TokenIdent, hclsyntax.TokenDot, hclsyntax.TokenOBrack, hclsyntax.TokenCBrack, hclsyntax.TokenOQuote, hclsyntax.TokenCQuote,
-			hclsyntax.TokenQuotedLit, hclsyntax.TokenNumberLit:
+		case hcltoken.TokenIdent, hcltoken.TokenDot, hcltoken.TokenOBrack, hcltoken.TokenCBrack, hcltoken.TokenOQuote, hcltoken.TokenCQuote,
+			hcltoken.TokenQuotedLit, hcltoken.TokenNumberLit:
 			text.Write(t.Bytes)
 		default:
 			return ""
@@ -651,24 +650,24 @@ func addressOf(value []hclsyntax.Token) string {
 }
 
 // objectKeys returns nil unless every key is literal.
-func objectKeys(value []hclsyntax.Token) []string {
-	if value[0].Type != hclsyntax.TokenOBrace {
+func objectKeys(value []hcltoken.Token) []string {
+	if value[0].Type != hcltoken.TokenOBrace {
 		return nil
 	}
 	p := tokens{list: value[1 : len(value)-1]}
 	keys := []string{}
 	for {
-		for p.peek() == hclsyntax.TokenNewline || p.peek() == hclsyntax.TokenComma {
+		for p.peek() == hcltoken.TokenNewline || p.peek() == hcltoken.TokenComma {
 			p.take()
 		}
 		t := p.take()
 		var key string
 		switch t.Type {
-		case hclsyntax.TokenEOF:
+		case hcltoken.TokenEOF:
 			return keys
-		case hclsyntax.TokenIdent:
+		case hcltoken.TokenIdent:
 			key = string(t.Bytes)
-		case hclsyntax.TokenOQuote:
+		case hcltoken.TokenOQuote:
 			var ok bool
 			if key, ok = p.literal(); !ok {
 				return nil
@@ -676,13 +675,13 @@ func objectKeys(value []hclsyntax.Token) []string {
 		default:
 			return nil
 		}
-		if t := p.take().Type; t != hclsyntax.TokenEqual && t != hclsyntax.TokenColon {
+		if t := p.take().Type; t != hcltoken.TokenEqual && t != hcltoken.TokenColon {
 			return nil // for example "for key, value in"
 		}
 		keys = append(keys, key)
 		for depth := 0; len(p.list) != 0; p.take() {
 			t := p.peek()
-			if depth == 0 && (t == hclsyntax.TokenNewline || t == hclsyntax.TokenComma) {
+			if depth == 0 && (t == hcltoken.TokenNewline || t == hcltoken.TokenComma) {
 				break
 			}
 			if closing(t) != 0 {
@@ -808,8 +807,8 @@ func (f *fragment) jsonResource(r *resourceBlock, body map[string]jsontext.Value
 					return errConfig
 				}
 				if strings.HasPrefix(text, "${") {
-					list, diags := hclsyntax.LexExpression([]byte(strings.TrimSuffix(text[2:], "}")), "", hcl.InitialPos)
-					e.open = diags.HasErrors() || mayBeNull(list)
+					list, ok := hcltoken.Lex([]byte(strings.TrimSuffix(text[2:], "}")))
+					e.open = !ok || mayBeNull(list)
 				}
 			}
 			if watched(r.typ, name) != nil && !e.null {
@@ -840,7 +839,7 @@ func (f *fragment) jsonReferences(raw jsontext.Value) {
 			return
 		}
 		inner, _, _ := bytes.Cut(after, []byte("}"))
-		list, _ := hclsyntax.LexExpression(inner, "", hcl.InitialPos)
+		list, _ := hcltoken.Lex(inner)
 		p := tokens{f: f}
 		p.references(list)
 		rest = after
