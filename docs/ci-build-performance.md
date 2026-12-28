@@ -322,7 +322,7 @@ built the same source with and without these flags, in MiB:
 | windows/amd64 | not published | 86.48 to 82.79 | 23.81 to 23.25 |
 | windows/arm64 | not published | 79.99 to 76.12 | 21.81 to 21.17 |
 
-The cost is CPU time while resources are refreshed. `BenchmarkRefreshRPC` took
+The cost is more elapsed time in the benchmark that refreshes resources. `BenchmarkRefreshRPC` took
 13 to 17% longer, 19 to 41 µs for each resource
 ([nine alternating rounds](https://github.com/chenrui333/terraformer/actions/runs/52183604663)).
 Its test server runs in the same process and was compiled with the same flags,
