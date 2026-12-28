@@ -29,7 +29,7 @@ func Encode(v Value) []byte { return v.append(nil) }
 func head(b []byte, major byte, n uint64) []byte {
 	major <<= 5
 	if n < 24 {
-		return append(b, major|byte(n)) //nolint:gosec // G115: less than 24
+		return append(b, major|byte(n))
 	}
 	return binary.BigEndian.AppendUint64(append(b, major|27), n)
 }
