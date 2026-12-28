@@ -25,6 +25,8 @@ concurrency:
 
 jobs:
   matrix:
+    # A new development branch starts with the files of main.
+    if: ${{ !github.event.created }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
