@@ -1,0 +1,18 @@
+.github/workflows/probe-headroom.yml
+  h_9df9c32c3f321d 1,11,13,26-27,29,44-66
+probe/plugin-stub.patch
+  h_9df9c32c3f321d 1-251
+probe/profile.sh
+  h_9df9c32c3f321d 1-46,51-52,55-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "db87c2998df942d331c9db71c0c51c5502f9e0a3",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
