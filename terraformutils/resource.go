@@ -36,6 +36,8 @@ type Resource struct {
 	SlowQueryRequired bool
 	DataFiles         map[string][]byte
 	RefreshError      error `json:"-"`
+
+	emptyIsUnset bool // by its provider, see treatsEmptyAsUnset
 }
 
 type ApplicableFilter interface {
@@ -256,6 +258,7 @@ func (c *conversion) convert(r *Resource) error {
 		return err
 	}
 	r.ObjectArguments = c.objects[r.InstanceInfo.Type]
+	r.emptyIsUnset = treatsEmptyAsUnset(c.schema.ResourceTypes[r.InstanceInfo.Type].Block)
 	ignoreKeys, err := c.compile(r.IgnoreKeys, false)
 	if err != nil {
 		return err
