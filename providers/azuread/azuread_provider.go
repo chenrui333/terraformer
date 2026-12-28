@@ -3,12 +3,14 @@
 package azuread
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/hashicorp/go-azure-sdk/sdk/environments"
 )
 
 type AzureADProvider struct { //nolint
@@ -16,13 +18,20 @@ type AzureADProvider struct { //nolint
 	tenantID     string
 	clientID     string
 	clientSecret string
+	environment  *environments.Environment
 }
 
 func (p *AzureADProvider) setEnvConfig() error {
 	p.tenantID = ""
 	p.clientID = ""
 	p.clientSecret = ""
+	p.environment = nil
 
+	// The provider plugin reads the same variable with the same names.
+	environment, err := environments.FromName(cmp.Or(os.Getenv("ARM_ENVIRONMENT"), "global"))
+	if err != nil {
+		return errors.New("azuread: ARM_ENVIRONMENT must be global, usgovernmentl4, usgovernmentl5 or china")
+	}
 	tenantID := os.Getenv("ARM_TENANT_ID")
 	if tenantID == "" {
 		return errors.New("please set ARM_TENANT_ID in your environment")
@@ -38,6 +47,7 @@ func (p *AzureADProvider) setEnvConfig() error {
 	p.tenantID = tenantID
 	p.clientID = clientID
 	p.clientSecret = clientSecret
+	p.environment = environment
 	return nil
 }
 
@@ -51,8 +61,10 @@ func (p *AzureADProvider) Init(_ []string) error {
 }
 
 func (p *AzureADProvider) VerifiedImportScope(ctx context.Context) (string, error) {
-	// graphClient always uses Azure Public.
-	return terraformutils.ImportScopeDigest(ctx, p.GetName(), "public", strings.ToLower(p.tenantID))
+	if p.environment == nil {
+		return "", errors.New("azuread: provider is not initialized")
+	}
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), strings.ToLower(p.environment.Name), strings.ToLower(p.tenantID))
 }
 
 // InitPlan selects services without loading a Graph credential.
@@ -94,6 +106,7 @@ func (p *AzureADProvider) InitService(serviceName string, verbose bool) error {
 		"tenant_id":     p.tenantID,
 		"client_id":     p.clientID,
 		"client_secret": p.clientSecret,
+		"environment":   p.environment,
 	})
 	return nil
 }

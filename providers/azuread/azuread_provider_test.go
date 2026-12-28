@@ -2,7 +2,48 @@
 
 package azuread
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+// The provider plugin refreshes from the cloud that ARM_ENVIRONMENT names, so
+// discovery must read the same one.
+func TestAzureADUsesTheSelectedCloud(t *testing.T) {
+	for _, name := range []string{"ARM_TENANT_ID", "ARM_CLIENT_ID", "ARM_CLIENT_SECRET"} {
+		t.Setenv(name, "fixture")
+	}
+	scopes := map[string]string{}
+	for name, want := range map[string]string{
+		"": "https://graph.microsoft.com", "public": "https://graph.microsoft.com", "usgovernment": "https://graph.microsoft.us",
+		"usgovernmentl5": "https://dod-graph.microsoft.us", "China": "https://microsoftgraph.chinacloudapi.cn",
+	} {
+		t.Setenv("ARM_ENVIRONMENT", name)
+		var p AzureADProvider
+		if err := p.Init(nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.InitService("user", false); err != nil {
+			t.Fatal(err)
+		}
+		graph, err := p.Service.(*UserServiceGenerator).graphClient(t.Context())
+		if err != nil || !strings.HasPrefix(graph.BaseUri, want+"/") {
+			t.Errorf("%q: got client %v and %v, want %s", name, graph, err, want)
+		}
+		scope, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other, ok := scopes[scope]; ok && other != want {
+			t.Errorf("%s and %s share one ownership scope", want, other)
+		}
+		scopes[scope] = want
+	}
+	t.Setenv("ARM_ENVIRONMENT", "german")
+	if err := new(AzureADProvider).Init(nil); err == nil {
+		t.Error("accepted an unknown cloud")
+	}
+}
 
 func TestAzureADImportScope(t *testing.T) {
 	var p AzureADProvider
