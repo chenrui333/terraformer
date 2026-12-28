@@ -145,6 +145,8 @@ func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, ki
 
 // finishRead records a failed read in the status of its collection. Only an
 // interruption stops the scan.
+//
+//listcheck:allow error the collection records the failure in its status
 func finishRead(ctx context.Context, c *inventory.Collection, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
