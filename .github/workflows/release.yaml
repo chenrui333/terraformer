@@ -241,15 +241,8 @@ jobs:
         key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
     - name: Verify restored module contents
       run: go mod verify
-    # Only the non-publishing snapshot can consume a previous compilation.
-    # Build tag assets with fresh, runner-local objects shared within a target.
-    - name: Reuse the Linux full-suite cache for a snapshot
-      if: github.event_name == 'workflow_dispatch' && inputs.release_tag == '' && matrix.goos == 'linux' && matrix.goarch == 'amd64'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.go.outputs.GOCACHE }}
-        key: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
-        restore-keys: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+    # No validation job compiles with the release flags, so no cache of theirs
+    # fits. Each target builds fresh objects and shares them between binaries.
     - name: Build target binaries
       env:
         RELEASE_REF: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_name) || 'snapshot' }}
@@ -267,11 +260,17 @@ jobs:
         commit="$(git rev-parse HEAD)"
         export TERRAFORMER_LDFLAGS="-s -w -X github.com/chenrui333/terraformer/version.Version=${version} -X github.com/chenrui333/terraformer/version.GitCommit=${commit}"
 
+        # A recovered tag keeps its own flags. Tags before v0.23 have none.
+        flags=()
+        if [[ -f build/internal/selection/release-flags ]]; then
+          read -ra flags < build/internal/selection/release-flags
+        fi
+
         # Warm this target's Go cache once. Keep go run itself native to the runner.
         if [[ "$TERRAFORMER_BUILD_GOOS" != windows ]]; then
           mkdir -p .goreleaser-extra/all-binaries
           GOOS="$TERRAFORMER_BUILD_GOOS" GOARCH="$TERRAFORMER_BUILD_GOARCH" \
-            go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn -ldflags "$TERRAFORMER_LDFLAGS" \
+            go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ${flags[@]+"${flags[@]}"} -ldflags "$TERRAFORMER_LDFLAGS" \
             -o ".goreleaser-extra/all-binaries/terraformer-all-${TERRAFORMER_BUILD_GOOS}-${TERRAFORMER_BUILD_GOARCH}" .
           (cd .goreleaser-extra/all-binaries && sha256sum terraformer-* > SHA256SUMS)
         fi
@@ -285,6 +284,14 @@ jobs:
             ".goreleaser-extra/review-binaries/terraformer-review-${TERRAFORMER_BUILD_GOOS}-${TERRAFORMER_BUILD_GOARCH}${suffix}"
           (cd .goreleaser-extra/review-binaries && sha256sum terraformer-* > SHA256SUMS)
         fi
+    # Only this job has objects compiled with the release flags, so link here.
+    - name: Check the linked AWS operations with the release flags
+      if: matrix.goos == 'linux' && matrix.goarch == 'amd64' && hashFiles('build/internal/selection/release-flags') != ''
+      env:
+        GOFLAGS: -p=2
+      run: |
+        bash .github/scripts/check-aws-readers.sh aws release
+        bash .github/scripts/check-aws-readers.sh all release
     - name: Upload provider binaries
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

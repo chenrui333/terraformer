@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"log"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/internal/sorting"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
@@ -319,7 +319,7 @@ func (v *configValidator) objections(r *Resource, block *configschema.Block) (in
 	return count, words
 }
 
-var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+var identifier = lazyregexp.New(`[A-Za-z_][A-Za-z0-9_]*`)
 
 // named separates the arguments that a message names from the others.
 func named(arguments []argument, words map[string]bool) (found, rest []argument) {

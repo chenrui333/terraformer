@@ -5,18 +5,18 @@ package datadog
 import (
 	"context"
 	"fmt"
-	"regexp"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 var (
 	// SyntheticsPrivateLocationAllowEmptyValues ...
 	SyntheticsPrivateLocationAllowEmptyValues = []string{"tags."}
-	plIDRegex                                 = regexp.MustCompile("^pl:.*")
+	plIDRegex                                 = lazyregexp.New("^pl:.*")
 )
 
 // SyntheticsPrivateLocationGenerator ...

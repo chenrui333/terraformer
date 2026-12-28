@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	vault "github.com/hashicorp/vault/api"
@@ -62,7 +62,7 @@ func resourceType(service string) string {
 	}
 }
 
-var plainLabel = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var plainLabel = lazyregexp.New(`^[a-zA-Z0-9_-]+$`)
 
 // Preserve unambiguous legacy labels. Reserve one prefix for encoded IDs so
 // neither Terraform's escape sequences nor an underscore join can collide.
@@ -248,7 +248,7 @@ func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
 }
 
 // Vault names an entity it creates during login after the accessor's hash.
-var loginEntity = regexp.MustCompile(`^entity_[0-9a-f]{8}$`)
+var loginEntity = lazyregexp.New(`^entity_[0-9a-f]{8}$`)
 
 // Identity objects are addressed by their immutable ID, since both kinds can
 // be renamed. The policies and members stay with the entity or group itself.

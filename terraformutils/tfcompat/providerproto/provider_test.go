@@ -111,11 +111,11 @@ func TestMalformedSchemaIsDiagnostic(t *testing.T) {
 			if version == "5" {
 				tfplugin5.RegisterProviderServer(server, &largeSchemaProvider5{malformed: true})
 				conn := ServeBufConn(t, server, bufconn.Listen(1<<16))
-				client = provider5Client{client: tfplugin5.NewProviderClient(conn)}
+				client = pluginClient{tfplugin6.NewProviderClient(protocol5Conn{conn})}
 			} else {
 				tfplugin6.RegisterProviderServer(server, &largeSchemaProvider6{malformed: true})
 				conn := ServeBufConn(t, server, bufconn.Listen(1<<16))
-				client = provider6Client{client: tfplugin6.NewProviderClient(conn)}
+				client = pluginClient{tfplugin6.NewProviderClient(conn)}
 			}
 			provider := &GRPCProvider{client: client, ctx: t.Context()}
 			if err := provider.GetProviderSchema().Diagnostics.Err(); err == nil || !strings.Contains(err.Error(), "bad_field") {
@@ -146,7 +146,7 @@ func TestGetProviderSchemaAllowsLargeResponses(t *testing.T) {
 		conn := ServeBufConn(t, server, listener)
 
 		provider := &GRPCProvider{
-			client: provider5Client{client: tfplugin5.NewProviderClient(conn)},
+			client: pluginClient{tfplugin6.NewProviderClient(protocol5Conn{conn})},
 			ctx:    context.Background(),
 		}
 		assertLargeSchema(t, provider, largeDescription)
@@ -158,7 +158,7 @@ func TestGetProviderSchemaAllowsLargeResponses(t *testing.T) {
 		conn := ServeBufConn(t, server, listener)
 
 		provider := &GRPCProvider{
-			client: provider6Client{client: tfplugin6.NewProviderClient(conn)},
+			client: pluginClient{tfplugin6.NewProviderClient(conn)},
 			ctx:    context.Background(),
 		}
 		assertLargeSchema(t, provider, largeDescription)
@@ -247,20 +247,12 @@ func TestShouldSendProviderMeta(t *testing.T) {
 }
 
 func TestDecodeDynamicValueReportsMalformedPayloads(t *testing.T) {
-	value, err := decodeDynamicValue(&tfplugin5.DynamicValue{Msgpack: []byte{0xc1}}, cty.String)
+	value, err := decodeDynamicValue(&tfplugin6.DynamicValue{Msgpack: []byte{0xc1}}, cty.String)
 	if err == nil {
 		t.Fatal("decodeDynamicValue() error = nil, want malformed payload error")
 	}
 	if !value.IsNull() {
 		t.Fatalf("decodeDynamicValue() value = %#v, want null fallback", value)
-	}
-
-	value, err = decodeDynamicValue6(&tfplugin6.DynamicValue{Msgpack: []byte{0xc1}}, cty.String)
-	if err == nil {
-		t.Fatal("decodeDynamicValue6() error = nil, want malformed payload error")
-	}
-	if !value.IsNull() {
-		t.Fatalf("decodeDynamicValue6() value = %#v, want null fallback", value)
 	}
 }
 

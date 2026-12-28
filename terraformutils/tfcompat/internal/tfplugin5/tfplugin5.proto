@@ -4,6 +4,8 @@
 // Terraformer uses this subset of protocol version 5.11, taken unchanged except
 // for omitting the RPCs, messages and fields that it never uses. Protocol
 // buffers skip the omitted fields when a provider sends them.
+// Only tests use this package, as the provider's side of a connection. The
+// client reads both protocols with the messages of tfplugin6.
 // To regenerate, run in this directory with protoc-gen-go v1.36.12 and
 // protoc-gen-go-grpc v1.6.1:
 //

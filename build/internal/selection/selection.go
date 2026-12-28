@@ -4,6 +4,7 @@
 package selection
 
 import (
+	_ "embed" // for the flags
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,6 +23,20 @@ import (
 // uses. Each looks up methods by a runtime name, so the linker would keep
 // every exported SDK method.
 const ReleaseTags = "disable_grpc_modules,grpcnotrace,validator_novalidatefn"
+
+// ReleaseFlags are the compiler flags of every published binary.
+//
+// Inlining copies a small function, and the tables that describe it, into each
+// caller. Provider SDKs are large and wait for the network, so -l turns it off
+// for them. The standard library and our shared packages keep it, and so do the
+// AWS clients except their types: without it, their binary is 54 MiB larger.
+// -trimpath replaces the build machine's directories in stack traces.
+//
+// Shell build steps read the same file, so that it describes the revision they
+// build. Older revisions have no such file, and no such flags.
+//
+//go:embed release-flags
+var ReleaseFlags string
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 
@@ -60,7 +75,7 @@ func Profile(root string, names []string) (string, string, error) {
 
 // Build invokes the Go tool directly with the same selection for local and release builds.
 func Build(root string, names []string, goos, arch, output, ldflags string) error {
-	return build(root, names, output, ldflags, "", "GOOS="+goos, "GOARCH="+arch)
+	return build(root, names, output, ldflags, "", strings.Fields(ReleaseFlags), "GOOS="+goos, "GOARCH="+arch)
 }
 
 // BuildLocal builds a reproducible native binary without GCS publication or recovery.
@@ -69,10 +84,11 @@ func BuildLocal(root string, names []string, output string, awsCore bool) error 
 	if awsCore {
 		localTags += ",tfm_aws_core"
 	}
-	return build(root, names, output, "-s -w", localTags, "CGO_ENABLED=0", "GOWORK=off")
+	flags := []string{"-mod=readonly", "-trimpath", "-buildvcs=false"}
+	return build(root, names, output, "-s -w", localTags, flags, "CGO_ENABLED=0", "GOWORK=off")
 }
 
-func build(root string, names []string, output, ldflags, localTags string, env ...string) error {
+func build(root string, names []string, output, ldflags, localTags string, flags []string, env ...string) error {
 	tags, localName, err := Profile(root, names)
 	if err != nil {
 		return err
@@ -83,12 +99,9 @@ func build(root string, names []string, output, ldflags, localTags string, env .
 	if localTags != "" {
 		tags += "," + localTags
 	}
-	args := []string{"build", "-tags", tags, "-o", output}
+	args := append([]string{"build", "-tags", tags, "-o", output}, flags...)
 	if ldflags != "" {
 		args = append(args, "-ldflags", ldflags)
-	}
-	if localTags != "" {
-		args = append(args, "-mod=readonly", "-trimpath", "-buildvcs=false")
 	}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root

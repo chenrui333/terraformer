@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"regexp"
 	"strings"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -21,7 +21,7 @@ type IntegrationAWSAccountGenerator struct {
 	DatadogService
 }
 
-var awsAccountNumber = regexp.MustCompile(`^[0-9]{12}$`)
+var awsAccountNumber = lazyregexp.New(`^[0-9]{12}$`)
 
 func (g *IntegrationAWSAccountGenerator) InitResources() error {
 	api := datadogV2.NewAWSIntegrationApi(g.Args["datadogClient"].(*datadog.APIClient))

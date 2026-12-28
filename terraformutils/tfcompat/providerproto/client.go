@@ -5,45 +5,42 @@ package providerproto
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/rpc"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/internal/tfplugin6"
-	"github.com/hashicorp/go-plugin"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/msgpack"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
-type GRPCProviderPlugin6 struct{}
-
-func (p *GRPCProviderPlugin6) Server(*plugin.MuxBroker) (interface{}, error) {
-	return nil, errors.New("terraformer only supports provider gRPC plugins")
-}
-
-func (p *GRPCProviderPlugin6) Client(*plugin.MuxBroker, *rpc.Client) (interface{}, error) {
-	return nil, errors.New("terraformer only supports provider gRPC plugins")
-}
-
-func (p *GRPCProviderPlugin6) GRPCClient(ctx context.Context, _ *plugin.GRPCBroker, conn *grpc.ClientConn) (interface{}, error) {
-	return &GRPCProvider{
-		client: provider6Client{client: tfplugin6.NewProviderClient(conn)},
-		ctx:    ctx,
-	}, nil
-}
-
-func (p *GRPCProviderPlugin6) GRPCServer(*plugin.GRPCBroker, *grpc.Server) error {
-	return errors.New("terraformer does not serve provider plugins")
-}
-
-type provider6Client struct {
+// pluginClient speaks both protocols with the messages of version 6. All that
+// Terraformer uses has the same encoding in version 5, except in the
+// attributes of a schema: see writeOnly5.
+type pluginClient struct {
 	client tfplugin6.ProviderClient
 }
 
-func (p provider6Client) GetProviderSchema(ctx context.Context) (GetProviderSchemaResponse, bool) {
+// protocol5Conn sends the requests of a protocol 6 client to a protocol 5
+// provider, which has other names for the same service.
+type protocol5Conn struct{ grpc.ClientConnInterface }
+
+var protocol5Methods = map[string]string{
+	tfplugin6.Provider_GetProviderSchema_FullMethodName:          "/tfplugin5.Provider/GetSchema",
+	tfplugin6.Provider_GetResourceIdentitySchemas_FullMethodName: "/tfplugin5.Provider/GetResourceIdentitySchemas",
+	tfplugin6.Provider_ValidateResourceConfig_FullMethodName:     "/tfplugin5.Provider/ValidateResourceTypeConfig",
+	tfplugin6.Provider_ConfigureProvider_FullMethodName:          "/tfplugin5.Provider/Configure",
+	tfplugin6.Provider_ReadResource_FullMethodName:               "/tfplugin5.Provider/ReadResource",
+	tfplugin6.Provider_ImportResourceState_FullMethodName:        "/tfplugin5.Provider/ImportResourceState",
+}
+
+func (c protocol5Conn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	return c.ClientConnInterface.Invoke(ctx, protocol5Methods[method], args, reply, opts...)
+}
+
+func (p pluginClient) GetProviderSchema(ctx context.Context) (GetProviderSchemaResponse, bool) {
 	protoResp, err := p.client.GetProviderSchema(
 		ctx,
 		&tfplugin6.GetProviderSchema_Request{},
@@ -60,27 +57,27 @@ func (p provider6Client) GetProviderSchema(ctx context.Context) (GetProviderSche
 	resp := GetProviderSchemaResponse{
 		ResourceTypes: make(map[string]configschema.Schema, len(protoResp.ResourceSchemas)),
 		DataSources:   make(map[string]configschema.Schema, len(protoResp.DataSourceSchemas)),
-		Diagnostics:   diagnosticsFromProto6(protoResp.Diagnostics),
+		Diagnostics:   diagnosticsFromProto(protoResp.Diagnostics),
 	}
-	resp.Provider = resp.proto6ToProviderSchema(protoResp.Provider)
+	resp.Provider = resp.protoToProviderSchema(protoResp.Provider)
 	if protoResp.ProviderMeta != nil {
-		resp.ProviderMeta = resp.proto6ToProviderSchema(protoResp.ProviderMeta)
+		resp.ProviderMeta = resp.protoToProviderSchema(protoResp.ProviderMeta)
 	}
 	for name, schema := range protoResp.ResourceSchemas {
-		resp.ResourceTypes[name] = resp.proto6ToProviderSchema(schema)
+		resp.ResourceTypes[name] = resp.protoToProviderSchema(schema)
 	}
 	for name, schema := range protoResp.DataSourceSchemas {
-		resp.DataSources[name] = resp.proto6ToProviderSchema(schema)
+		resp.DataSources[name] = resp.protoToProviderSchema(schema)
 	}
 	if resp.Diagnostics.HasErrors() {
 		return resp, true
 	}
 	ids, err := p.client.GetResourceIdentitySchemas(ctx, &tfplugin6.GetResourceIdentitySchemas_Request{}, grpc.MaxCallRecvMsgSize(maxSchemaRecvSize))
-	cache := setIdentitySchemas(&resp, ids.GetIdentitySchemas(), diagnosticsFromProto6(ids.GetDiagnostics()), err)
+	cache := setIdentitySchemas(&resp, ids.GetIdentitySchemas(), diagnosticsFromProto(ids.GetDiagnostics()), err)
 	return resp, cache
 }
 
-func (p provider6Client) ConfigureProvider(ctx context.Context, r ConfigureProviderRequest, schema GetProviderSchemaResponse) ConfigureProviderResponse {
+func (p pluginClient) ConfigureProvider(ctx context.Context, r ConfigureProviderRequest, schema GetProviderSchemaResponse) ConfigureProviderResponse {
 	configType := schema.Provider.Block.ImpliedType()
 	mp, err := msgpack.Marshal(r.Config, configType)
 	if err != nil {
@@ -97,10 +94,10 @@ func (p provider6Client) ConfigureProvider(ctx context.Context, r ConfigureProvi
 	if err != nil {
 		return ConfigureProviderResponse{Diagnostics: diagnosticsFromError(err)}
 	}
-	return ConfigureProviderResponse{Diagnostics: diagnosticsFromProto6(protoResp.Diagnostics)}
+	return ConfigureProviderResponse{Diagnostics: diagnosticsFromProto(protoResp.Diagnostics)}
 }
 
-func (p provider6Client) ReadResource(ctx context.Context, r ReadResourceRequest, schema GetProviderSchemaResponse) ReadResourceResponse {
+func (p pluginClient) ReadResource(ctx context.Context, r ReadResourceRequest, schema GetProviderSchemaResponse) ReadResourceResponse {
 	resourceSchema, ok := schema.ResourceTypes[r.TypeName]
 	if !ok {
 		return ReadResourceResponse{Diagnostics: diagnosticsFromError(fmt.Errorf("missing schema for resource type %q", r.TypeName))}
@@ -133,12 +130,12 @@ func (p provider6Client) ReadResource(ctx context.Context, r ReadResourceRequest
 	if err != nil {
 		return ReadResourceResponse{Diagnostics: diagnosticsFromError(err)}
 	}
-	diags := diagnosticsFromProto6(protoResp.Diagnostics)
-	newState, err := decodeDynamicValue6(protoResp.NewState, stateType)
+	diags := diagnosticsFromProto(protoResp.Diagnostics)
+	newState, err := decodeDynamicValue(protoResp.NewState, stateType)
 	if err != nil {
 		diags = append(diags, diagnosticsFromError(err)...)
 	}
-	identity, err := decodeIdentity(schema, r.TypeName, protoResp.NewIdentity, decodeDynamicValue6)
+	identity, err := decodeIdentity(schema, r.TypeName, protoResp.NewIdentity)
 	if err != nil {
 		diags = append(diags, diagnosticsFromError(err)...)
 	}
@@ -150,7 +147,7 @@ func (p provider6Client) ReadResource(ctx context.Context, r ReadResourceRequest
 	}
 }
 
-func (p provider6Client) ImportResourceState(ctx context.Context, r ImportResourceStateRequest, schema GetProviderSchemaResponse) ImportResourceStateResponse {
+func (p pluginClient) ImportResourceState(ctx context.Context, r ImportResourceStateRequest, schema GetProviderSchemaResponse) ImportResourceStateResponse {
 	protoResp, err := p.client.ImportResourceState(ctx, &tfplugin6.ImportResourceState_Request{
 		TypeName: r.TypeName,
 		Id:       r.ID,
@@ -158,19 +155,19 @@ func (p provider6Client) ImportResourceState(ctx context.Context, r ImportResour
 	if err != nil {
 		return ImportResourceStateResponse{Diagnostics: diagnosticsFromError(err)}
 	}
-	resp := ImportResourceStateResponse{Diagnostics: diagnosticsFromProto6(protoResp.Diagnostics)}
+	resp := ImportResourceStateResponse{Diagnostics: diagnosticsFromProto(protoResp.Diagnostics)}
 	for _, imported := range protoResp.ImportedResources {
 		resourceSchema, ok := schema.ResourceTypes[imported.TypeName]
 		if !ok {
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(fmt.Errorf("missing schema for resource type %q", imported.TypeName))...)
 			continue
 		}
-		state, err := decodeDynamicValue6(imported.State, schema.ResourceType(resourceSchema.Block))
+		state, err := decodeDynamicValue(imported.State, schema.ResourceType(resourceSchema.Block))
 		if err != nil {
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
 			continue
 		}
-		identity, err := decodeIdentity(schema, imported.TypeName, imported.Identity, decodeDynamicValue6)
+		identity, err := decodeIdentity(schema, imported.TypeName, imported.Identity)
 		if err != nil {
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
 			continue
@@ -185,7 +182,7 @@ func (p provider6Client) ImportResourceState(ctx context.Context, r ImportResour
 	return resp
 }
 
-func (p provider6Client) ValidateResourceConfig(ctx context.Context, typeName string, config []byte) Diagnostics {
+func (p pluginClient) ValidateResourceConfig(ctx context.Context, typeName string, config []byte) Diagnostics {
 	resp, err := p.client.ValidateResourceConfig(ctx, &tfplugin6.ValidateResourceConfig_Request{
 		TypeName: typeName,
 		Config:   &tfplugin6.DynamicValue{Msgpack: config},
@@ -193,24 +190,20 @@ func (p provider6Client) ValidateResourceConfig(ctx context.Context, typeName st
 	if err != nil {
 		return diagnosticsFromError(err)
 	}
-	return diagnosticsFromProto6(resp.Diagnostics)
+	return diagnosticsFromProto(resp.Diagnostics)
 }
 
-func decodeDynamicValue6(v *tfplugin6.DynamicValue, ty cty.Type) (cty.Value, error) {
-	return decodeWireValue(v.GetMsgpack(), v.GetJson(), ty)
-}
-
-func (r *GetProviderSchemaResponse) proto6ToProviderSchema(s *tfplugin6.Schema) configschema.Schema {
+func (r *GetProviderSchemaResponse) protoToProviderSchema(s *tfplugin6.Schema) configschema.Schema {
 	if s == nil {
 		return emptySchema()
 	}
 	return configschema.Schema{
 		Version: s.Version,
-		Block:   r.proto6ToConfigSchema(s.Block),
+		Block:   r.protoToConfigSchema(s.Block),
 	}
 }
 
-func (r *GetProviderSchemaResponse) proto6ToConfigSchema(b *tfplugin6.Schema_Block) *configschema.Block {
+func (r *GetProviderSchemaResponse) protoToConfigSchema(b *tfplugin6.Schema_Block) *configschema.Block {
 	if b == nil {
 		return configschema.EmptyBlock()
 	}
@@ -218,50 +211,70 @@ func (r *GetProviderSchemaResponse) proto6ToConfigSchema(b *tfplugin6.Schema_Blo
 		Attributes:      map[string]*configschema.Attribute{},
 		BlockTypes:      map[string]*configschema.NestedBlock{},
 		Description:     b.Description,
-		DescriptionKind: schemaStringKind6(b.DescriptionKind),
+		DescriptionKind: schemaStringKind(b.DescriptionKind),
 		Deprecated:      b.Deprecated,
 	}
 	for _, a := range b.Attributes {
-		attr := &configschema.Attribute{
-			Description:     a.Description,
-			DescriptionKind: schemaStringKind6(a.DescriptionKind),
-			Required:        a.Required,
-			Optional:        a.Optional,
-			Computed:        a.Computed,
-			Sensitive:       a.Sensitive,
-			Deprecated:      a.Deprecated,
-			WriteOnly:       a.WriteOnly,
-		}
-		if len(a.Type) > 0 {
-			attr.Type = r.attributeType(a.Name, a.Type)
-		} else if a.NestedType == nil {
-			attr.Type = cty.DynamicPseudoType
-		}
-		if a.NestedType != nil {
-			attr.NestedType = r.proto6ObjectToConfigSchema(a.NestedType)
-		}
-		block.Attributes[a.Name] = attr
+		block.Attributes[a.Name] = r.protoToAttribute(a)
 	}
 	for _, nested := range b.BlockTypes {
-		block.BlockTypes[nested.TypeName] = r.proto6ToNestedBlock(nested)
+		block.BlockTypes[nested.TypeName] = r.protoToNestedBlock(nested)
 	}
 	return block
 }
 
-func (r *GetProviderSchemaResponse) proto6ToNestedBlock(b *tfplugin6.Schema_NestedBlock) *configschema.NestedBlock {
+func (r *GetProviderSchemaResponse) protoToAttribute(a *tfplugin6.Schema_Attribute) *configschema.Attribute {
+	attr := &configschema.Attribute{
+		Description:     a.Description,
+		DescriptionKind: schemaStringKind(a.DescriptionKind),
+		Required:        a.Required,
+		Optional:        a.Optional,
+		Computed:        a.Computed,
+		Sensitive:       a.Sensitive,
+		Deprecated:      a.Deprecated,
+		WriteOnly:       a.WriteOnly || writeOnly5(a),
+	}
+	if len(a.Type) > 0 {
+		attr.Type = r.attributeType(a.Name, a.Type)
+	} else if a.NestedType == nil {
+		attr.Type = cty.DynamicPseudoType
+	}
+	if a.NestedType != nil {
+		attr.NestedType = r.protoToObject(a.NestedType)
+	}
+	return attr
+}
+
+// Field 10 of an attribute is write_only in protocol 5 and nested_type in
+// protocol 6. A boolean cannot be decoded as a message, so it stays unknown.
+func writeOnly5(a *tfplugin6.Schema_Attribute) bool {
+	set := false
+	for b := a.ProtoReflect().GetUnknown(); len(b) > 0; {
+		number, kind, tag := protowire.ConsumeTag(b)
+		size := protowire.ConsumeFieldValue(number, kind, b[tag:])
+		if number == 10 && kind == protowire.VarintType {
+			value, _ := protowire.ConsumeVarint(b[tag:])
+			set = protowire.DecodeBool(value)
+		}
+		b = b[tag+size:] // The decoder accepts only complete fields.
+	}
+	return set
+}
+
+func (r *GetProviderSchemaResponse) protoToNestedBlock(b *tfplugin6.Schema_NestedBlock) *configschema.NestedBlock {
 	if b == nil {
 		return &configschema.NestedBlock{Block: *configschema.EmptyBlock()}
 	}
 	nested := &configschema.NestedBlock{
-		Nesting:  schemaNestingMode6(b.Nesting),
+		Nesting:  schemaNestingMode(b.Nesting),
 		MinItems: int(b.MinItems),
 		MaxItems: int(b.MaxItems),
 	}
-	nested.Block = *r.proto6ToConfigSchema(b.Block)
+	nested.Block = *r.protoToConfigSchema(b.Block)
 	return nested
 }
 
-func (r *GetProviderSchemaResponse) proto6ObjectToConfigSchema(b *tfplugin6.Schema_Object) *configschema.Object {
+func (r *GetProviderSchemaResponse) protoToObject(b *tfplugin6.Schema_Object) *configschema.Object {
 	if b == nil {
 		return nil
 	}
@@ -271,35 +284,17 @@ func (r *GetProviderSchemaResponse) proto6ObjectToConfigSchema(b *tfplugin6.Sche
 	maxItems := int(b.MaxItems) //nolint:staticcheck
 	object := &configschema.Object{
 		Attributes: map[string]*configschema.Attribute{},
-		Nesting:    schemaObjectNestingMode6(b.Nesting),
+		Nesting:    schemaObjectNestingMode(b.Nesting),
 		MinItems:   minItems,
 		MaxItems:   maxItems,
 	}
 	for _, a := range b.Attributes {
-		attr := &configschema.Attribute{
-			Description:     a.Description,
-			DescriptionKind: schemaStringKind6(a.DescriptionKind),
-			Required:        a.Required,
-			Optional:        a.Optional,
-			Computed:        a.Computed,
-			Sensitive:       a.Sensitive,
-			Deprecated:      a.Deprecated,
-			WriteOnly:       a.WriteOnly,
-		}
-		if len(a.Type) > 0 {
-			attr.Type = r.attributeType(a.Name, a.Type)
-		} else if a.NestedType == nil {
-			attr.Type = cty.DynamicPseudoType
-		}
-		if a.NestedType != nil {
-			attr.NestedType = r.proto6ObjectToConfigSchema(a.NestedType)
-		}
-		object.Attributes[a.Name] = attr
+		object.Attributes[a.Name] = r.protoToAttribute(a)
 	}
 	return object
 }
 
-func schemaStringKind6(k tfplugin6.StringKind) configschema.StringKind {
+func schemaStringKind(k tfplugin6.StringKind) configschema.StringKind {
 	switch k {
 	case tfplugin6.StringKind_MARKDOWN:
 		return configschema.StringMarkdown
@@ -308,7 +303,7 @@ func schemaStringKind6(k tfplugin6.StringKind) configschema.StringKind {
 	}
 }
 
-func schemaNestingMode6(n tfplugin6.Schema_NestedBlock_NestingMode) configschema.NestingMode {
+func schemaNestingMode(n tfplugin6.Schema_NestedBlock_NestingMode) configschema.NestingMode {
 	switch n {
 	case tfplugin6.Schema_NestedBlock_SINGLE:
 		return configschema.NestingSingle
@@ -325,7 +320,7 @@ func schemaNestingMode6(n tfplugin6.Schema_NestedBlock_NestingMode) configschema
 	}
 }
 
-func schemaObjectNestingMode6(n tfplugin6.Schema_Object_NestingMode) configschema.NestingMode {
+func schemaObjectNestingMode(n tfplugin6.Schema_Object_NestingMode) configschema.NestingMode {
 	switch n {
 	case tfplugin6.Schema_Object_SINGLE:
 		return configschema.NestingSingle
@@ -340,7 +335,7 @@ func schemaObjectNestingMode6(n tfplugin6.Schema_Object_NestingMode) configschem
 	}
 }
 
-func diagnosticsFromProto6(ds []*tfplugin6.Diagnostic) Diagnostics {
+func diagnosticsFromProto(ds []*tfplugin6.Diagnostic) Diagnostics {
 	diags := make(Diagnostics, 0, len(ds))
 	for _, d := range ds {
 		severity := DiagnosticWarning

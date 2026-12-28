@@ -8,12 +8,12 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // blobClient lists the blobs of one storage account. The SDK for Blob storage
@@ -30,7 +30,7 @@ type blobItem struct {
 	ContentLength *int64
 }
 
-var challengeResource = regexp.MustCompile(`\bresource_id="?([^\s",]+)`)
+var challengeResource = lazyregexp.New(`\bresource_id="?([^\s",]+)`)
 
 func newBlobClient(endpoint string, credential azcore.TokenCredential, options policy.ClientOptions) (*blobClient, error) {
 	scopes := []string{"https://storage.azure.com/.default"}
