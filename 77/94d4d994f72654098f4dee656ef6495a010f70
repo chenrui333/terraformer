@@ -1,0 +1,22 @@
+cmd/plan_replay_test.go
+  h_9df9c32c3f321d 468-469
+docs/provider-architecture.md
+  h_9df9c32c3f321d 528-529
+terraformutils/argument_rules.go
+  h_9df9c32c3f321d 6-7,56,58,63-67
+terraformutils/argument_rules_test.go
+  h_9df9c32c3f321d 6-7,173-187
+terraformutils/providerwrapper/resolution.go
+  h_9df9c32c3f321d 183-187,189-191,193,196,198-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7794d4d994f72654098f4dee656ef6495a010f70",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
