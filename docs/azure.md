@@ -163,6 +163,7 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
 *   `network_watcher`
     * `azurerm_network_watcher`
     * `azurerm_network_watcher_flow_log`
+    * This type covers flow logs of virtual networks and of network security groups. Azure [stops the second kind on September 30, 2027](https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview). Move them to virtual network flow logs, then import again.
         * Azure [deletes flow logs of network security groups](https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview) on September 30, 2027. Move them to virtual network flow logs, which use the same type.
     * `azurerm_virtual_machine_packet_capture`
     * `azurerm_virtual_machine_scale_set_packet_capture`
@@ -240,6 +241,10 @@ Keep old plans and regenerate in a new output directory using current types. The
 - `app_service` discovers Web Apps using the operating system of their App Service plan. Grant read access to that plan, including when it is in another resource group. Function Apps, workflow apps and unrecognized site kinds are not imported. Restore application settings, legacy auth settings, backups, connections, logging, storage mounts and private registry credentials from a trusted source **before applying**: Terraformer omits these potentially secret-bearing settings and publishing credentials.
 - `network_watcher` distinguishes VM and scale set packet captures by target. It omits continuous captures, unsupported or ambiguous targets, incomplete capture limits and unsuccessful provisioning states. Captures require a `.cap` file path or storage account ID that AzureRM can read.
 - `data_factory` already distinguishes managed Azure and Azure-SSIS runtimes. There is no separate managed runtime type to select.
+
+### Azure Germany
+
+`ARM_ENVIRONMENT=german` is no longer accepted. Microsoft [closed this cloud on October 29, 2021](https://learn.microsoft.com/en-us/previous-versions/azure/germany/germany-welcome), and AzureRM has no such environment. The regions Germany West Central and Germany North belong to the public cloud, which is the default.
 
 ### Access keys and passwords
 
