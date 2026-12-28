@@ -805,6 +805,9 @@ func (g *GlueGenerator) InitResources() error {
 func (g *GlueGenerator) PostConvertHook() error {
 	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i, resource := range g.Resources {
+		if resource.InstanceInfo.Type == "aws_glue_job" {
+			omitGlueTimeout(resource.Item)
+		}
 		if resource.InstanceInfo.Type != "aws_glue_resource_policy" {
 			continue
 		}
@@ -815,4 +818,17 @@ func (g *GlueGenerator) PostConvertHook() error {
 		g.Resources[i].Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", policy)
 	}
 	return nil
+}
+
+// omitGlueTimeout leaves out a timeout that the provider refuses: zero for a job
+// that does not stream, and any for a Ray job. The state keeps it.
+func omitGlueTimeout(job map[string]any) {
+	var name string
+	if commands, _ := job["command"].([]any); len(commands) != 0 {
+		command, _ := commands[0].(map[string]any)
+		name, _ = command["name"].(string)
+	}
+	if name == "glueray" || name != "gluestreaming" && fmt.Sprint(job["timeout"]) == "0" {
+		delete(job, "timeout")
+	}
 }

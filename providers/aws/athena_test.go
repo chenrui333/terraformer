@@ -164,18 +164,24 @@ func TestAthenaPreparedStatementAllowEmptyValuesDropsEmptyDescription(t *testing
 	assertAllowEmptyValueMissing(t, resource, "^description$")
 }
 
-func TestAthenaPostConvertHookWrapsQueries(t *testing.T) {
-	resource := terraformutils.NewSimpleResource("query-id", "daily", athenaNamedQueryResourceType, "aws", athenaAllowEmptyValues)
-	resource.Item = map[string]interface{}{"query": "select '$" + "{value}'"}
-	g := &AthenaGenerator{AWSService: AWSService{}}
-	g.Resources = []terraformutils.Resource{resource}
-
-	if err := g.PostConvertHook(); err != nil {
-		t.Fatalf("PostConvertHook() error = %v", err)
-	}
-	want := "<<QUERY\nselect '$" + "$" + "{value}'\nQUERY"
-	if got := g.Resources[0].Item["query"]; got != want {
-		t.Fatalf("query = %q, want %q", got, want)
+// A heredoc always ends with a line break. One that the query does not have
+// would replace the query in the next plan.
+func TestAthenaPostConvertHookKeepsQueries(t *testing.T) {
+	for query, want := range map[string]string{
+		"select '$" + "{value}'":           "select '$" + "$" + "{value}'",
+		"select 1\nfrom a":                 "select 1\nfrom a",
+		"select '$" + "{value}'\nfrom a\n": "<<QUERY\nselect '$" + "$" + "{value}'\nfrom a\nQUERY",
+	} {
+		resource := terraformutils.NewSimpleResource("query-id", "daily", athenaNamedQueryResourceType, "aws", athenaAllowEmptyValues)
+		resource.Item = map[string]interface{}{"query": query}
+		g := &AthenaGenerator{AWSService: AWSService{}}
+		g.Resources = []terraformutils.Resource{resource}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatalf("PostConvertHook() error = %v", err)
+		}
+		if got := g.Resources[0].Item["query"]; got != want {
+			t.Errorf("query = %q, want %q", got, want)
+		}
 	}
 }
 

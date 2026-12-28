@@ -375,6 +375,8 @@ func (g *KinesisGenerator) InitResources() error {
 	return nil
 }
 
+// PostConvertHook keeps the exact text of a policy. The provider compares the
+// text, so a heredoc with its extra line break would be a change.
 func (g *KinesisGenerator) PostConvertHook() error {
 	for i, resource := range g.Resources {
 		if resource.InstanceInfo.Type != "aws_kinesis_resource_policy" {
@@ -384,7 +386,7 @@ func (g *KinesisGenerator) PostConvertHook() error {
 		if !ok || policy == "" {
 			continue
 		}
-		g.Resources[i].Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(policy))
+		g.Resources[i].Item["policy"] = g.escapeAwsInterpolation(policy)
 	}
 	return nil
 }

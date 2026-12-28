@@ -73,9 +73,9 @@ func (g *AthenaGenerator) PostConvertHook() error {
 		}
 		switch resource.InstanceInfo.Type {
 		case athenaNamedQueryResourceType:
-			wrapAthenaQueryHeredoc(g, &g.Resources[i], "query")
+			writeAthenaQuery(g, &g.Resources[i], "query")
 		case athenaPreparedStatementResourceType:
-			wrapAthenaQueryHeredoc(g, &g.Resources[i], "query_statement")
+			writeAthenaQuery(g, &g.Resources[i], "query_statement")
 		}
 	}
 	return nil
@@ -402,10 +402,14 @@ func setAwsFrameworkResourcePreserveIDAfterRefresh(resource *terraformutils.Reso
 	resource.InstanceState.Meta[tfcompat.MetaKeyPreserveIDAfterRefresh] = true
 }
 
-func wrapAthenaQueryHeredoc(g *AthenaGenerator, resource *terraformutils.Resource, field string) {
+func writeAthenaQuery(g *AthenaGenerator, resource *terraformutils.Resource, field string) {
 	query, ok := resource.Item[field].(string)
 	if !ok || query == "" || strings.HasPrefix(query, "<<QUERY\n") {
 		return
 	}
-	resource.Item[field] = fmt.Sprintf("<<QUERY\n%s\nQUERY", g.escapeAwsInterpolation(query))
+	query = g.escapeAwsInterpolation(query)
+	if body, ok := strings.CutSuffix(query, "\n"); ok { // A heredoc always ends with one.
+		query = "<<QUERY\n" + body + "\nQUERY"
+	}
+	resource.Item[field] = query
 }

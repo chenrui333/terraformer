@@ -149,14 +149,6 @@ func (g *PanoramaPolicyGenerator) PostConvertHook() error {
 				}
 			}
 		}
-
-		if res.InstanceInfo.Type == "panos_panorama_security_rule_group" {
-			for _, rule := range res.Item["rule"].([]interface{}) {
-				if _, ok := rule.(map[string]interface{})["hip_profiles"]; !ok {
-					rule.(map[string]interface{})["hip_profiles"] = []string{"any"}
-				}
-			}
-		}
 	}
 
 	return nil

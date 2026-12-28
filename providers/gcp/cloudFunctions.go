@@ -115,3 +115,14 @@ func (g *CloudFunctionsGenerator) InitResources() error {
 
 	return nil
 }
+
+// PostConvertHook writes the update policy of a function without arguments. The
+// shared code leaves such a block out, because the provider computes its content.
+func (g *CloudFunctionsGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "google_cloudfunctions_function" && r.InstanceState.Attributes["on_deploy_update_policy.#"] == "1" {
+			r.Item["on_deploy_update_policy"] = []any{map[string]any{}}
+		}
+	}
+	return nil
+}
