@@ -195,8 +195,11 @@ var conditions = map[string]condition{
 		unsafe: headers("external.headers"), exact: true,
 		reason: headerReason,
 	},
-	"myrasec_settings":        {reason: "its CSP nonce key would be written to configuration and state"},
-	"newrelic_alert_channel":  {reason: "its key, webhook URL or webhook payload would be written to configuration and state"},
+	"myrasec_settings":       {reason: "its CSP nonce key would be written to configuration and state"},
+	"newrelic_alert_channel": {reason: "its key, webhook URL or webhook payload would be written to configuration and state"},
+	"newrelic_synthetics_script_monitor": {
+		reason: "its script has a credential that would be written to configuration and state; use a New Relic secure credential for it",
+	},
 	"okta_event_hook":         {unsafe: anyOf(present("auth"), headers("headers")), reason: "Okta does not return its authentication, and its headers can contain a credential"},
 	"panos_general_settings":  {reason: "the provider replaces its proxy password with a placeholder, and an update would store that"},
 	"tencentcloud_cdn_domain": {reason: "its origin or signature keys are masked, or would be written to configuration and state"},
