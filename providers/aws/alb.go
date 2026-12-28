@@ -337,29 +337,36 @@ func (g *AlbGenerator) addTargetAttachments(config aws.Config, groups []albGroup
 			return fmt.Errorf("identify Auto Scaling-managed targets: %w", err)
 		}
 	}
+	// A group can be on two pages of the list.
+	type target struct {
+		group, id string
+		port      int32
+	}
+	skipped := map[target]bool{}
 	for _, group := range groups {
 		managed := 0
-		for _, target := range group.targets {
-			if target.Target == nil {
+		for _, description := range group.targets {
+			if description.Target == nil {
 				continue
 			}
 			// The provider treats a deregistering target as already gone.
-			if target.TargetHealth != nil && target.TargetHealth.Reason == types.TargetHealthReasonEnumDeregistrationInProgress {
+			if description.TargetHealth != nil && description.TargetHealth.Reason == types.TargetHealthReasonEnumDeregistrationInProgress {
 				continue
 			}
-			if ecsGroups[group.arn] || scalingInstances[group.arn][StringValue(target.Target.Id)] {
+			if ecsGroups[group.arn] || scalingInstances[group.arn][StringValue(description.Target.Id)] {
 				managed++
+				skipped[target{group.arn, StringValue(description.Target.Id), aws.ToInt32(description.Target.Port)}] = true
 				continue
 			}
-			if resource, ok := newALBTargetGroupAttachmentResource(group.arn, target.Target); ok {
+			if resource, ok := newALBTargetGroupAttachmentResource(group.arn, description.Target); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
 		if managed > 0 {
 			log.Printf("Skipping %d targets of %s registered by Amazon ECS or EC2 Auto Scaling", managed, group.arn)
-			g.CountObjects(importreport.ReasonProviderManaged, "aws_lb_target_group_attachment", managed)
 		}
 	}
+	g.CountObjects(importreport.ReasonProviderManaged, "aws_lb_target_group_attachment", len(skipped))
 	return nil
 }
 

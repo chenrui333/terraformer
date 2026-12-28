@@ -11,7 +11,6 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -75,7 +74,7 @@ func (g *IntegrationSlackChannelGenerator) InitResources() error {
 
 	if len(resources) == 0 {
 		log.Print("Filter(account_name or resource id) is required to import datadog_integration_slack_channel resource")
-		g.CountUnread(importreport.ReasonOperatorInput, "datadog_integration_slack_channel")
+		g.CountUnselected("datadog_integration_slack_channel")
 		return nil
 	}
 	g.Resources = resources

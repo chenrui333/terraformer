@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 )
 
@@ -44,7 +43,7 @@ func (g *ProjectGenerator) InitResources() error {
 		return err
 	}
 	for range subgroups {
-		g.CountUnread(importreport.ReasonOperatorInput, "gitlab_project")
+		g.CountUnselected("gitlab_project")
 	}
 	return nil
 }

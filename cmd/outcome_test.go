@@ -29,6 +29,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/hashicorp/go-plugin"
+	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding"
@@ -159,7 +160,9 @@ func importSample(t *testing.T, run *importRun, dir, region string, services map
 	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl",
 		Filter: filters, Plan: run.command == importreport.CommandPlan}
 	for name, service := range services {
-		provider.catalog[name] = service
+		if service != nil { // the provider does not know the others
+			provider.catalog[name] = service
+		}
 		options.Resources = append(options.Resources, name)
 	}
 	slices.Sort(options.Resources)
@@ -719,13 +722,11 @@ func TestStrictAcceptsKnownSkips(t *testing.T) {
 			return nil
 		}}
 	}
-	unread := func(reason importreport.Reason) *outcomeService {
-		return &outcomeService{discover: func(s *terraformutils.Service) error {
-			addDisks(s, "a")
-			s.CountUnread(reason, "sample_disk")
-			return nil
-		}}
-	}
+	unselected := &outcomeService{discover: func(s *terraformutils.Service) error {
+		addDisks(s, "a")
+		s.CountUnselected("sample_disk")
+		return nil
+	}}
 	for _, tc := range []struct {
 		service *outcomeService
 		accept  []string
@@ -734,16 +735,449 @@ func TestStrictAcceptsKnownSkips(t *testing.T) {
 		{skip(importreport.ReasonCredential, importreport.ReasonOwnership), []string{"credential"}, 0},
 		{skip(importreport.ReasonCredential, importreport.ReasonUnsupported), []string{"credential"}, exitStrict},
 		{skip(importreport.ReasonCredential, importreport.ReasonUnsupported), []string{"unsupported", "credential"}, 0},
-		{skip(importreport.ReasonPermission), acceptable(), exitStrict},
-		{disks("broken"), acceptable(), exitStrict},
-		{unread(importreport.ReasonNotReady), acceptable(), exitStrict},
-		{unread(importreport.ReasonOperatorInput), acceptable(), 0},
+		{unselected, acceptable(), 0},
 	} {
 		run, dir := &importRun{ctx: t.Context(), strict: true, accept: tc.accept}, t.TempDir()
 		o, err := readOutcome(t, run, importSample(t, run, dir, "one", map[string]*outcomeService{"disks": tc.service}))
 		if code, _ := ExitStatus(err); code != tc.code || (files(t, dir) != 0) != (code == 0) || o.Complete || len(o.Accepted) != len(tc.accept) {
 			t.Errorf("accept %v: exit %d, want %d; %+v", tc.accept, code, tc.code, o)
 		}
+	}
+}
+
+type sampleScope struct {
+	region   string
+	services map[string]*outcomeService
+}
+
+// runSample runs an import of several regions through the real command tree,
+// so that flags, hooks, report and exit code are the ones of a user.
+func runSample(ctx context.Context, t *testing.T, run *importRun, dir string, scopes []sampleScope, filters []string, args ...string) (importreport.Outcome, int, error) {
+	t.Helper()
+	root := newCmdRoot(run)
+	parent, _, err := root.Find([]string{"import"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := &cobra.Command{Use: "sample", RunE: func(*cobra.Command, []string) error {
+		for _, scope := range scopes {
+			if err := importSample(t, run, dir, scope.region, scope.services, filters...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}
+	command.Flags().StringSlice("resources", nil, "")
+	parent.AddCommand(command)
+	path := filepath.Join(t.TempDir(), "outcome.json")
+	root.SetArgs(append([]string{"import", "sample", "--report=" + path, "--report-format=outcome"}, args...))
+	root.SetErr(io.Discard)
+	code, err := ExitStatus(run.execute(ctx, root))
+	data := savedFile(t, path)
+	s := schematest.Read(t, "../docs/schemas/import-outcome-v1.schema.json")
+	s.Open = true
+	for _, problem := range s.Validate(string(data)) {
+		t.Errorf("the outcome does not match its schema: %s", problem)
+	}
+	if strings.Contains(string(data), "canary") {
+		t.Errorf("the outcome shows private text: %s", data)
+	}
+	var o importreport.Outcome
+	if err := json.Unmarshal(data, &o); err != nil {
+		t.Fatal(err)
+	}
+	return o, code, err
+}
+
+func counting(count func(*terraformutils.Service)) *outcomeService {
+	return &outcomeService{discover: func(s *terraformutils.Service) error {
+		addDisks(s, "a")
+		count(s)
+		return nil
+	}}
+}
+
+// The table in docs/import-outcome.md is a promise to scripts. Each row runs
+// with two regions and two services. The second region has the problem.
+func TestDocumentedOutcomes(t *testing.T) {
+	quietLog(t)
+	type situation struct {
+		last    *outcomeService // default: complete
+		filters []string
+		file    string // of the user, in the last output folder
+		// between runs before the last region is written
+		between func(cancel func())
+	}
+	cancelled := func(cancel func()) *outcomeService {
+		return counting(func(*terraformutils.Service) { cancel() })
+	}
+	situations := map[string]func(cancel func()) situation{
+		"Nothing is left out": func(func()) situation { return situation{} },
+		"Only expected exclusions, such as an object that the platform manages": func(func()) situation {
+			return situation{last: counting(func(s *terraformutils.Service) {
+				s.CountObjects(importreport.ReasonProviderManaged, "sample_disk", 1)
+				s.CountUnread(importreport.ReasonUnavailable, "sample_other")
+			})}
+		},
+		"A known skip, such as an object with a secret": func(func()) situation {
+			return situation{last: counting(func(s *terraformutils.Service) { s.CountObjects(importreport.ReasonCredential, "sample_disk", 1) })}
+		},
+		"Two known skips, but you accept only one code": func(func()) situation {
+			return situation{last: counting(func(s *terraformutils.Service) {
+				s.CountObjects(importreport.ReasonCredential, "sample_disk", 1)
+				s.CountObjects(importreport.ReasonUnsupported, "sample_disk", 1)
+			})}
+		},
+		"A list that needs a filter or option from you": func(func()) situation {
+			return situation{last: counting(func(s *terraformutils.Service) { s.CountUnselected("sample_disk") })}
+		},
+		"An unread list, such as an optional service that denies access": func(func()) situation {
+			return situation{last: counting(func(s *terraformutils.Service) { s.CountUnread(importreport.ReasonPermission, "sample_disk") })}
+		},
+		"A service or object that failed": func(func()) situation { return situation{last: disks("a", "broken")} },
+		"An ID in a filter that nothing has": func(func()) situation {
+			return situation{filters: []string{"disk=canary-id-a:canary-id-z"}}
+		},
+		"A skipped object that a filter names by ID": func(func()) situation {
+			return situation{filters: []string{"disk=canary-id-a:canary-id-z"}, last: counting(func(s *terraformutils.Service) {
+				s.CountSkipped(importreport.ReasonCredential, "sample_disk", "canary-id-z")
+			})}
+		},
+		"An interruption during discovery": func(cancel func()) situation { return situation{last: cancelled(cancel)} },
+		"A failed check before writing, such as an output folder with a foreign state file": func(func()) situation {
+			return situation{file: "terraform.tfstate"}
+		},
+		"A failure while writing the last region": func(func()) situation { return situation{file: "provider.tf"} },
+		"An interruption after the first region was written": func(cancel func()) situation {
+			return situation{between: func(func()) { cancel() }}
+		},
+	}
+	_, table, _ := strings.Cut(string(savedFile(t, "../docs/import-outcome.md")), "\n| Situation | Options | Complete | Accepted | Published | Exit code |\n|---|---|---|---|---|---|\n")
+	table, _, _ = strings.Cut(table, "\n\n")
+	tested := map[string]bool{}
+	for line := range strings.Lines(table) {
+		cells := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
+		for i := range cells {
+			cells[i] = strings.Trim(strings.TrimSpace(cells[i]), "`")
+		}
+		if len(cells) != 6 || situations[cells[0]] == nil {
+			t.Errorf("no test for this row: %s", line)
+			continue
+		}
+		tested[cells[0]] = true
+		t.Run(cells[0]+" "+cells[1], func(t *testing.T) {
+			var args []string
+			switch cells[1] {
+			case "none":
+			case "--strict":
+				args = []string{"--strict"}
+			case "--strict-accept":
+				args = []string{"--strict", "--strict-accept=credential,operator-input"}
+			default:
+				t.Fatalf("unknown options %q", cells[1])
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			dir, tc := t.TempDir(), situations[cells[0]](cancel)
+			state := func(region, name string) string { return filepath.Join(dir, "sample", "disks", region, name) }
+			if tc.file != "" {
+				if err := errors.Join(os.MkdirAll(state("two", ""), 0o700), os.WriteFile(state("two", tc.file), []byte("{}"), 0o600)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.last == nil {
+				tc.last = disks("a")
+			}
+			run := &importRun{}
+			scopes := []sampleScope{
+				{"one", map[string]*outcomeService{"disks": disks("a"), "empty": disks()}},
+				{"two", map[string]*outcomeService{"disks": tc.last, "empty": disks()}},
+			}
+			if tc.between != nil {
+				nothing := func() error { return nil }
+				first := scopes[1].services["empty"].discover
+				scopes[1].services["empty"].discover = func(s *terraformutils.Service) error {
+					run.pending = append(run.pending, pendingScope{nothing, func() error { tc.between(cancel); return nil }})
+					return first(s)
+				}
+			}
+			o, code, err := runSample(ctx, t, run, dir, scopes, tc.filters, args...)
+
+			accepted := "–"
+			for _, scope := range o.Scopes {
+				rows := slices.Clone(scope.Reasons)
+				for _, service := range scope.Services {
+					rows = append(rows, service.Reasons...)
+				}
+				for _, row := range rows {
+					switch {
+					case !o.Strict || row.Expected:
+					case !row.Accepted:
+						accepted = "no"
+					case accepted != "no":
+						accepted = "yes"
+					}
+				}
+			}
+			written := 0
+			for i, region := range []string{"one", "two"} {
+				data, _ := os.ReadFile(state(region, "terraform.tfstate"))
+				onDisk := len(data) > len("{}")
+				if onDisk {
+					written++
+				}
+				if i < len(o.Scopes) && o.Scopes[i].Output.Published != onDisk {
+					t.Errorf("%s: published %v, but on disk %v", region, o.Scopes[i].Output.Published, onDisk)
+				}
+			}
+			if o.Published != (written == 2) {
+				t.Errorf("published %v with %d regions on disk", o.Published, written)
+			}
+			got := []string{cells[0], cells[1], fmt.Sprint(o.Complete), accepted, []string{"no", "partly", "yes"}[written], fmt.Sprint(code)}
+			if !slices.Equal(got, cells) {
+				t.Errorf("got  %q\nwant %q\n%v\n%+v", got, cells, err, o)
+			}
+		})
+	}
+	for name := range situations {
+		if !tested[name] {
+			t.Errorf("docs/import-outcome.md has no row for %q", name)
+		}
+	}
+}
+
+// A code says why something is missing. It must not decide alone if the user
+// can accept it. Every case also has skips that the user does accept, in the
+// same service and with the same codes.
+func TestStrictAcceptCoversOnlyKnownSkips(t *testing.T) {
+	quietLog(t)
+	const exact = "disk=canary-id-a:canary-id-b"
+	type hook = func(*terraformutils.Service) error
+	failure := func(err error) hook { return func(*terraformutils.Service) error { return err } }
+	unread := func(reason importreport.Reason) hook {
+		return func(s *terraformutils.Service) error {
+			s.CountUnread(reason, "sample_disk")
+			return nil
+		}
+	}
+	keepFirst := func(s *terraformutils.Service) error {
+		s.Resources = s.Resources[:1]
+		return nil
+	}
+	type testCase struct {
+		name        string
+		discover    hook
+		postConvert hook
+		filter      string
+		passes      bool
+	}
+	cases := []testCase{
+		{name: "permission", discover: unread(importreport.ReasonPermission)},
+		{name: "failed list", discover: unread(importreport.ReasonIncompleteDiscovery)},
+		{name: "denied service", discover: failure(importreport.WithReason(importreport.ReasonPermission, errors.New("canary")))},
+		{name: "throttled", discover: failure(errors.New("ThrottledException: canary"))},
+		{name: "expired session", discover: failure(errors.New("ExpiredToken: canary"))},
+		{name: "refresh", discover: func(s *terraformutils.Service) error { addDisks(s, "broken"); return nil }},
+		{name: "crash", postConvert: func(*terraformutils.Service) error { panic("canary") }},
+		{name: "silent drop", postConvert: keepFirst},
+		{name: "missing ID", filter: "disk=canary-id-a:canary-id-z"},
+		{name: "missing ID everywhere", filter: "Name=id;Value=canary-id-a:canary-id-z"},
+	}
+	for _, code := range acceptable() {
+		reason := importreport.Reason(code)
+		cases = append(cases,
+			testCase{name: code + " for an unread list", discover: unread(reason)},
+			testCase{name: code + " for a failed service", discover: failure(importreport.WithReason(reason, errors.New("canary")))},
+			testCase{name: code + " for a failed hook", postConvert: failure(importreport.WithReason(reason, errors.New("canary")))},
+			testCase{name: code + " for a requested object", filter: "disk=canary-id-a:canary-id-z", discover: func(s *terraformutils.Service) error {
+				s.CountSkipped(reason, "sample_disk", "canary-id-z")
+				return nil
+			}},
+			testCase{name: code + " for a refused request", filter: "disk=canary-id-a:canary-id-z", discover: func(s *terraformutils.Service) error {
+				return s.SkipResource(reason, "sample_disk", "canary-id-z", "canary")
+			}},
+			testCase{name: code + " for a requested object after discovery", filter: exact, postConvert: func(s *terraformutils.Service) error {
+				s.CountObjects(reason, "sample_disk", 1)
+				return keepFirst(s)
+			}},
+		)
+	}
+	other := func(s *terraformutils.Service) error {
+		s.CountObjects(importreport.ReasonUnsupported, "sample_disk", 1)
+		return nil
+	}
+	cases = append(cases,
+		testCase{name: "only known skips", passes: true},
+		// Some services also count what the filter excludes.
+		testCase{name: "another object of a requested type", filter: exact, discover: other, passes: true},
+		testCase{name: "another object after discovery", filter: exact, postConvert: other, passes: true},
+	)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &outcomeService{postConvert: tc.postConvert, discover: func(s *terraformutils.Service) error {
+				addDisks(s, "a", "b")
+				for _, code := range acceptable() {
+					s.CountObjects(importreport.Reason(code), "sample_other", 1)
+				}
+				s.CountUnselected("sample_disk")
+				if tc.discover != nil {
+					return tc.discover(s)
+				}
+				return nil
+			}}
+			var filters []string
+			if tc.filter != "" {
+				filters = []string{tc.filter}
+			}
+			dir := t.TempDir()
+			o, code, err := runSample(t.Context(), t, &importRun{}, dir, []sampleScope{
+				{"one", map[string]*outcomeService{"disks": disks("a", "b")}},
+				{"two", map[string]*outcomeService{"disks": service, "empty": disks()}},
+			}, filters, "--strict", "--strict-accept="+strings.Join(acceptable(), ","))
+			want := exitStrict
+			if tc.passes {
+				want = 0
+			}
+			if code != want || (files(t, dir) != 0) != tc.passes || o.Published != tc.passes || o.Complete {
+				t.Errorf("exit %d, want %d: %v\n%+v", code, want, err, o)
+			}
+			if err != nil && strings.Contains(err.Error(), "canary") {
+				t.Errorf("the refusal shows private text: %v", err)
+			}
+		})
+	}
+}
+
+// Each value is private for another reason. All must reach the command, and
+// none its public report.
+func TestPublicReportHasNoPrivateText(t *testing.T) {
+	const (
+		name     = "payroll-prod-database"
+		id       = "i-0123456789abcdef0"
+		arn      = "arn:aws:sns:us-east-1:111122223333:board-alerts"
+		endpoint = "https://10.20.30.40:8443/internal"
+		value    = "cost-center-4711"
+		text     = "user alice is not authorized"
+		folder   = "acme-prod"
+		unknown  = "acme_internal_service"
+	)
+	private := []string{name, id, arn, "111122223333", "board-alerts", endpoint, "10.20.30.40", value, "alice", folder, unknown}
+	object := func(id string) terraformutils.Resource {
+		return terraformutils.NewResource(id, name, "sample_disk", "sample", map[string]string{"name": name}, nil, nil)
+	}
+	add := func(resources ...terraformutils.Resource) *outcomeService {
+		return &outcomeService{discover: func(s *terraformutils.Service) error {
+			s.Resources = append(s.Resources, resources...)
+			return nil
+		}}
+	}
+	remote := importreport.Guidance(text + " at " + endpoint)
+	skipping := add(object(id))
+	skipping.discover = func(s *terraformutils.Service) error {
+		s.Resources = append(s.Resources, object(id))
+		s.CountObjects(importreport.ReasonPermission, name, 1) // a mistake: not a type
+		return s.SkipResource(importreport.ReasonCredential, "sample_other", arn, value)
+	}
+	hook := add(object(id))
+	hook.postConvert = func(*terraformutils.Service) error {
+		return importreport.WithReason(importreport.ReasonConversion, remote)
+	}
+	crash := add(object(id))
+	crash.postConvert = func(*terraformutils.Service) error { panic(text + endpoint) }
+	for _, tc := range []struct {
+		name     string
+		services map[string]*outcomeService
+		filters  []string
+		occupied bool
+		log      []string // proves that the case has the values
+	}{
+		{name: "imported", services: map[string]*outcomeService{"disks": add(object(id))}},
+		{name: "skipped", services: map[string]*outcomeService{"disks": skipping}, log: []string{arn, value}},
+		{name: "failed service", services: map[string]*outcomeService{"disks": {discover: func(*terraformutils.Service) error { return remote }}}, log: []string{text, endpoint}},
+		{name: "failed object", services: map[string]*outcomeService{"disks": add(object("broken-" + id))}, log: []string{name}},
+		{name: "failed hook", services: map[string]*outcomeService{"disks": hook}, log: []string{text, endpoint}},
+		{name: "crash", services: map[string]*outcomeService{"disks": crash}},
+		{name: "unknown service", services: map[string]*outcomeService{"disks": disks(), unknown: nil}, log: []string{unknown}},
+		{name: "missing IDs", services: map[string]*outcomeService{"disks": add(object(id))},
+			filters: []string{"disk='" + arn + "'", "Type=disk;Name=name;Value=" + value, unknown + "=" + id}},
+		{name: "failed publication", services: map[string]*outcomeService{"disks": add(object(id))}, occupied: true},
+	} {
+		for _, strict := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s strict=%v", tc.name, strict), func(t *testing.T) {
+				var output strings.Builder
+				old := log.Writer()
+				log.SetOutput(&output)
+				defer log.SetOutput(old)
+				dir := filepath.Join(t.TempDir(), folder)
+				if tc.occupied {
+					if err := errors.Join(os.MkdirAll(filepath.Join(dir, "sample", "disks"), 0o700), os.WriteFile(filepath.Join(dir, "sample", "disks", folder), nil, 0o600)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var args []string
+				if strict {
+					args = []string{"--strict"}
+				}
+				run := &importRun{}
+				o, code, err := runSample(t.Context(), t, run, dir, []sampleScope{{folder, tc.services}}, tc.filters, args...)
+				var public, events strings.Builder
+				if err := errors.Join(o.Write(&public), run.report.WriteJSON(&events)); err != nil {
+					t.Fatal(err)
+				}
+				if code == exitStrict {
+					public.WriteString(err.Error()) // a refusal has only what the outcome has
+				}
+				for _, secret := range private {
+					if strings.Contains(strings.ToLower(public.String()), strings.ToLower(secret)) {
+						t.Errorf("the public report shows %q: %s", secret, public.String())
+					}
+				}
+				for _, secret := range tc.log {
+					if !strings.Contains(output.String()+events.String(), secret) {
+						t.Errorf("the case does not have %q", secret)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The commands in the guide must have valid flags, codes and services. They end
+// before the first request, because the context is cancelled.
+func TestDocumentedCommands(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	text := strings.ReplaceAll(string(savedFile(t, "../docs/import-outcome.md")), "\\\n", " ")
+	commands := 0
+	for line := range strings.Lines(text) {
+		args := strings.Fields(line)
+		if len(args) < 4 || args[0] != "terraformer" {
+			continue
+		}
+		commands++
+		run := &importRun{}
+		root := newCmdRoot(run)
+		root.SetErr(io.Discard)
+		root.SetArgs(append(args[1:], "--report="+filepath.Join(t.TempDir(), "outcome.json")))
+		if err := run.execute(ctx, root); !errors.Is(err, context.Canceled) || run.cmd == nil {
+			t.Errorf("%s: %v", line, err)
+			continue
+		}
+		i := slices.IndexFunc(providers, func(p providerDescriptor) bool { return p.key == args[2] })
+		services, err := run.cmd.Flags().GetStringSlice("resources")
+		if i < 0 || err != nil || len(services) == 0 {
+			t.Errorf("%s: %v selects %v", line, err, services)
+			continue
+		}
+		known := providerServices(providers[i].create())
+		for _, service := range services {
+			if !slices.Contains(known, service) {
+				t.Errorf("%s: unknown service %s", line, service)
+			}
+		}
+	}
+	if commands != 2 {
+		t.Errorf("found %d commands, want 2", commands)
 	}
 }
 

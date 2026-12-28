@@ -214,11 +214,12 @@ silence. Each helper takes a reason code from `terraformutils/importreport`.
 | One object | `SkipResource` logs and counts it. It fails if an ID filter names the object. |
 | Objects that turn out to hold a secret after refresh | `SkipRefreshed` in `PostConvertHook` |
 | An object that already has a log message | `CountSkipped`, or `CountObjects` for several |
-| A list that you skip on purpose, such as an optional service | `CountUnread` |
+| A list that failed, and that you tolerate, such as an optional service | `CountUnread` |
+| A list that you did not request, because it needs a filter or an option from the user | `CountUnselected` |
 | An error | Return it. Add `importreport.WithReason` if the code would be wrong. |
 
-`--strict-accept` takes no `CountUnread`, except with `ReasonOperatorInput` for a
-list that needs a filter from the user. If you know the objects, count them.
+`--strict-accept` never takes a `CountUnread`, whatever its reason. If you know
+the objects, count them.
 
 Use `ReasonUnavailable` only if the service itself says that it does not offer
 the feature. If the answer could also be a missing permission, use
@@ -602,10 +603,16 @@ even if the client ignores the response. Cases can add:
 - `missing_filter`: an ID filter that matches nothing. The outcome must report it.
 - `optional_probes`: `{"METHOD host operation": reason}` for a request that is
   expected to have no answer.
+- `check_changes`: a function that runs after the plans, once for each CLI. It
+  can change the synthetic service behind Terraform's back, plan, and apply. Use
+  it if a plan without changes proves little, for example because the provider
+  does not read a setting. It must work on a copy of `generated`, and restore the
+  service.
 
 The runner installs the plugins first, then runs the binaries in a container
 with only loopback networking, synthetic credentials and temporary TLS trust.
-No live account, cluster, Terraform backend or apply is required.
+No live account, cluster or Terraform backend is required. Only `check_changes`
+applies anything, and only to the synthetic service.
 
 On main, provider and case changes select affected plugins. Changes to the
 harness or to shared import and output code select every case. A `go.mod`

@@ -124,6 +124,36 @@ func TestHooksCannotDropResourcesSilently(t *testing.T) {
 	mapping.CleanupProviders(t.Context(), importreport.New(), 0)
 }
 
+// Another resource can contain the object, but it is not the one that the user
+// asked for.
+func TestRequestedDuplicatesAreNotExpected(t *testing.T) {
+	const typ = "example_disk"
+	for _, filters := range [][]string{nil, {"disk=a"}} {
+		service := &Service{ProviderName: "example", Resources: []Resource{NewSimpleResource("a", "a", typ, "example", nil)}}
+		if err := service.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
+		report := importreport.New()
+		report.BeginScope("example", len(filters), importreport.Output{})
+		skips := report.RecognizeService("disks")
+		check := NewFilterCheck(filters, service)
+		check.Discovered(service, skips)
+		check.Kept(service)
+		report.Requested("disks", check.Requests(), check.Types())
+		report.ServiceDiscovered("disks", len(filters), 1)
+		mapping := NewProvidersMapping(nil)
+		mapping.AddService("disks", service)
+		mapping.CheckFilters("disks", check)
+		losses := mapping.CheckLosses(report)
+		skips.Add(importreport.Skip{Reason: importreport.ReasonDuplicate, Type: typ, Objects: 1})
+		losses(map[string][]Resource{"pools": {NewSimpleResource("a", "a", "example_pool", "example", nil)}})
+		o := report.Outcome(importreport.Options{Strict: true})
+		if o.Complete != (filters == nil) || o.Blocked() != (filters != nil) {
+			t.Errorf("filters %v: complete %v, blocked %v", filters, o.Complete, o.Blocked())
+		}
+	}
+}
+
 // A failed hook has its own reason, whatever it dropped before.
 func TestFailedHooksAreNotLosses(t *testing.T) {
 	service := &failingHook{Service{ProviderName: "example", Resources: []Resource{NewSimpleResource("a", "a", "example_disk", "example", nil)}}}
