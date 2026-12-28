@@ -27,6 +27,7 @@ if Path(sys.argv[0]).name != 'terraformer':
         if mode == 'plan-probe':
             try: get('/optional')
             except OSError: pass
+        print('- "gone"' if 'partial' in Path('main.tf').read_text() else 'No changes.')
     sys.exit()
 report = next(Path(a.removeprefix('--report=')) for a in sys.argv if a.startswith('--report='))
 report.write_text('{"events": []}')
@@ -148,6 +149,14 @@ class HarnessTest(unittest.TestCase):
     def test_lost_configuration(self):
         self.rejects('lost route', 'lossy')
 
+    def test_older_state(self):
+        def partial(directory):
+            (directory / 'main.tf').write_text('partial')
+
+        self.qualify(old_states={'kept': (lambda directory: None, 'No changes.'), 'lost': (partial, '- "gone"')})
+        self.rejects('kept: terraform does not plan .No changes', old_states={'kept': (partial, 'No changes.')})
+        self.rejects('lost: terraform does not plan .- "gone"', old_states={'lost': (lambda directory: None, '- "gone"')})
+
     def test_swallowed_denial(self):
         # The all-denied pass stops at /alpha. Over existing output, the guard
         # against smaller inventories would make this look like a clean denial.
@@ -175,6 +184,17 @@ class HarnessTest(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.rejects('unhandled requests: .*' + observed, mode)
         self.qualify('probe', optional_probes={'GET 127.0.0.1 /probe': 'synthetic optional feature'})
+
+    def test_changes_run_for_each_cli(self):
+        seen = []
+
+        def check_changes(cli, run, root, args):
+            seen.append((cli, run(root / 'generated/fake', cli, 'plan', allow=(0, 2))))
+            if cli == 'tofu':
+                raise RuntimeError('lost a rule')
+
+        self.rejects('lost a rule', check_changes=check_changes)
+        self.assertEqual(seen, [('terraform', 0), ('tofu', 0)])
 
     def test_opt_outs_need_reasons(self):
         for key, name in {'deny_exempt': '/beta', 'optional_probes': 'GET 127.0.0.1 /probe'}.items():

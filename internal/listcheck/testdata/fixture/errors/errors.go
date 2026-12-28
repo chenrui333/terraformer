@@ -24,6 +24,8 @@ type service struct {
 
 func (*service) CountUnread(resourceType string) {}
 
+func (*service) CountUnselected(resourceType string) {}
+
 func (s *service) ignored() {
 	item, _ := s.client.Get("a") // want error
 	s.client.Ping()              // want error
@@ -131,6 +133,15 @@ func (s *service) reported() error {
 	_, err := s.client.Get("a")
 	if refused(err) {
 		s.CountUnread("fixture_item")
+		return nil
+	}
+	return err
+}
+
+func (s *service) reportedAsUnselected() error {
+	_, err := s.client.Get("a") // want error
+	if refused(err) {
+		s.CountUnselected("fixture_item")
 		return nil
 	}
 	return err

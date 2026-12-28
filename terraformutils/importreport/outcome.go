@@ -153,7 +153,6 @@ type Request struct {
 	// the provider has it. ID is private.
 	Type, FullType, ID string
 	Found              bool
-	Parent             bool // the ID names a parent of something that was found
 }
 
 type service struct {
@@ -301,12 +300,9 @@ func (r *Report) Requested(name string, requests []Request, types map[string]boo
 		return
 	}
 	if r.requests == nil {
-		r.requests, r.emitted = make(map[string]*Request), make(map[string]bool)
+		r.requests = make(map[string]*Request)
 	}
 	r.service(name).emits = types
-	for typ := range types {
-		r.emitted[typ] = true
-	}
 	for _, request := range requests {
 		known := r.requests[request.Key]
 		if known == nil {
@@ -314,7 +310,6 @@ func (r *Report) Requested(name string, requests []Request, types map[string]boo
 			r.requests[request.Key] = known
 		}
 		known.Found = known.Found || request.Found
-		known.Parent = known.Parent || request.Parent
 		if !slices.Contains(scope.requests, request.Key) {
 			scope.requests = append(scope.requests, request.Key)
 		}
@@ -340,11 +335,6 @@ func (r *Report) answered() bool {
 	})
 }
 
-func (r *Report) missing(key string) bool {
-	q := r.requests[key]
-	return !q.Found && (!q.Parent || r.emitted[q.Type])
-}
-
 // NotFound returns the IDs that no scope found. Print them only in private.
 func (r *Report) NotFound() []Request {
 	r.mu.Lock()
@@ -358,8 +348,8 @@ func (r *Report) notFound() []Request {
 	}
 	var missing []Request
 	for _, key := range slices.Sorted(maps.Keys(r.requests)) {
-		if r.missing(key) {
-			missing = append(missing, *r.requests[key])
+		if q := r.requests[key]; !q.Found {
+			missing = append(missing, *q)
 		}
 	}
 	return missing
@@ -430,21 +420,18 @@ func reasonOf(e *ResourceEvent) Reason {
 	return ReasonIncompleteDiscovery
 }
 
-func newReasonCount(reason Reason, effect, typ string, objects, lists int, accept ...Reason) ReasonCount {
+func newReasonCount(reason Reason, effect, typ string, objects, lists int) ReasonCount {
 	return ReasonCount{Code: reason, Effect: effect, Expected: reason.Expected() && effect == effectSkipped,
-		Accepted: effect == effectSkipped && acceptable(reason, lists) && slices.Contains(accept, reason), Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
+		Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
 }
 
-// Nobody knows what an unread list contains, so it cannot be accepted. A list
-// that needs a filter is different: the user decided not to select anything.
-func acceptable(reason Reason, lists int) bool {
-	return reason.Acceptable() && (lists == 0 || reason == ReasonOperatorInput)
-}
-
-// newSkipCount judges a skip. A filter that names an object by ID asks for it,
-// so no reason to leave it out is expected or can be accepted.
+// newSkipCount judges a skip, the only thing that a user can accept. Nobody
+// knows what an unread list contains, so no code makes it acceptable. A filter
+// that names an object by ID asks for it, so no reason to leave it out is
+// expected or can be accepted.
 func newSkipCount(skip Skip, accept ...Reason) ReasonCount {
-	row := newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists, accept...)
+	row := newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists+skip.Unselected)
+	row.Accepted = skip.Lists == 0 && skip.Reason.Acceptable() && slices.Contains(accept, skip.Reason)
 	if skip.Requested {
 		row.Requested, row.Expected, row.Accepted = true, false, false
 		if skip.Reason.Expected() {
@@ -536,8 +523,7 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 	missing := make(map[*service][]ReasonCount)
 	if final && r.answered() {
 		for _, key := range in.requests {
-			if r.missing(key) {
-				q := r.requests[key]
+			if q := r.requests[key]; !q.Found {
 				row := newReasonCount(ReasonNotFound, effectMissing, q.FullType, 1, 0)
 				if owner := in.owner(q); owner != nil {
 					missing[owner] = addReason(missing[owner], row)

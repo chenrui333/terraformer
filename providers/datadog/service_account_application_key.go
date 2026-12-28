@@ -12,7 +12,6 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -109,7 +108,7 @@ func (g *ServiceAccountApplicationKeyGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(service_account_id or composite service_account_id:key_id) is required for importing datadog_service_account_application_key resource")
-	g.CountUnread(importreport.ReasonOperatorInput, "datadog_service_account_application_key")
+	g.CountUnselected("datadog_service_account_application_key")
 	return nil
 }
 
