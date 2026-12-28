@@ -3,10 +3,12 @@
 package datadog
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 )
@@ -101,6 +103,62 @@ func TestDatadogDiscoveryWaitsForItsRateLimit(t *testing.T) {
 	}
 	if err != nil || len(monitors) != 1 || requests != 2 {
 		t.Errorf("got %d monitors in %d requests, %v", len(monitors), requests, err)
+	}
+}
+
+// A proxy in front of Datadog can name the time to wait in Retry-After.
+func TestDatadogDiscoveryHonorsRetryAfter(t *testing.T) {
+	var limited, repeated time.Time
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if limited.IsZero() {
+			limited = time.Now()
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		repeated = time.Now()
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(server.Close)
+	var p DatadogProvider
+	if err := p.Init([]string{"fixture-api", "fixture-app", server.URL, "false"}); err != nil {
+		t.Fatal(err)
+	}
+	p.datadogClient.Cfg.RetryConfiguration.BackOffBase = 0
+	_, resp, err := datadogV1.NewMonitorsApi(p.datadogClient).ListMonitors(p.auth)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if waited := repeated.Sub(limited); err != nil || waited < time.Second {
+		t.Errorf("repeated the request after %s, %v", waited, err)
+	}
+}
+
+func TestInterruptEndsDatadogRetries(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("DD-API-KEY") != "fixture-api" {
+			t.Error("lost the credentials")
+		}
+		cancel()
+		w.Header().Set("X-RateLimit-Reset", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(server.Close)
+	var p DatadogProvider
+	if err := p.Init([]string{"fixture-api", "fixture-app", server.URL, "false"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.InitService("monitor", false); err != nil {
+		t.Fatal(err)
+	}
+	if service, ok := p.GetService().(interface{ UseContext(context.Context) }); ok {
+		service.UseContext(ctx)
+	}
+	started := time.Now()
+	if err := p.GetService().InitResources(); err == nil || time.Since(started) > 10*time.Second {
+		t.Errorf("ended after %s with %v", time.Since(started), err)
 	}
 }
 

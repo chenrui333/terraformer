@@ -649,6 +649,9 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
 	}
 	check := terraformutils.NewFilterCheck(options.Filter, selected)
+	if service, ok := selected.(interface{ UseContext(context.Context) }); ok {
+		service.UseContext(options.context())
+	}
 	discover := selected.InitResources
 	if initializer, ok := selected.(contextResourceInitializer); ok {
 		discover = func() error { return initializer.InitResourcesContext(options.context()) }
