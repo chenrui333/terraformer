@@ -64,11 +64,10 @@ func (s *GCPFacade) SetResources(resources []terraformutils.Resource) {
 }
 
 func (s *GCPFacade) InitResources() error {
-	err := s.service.InitResources()
-	if err == nil {
+	if s.skipGlobalPass() {
 		return nil
 	}
-	return err
+	return s.service.InitResources()
 }
 
 func (s *GCPFacade) ApplyCredentialRules() error {
