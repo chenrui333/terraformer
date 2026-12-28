@@ -1,0 +1,14 @@
+.github/workflows/probe-headroom-release.yml
+  h_9df9c32c3f321d 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e2e4f4db478cfc13bee24397b56d066ad46ffeb",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
