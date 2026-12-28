@@ -461,7 +461,7 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 }
 
 func pluginStopped(text string) error {
-	return importreport.WithReason(importreport.ReasonProviderError, importreport.ProviderFailure("resource refresh", importreport.Guidance(text)))
+	return importreport.WithReason(importreport.ReasonInternal, importreport.ProviderFailure("resource refresh", importreport.Guidance(text)))
 }
 
 func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panicked *sync.Map, authAbort *atomic.Bool) {
