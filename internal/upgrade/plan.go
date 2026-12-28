@@ -410,6 +410,9 @@ func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 	case "update":
 		if stateOnly(c.Type, c.Change.Before, c.Change.After, c.Change.Unknown) {
 			g.code, g.effect, g.rule = "planned-update", None, "state-only"
+			if providerSettings[c.Type] == nil { // not proven for this type
+				g.effect, g.rule = Update, "timeouts-only"
+			}
 			found(g, c.Address)
 			break
 		}
@@ -444,7 +447,7 @@ func firstNames(paths []jsontext.Value) []string {
 	return names
 }
 
-// stateOnly reports that a change stays in state. State of older releases has
+// stateOnly reports that a change is only about settings that no object has. State of older releases has
 // an empty object as timeouts, and no value for some settings of the provider.
 func stateOnly(typ string, before, after, unknown jsontext.Value) bool {
 	var b, a, u map[string]jsontext.Value

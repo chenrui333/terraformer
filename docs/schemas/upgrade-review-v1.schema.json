@@ -319,7 +319,8 @@
             "changes-outside",
             "keep",
             "wrong-service",
-            "state-only"
+            "state-only",
+            "timeouts-only"
           ],
           "description": "Why, if it is known for these resources."
         },
