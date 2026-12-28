@@ -26,7 +26,7 @@ func (g *CbsGenerator) InitResources() error {
 
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_cbs_storage") {
+		if filter.FieldPath == "id" && filter.IsApplicable("cbs_storage") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

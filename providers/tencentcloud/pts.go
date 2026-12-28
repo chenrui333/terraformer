@@ -28,7 +28,7 @@ func (g *PtsGenerator) DescribeProjects(client *pts.Client) error {
 	request := pts.NewDescribeProjectsRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_pts_project") {
+		if filter.FieldPath == "id" && filter.IsApplicable("pts_project") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

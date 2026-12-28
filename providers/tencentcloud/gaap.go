@@ -42,7 +42,7 @@ func (g *GaapGenerator) loadProxy(client *gaap.Client) error {
 	request := gaap.NewDescribeProxiesRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_gaap_proxy") {
+		if filter.FieldPath == "id" && filter.IsApplicable("gaap_proxy") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

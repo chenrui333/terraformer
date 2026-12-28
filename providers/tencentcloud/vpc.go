@@ -29,7 +29,7 @@ func (g *VpcGenerator) InitResources() error {
 	request.Filters = make([]*vpc.Filter, 0)
 	vpcIds := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_vpc") {
+		if filter.FieldPath == "id" && filter.IsApplicable("vpc") {
 			vpcIds = append(vpcIds, filter.AcceptableValues...)
 		}
 	}

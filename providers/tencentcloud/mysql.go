@@ -25,7 +25,7 @@ func (g *MysqlGenerator) InitResources() error {
 	request := cdb.NewDescribeDBInstancesRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_mysql_instance") {
+		if filter.FieldPath == "id" && filter.IsApplicable("mysql_instance") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

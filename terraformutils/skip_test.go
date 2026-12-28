@@ -23,7 +23,11 @@ func TestSkipResource(t *testing.T) {
 		{[]string{"image=other:public"}, true, false},
 		{[]string{"Name=id;Value=public"}, true, false},
 		{[]string{"image=public", "image=other"}, false, false},
+		{[]string{"example_image=other"}, false, false},
+		{[]string{"example_image=other:public"}, true, false},
+		{[]string{"Type=example_image;Name=id;Value=public"}, true, false},
 		{[]string{"volume=public"}, false, true},
+		{[]string{"example_volume=public"}, false, true},
 		{[]string{"Type=image;Name=label;Value=public"}, false, true},
 	} {
 		t.Run(strings.Join(tc.filters, " "), func(t *testing.T) {

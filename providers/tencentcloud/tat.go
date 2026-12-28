@@ -28,7 +28,7 @@ func (g *TatGenerator) DescribeCommands(client *tat.Client) error {
 	request := tat.NewDescribeCommandsRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_tat_command") {
+		if filter.FieldPath == "id" && filter.IsApplicable("tat_command") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

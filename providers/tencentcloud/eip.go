@@ -28,7 +28,7 @@ func (g *EipGenerator) InitResources() error {
 	request := vpc.NewDescribeAddressesRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_eip") {
+		if filter.FieldPath == "id" && filter.IsApplicable("eip") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

@@ -41,6 +41,12 @@ func TestCredentialRules(t *testing.T) {
 				if refused := replay(nil, r) != nil; refused != (tc.Skipped || tc.Cleared) {
 					t.Errorf("replay refused = %t", refused)
 				}
+				// Saved filters keep the spelling of the command line.
+				full := filters(id)
+				full[0].ServiceName = tc.Type
+				if tc.Skipped && (replay(full, r) == nil) != tc.OnRequest {
+					t.Error("replay does not know the filter by its full type")
+				}
 				if tc.Skipped && replay(filters("another"), r) == nil {
 					t.Error("replay accepted a resource that the filter does not name")
 				}

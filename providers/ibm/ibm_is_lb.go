@@ -136,7 +136,7 @@ func (g *LBGenerator) InitResources() error {
 	}
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("ibm_is_lb") {
+		if filter.FieldPath == "id" && filter.IsApplicable("is_lb") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

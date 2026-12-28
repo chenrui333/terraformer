@@ -29,7 +29,7 @@ func (g *RouteTableGenerator) InitResources() error {
 
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_route_table") {
+		if filter.FieldPath == "id" && filter.IsApplicable("route_table") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

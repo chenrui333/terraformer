@@ -25,7 +25,7 @@ func (g *ACLGenerator) InitResources() error {
 	request := vpc.NewDescribeNetworkAclsRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_vpc_acl") {
+		if filter.FieldPath == "id" && filter.IsApplicable("vpc_acl") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

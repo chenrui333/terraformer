@@ -72,8 +72,7 @@ func TestFilterCheck(t *testing.T) {
 		want    []string // IDs that something matched
 	}{
 		{name: "typed", filters: []string{"disk=a:b"}, found: []Resource{object("disk", "a", nil), object("disk", "c", nil)}, want: []string{"a"}},
-		// A service that does not know the full type imports every disk.
-		{name: "full type", filters: []string{"sample_disk=a"}, found: []Resource{object("disk", "a", nil)}},
+		{name: "full type", filters: []string{"sample_disk=a:b"}, found: []Resource{object("disk", "a", nil), object("disk", "c", nil)}, want: []string{"a"}},
 		{name: "other type", filters: []string{"disk=a"}, found: []Resource{object("pool", "a", nil)}},
 		{name: "global", filters: []string{"Name=id;Value=a:b"}, found: []Resource{object("pool", "b", nil)}, want: []string{"b"}},
 		{name: "case", filters: []string{"disk=/Groups/A"}, found: []Resource{object("disk", "/groups/a", nil)}, rewrite: func(s *Service) {

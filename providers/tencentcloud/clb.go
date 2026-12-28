@@ -25,7 +25,7 @@ func (g *ClbGenerator) InitResources() error {
 	request := clb.NewDescribeLoadBalancersRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_clb_instance") {
+		if filter.FieldPath == "id" && filter.IsApplicable("clb_instance") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

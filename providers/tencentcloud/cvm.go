@@ -25,7 +25,7 @@ func (g *CvmGenerator) InitResources() error {
 	request := cvm.NewDescribeInstancesRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_instance") {
+		if filter.FieldPath == "id" && filter.IsApplicable("instance") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

@@ -140,7 +140,7 @@ Filters are a way to choose which resources `terraformer` imports. It's possible
 
 Terraformer validates every supplied filter before initializing the provider. A malformed filter, including one with an unbalanced quote or an empty required component, aborts the entire import instead of falling back to an unfiltered import.
 
-Use `Type` when you need to filter only one of several types of resources. Multiple filters can be combined when importing different resource types. An example would be importing all AWS security groups from a specific AWS VPC:
+Use `Type` when you need to filter only one of several types of resources. The type can have the prefix of the provider or not: `aws_vpc=VPC_ID` and `vpc=VPC_ID` are the same. Multiple filters can be combined when importing different resource types. An example would be importing all AWS security groups from a specific AWS VPC:
 ```
 terraformer import aws -r sg,vpc --filter Type=sg;Name=vpc_id;Value=VPC_ID --filter Type=vpc;Name=id;Value=VPC_ID
 ```

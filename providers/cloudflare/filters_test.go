@@ -19,6 +19,7 @@ func TestFullTypeNameSelectsOneObject(t *testing.T) {
 	const kind = "cloudflare_zero_trust_device_custom_profile"
 	for _, filter := range []string{"zero_trust_device_custom_profile=one", kind + "=one", "Type=" + kind + ";Name=id;Value=one"} {
 		g := &ZeroTrustDeviceDLPGenerator{}
+		g.SetProviderName("cloudflare")
 		if err := g.ParseFilters([]string{filter}); err != nil {
 			t.Fatal(err)
 		}
@@ -60,6 +61,7 @@ func TestScopedImportIDSelectsOneObject(t *testing.T) {
 		t.Helper()
 		var skips importreport.Skips
 		g.CollectSkips(&skips)
+		g.SetProviderName("cloudflare")
 		if err := g.ParseFilters([]string{filter}); err != nil {
 			t.Fatal(err)
 		}

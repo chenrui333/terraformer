@@ -27,7 +27,7 @@ func (g *SecurityGroupGenerator) InitResources() error {
 	request := vpc.NewDescribeSecurityGroupsRequest()
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_security_group") {
+		if filter.FieldPath == "id" && filter.IsApplicable("security_group") {
 			filters = append(filters, filter.AcceptableValues...)
 		}
 	}

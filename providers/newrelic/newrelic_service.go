@@ -17,15 +17,6 @@ type NewRelicService struct { //nolint
 	terraformutils.Service
 }
 
-// ParseFilters accepts full type names, as discovery does.
-func (s *NewRelicService) ParseFilters(raw []string) error {
-	if err := s.Service.ParseFilters(raw); err != nil {
-		return err
-	}
-	s.ShortenFilterTypes("newrelic_")
-	return nil
-}
-
 // apiClient holds the only SDK services that discovery uses. The SDK's
 // aggregate client also links every other service and a JavaScript interpreter.
 type apiClient struct {

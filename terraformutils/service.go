@@ -237,16 +237,17 @@ func (s *Service) ParseFilters(rawFilters []string) error {
 	if err != nil {
 		return err
 	}
+	ShortenFilterTypes(filters, s.ProviderName)
 	s.Filter = filters
 	return nil
 }
 
 // ShortenFilterTypes removes the provider prefix from the types in filters. The
-// cleanup and the credential rules compare types without it.
-func (s *Service) ShortenFilterTypes(prefix string) {
-	for i := range s.Filter {
-		if name := strings.TrimPrefix(s.Filter[i].ServiceName, prefix); name != "" { // "" would select every type
-			s.Filter[i].ServiceName = name
+// generators, the cleanup and the credential rules compare types without it.
+func ShortenFilterTypes(filters []ResourceFilter, provider string) {
+	for i := range filters {
+		if name := strings.TrimPrefix(filters[i].ServiceName, provider+"_"); name != "" { // "" would select every type
+			filters[i].ServiceName = name
 		}
 	}
 }
