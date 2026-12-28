@@ -632,15 +632,14 @@ func TestEmptyValueWithoutConfiguration(t *testing.T) {
 	note := &configschema.Attribute{Type: cty.String, Optional: true}
 	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": {Type: cty.String, Required: true}, "note": note}}
 	isEmpty := func(value cty.Value) bool { return value != cty.NilVal && !value.IsNull() && value.AsString() == "" }
-	drifts := func(prior, proposed map[string]cty.Value) (bool, error) {
+	typ := fakeType{block: block, validate: func(cty.Value) []Problem { return nil }, plan: func(prior, proposed map[string]cty.Value) (bool, error) {
 		if prior == nil {
 			proposed["id"] = cty.UnknownVal(cty.String)
 		} else if isEmpty(prior["note"]) {
 			proposed["note"] = cty.StringVal("default")
 		}
 		return false, nil
-	}
-	accept := func(cty.Value) []Problem { return nil }
+	}}
 	for title, tc := range map[string]struct {
 		hook   func(*fakeService)
 		stage  string
@@ -656,7 +655,7 @@ func TestEmptyValueWithoutConfiguration(t *testing.T) {
 		},
 	} {
 		t.Run(title, func(t *testing.T) {
-			result := checkService(t, fakeType{block: block, validate: accept, plan: drifts}, &fakeService{hook: func(s *fakeService) error { tc.hook(s); return nil }})
+			result := checkService(t, typ, &fakeService{hook: func(s *fakeService) error { tc.hook(s); return nil }})
 			want := make(Stages)
 			if tc.stage != "" {
 				want.stop(tc.stage, tc.reason)
