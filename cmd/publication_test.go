@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -110,6 +111,9 @@ func TestPlanExportLosesReservation(t *testing.T) {
 	lock := path + ".lock"
 	plan.ImportedResource["svc"][0].Item["name"] = planLockSwap(func() error {
 		if err := os.Rename(lock, lock+".moved"); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("cannot rename a held lock: %v", err)
+			}
 			return err
 		}
 		return os.Mkdir(lock, 0o700)

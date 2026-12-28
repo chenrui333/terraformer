@@ -849,7 +849,9 @@ func TestDocumentedOutcomes(t *testing.T) {
 			return situation{between: func(func()) { cancel() }}
 		},
 	}
-	_, table, _ := strings.Cut(string(savedFile(t, "../docs/import-outcome.md")), "\n| Situation | Options | Complete | Accepted | Published | Exit code |\n|---|---|---|---|---|---|\n")
+	// Git may check the page out with Windows line ends.
+	page := strings.ReplaceAll(string(savedFile(t, "../docs/import-outcome.md")), "\r\n", "\n")
+	_, table, _ := strings.Cut(page, "\n| Situation | Options | Complete | Accepted | Published | Exit code |\n|---|---|---|---|---|---|\n")
 	table, _, _ = strings.Cut(table, "\n\n")
 	tested := map[string]bool{}
 	for line := range strings.Lines(table) {
