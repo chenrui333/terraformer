@@ -1155,13 +1155,16 @@ Terraformer leaves these arguments out. The plan after an import stays empty, an
 | `aws_db_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
 | `aws_dms_replication_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
 | `aws_redshift_cluster` | `availability_zone` | A failover or relocation. Terraform would move the cluster back or refuse the plan. | A zone that AWS selects |
-| `aws_emr_cluster` | `step` | Every new step | No steps |
+| `aws_emr_cluster` | `step` | Every new step | No steps, and it keeps running. Set `keep_job_flow_alive_when_no_steps = false` if it should end by itself. |
 | `aws_instance` | `associate_public_ip_address` | A stop, a start or an Elastic IP | The default of its subnet |
-| `aws_instance` | `host_id`, unless the instance has host affinity | A start on another dedicated host | A host that AWS selects |
+| `aws_instance` | `host_id` | A start on another dedicated host, or a host that AWS recovers or maintains | A host that AWS selects. The import log names the instances with host affinity. |
 | `aws_instance` | `ebs_block_device` | A data volume that is detached, or attached next to another one | Only the volumes of its image |
 
 Import data volumes and their attachments with `--resources=ebs`. The import log names the instances that have them.
 A replacement deletes the data volumes that are set to be deleted with their instance.
+
+One setting stays in the configuration. If an `aws_emr_cluster` uses instance fleets and managed scaling, AWS can resize the core fleet, and the next plan replaces the cluster.
+Add `lifecycle { ignore_changes = [core_instance_fleet] }` to such a cluster. The import log names every cluster with a core fleet.
 
 Terraformer 0.21.0 and earlier wrote these arguments. Before you plan with such a configuration again, remove them or import again.
 Do not apply a plan that replaces one of these resources because of them.

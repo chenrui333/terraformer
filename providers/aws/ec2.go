@@ -22,7 +22,6 @@ var ec2AllowEmptyValues = []string{"tags."}
 
 type Ec2Generator struct {
 	AWSService
-	pinned map[string]bool // Instances that always run on the same host.
 }
 
 func (g *Ec2Generator) InitResources() error {
@@ -85,10 +84,7 @@ func (g *Ec2Generator) loadInstances(ctx context.Context, svc instanceReader) er
 					log.Printf("[WARN] aws_instance %s: %s", id, note)
 				}
 				if p := instance.Placement; p != nil && aws.ToString(p.Affinity) == "host" {
-					if g.pinned == nil {
-						g.pinned = map[string]bool{}
-					}
-					g.pinned[id] = true
+					log.Printf("[WARN] aws_instance %s: runs only on host %s; the configuration leaves host_id out, because AWS can move the instance", id, aws.ToString(p.HostId))
 				}
 				name := ""
 				for _, tag := range instance.Tags {
@@ -172,15 +168,13 @@ var instanceInterfaceSettings = []string{
 // resolveInstanceConflicts describes the primary interface once. The import
 // drops one of two conflicting arguments by itself, but not a whole block: the
 // schema does not say that the provider also computes this one.
-func (g *Ec2Generator) resolveInstanceConflicts(r terraformutils.Resource) {
+func resolveInstanceConflicts(r terraformutils.Resource) {
 	state := r.InstanceState.Attributes
 	// These describe the instance as it runs now. After a stop, a start, another
-	// address or another volume, a configured value would replace it.
+	// address, volume or host, a configured value would replace it.
 	delete(r.Item, "associate_public_ip_address")
 	delete(r.Item, "ebs_block_device")
-	if !g.pinned[r.InstanceState.ID] {
-		delete(r.Item, "host_id")
-	}
+	delete(r.Item, "host_id")
 	// EC2 deletes the interface that it creates with an instance. One that
 	// outlives it was made first, so a new instance has to use it again.
 	// The provider assumes source_dest_check when the block is present, so an
@@ -216,7 +210,7 @@ func (g *Ec2Generator) PostConvertHook() error {
 		if r.Item["ebs_block_device"] != nil {
 			withData = append(withData, r.InstanceState.ID)
 		}
-		g.resolveInstanceConflicts(r)
+		resolveInstanceConflicts(r)
 		if r.Item["root_block_device"] == nil {
 			continue
 		}
