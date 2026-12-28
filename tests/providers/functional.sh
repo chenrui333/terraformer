@@ -86,10 +86,18 @@ run=(docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privile
   -e TF_BINARY=/tools/terraform -e TOFU_BINARY=/tools/tofu
   python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3)
 status=0
+# Each case gets its own container, and with it its own ports and hosts. The
+# steps of a case wait for each other, so a runner has room for three cases.
 if $cluster; then
-  "${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' || status=1
+  "${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' > "$work/kube.log" 2>&1 &
+  kube=$!
 fi
 if ((${#cases[@]})); then
-  "${run[@]}" python3 -B /src/tests/providers/functional.py "${cases[@]}" || status=1
+  python3 tests/providers/parallel.py 3 "${cases[@]}" -- \
+    "${run[@]}" python3 -B /src/tests/providers/functional.py || status=1
+fi
+if $cluster; then
+  wait "$kube" || status=1
+  cat "$work/kube.log"
 fi
 exit "$status"

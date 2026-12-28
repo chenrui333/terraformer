@@ -3,9 +3,9 @@
 
 plan SELECTOR...            print the job matrix as JSON
 check RESULT DIR SELECTOR...  require one pass for every selected case
-times LOG...                print measured seconds for case_seconds.json
+times LOG...                print median seconds of these runs for case_seconds.json
 """
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import math
 from pathlib import Path
@@ -15,9 +15,11 @@ import sys
 
 import functional
 
-SHARDS = 4
-# Case time only. A runner also needs about five minutes to build and download,
-# and the job stops after 75. A single publisher stays below this.
+# functional.sh runs three cases at a time, so two runners are enough. Each
+# runner also needs about six minutes to restore, build and download.
+SHARDS = 2
+# The sum of the case times, not the time on the clock. A single publisher
+# stays below this.
 ONE_RUNNER_SECONDS = 50 * 60
 TIMES = Path(__file__).with_name('case_seconds.json')
 KUBERNETES = re.compile(r'^--- (PASS|FAIL): TestKubernetesAndHelmImport \(([\d.]+)s\)', re.M)
@@ -72,11 +74,12 @@ def problems(selectors, result, logs):
 
 
 def times(texts):
-    measured = {}
+    # Hosted runners differ by up to 40%, so one run is not a good weight.
+    measured = defaultdict(list)
     for text in texts:
-        measured.update(('kubernetes', math.ceil(float(value))) for _, value in KUBERNETES.findall(text))
-        measured.update((case, math.ceil(float(value))) for case, value in SECONDS.findall(text))
-    return measured
+        for case, value in [('kubernetes', value) for _, value in KUBERNETES.findall(text)] + SECONDS.findall(text):
+            measured[case].append(float(value))
+    return {case: math.ceil(statistics.median(values)) for case, values in measured.items()}
 
 
 def main():
