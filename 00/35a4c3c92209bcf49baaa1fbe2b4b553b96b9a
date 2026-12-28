@@ -1,0 +1,22 @@
+docs/provider-architecture.md
+  h_9df9c32c3f321d 160-163
+internal/compressed/compressed.go
+  h_9df9c32c3f321d 1-20
+internal/compressed/compressed_test.go
+  h_9df9c32c3f321d 1-31
+internal/credentials/rules.go
+  h_9df9c32c3f321d 16-17,21-22,24,48
+terraformutils/argument_rules.go
+  h_9df9c32c3f321d 11,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0035a4c3c92209bcf49baaa1fbe2b4b553b96b9a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
