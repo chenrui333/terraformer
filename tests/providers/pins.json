@@ -766,7 +766,8 @@
     "version": "1.87.0",
     "protocol": "5.0",
     "families": {
-      "myrasec_domain": "P"
+      "myrasec_domain": "P",
+      "myrasec_settings": "P"
     }
   },
   "newrelic": {

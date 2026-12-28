@@ -163,12 +163,6 @@
       "untested configuration": "needs one kind of notification"
     }
   },
-  "digitalocean": {
-    "digitalocean_kubernetes_cluster": {
-      "plan": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh",
-      "plan kube_config": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh"
-    }
-  },
   "fastly": {
     "fastly_service_acl_entries": {
       "hook service_v1": "the hook asks the API whether the list is empty, and there is no client here"
@@ -197,16 +191,6 @@
       "config set_sensitive,value": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
       "zero set_sensitive.type": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
       "zero set_sensitive.value": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere"
-    }
-  },
-  "heroku": {
-    "heroku_addon": {
-      "plan": "the import removes the values of config vars from the state on purpose; they can be secrets"
-    },
-    "heroku_app": {
-      "plan": "the import removes config vars from the state on purpose; docs/heroku.md explains it",
-      "plan all_config_vars": "the import removes config vars from the state on purpose; docs/heroku.md explains it",
-      "plan organization": "the import removes config vars from the state on purpose; docs/heroku.md explains it"
     }
   },
   "honeycombio": {
@@ -285,11 +269,6 @@
       "untested configuration": "needs a known endpoint type"
     }
   },
-  "myrasec": {
-    "myrasec_settings": {
-      "plan available_attributes": "the provider lists each configured setting here; the generated state does not"
-    }
-  },
   "okta": {
     "okta_event_hook": {
       "untested service": "the service refuses the generated URL, because it could hold a credential"
@@ -365,9 +344,6 @@
   "tencentcloud": {
     "tencentcloud_cos_bucket": {
       "untested configuration": "needs a bucket name with an account number"
-    },
-    "tencentcloud_gaap_certificate": {
-      "plan": "the provider never reads the content, so the state of a real import has none, like the configuration"
     }
   }
 }

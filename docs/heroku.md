@@ -32,7 +32,16 @@ To manage one config var safely:
 
 After you list a config var, Terraform manages it. If you delete it from a list that stays in the configuration, Terraform removes it from the app.
 
+In a new state, `config_vars = {}` changes nothing, because state lists none.
+
 To move a config var from `config_vars` to `sensitive_config_vars`, delete it from the first and add it to the second in the same change. If state still has it in `config_vars` and the configuration does not set `config_vars`, the apply stops with `Detected duplicate config vars`.
+
+#### Team Apps
+
+An app of a team gets an `organization` block with the name of the team, `locked` and `personal`:
+
+* `locked` is the setting of the live app. If you change it, Terraform locks or unlocks the app.
+* **Do not change `personal`.** Heroku does not return this setting, so it is always `false` after an import. Another value makes Terraform delete the app and create a new one.
 
 #### Builds
 

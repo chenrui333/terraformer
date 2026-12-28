@@ -159,7 +159,7 @@ sensitive value without a decision.
 
 | Decision | Meaning |
 |---|---|
-| `cleared` | An import removes the value, and the next plan is still empty. |
+| `cleared` | An import removes the value, and the next plan is still empty. For providers of the old plugin SDK, a removed list or map stays in state as an empty one: they would compute a missing one again. |
 | `skipped` | An import skips a resource that has this value. |
 | `checked` | An import skips a resource if the value is recognized as a credential. Other values are written with a warning. |
 | `state` | State still has the value, and an import warns about it. |
@@ -360,7 +360,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `logzio` | [1.30.1, 2026-12-08](https://registry.terraform.io/providers/logzio/logzio/latest) | 1.30.1 | 1 | Keep |
 | `mackerel` | [0.16.0, 2026-12-21](https://registry.terraform.io/providers/mackerelio-labs/mackerel/latest) | 0.15.0 | 3 | Keep |
 | `mikrotik` | [0.16.1, 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest) | 0.16.1 | 1 | Keep; see below |
-| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 1 | Keep |
+| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 2 | Keep |
 | `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 4 | Keep; one type ends |
 | `ns1` | [2.9.0, 2026-06-11](https://registry.terraform.io/providers/ns1-terraform/ns1/latest) | 2.9.0 | 1 | Keep |
 | `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 1 | Keep |
@@ -548,6 +548,31 @@ The check uses the `AllowEmptyValues` rules that the source of a service gives t
 a type. If they are not constant, the type is untested. `untested` counts the
 blocks and empty values that the stages do not prove. The report names them.
 `crashes` lists each call that stops the plugin.
+
+#### What the numbers count
+
+Tools and release notes use these words. Do not compare two different ones:
+
+| Word | What is counted once |
+|---|---|
+| Unique type | A resource type of one provider. `google` and `google-beta` are two providers, so a type of both counts twice. |
+| Provider version | One pinned version of one provider. `openstack` and `panos` have two. |
+| Matrix row | A type with one provider version. A type that is tested with two versions has two rows. |
+| Functional claim | A matrix row with **P** in `pins.json`: a functional case reads the type from a synthetic API and plans no change. The table of [reviewed releases](#reviewed-releases) leaves out the claims for `opt_in` versions. |
+| Executable case | One run of the functional harness. A case can prove several claims, and several cases can test one type. |
+
+On 2026-12-28, before the last changes for 0.23.0, there were 2,033 unique types
+(1,949 different names), 46 provider versions, 2,055 matrix rows, 642 functional
+claims (612 without `opt_in` versions) and 247 executable cases. To count again:
+
+```sh
+# Unique types, matrix rows and provider versions. "refreshed" counts the claims.
+python3 tests/providers/matrix.py tests/providers/matrix.json tests/providers/matrix.json
+# Executable cases
+python3 tests/providers/functional.py --select all | wc -l
+```
+
+A stage counts rows, not unique types.
 
 The run compares its result with this file. It fails if a stage gets worse, if a
 plan now replaces or changes an object, if the plugin crashes in a new place, if
