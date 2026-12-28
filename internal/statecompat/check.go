@@ -281,7 +281,7 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 		return nil, s.crash("validate", err)
 	}
 	for i := range found {
-		found[i].Path = s.shape.named(found[i])
+		found[i].Path = s.shape.named(found[i], s.legacy)
 	}
 	slices.SortStableFunc(found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return found, nil
@@ -684,7 +684,7 @@ func (s *subject) exclusive() []string {
 	var out []string
 	for _, problem := range found {
 		if exclusiveMessage.MatchString(problem.Message) {
-			problem.Path = slices.DeleteFunc(problem.Path, func(step string) bool { return strings.Trim(step, "0123456789") == "" })
+			problem.Path = slices.DeleteFunc(problem.Path, isIndex)
 			if len(problem.Path) == 1 {
 				if attr := s.block.Attributes[problem.Path[0]]; attr != nil && attr.Computed {
 					problem.Path[0] += " (computed)"
