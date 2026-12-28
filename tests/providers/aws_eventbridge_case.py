@@ -4,7 +4,7 @@
 import json
 
 import aws_case
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 
 
 def case(key):
@@ -143,7 +143,7 @@ def case(key):
 
     discovery = [f"AWSEvents.{operation}" for operation in (
         "ListEventBuses", "ListRules", "ListTargetsByRule", "ListArchives", "ListApiDestinations")]
-    return {
+    return adoptable({
         "args": [key, "--resources=cloudwatch", f"--regions={REGION}", "--profile="],
         "env": env, "sensitive": [*base["sensitive"], token, header], "hosts": [sts, events, monitoring], "route": route,
         "expected": {
@@ -156,4 +156,4 @@ def case(key):
         "reads": [f"AWSEvents.{operation}" for operation in (
             "DescribeEventBus", "DescribeRule", "ListTargetsByRule", "DescribeArchive", "DescribeApiDestination")],
         "identity": identity,
-    }
+    }, {"aws_cloudwatch_event_bus": [bus], "aws_cloudwatch_event_rule": [nightly, f"{bus}/{generated}"]}, inspect_tags=True)

@@ -4,7 +4,7 @@
 import json
 import re
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -46,11 +46,15 @@ def case(key):
         nonlocal default_reads
         if method != "GET" or body:
             return None
+        adopting = query.pop("vaultType", None)
+        if adopting not in (None, ["BACKUP_VAULT"]):
+            return None
         # The first page contains only vaults that cannot be managed.
         if path == vaults and not query:
             return 200, {"BackupVaultList": excluded, "NextToken": "vaults-2"}
         if path == vaults and query == {"nextToken": ["vaults-2"]}:
-            default_reads = 0
+            if not adopting:
+                default_reads = 0
             return 200, {"BackupVaultList": list(rows.values())}
         if query:
             return None
@@ -111,4 +115,4 @@ def case(key):
     )
     result.update(identity=identity, check_hcl=check_hcl, imports={
         (kind, name): name for kind, names in result["expected"].items() for name in names})
-    return result
+    return adoptable(result, {"aws_backup_vault": [archive]}, inspect_tags=True)

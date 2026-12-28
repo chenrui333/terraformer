@@ -3,7 +3,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -135,4 +135,13 @@ def case(key):
     fixture["identity"] = identity
     fixture["strict_exempt"] = {"not-found": "the filter names a node group in another region"}
     fixture["imports"] = {("aws_eks_pod_identity_association", pod): f"{name},{pod}"}
-    return fixture
+    settled = {"/clusters": {"clusters": [name]}, nodes: {"nodegroups": ["batch", "core"]}, identities: {"associations": [association]}}
+    for path, field in ((f"{nodes}/batch", "nodegroup"), (f"{nodes}/core", "nodegroup"), (f"{profiles}/serverless", "fargateProfile")):
+        settled[path] = {field: {**responses[path][field], "status": "ACTIVE", "tags": {}}}
+
+    def scan(method, host, path, query, body):
+        return (200, settled[path]) if path in settled else handle(method, host, path, query, body)
+
+    return adoptable(fixture, {"aws_eks_node_group": [f"{name}:batch", f"{name}:core"], "aws_eks_fargate_profile": [f"{name}:serverless"],
+                               "aws_eks_pod_identity_association": {pod: f"{name},{pod}"}},
+                     scan=api_case(key, "", "eks", scan, expected={}, discovery=[], reads=[]))

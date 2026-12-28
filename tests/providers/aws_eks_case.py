@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -89,4 +89,4 @@ def case(key):
         reads=[cluster, entry, associations, f"{identities}/{pod}", *(f"{addons}/{addon}" for addon in versions)],
     )
     fixture["identity"] = identity
-    return fixture
+    return adoptable(fixture, {"aws_eks_cluster": [name]}, moves_only=["aws_eks_cluster"])

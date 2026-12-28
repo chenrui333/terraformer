@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from aws_api import ACCOUNT, REGION, XML, api_case
+from aws_api import ACCOUNT, REGION, XML, adoptable, api_case
 
 
 def case(key):
@@ -45,7 +45,7 @@ def case(key):
     missing = {
         "cors": "NoSuchCORSConfiguration",
         "object-lock": "ObjectLockConfigurationNotFoundError", "ownershipControls": "OwnershipControlsNotFoundError",
-        "website": "NoSuchWebsiteConfiguration",
+        "website": "NoSuchWebsiteConfiguration", "tagging": "NoSuchTagSet",
     }
     collections = {
         "analytics": "Analytics", "intelligent-tiering": "IntelligentTiering",
@@ -63,7 +63,9 @@ def case(key):
         if method == "GET" and path == "/":
             if query.get("max-buckets") != ["1000"] or query.get("x-id") != ["ListBuckets"]:
                 return None
-            if "continuation-token" not in query:
+            if query.get("bucket-region") == [REGION]:  # Adoption asks for one region.
+                name, region, token = bucket, REGION, ""
+            elif "continuation-token" not in query:
                 name, region, token = "fixture.other.example.test", "us-east-1", "<ContinuationToken>buckets-2</ContinuationToken>"
             elif query["continuation-token"] == ["buckets-2"]:
                 name, region, token = bucket, REGION, ""
@@ -138,4 +140,4 @@ def case(key):
     result["request_name"] = request_name
     result["identity"] = identity
     result["check_hcl"] = check_hcl
-    return result
+    return adoptable(result, {"aws_s3_bucket": [bucket]}, inspect_tags=True)

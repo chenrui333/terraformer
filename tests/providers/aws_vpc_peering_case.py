@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Only an active peering in the requester's account and region is ours."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -37,4 +37,4 @@ def case(key):
     result = query_case(key, "vpc_peering", "ec2", respond, expected={"aws_vpc_peering_connection": [connection]},
                         discovery=["DescribeVpcPeeringConnections"], reads=["DescribeVpcPeeringConnections"])
     result["check_hcl"] = check_hcl
-    return result
+    return adoptable(result, {"aws_vpc_peering_connection": [connection]})

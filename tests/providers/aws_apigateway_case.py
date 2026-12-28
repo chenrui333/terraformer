@@ -2,7 +2,7 @@
 """One tagged REST API with its methods, plus shared API keys and usage plans."""
 import json
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 KEY_VALUE = "fixture-client-key-value-0001"
@@ -190,4 +190,4 @@ def case(key):
     fixture["sensitive"] += [KEY_VALUE, STAGE_PASSWORD, STATIC_HEADER]
     fixture["deny_individually"] = ["/restapis", f"{base}/authorizers", "/usageplans/plan02/keys", "/domainnames"]
     fixture["discovery"] += ["/usageplans/plan02/keys", "/domainnames"]
-    return fixture
+    return adoptable(fixture, {"aws_api_gateway_rest_api": [api]})

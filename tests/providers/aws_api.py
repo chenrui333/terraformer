@@ -44,14 +44,15 @@ def api_case(key, resource, service, handle, *, expected, discovery, reads, extr
     }
 
 
-def query_case(key, resource, service, respond, **options):
-    version = {
+def query_case(key, resource, service, respond, version=None, **options):
+    version = version or {
         "autoscaling": "2011-01-01",
         "ec2": "2016-11-15",
         "elasticache": "2015-02-02",
         "elasticloadbalancing": "2015-12-01",
         "iam": "2010-05-08",
         "rds": "2014-10-31",
+        "redshift": "2012-12-01",
         "sns": "2010-03-31",
     }[service]
     namespace = f"http://{service}.amazonaws.com/doc/{version}/"
@@ -75,3 +76,22 @@ def query_case(key, resource, service, respond, **options):
         return 200, f'<{action}Response xmlns="{namespace}">{result}</{action}Response>', XML
 
     return api_case(key, resource, service, handle, **options)
+
+
+def adoptable(result, targets, *, parents=(), moves_only=(), scan=None, inspect_tags=False, state_only=None):
+    """Qualify the blocks that adopt proposes for some of the expected objects.
+
+    targets lists the state IDs of each type, or maps them to inventory keys.
+    scan is a case whose route answers discovery where an import asks differently.
+    state_only names the settings of a type that AWS does not store. The first
+    plan after any import records them, and must change nothing else.
+    """
+    result["adopt"] = {(kind, state): ids[state] if isinstance(ids, dict) else state
+                       for kind, ids in targets.items() for state in ids}
+    result["adopt_parents"] = list(parents)
+    result["adopt_moves_only"] = list(moves_only)
+    result["adopt_state_only"] = {kind: set(names) for kind, names in (state_only or {}).items()}
+    result["adopt_flags"] = ["--inspect-tags"] if inspect_tags else []
+    if scan:
+        result["inventory_route"] = scan["route"]
+    return result

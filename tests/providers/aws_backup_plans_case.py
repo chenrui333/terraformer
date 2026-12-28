@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Customer backup plans and selections next to a plan that EFS controls."""
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -41,6 +41,9 @@ def case(key):
         "/backup-vaults": {"BackupVaultList": []}, "/audit/frameworks": {"Frameworks": []}, "/audit/report-plans": {"ReportPlans": []},
         "/restore-testing/plans": {"RestoreTestingPlans": []}, "/account-settings": {}, "/global-settings": {},
     }
+    # Only adoption reads this plan. An import leaves it out by its ID.
+    responses[f"{plans}/{automatic}"] = {**summary(automatic, "aws/efs/automatic-backup-plan"), "BackupPlan": {
+        "BackupPlanName": "aws/efs/automatic-backup-plan", "Rules": [rule("daily")]}}
     for id, (name, rules) in details.items():
         responses[f"{plans}/{id}"] = {**summary(id, name), "BackupPlan": {"BackupPlanName": name, "Rules": rules}}
         responses[f"/tags/{arn}backup-plan:{id}"] = {"Tags": {"Environment": "fixture"} if id == nightly else {}}
@@ -86,7 +89,7 @@ def case(key):
         if automatic in "\n".join(files.values()):
             raise RuntimeError("configured a plan that EFS controls")
 
-    children = [path for path in responses if path.startswith(plans) and not path.endswith("/selections")]
+    children = [path for path in responses if path.startswith(plans) and not path.endswith("/selections") and automatic not in path]
     result = api_case(
         key, "backup", "backup", handle,
         expected={"aws_backup_plan": [nightly, archive], "aws_backup_selection": [tagged, listed]},
@@ -97,4 +100,4 @@ def case(key):
     result.update(request_name=lambda host, path, query: normal(path) or path, identity=identity, check_hcl=check_hcl, imports={
         **{("aws_backup_plan", id): id for id in details},
         **{("aws_backup_selection", selection): f"{plan}|{selection}" for plan, selection in selections}})
-    return result
+    return adoptable(result, {"aws_backup_plan": [nightly, archive]}, inspect_tags=True)

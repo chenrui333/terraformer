@@ -3,7 +3,7 @@
 
 import re
 
-from aws_api import ACCOUNT, query_case
+from aws_api import ACCOUNT, adoptable, query_case
 
 
 def case(key):
@@ -51,7 +51,7 @@ def case(key):
           <vpcId>vpc-0123456789abcdef0</vpcId><ownerId>{ACCOUNT}</ownerId>
           <routeSet><item><destinationCidrBlock>10.0.0.0/16</destinationCidrBlock>
           <gatewayId>local</gatewayId><state>active</state><origin>CreateRouteTable</origin></item>{static}</routeSet>
-          <associationSet>{bindings}</associationSet></item></routeTableSet>{token}"""
+          <associationSet>{bindings}</associationSet><tagSet/></item></routeTableSet>{token}"""
 
     def check_hcl(files):
         # route is optional and computed: omitting it still plans clean.
@@ -65,4 +65,5 @@ def case(key):
         discovery=["DescribeRouteTables"], reads=["DescribeRouteTables"],
     )
     result["check_hcl"] = check_hcl
-    return result
+    # The first table is the main one, which its VPC owns.
+    return adoptable(result, {"aws_route_table": tables[1:]})

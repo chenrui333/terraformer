@@ -2,7 +2,7 @@
 """Network Firewall inventory, including a policy referencing a customer rule group."""
 
 import aws_cbor
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -89,4 +89,14 @@ def case(key):
                       discovery=[*lists, *reads], reads=reads)
     result["check_hcl"] = check_hcl
     result["operation"] = lambda path, body: path.removeprefix(service)
-    return result
+
+    def scan(method, host, path, query, body):
+        # Skip the objects of other accounts, whose details are not readable.
+        op = path.removeprefix(service)
+        if op in lists:
+            _, field, item = lists[op]
+            return 200, aws_cbor.dumps({field: [item]}), {"Content-Type": "application/cbor", "Smithy-Protocol": "rpc-v2-cbor"}
+        return handle(method, host, path, query, body)
+
+    return adoptable(result, {"aws_networkfirewall_firewall": [firewall], "aws_networkfirewall_firewall_policy": [policy]},
+                     scan=api_case(key, "", "network-firewall", scan, expected={}, discovery=[], reads=[]))
