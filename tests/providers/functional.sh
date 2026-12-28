@@ -9,6 +9,9 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/functional.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/mirror"
 export GOWORK=off CGO_ENABLED=0 PYTHONDONTWRITEBYTECODE=1
+# --upgrade compares the output of the last release with this source instead.
+driver=functional.py
+if [[ ${1:-} == --upgrade ]]; then driver=upgrade.py; shift; fi
 # One signed installation per plugin, even if several isolated cases use it.
 # Select either a whole publisher type or a single type_family fixture.
 cases=()
@@ -16,7 +19,7 @@ declare -A plugins=()
 cluster=false
 selectors=("$@")
 if ((${#selectors[@]} == 0)); then selectors=(all); fi
-selection=$(python3 tests/providers/functional.py --select "${selectors[@]}")
+selection=$(python3 "tests/providers/$driver" --select "${selectors[@]}")
 while read -r name; do
   if [[ $name == kubernetes ]]; then
     cluster=true
@@ -37,6 +40,15 @@ for plugin in "${!plugins[@]}"; do
   esac
 done
 go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
+if [[ $driver == upgrade.py ]]; then
+  release=https://github.com/chenrui333/terraformer/releases/download/v0.21.0
+  for name in "${!plugins[@]}"; do
+    file=terraformer-$name-linux-amd64
+    curl --fail --silent --show-error --location --retry 3 "$release/$file" -o "$work/$file"
+    (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
+    chmod +x "$work/$file"
+  done
+fi
 for name in "${!plugins[@]}"; do
   python3 - "$name" "$work" "${cases[@]}" <<'PY'
 import json
@@ -66,7 +78,7 @@ fi
 
 touch "$work/hosts"
 if ((${#cases[@]})); then
-  python3 tests/providers/functional.py --hosts "${cases[@]}" > "$work/hosts"
+  python3 "tests/providers/$driver" --hosts "${cases[@]}" > "$work/hosts"
 fi
 hosts=()
 san=DNS:localhost
@@ -90,6 +102,6 @@ if $cluster; then
   "${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' || status=1
 fi
 if ((${#cases[@]})); then
-  "${run[@]}" python3 -B /src/tests/providers/functional.py "${cases[@]}" || status=1
+  "${run[@]}" python3 -B "/src/tests/providers/$driver" "${cases[@]}" || status=1
 fi
 exit "$status"

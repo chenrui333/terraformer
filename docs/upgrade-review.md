@@ -192,6 +192,9 @@ result is `incomplete`.
 * Changed values, also of `provider` blocks, are not compared. Only a plan shows them.
 * The command does not know provider schemas. It cannot tell if a provider clears an argument
   that is missing, except for Heroku config vars, which a test with the real provider covers.
+* Tests compare real output of 0.21.0 with new output for some services of AWS, Cloudflare,
+  Heroku, Kubernetes, Opal and Vultr. Other services use the same rules, but nobody
+  compared their old output.
 * The Terraformer version is known only from `--outcome`. Otherwise it is reported as unknown.
 * Equal IDs in different folders count as one object only if the ARN agrees.
 * Types of providers that Terraformer does not support are counted without their name.
