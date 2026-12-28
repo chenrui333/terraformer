@@ -663,7 +663,8 @@ func TestDiscoveryCrashIsReported(t *testing.T) {
 	if code, _ := ExitStatus(err); code != 1 || strings.Contains(err.Error(), "canary") {
 		t.Errorf("exit %d, %v", code, err)
 	}
-	if service := o.Scopes[0].Services[0]; files(t, dir) != 0 || o.Published || len(service.Reasons) != 1 || service.Reasons[0].Code != importreport.ReasonInternal {
+	if service := o.Scopes[0].Services[0]; files(t, dir) != 0 || o.Published || len(service.Reasons) != 1 || service.Reasons[0].Code != importreport.ReasonInternal ||
+		o.Scopes[0].Output.Status != importreport.OutputFailed {
 		t.Errorf("%+v", o)
 	}
 }
@@ -698,7 +699,8 @@ func TestInterruptStopsBlockedDiscovery(t *testing.T) {
 		t.Errorf("exit %d, %v", code, err)
 	}
 	services := o.Scopes[0].Services
-	if files(t, dir) != 0 || o.Complete || o.Published || services[0].Reasons[0].Code != importreport.ReasonCancelled || services[1].Status != importreport.ServiceNotStarted {
+	if files(t, dir) != 0 || o.Complete || o.Published || services[0].Reasons[0].Code != importreport.ReasonCancelled || services[1].Status != importreport.ServiceNotStarted ||
+		o.Scopes[0].Output.Status != importreport.OutputWithheld {
 		t.Errorf("%+v", o)
 	}
 }

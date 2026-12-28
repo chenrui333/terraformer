@@ -449,6 +449,9 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 		// InitService is the provider's factory. Capture its newly selected
 		// generator before selecting the next service on this scope.
 		check, err := initServiceResources(service, provider, options, providerWrapper, report)
+		if options.context().Err() != nil && errors.Is(err, context.Canceled) {
+			return // The scope reports the interrupt. Nothing failed.
+		}
 		if err != nil {
 			cat := importreport.ClassifyError(err)
 			if cat == importreport.CategoryAuth {

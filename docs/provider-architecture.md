@@ -423,7 +423,8 @@ Each provider keeps a small adapter for its own totals, links and page sizes.
 Start with Yandex Cloud, Vultr and IBM, which already have this shape.
 
 **Interrupts.** After the first interrupt, the import command waits one second
-for the current discovery, then stops and publishes nothing. A service that
+for the current discovery, then stops and publishes nothing. The output of
+this scope has the status `withheld`. A service that
 does not take the context can still send requests until the process exits. The
 command passes its context to services that implement `InitResourcesContext`,
 such as Myra Security and Octopus Deploy. Implement the method in new services
