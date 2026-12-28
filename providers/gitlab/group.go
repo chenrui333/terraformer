@@ -144,7 +144,7 @@ func groupResources(ctx context.Context, client *gitlab.Client, group *gitlab.Gr
 
 func createGroupMembership(ctx context.Context, client *gitlab.Client, group *gitlab.Group) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	opt := &gitlab.ListGroupMembersOptions{}
+	opt := &gitlab.ListGroupMembersOptions{ListOptions: gitlab.ListOptions{PerPage: 100}}
 
 	for {
 		groupMembers, resp, err := client.Groups.ListGroupMembers(group.ID, opt, gitlab.WithContext(ctx))
