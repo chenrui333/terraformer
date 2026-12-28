@@ -198,6 +198,38 @@ jobs:
           # A re-run replaces the log of the same runner.
           overwrite: true
 
+  # Import with the last release and with this source, and review the upgrade.
+  upgrade:
+    needs: new-branch
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && !inputs.provider }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOWORK: 'off'
+      GOFLAGS: -p=2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-preflight-go
+        with:
+          graph: full-go
+      - name: Install Terraform and OpenTofu
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_amd64.zip -o terraform.zip
+          curl --fail --silent --show-error --location --retry 3 https://github.com/opentofu/opentofu/releases/download/v1.11.14/tofu_1.11.14_linux_amd64.zip -o tofu.zip
+          sha256sum --check - <<'SUMS'
+          e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b  terraform.zip
+          8279a6c6d4044899ae77190fc50c40c147615a76aca13ea605d68320c424c2a6  tofu.zip
+          SUMS
+          unzip -q terraform.zip terraform
+          unzip -q tofu.zip tofu
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Compare the output of both versions
+        # The monthly run also has the slow cases.
+        run: bash tests/providers/functional.sh --upgrade ${{ github.event_name == 'schedule' && 'all' || 'quick' }}
+
   # A cancelled, skipped or missing runner must not look like a pass.
   functional:
     # release-evidence.py reads the selection from this name.

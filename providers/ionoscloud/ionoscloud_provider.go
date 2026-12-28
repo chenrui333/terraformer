@@ -6,8 +6,8 @@ import (
 	"errors"
 	"os"
 
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
-	"github.com/chenrui333/terraformer/providers/ionoscloud/migration"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -151,7 +151,7 @@ func (p *IonosCloudProvider) GetSupportedService() map[string]terraformutils.Ser
 // ValidateFilters rejects obsolete selections before initializing credentials or a plugin.
 func (*IonosCloudProvider) ValidateFilters(raw, services []string) error {
 	for _, service := range services {
-		if err := migration.CheckService(service); err != nil {
+		if err := retired.IonosCloud(service); err != nil {
 			return err
 		}
 	}
@@ -161,7 +161,7 @@ func (*IonosCloudProvider) ValidateFilters(raw, services []string) error {
 
 func (p *IonosCloudProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
-		if err := migration.CheckService(serviceName); err != nil {
+		if err := retired.IonosCloud(serviceName); err != nil {
 			return err
 		}
 		return errors.New(helpers.Ionos + ": " + serviceName + " not supported service")

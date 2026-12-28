@@ -120,7 +120,7 @@ for what still has to move, which counts only verified dependencies.
 Run these commands from the repository root. For `infra` or `cluster`, add `-with vault,okta` for the optional providers. Run `inventory --help` on a discovery build to check what it can collect. A reduced catalog can review saved inventories of types it cannot collect itself. Use a standard binary if you also need bucket recovery. The review commands never perform publication.
 
 For a review machine, [install `terraformer-review`](review-binary.md#get-it) and substitute it for `terraformer` in the `graph`, `compare`, `adopt`,
-`migration-review`, `migration-diff` and [`assess`](assurance.md) examples. The flags, report formats and detailed exit codes
+`migration-review`, `migration-diff`, [`assess`](assurance.md) and [`upgrade-review`](upgrade-review.md) examples. The flags, report formats and detailed exit codes
 are shared. This binary does not include cloud SDKs, `inventory`, `import`,
 `plan`, `recover`, or Kubernetes list linking. Use a Kubernetes-enabled build
 for the EKS example. Running the binary needs only your local inputs. See

@@ -14,7 +14,7 @@ import (
 func AddCommands(root *cobra.Command, link KubernetesGraph) {
 	for _, cmd := range []*cobra.Command{
 		newCompareCmd(), newGraphCmd(link), newMigrationReviewCmd(link),
-		newMigrationDiffCmd(), newAssessCmd(), newVersionCmd(), newAdoptCmd(),
+		newMigrationDiffCmd(), newAssessCmd(), newUpgradeReviewCmd(), newVersionCmd(), newAdoptCmd(),
 	} {
 		if root.Name() != "terraformer" {
 			cmd.Example = strings.ReplaceAll(cmd.Example, "  terraformer ", "  "+root.Name()+" ")

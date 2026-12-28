@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package migration keeps plan validation independent of the IONOS Cloud SDKs.
-package migration
+package retired
 
 import (
 	"errors"
@@ -9,8 +8,8 @@ import (
 	"strings"
 )
 
-// CheckService accepts Terraformer service names and Terraform resource types.
-func CheckService(name string) error {
+// IonosCloud accepts Terraformer service names and Terraform resource types.
+func IonosCloud(name string) error {
 	service := strings.TrimPrefix(name, "ionoscloud_")
 	switch service {
 	case "dataplatform_cluster", "dataplatform_node_pool":

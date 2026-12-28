@@ -5,7 +5,7 @@ package terraformutils
 import (
 	"fmt"
 
-	"github.com/chenrui333/terraformer/terraformutils/internal/provideraddr"
+	"github.com/chenrui333/terraformer/internal/provideraddr"
 )
 
 func ProviderSource(providerName string) string {

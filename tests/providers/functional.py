@@ -255,9 +255,8 @@ def published(root):
             if p.is_file() and p.suffix in ('.tf', '.tfstate') and '.terraform' not in p.parts}
 
 
-def qualify(key, case, root, server):
-    probes = documented(case, 'optional_probes')
-    single_denials = individual_denials(case)
+def prepare(key, case, root):
+    """Return the whole environment of a run, with one mirror and no network."""
     env = {'HOME': str(root), 'PATH': f'{BIN}:/usr/bin:/bin', 'GOMAXPROCS': '2',
            'SSL_CERT_FILE': '/tools/cert.pem', 'CHECKPOINT_DISABLE': '1', 'TF_IN_AUTOMATION': '1'}
     for name, text in case.get('files', {}).items():
@@ -269,6 +268,13 @@ def qualify(key, case, root, server):
     env['TF_CLI_CONFIG_FILE'] = str(config)
     (root / '.terraform').mkdir()
     (root / '.terraform/providers').symlink_to(mirror, target_is_directory=True)
+    return env
+
+
+def qualify(key, case, root, server):
+    probes = documented(case, 'optional_probes')
+    single_denials = individual_denials(case)
+    env = prepare(key, case, root)
     protected = [token.encode() for token in [DENIED, *case.get('sensitive', [])]]
 
     def check(data, stage):

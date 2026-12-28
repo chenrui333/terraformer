@@ -12,11 +12,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/openpath"
 )
 
 // docs/schemas/assess-manifest-v1.schema.json describes these fields.
@@ -62,14 +64,25 @@ func readManifest(path string) (assessManifest, []string, error) {
 	if m.Version != 1 {
 		return m, nil, errors.New(`manifest version: this command reads version 1; set "version": 1`)
 	}
-	// The system resolves links before "..", so neither the manifest's
+	// Systems treat ".." after a link differently, so neither the manifest's
 	// directory nor a listed path may be simplified as text.
-	dir, _ := filepath.Split(path)
+	dir, name := filepath.Split(path)
 	if dir == "" {
 		dir = "."
 	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+	if dir, err = openpath.Resolve(dir); err != nil {
 		return m, nil, errors.New("cannot open --manifest: " + fileProblem(err))
+	}
+	// Windows changes more than that in a path, for example dots at the end of
+	// a name. The evidence must come from the folder of the opened file.
+	if runtime.GOOS == "windows" {
+		opened, err := f.Stat()
+		if err != nil {
+			return m, nil, errors.New("cannot open --manifest: " + fileProblem(err))
+		}
+		if there, err := os.Stat(dir + string(filepath.Separator) + name); err != nil || !os.SameFile(opened, there) {
+			return m, nil, errors.New("cannot open --manifest: its folder is not clear; use its full path without links")
+		}
 	}
 	resolve := func(key string, file *string) {
 		if *file == "" {

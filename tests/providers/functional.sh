@@ -9,6 +9,9 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/functional.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/mirror"
 export GOWORK=off CGO_ENABLED=0 PYTHONDONTWRITEBYTECODE=1
+# --upgrade compares the output of older releases with this source instead.
+driver=functional.py
+if [[ ${1:-} == --upgrade ]]; then driver=upgrade.py; shift; fi
 # One signed installation per plugin, even if several isolated cases use it.
 # Select either a whole publisher type or a single type_family fixture.
 cases=()
@@ -16,7 +19,7 @@ declare -A plugins=()
 cluster=false
 selectors=("$@")
 if ((${#selectors[@]} == 0)); then selectors=(all); fi
-selection=$(python3 tests/providers/functional.py --select "${selectors[@]}")
+selection=$(python3 "tests/providers/$driver" --select "${selectors[@]}")
 while read -r name; do
   if [[ $name == kubernetes ]]; then
     cluster=true
@@ -37,8 +40,23 @@ for plugin in "${!plugins[@]}"; do
   esac
 done
 # Qualify the code that we ship, although no cache has objects with these flags.
-read -ra flags < build/internal/selection/release-flags
+# They do not change output, so --upgrade uses the cache.
+flags=()
+if [[ $driver == functional.py ]]; then read -ra flags < build/internal/selection/release-flags; fi
 go build -mod=readonly -tags="$tags" "${flags[@]}" -ldflags='-s -w' -o "$work/terraformer" .
+if [[ $driver == upgrade.py ]]; then
+  versions=(v0.21.0)
+  if [[ ${selectors[0]} != quick ]]; then versions+=(v0.22.0); fi
+  for name in "${!plugins[@]}"; do
+    for version in "${versions[@]}"; do
+      file=$version/terraformer-$name-linux-amd64
+      curl --fail --silent --show-error --location --retry 3 --create-dirs \
+        "https://github.com/chenrui333/terraformer/releases/download/$file" -o "$work/$file"
+      (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
+      chmod +x "$work/$file"
+    done
+  done
+fi
 for name in "${!plugins[@]}"; do
   python3 - "$name" "$work" "${cases[@]}" <<'PY'
 import json
@@ -68,7 +86,7 @@ fi
 
 touch "$work/hosts"
 if ((${#cases[@]})); then
-  python3 tests/providers/functional.py --hosts "${cases[@]}" > "$work/hosts"
+  python3 "tests/providers/$driver" --hosts "${cases[@]}" > "$work/hosts"
 fi
 hosts=()
 san=DNS:localhost
@@ -92,7 +110,7 @@ run=(docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privile
 if $cluster; then cases+=(kubernetes); fi
 # shellcheck disable=SC2016 # expands in the container
 python3 tests/providers/parallel.py 3 "${cases[@]}" -- "${run[@]}" sh -c '
-  if [ "$0" = kubernetes ]; then
+  if [ "$1" = kubernetes ]; then
     exec /tools/kube.test -test.v -test.run "^TestKubernetesAndHelmImport$"
   fi
-  exec python3 -B /src/tests/providers/functional.py "$0"'
+  exec python3 -B "/src/tests/providers/$0" "$1"' "$driver"

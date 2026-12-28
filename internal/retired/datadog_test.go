@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package migration
+package retired
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestCheckService(t *testing.T) {
+func TestDatadog(t *testing.T) {
 	for _, tc := range []struct{ service, guidance string }{
 		{"application_key", "removed import support"},
 		{"integration_aws", "integration_aws_account"},
@@ -19,7 +19,7 @@ func TestCheckService(t *testing.T) {
 	} {
 		for _, name := range []string{tc.service, "datadog_" + tc.service} {
 			t.Run(name, func(t *testing.T) {
-				err := CheckService(name)
+				err := Datadog(name)
 				if tc.guidance == "" {
 					if err != nil {
 						t.Fatalf("supported service rejected: %v", err)

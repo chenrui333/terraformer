@@ -16,6 +16,9 @@ resources, compare accounts with explicit mappings, and request review-only
 to combine state ownership, destination gaps and [dependency graphs](docs/relationships.md).
 Both guides include offline fixtures and `--detailed-exitcode` examples.
 
+**Upgrading Terraformer:** import into a new folder and compare it with the old output
+by using [`upgrade-review`](docs/upgrade-review.md) before you use it with existing state.
+
 # Table of Contents
 - [Demo GCP](#demo-gcp)
 - [Capabilities](#capabilities)

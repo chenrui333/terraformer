@@ -74,6 +74,9 @@ A manifest with every key looks like this:
 
 Paths are relative to the directory that contains the manifest, not to your
 shell. If `--manifest` names a link to a file, that is the link's directory.
+Windows removes `link\..` from a path before it follows the link, other systems
+follow it first. The evidence always comes from the folder of the manifest that
+the system opened.
 `~` and variables are not expanded. The report lists whatever you leave out under
 "Not supplied". Unknown, repeated or null keys are errors, and so is a listed file
 that does not exist. An error names the key and the fix, but never the path.
