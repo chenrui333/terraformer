@@ -408,8 +408,8 @@ func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 			found(g, c.Address)
 		}
 	case "update":
-		if onlyTimeouts(c.Change.Before, c.Change.After, c.Change.Unknown) {
-			g.code, g.effect, g.rule = "planned-update", None, "timeouts-only"
+		if stateOnly(c.Type, c.Change.Before, c.Change.After, c.Change.Unknown) {
+			g.code, g.effect, g.rule = "planned-update", None, "state-only"
 			found(g, c.Address)
 			break
 		}
@@ -444,34 +444,38 @@ func firstNames(paths []jsontext.Value) []string {
 	return names
 }
 
-// onlyTimeouts reports that nothing but the timeouts of Terraform itself
-// changes. State of older releases has them as an empty object.
-func onlyTimeouts(before, after, unknown jsontext.Value) bool {
+// stateOnly reports that a change stays in state. State of older releases has
+// an empty object as timeouts, and no value for some settings of the provider.
+func stateOnly(typ string, before, after, unknown jsontext.Value) bool {
 	var b, a, u map[string]jsontext.Value
 	if json.Unmarshal(before, &b) != nil || json.Unmarshal(after, &a) != nil || a == nil || len(b) == 0 ||
 		len(unknown) != 0 && json.Unmarshal(unknown, &u) != nil {
 		return false
 	}
-	const timeouts = "timeouts"
-	if bytes.Equal(b[timeouts], a[timeouts]) {
-		return false
+	changed := false
+	same := func(name string) bool {
+		if bytes.Equal(b[name], a[name]) {
+			return true
+		}
+		changed = true
+		return name == "timeouts" || slices.Contains(providerSettings[typ], name) && empty(b[name]) && string(a[name]) == "false"
 	}
 	for name, value := range u {
-		if name != timeouts && bytes.Contains(value, []byte("true")) {
+		if name != "timeouts" && bytes.Contains(value, []byte("true")) {
 			return false // known after the apply
 		}
 	}
-	for name, value := range b {
-		if now, ok := a[name]; name != timeouts && (!ok || !bytes.Equal(value, now)) {
+	for name := range b {
+		if !same(name) {
 			return false
 		}
 	}
 	for name := range a {
-		if _, ok := b[name]; name != timeouts && !ok {
+		if !same(name) {
 			return false
 		}
 	}
-	return true
+	return changed
 }
 
 // lost compares the top level of a change: arguments that end up empty, and

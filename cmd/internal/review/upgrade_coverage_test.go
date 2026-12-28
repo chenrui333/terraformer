@@ -326,12 +326,12 @@ func TestUpgradeDatabaseFolders(t *testing.T) {
 }
 
 // drifted is an entry of resource_drift: what a refresh found.
-func drifted(typ, name string, before, after any) object {
+func drifted(typ string, before, after any) object {
 	action := "update"
 	if after == nil {
 		action = "delete"
 	}
-	return change(typ+"."+name, typ, name, before, after, action)
+	return change(typ+".canary", typ, "canary", before, after, action)
 }
 
 // Old output is often months old. A refresh then finds deleted and changed
@@ -343,7 +343,7 @@ func TestUpgradePlanAfterDrift(t *testing.T) {
 	old := (&output{}).add("aws_vpc", "canary", object{"id": id, "tags": object{"canary": "canary"}}).add("aws_sqs_queue", "canary", queue)
 	next := (&output{}).add("aws_vpc", "canary", object{"id": id, "tags": object{}})
 	live := object{"id": id, "tags": object{}}
-	drift := []object{drifted("aws_vpc", "canary", object{"id": id, "tags": object{"canary": "canary"}}, live), drifted("aws_sqs_queue", "canary", queue, nil)}
+	drift := []object{drifted("aws_vpc", object{"id": id, "tags": object{"canary": "canary"}}, live), drifted("aws_sqs_queue", queue, nil)}
 	plan := e.write("canary.json", planOf(object{"resource_drift": drift}, kept("aws_vpc", "canary", live)))
 	r := reviewUpgrade(t, 2, "--old", old.folder(t), "--new", next.folder(t), "--plan", plan)
 	expect(t, r.Planned, "already-gone none aws_sqs_queue x1")
@@ -618,7 +618,7 @@ func TestUpgradeAcceptedSkips(t *testing.T) {
 func TestUpgradePlanOfAnotherAccount(t *testing.T) {
 	const id = "vpc-0123456789abcde00"
 	e := evidence{t, t.TempDir()}
-	plan := e.write("canary.json", planOf(object{"resource_drift": []object{drifted("aws_vpc", "canary", object{"id": id}, nil)}},
+	plan := e.write("canary.json", planOf(object{"resource_drift": []object{drifted("aws_vpc", object{"id": id}, nil)}},
 		change("aws_vpc.canary", "aws_vpc", "canary", nil, object{}, "create")))
 	r := reviewUpgrade(t, 3, "--old", vpc("canary", 0).folder(t), "--new", vpc("canary", 0).folder(t), "--plan", plan)
 	expect(t, r.Planned, "planned-create create aws_vpc x1")
@@ -627,7 +627,7 @@ func TestUpgradePlanOfAnotherAccount(t *testing.T) {
 	}
 	// Another address does not hide it, if only one object can have the ID.
 	r = reviewUpgrade(t, 3, "--old", vpc("canary", 0).folder(t), "--new", vpc("canary_b", 0).folder(t), "--plan", e.write("canary.json", planOf(
-		object{"resource_drift": []object{drifted("aws_vpc", "canary", object{"id": id}, nil)}}, change("aws_vpc.canary_b", "aws_vpc", "canary_b", nil, object{}, "create"))))
+		object{"resource_drift": []object{drifted("aws_vpc", object{"id": id}, nil)}}, change("aws_vpc.canary_b", "aws_vpc", "canary_b", nil, object{}, "create"))))
 	if got := gaps(&r); !slices.Equal(got, []string{"new plan-misses-object"}) {
 		t.Error(got)
 	}
@@ -635,7 +635,7 @@ func TestUpgradePlanOfAnotherAccount(t *testing.T) {
 		return (&output{}).add("aws_iam_role_policy", name, object{"id": "canary:inline"}).folder(t)
 	}
 	r = reviewUpgrade(t, 2, "--old", policy("canary"), "--new", policy("canary_b"), "--plan", e.write("canary.json", planOf(
-		object{"resource_drift": []object{drifted("aws_iam_role_policy", "canary", object{"id": "canary:inline"}, nil)}}, change("aws_iam_role_policy.canary_b", "aws_iam_role_policy", "canary_b", nil, object{}, "create"))))
+		object{"resource_drift": []object{drifted("aws_iam_role_policy", object{"id": "canary:inline"}, nil)}}, change("aws_iam_role_policy.canary_b", "aws_iam_role_policy", "canary_b", nil, object{}, "create"))))
 	expect(t, r.Planned, "already-gone none aws_iam_role_policy x1", "planned-create create aws_iam_role_policy x1")
 }
 
@@ -749,7 +749,7 @@ func TestUpgradeTimeoutsOnly(t *testing.T) {
 		after, unknown object
 		want           []string
 	}{
-		"only":    {now, object{"tags": object{}}, []string{"planned-update none aws_vpc timeouts-only x1"}},
+		"only":    {now, object{"tags": object{}}, []string{"planned-update none aws_vpc state-only x1"}},
 		"more":    {object{"id": id, "cidr_block": "canary-b", "timeouts": nil}, object{}, []string{"planned-argument update aws_vpc timeouts x1", "planned-update update aws_vpc x1"}},
 		"unknown": {now, object{"cidr_block": true}, []string{"planned-argument update aws_vpc timeouts x1", "planned-update update aws_vpc x1"}},
 		"none":    {was, object{}, []string{"planned-update update aws_vpc x1"}},
@@ -762,4 +762,23 @@ func TestUpgradeTimeoutsOnly(t *testing.T) {
 			expect(t, r.Planned, tc.want...)
 		})
 	}
+}
+
+// Old state has no value for some settings that only the provider uses.
+func TestUpgradeProviderSettings(t *testing.T) {
+	const id = "i-0123456789abcdef0"
+	e := evidence{t, t.TempDir()}
+	folder := func() string { return (&output{}).add("aws_instance", "canary", object{"id": id}).folder(t) }
+	old, next := folder(), folder()
+	for want, after := range map[string]object{
+		"planned-update none aws_instance state-only x1": {"id": id, "force_destroy": false},
+		"planned-update update aws_instance x1":          {"id": id, "force_destroy": true},
+	} {
+		update := change("aws_instance.canary", "aws_instance", "canary", object{"id": id, "force_destroy": nil}, after, "update")
+		r := reviewUpgrade(t, 2, "--old", old, "--new", next, "--plan", e.write("canary.json", planOf(nil, update)))
+		expect(t, r.Planned, want)
+	}
+	update := change("aws_instance.canary", "aws_instance", "canary", object{"id": id, "monitoring": nil}, object{"id": id, "monitoring": false}, "update")
+	r := reviewUpgrade(t, 2, "--old", old, "--new", next, "--plan", e.write("canary.json", planOf(nil, update)))
+	expect(t, r.Planned, "planned-update update aws_instance x1")
 }
