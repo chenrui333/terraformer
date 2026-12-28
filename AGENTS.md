@@ -42,9 +42,18 @@ Use the narrowest validation that matches the change, and broaden it when touchi
 - Tests: `go test ./...`
 - Static diff check: `git diff --check`
 
+## Merging and Hosted Runs
+
+- Merge only the exact head that was reviewed. A review names the full SHA. Any later push, also a small fix, needs another look. Run `python3 .github/scripts/merge-guard.py check PR REVIEWED_SHA` and use the merge command that it prints. That command makes GitHub refuse any other head.
+- Green checks prove a pull request only with the base of that moment. When the base has moved, test the open pull requests together first: `python3 .github/scripts/merge-guard.py start development-NNN`. Then merge those heads one after the other, with nothing else in between.
+- Merge one risky change at a time, and wait for the run of the integration branch before the next one. Risky means shared packages, the build, workflows, or many providers.
+- If a test needs a platform or build profile that pull requests do not run, run it there once and link the run in the pull request. [The check table](docs/ci-build-performance.md#where-each-check-runs) shows what runs where.
+- Hosted runners are scarce. Start a run only when the change is complete, name the affected providers (`-f provider=aws,okta`), and never start a second run for the same commit and options. Ask for macOS only when the change can behave differently there.
+- A temporary probe workflow needs a `concurrency` group with `cancel-in-progress`, the shared Go setup action, and Linux unless the question is about another system. Delete its branch afterwards.
+
 ## Workflow Notes
 
 - Prefer `bash` for non-trivial multi-line shell scripts and loops.
 - Use `rg` for repository searches.
 - Keep dependency automation changes separate from feature, bug, or cleanup changes.
-- Before opening a PR, confirm the branch is based on `main` and that the PR base is `main`.
+- Before opening a PR, confirm that the branch is based on its PR base: the open `development-*` branch for release work, or `main`.
