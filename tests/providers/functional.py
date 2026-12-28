@@ -9,6 +9,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import shutil
 import ssl
 import subprocess
 import sys
@@ -378,6 +379,12 @@ def qualify(key, case, root, server):
             run(state.parent, cli, 'init', '-input=false', '-no-color', '-backend=false')
             run(state.parent, cli, 'validate', '-no-color')
             run(state.parent, cli, 'plan', '-input=false', '-no-color', '-detailed-exitcode')
+            for name, (edit, text) in case.get('old_states', {}).items():
+                older = root / f'{name}-{cli}' / state.parent.name
+                shutil.copytree(state.parent, older, symlinks=True)
+                edit(older)
+                if text not in (plan := run(older, cli, 'plan', '-input=false', '-no-color').decode()):
+                    raise RuntimeError(f'{name}: {cli} does not plan {text!r}: {plan[-1500:]}')
         require(case['reads'])
         # Terraformer's refresh uses seeded state. Independently exercise the
         # pinned provider's importer against each fixture in a fresh local state.

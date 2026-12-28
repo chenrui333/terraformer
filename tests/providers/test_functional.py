@@ -27,6 +27,7 @@ if Path(sys.argv[0]).name != 'terraformer':
         if mode == 'plan-probe':
             try: get('/optional')
             except OSError: pass
+        print('- "gone"' if 'partial' in Path('main.tf').read_text() else 'No changes.')
     sys.exit()
 report = next(Path(a.removeprefix('--report=')) for a in sys.argv if a.startswith('--report='))
 report.write_text('{"events": []}')
@@ -147,6 +148,14 @@ class HarnessTest(unittest.TestCase):
 
     def test_lost_configuration(self):
         self.rejects('lost route', 'lossy')
+
+    def test_older_state(self):
+        def partial(directory):
+            (directory / 'main.tf').write_text('partial')
+
+        self.qualify(old_states={'kept': (lambda directory: None, 'No changes.'), 'lost': (partial, '- "gone"')})
+        self.rejects('kept: terraform does not plan .No changes', old_states={'kept': (partial, 'No changes.')})
+        self.rejects('lost: terraform does not plan .- "gone"', old_states={'lost': (lambda directory: None, '- "gone"')})
 
     def test_swallowed_denial(self):
         # The all-denied pass stops at /alpha. Over existing output, the guard
