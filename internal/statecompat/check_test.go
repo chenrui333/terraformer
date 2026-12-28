@@ -450,30 +450,23 @@ func TestPlannedChanges(t *testing.T) {
 	}
 }
 
-// A provider with settings can send requests, so a route out has to stop the
-// check before the plugin gets them.
-func TestConfigureNeedsAnIsolatedMachine(t *testing.T) {
-	original := interfaces
-	t.Cleanup(func() { interfaces = original })
-	loopback := net.Interface{Name: "lo", Flags: net.FlagUp | net.FlagLoopback}
-	for name, tc := range map[string]struct {
-		found   []net.Interface
-		err     error
-		allowed bool
-	}{
-		"only loopback": {[]net.Interface{loopback}, nil, true},
-		"route out":     {[]net.Interface{loopback, {Name: "eth0", Flags: net.FlagUp}}, nil, false},
-		"unknown":       {nil, net.ErrClosed, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			interfaces = func() ([]net.Interface, error) { return tc.found, tc.err }
-			configured := false
-			plugin := startFake(t, map[string]fakeType{"": {configure: func() { configured = true }}})
-			_, err := plugin.Configure([]byte("{}"))
-			if (err == nil) != tc.allowed || configured != tc.allowed {
-				t.Errorf("error = %v, plugin configured = %v", err, configured)
-			}
-		})
+// A plugin can send requests as soon as it runs. This variable makes the machine
+// unsafe, wherever the test runs.
+func TestStartNeedsIsolation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	t.Setenv("DD_API_KEY", "sentinel")
+	started := filepath.Join(t.TempDir(), "started")
+	script := filepath.Join(t.TempDir(), "plugin")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+started+"'\nexit 1\n"), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	if _, err := Start(script, "1.0.0"); err == nil || !strings.Contains(err.Error(), "not isolated") {
+		t.Errorf("error = %v", err)
+	}
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Error("the plugin was started")
 	}
 }
 
@@ -489,7 +482,7 @@ func TestPluginDoesNotInheritTheEnvironment(t *testing.T) {
 	if err := os.WriteFile(script, []byte(source), 0o700); err != nil { //nolint:gosec // it has to run
 		t.Fatal(err)
 	}
-	if _, err := Start(script, "1.0.0"); err == nil {
+	if err := (&Plugin{path: script}).start(); err == nil {
 		t.Fatal("the script is not a plugin")
 	}
 	raw, err := os.ReadFile(output)

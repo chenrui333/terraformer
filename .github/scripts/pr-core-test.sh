@@ -56,7 +56,7 @@ while IFS= read -r package || [[ -n "$package" ]]; do
 done <.github/scripts/pr-core-packages.txt
 
 set +e
-go test "${packages[@]}" -count=1 2>&1 | tee "$TEST_OUTPUT"
+bash tests/isolation/go-test.sh "${packages[@]}" -count=1 2>&1 | tee "$TEST_OUTPUT"
 test_status="${PIPESTATUS[0]}"
 set -e
 

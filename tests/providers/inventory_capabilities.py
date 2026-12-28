@@ -1,19 +1,28 @@
 # SPDX-License-Identifier: Apache-2.0
 """Render the AWS inventory matrix from compiled registries and qualification evidence."""
 import json
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 
 import functional
-from qualify import PINS, version_for_case
+from qualify import PINS, isolation, version_for_case
 
 ROOT = Path(__file__).resolve().parents[2]
 COLUMNS = ('Offline', 'Full', 'Core', 'Empty', 'Compare', 'Drift fields', 'Match',
            'Import proposal', 'Move proposal', 'Importer', 'Plan fixture')
 
 
-def go_json(*args):
-    return json.loads(subprocess.check_output(['go', 'run', *args], cwd=ROOT))
+def go_json(package, *args, tags=''):
+    """Build a tool, which can contain a cloud SDK, and run it without a network."""
+    with tempfile.TemporaryDirectory() as work:
+        subprocess.run(['go', 'build', f'-tags={tags}', '-o', work + '/tool', package], cwd=ROOT, check=True,
+                       env=os.environ | {'GOOS': 'linux', 'CGO_ENABLED': '0'})
+        done = isolation.container(['sh', '-ec', 'cd /src; exec /work/tool "$@"', 'tool', *args], [f'{work}:/work', f'{ROOT}:/src'],
+                                   stdout=subprocess.PIPE)
+        done.check_returncode()
+        return json.loads(done.stdout)
 
 
 def plan_types(pin):
@@ -82,10 +91,11 @@ def matrix(full, core, gap, plans):
 
 
 def main():
+    isolation.exit_on_signals()
     pin = json.loads(PINS.read_text())['aws']
     tool = './tools/inventory-capabilities'
     full = go_json(tool)
-    core = go_json('-tags=tfm_select,tfm_aws,tfm_local,tfm_aws_core,disable_grpc_modules,grpcnotrace,validator_novalidatefn', tool)
+    core = go_json(tool, tags='tfm_select,tfm_aws,tfm_local,tfm_aws_core,disable_grpc_modules,grpcnotrace,validator_novalidatefn')
     gap = go_json('./tools/aws-gap-inventory', '-format', 'json')
     rows = matrix(full, core, gap, plan_types(pin))
     unsupported = json.loads((ROOT / 'providers/aws/unsupported_resources.json').read_text())['resources']
@@ -134,7 +144,7 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 ## Refresh
 
 From the repository root, run `python3 tests/providers/inventory_capabilities.py`
-with Go and Python 3.11+ and capture stdout in a temporary file. Replace
+with Go, Docker and Python 3.11+ and capture stdout in a temporary file. Replace
 `docs/inventory-capabilities.md` only after success and review the diff. The AWS
 inventory capabilities check uploads the generated file even on drift. After merging
 parallel changes, use the artifact from the combined revision, not either branch's table.

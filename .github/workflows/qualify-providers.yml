@@ -15,6 +15,7 @@ on:
       - 'terraformutils/argument_defaults.json'
       - 'tests/providers/**'
       - 'tests/kubernetes/**'
+      - 'tests/isolation/**'
       - 'go.mod'
   workflow_dispatch:
     inputs:
@@ -108,7 +109,7 @@ jobs:
         run: go test -count=1 ./terraformutils/terraformoutput
       - name: Check shared state and publication races
         if: runner.os == 'Linux'
-        run: go test -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
+        run: bash tests/isolation/go-test.sh -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
       # The full suites run these on the other platforms. One provider is enough
       # for the command code and avoids compiling every SDK here.
       - name: Test the commands on Windows
@@ -146,7 +147,8 @@ jobs:
         if: env.FUNCTIONAL != 'true'
         run: |
           go test -c -o "$RUNNER_TEMP/cmd.test" -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd
-          (cd cmd && "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
+          (cd cmd && python3 -B ../tests/isolation/run.py --native --mount "$RUNNER_TEMP/cmd.test" \
+            -- "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
       - name: Test the provider scripts
         if: env.FUNCTIONAL != 'true' && strategy.job-index == 0
         run: python3 -m unittest discover -s tests/providers -p 'test_*.py'

@@ -175,7 +175,7 @@ is_dependency_sensitive_path() {
     go.mod|go.sum|renovate.json|.goreleaser.yaml) return 0 ;;
     .github/workflows/test.yml|.github/workflows/release.yaml|.github/workflows/govulncheck.yml) return 0 ;;
     .github/actions/*|.github/scripts/*|build/*|providers/*|cmd/*) return 0 ;;
-    internal/*|terraformutils/*|version/*|main.go) return 0 ;;
+    internal/*|terraformutils/*|tests/isolation/*|version/*|main.go) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -397,7 +397,7 @@ run_build_package_validation() {
 
 test_provider_and_command_packages() {
   list_provider_command_test_packages || return
-  go test "${PROVIDER_COMMAND_TEST_PACKAGES[@]}" -count=1
+  bash tests/isolation/go-test.sh "${PROVIDER_COMMAND_TEST_PACKAGES[@]}" -count=1
 }
 
 run_provider_command_test_validation() {
@@ -413,7 +413,7 @@ skip_pr_core_test_job_validation() {
 }
 
 test_build_and_utility_packages() {
-  go test ./build/... ./internal/... ./terraformutils/... ./version -count=1
+  bash tests/isolation/go-test.sh ./build/... ./internal/... ./terraformutils/... ./version -count=1
 }
 
 vet_dependency_sensitive_packages() {
@@ -445,7 +445,7 @@ run_provider_validation() {
   if [[ "$MODE" == "quick" ]]; then
     time_phase "Test build and utility packages" "validated by the PR core test job" skip_pr_core_test_job_validation
   else
-    time_phase "Test build and utility packages" "go test ./build/... ./internal/... ./terraformutils/... ./version -count=1" test_build_and_utility_packages
+    time_phase "Test build and utility packages" "isolated go test of build, internal, terraformutils and version packages" test_build_and_utility_packages
   fi
   if [[ "${SKIP_VET_DEPENDENCY_PACKAGES:-0}" == "1" ]]; then
     time_phase "Vet dependency-sensitive packages" "validated by the PR preflight build job" skip_pr_vet_job_validation

@@ -26,7 +26,7 @@ measure() {
   else
     [[ ,$tags, != *,tfm_aws_core,* ]]
   fi
-  TERRAFORMER_TEST_PROVIDERS="$expected" go test -trimpath -tags="$tags" -count=1 \
+  TERRAFORMER_TEST_PROVIDERS="$expected" bash tests/isolation/go-test.sh -trimpath -tags="$tags" -count=1 \
     -run '^(TestOperationsProfile|TestLocalOnly.*|TestPlanOwnershipAndReservation|TestAWS.*)$' ./cmd ./terraformutils/terraformoutput
   if [[ ${PROFILE_LINK_REPORT:-} == 1 ]]; then
     bash build/profile-linkage.sh "$profile" "$tags"

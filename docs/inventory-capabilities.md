@@ -41,7 +41,7 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 ## Refresh
 
 From the repository root, run `python3 tests/providers/inventory_capabilities.py`
-with Go and Python 3.11+ and capture stdout in a temporary file. Replace
+with Go, Docker and Python 3.11+ and capture stdout in a temporary file. Replace
 `docs/inventory-capabilities.md` only after success and review the diff. The AWS
 inventory capabilities check uploads the generated file even on drift. After merging
 parallel changes, use the artifact from the combined revision, not either branch's table.

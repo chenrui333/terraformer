@@ -11,6 +11,7 @@ on:
       - 'tools/aws-gap-inventory/**'
       - 'tools/inventory-capabilities/**'
       - 'tests/providers/**'
+      - 'tests/isolation/**'
       - 'docs/aws.md'
       - 'docs/inventory-capabilities.md'
   push:

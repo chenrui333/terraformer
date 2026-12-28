@@ -4,15 +4,18 @@ import argparse
 from collections import Counter
 from functools import partial, reduce
 import json
-import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import urllib.request
 
 import matrix
+
+sys.path.insert(0, str(Path(__file__).parents[1] / 'isolation'))
+import run as isolation
 
 PINS = Path(__file__).with_name('pins.json')
 # Imports and saved plans apply the same decisions.
@@ -22,7 +25,6 @@ STATE_DECISIONS = Path(__file__).with_name('state.json')
 DEFAULTS = Path(__file__).parents[2] / 'terraformutils/argument_defaults.json'
 # Synthetic settings. Never put a real credential here.
 OFFLINE = Path(__file__).with_name('offline.json')
-IMAGE = 'python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3'
 
 
 def catalog(source):
@@ -31,6 +33,7 @@ def catalog(source):
 
 
 def exported_schema(terraform, source, version, mirror=None, inspect=None):
+    """Download and verify a plugin, which does not start it. Then ask it in a container."""
     name = source.split('/')[1]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
@@ -38,14 +41,13 @@ def exported_schema(terraform, source, version, mirror=None, inspect=None):
         env = dict(HOME=work, PATH='/usr/bin:/bin', CHECKPOINT_DISABLE='1', TF_IN_AUTOMATION='1')
         config = {'terraform': {'required_providers': {name: {'source': source, 'version': '=' + version}}}}
         (root / 'main.tf.json').write_text(json.dumps(config))
-
-        def run(*args):
-            return subprocess.run([terraform, *args], check=True, env=env, cwd=root,
-                                  stdout=subprocess.PIPE, timeout=300).stdout
-
-        run('init', '-backend=false', '-input=false', '-no-color')
-        run('validate', '-no-color')
-        schema = json.loads(run('providers', 'schema', '-json'))['provider_schemas']
+        subprocess.run([terraform, 'init', '-backend=false', '-input=false', '-no-color'], check=True, env=env, cwd=root,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=300)
+        asked = isolation.container(
+            ['timeout', '300', 'sh', '-ec', 'cd /work; /terraform validate -no-color >&2; exec /terraform providers schema -json'],
+            [f'{root}:/work', f'{terraform}:/terraform'], stdout=subprocess.PIPE)
+        asked.check_returncode()
+        schema = json.loads(asked.stdout)['provider_schemas']
         address = 'registry.terraform.io/' + source.lower()
         if set(schema) != {address}:
             raise ValueError(f'{source}: wrong registry publisher')
@@ -68,16 +70,13 @@ def check_state(binary, name, types, discovery, report, collected, package, part
         root = Path(work)
         (root / 'types.json').write_text(json.dumps(sorted(types)))
         (root / 'discovery.json').write_text(json.dumps(discovery))
-        process = subprocess.run([
-            'docker', 'run', '--rm', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
-            '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', '/tmp:rw,exec,nosuid,size=512m',
-            '-v', f'{root}:/work', '-v', f'{plugin.resolve()}:/plugin/{plugin.name}:ro', '-v', f'{binary.resolve()}:/state.test:ro',
-            '-e', 'HOME=/tmp',
-            '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}', '-e', f'TERRAFORMER_STATE_VERSION={package.name}',
-            '-v', f"{PINS.parents[2] / 'docs'}:/docs:ro", '-e', 'TERRAFORMER_STATE_DOCS=/docs',
-            '-e', 'TERRAFORMER_STATE_SETTINGS=' + json.dumps(json.loads(OFFLINE.read_text())[name]),
-            '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_DISCOVERY=/work/discovery.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
-            IMAGE, '/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'], check=False)
+        process = isolation.container(
+            ['/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'],
+            [f'{root}:/work:rw', f'{plugin}:/plugin/{plugin.name}', f'{binary}:/state.test', f"{PINS.parents[2] / 'docs'}:/docs"],
+            {'TERRAFORMER_STATE_' + key: value for key, value in {
+                'PLUGIN': f'/plugin/{plugin.name}', 'PROVIDER': name, 'VERSION': package.name, 'DOCS': '/docs',
+                'SETTINGS': json.dumps(json.loads(OFFLINE.read_text())[name]),
+                'TYPES': '/work/types.json', 'DISCOVERY': '/work/discovery.json', 'REPORT': '/work/report.json'}.items()})
         result = (json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists()
                   else {'connection': 'the state check did not finish', 'types': []})
     result = {'provider': name, 'version': package.name, 'exit': process.returncode, **result}
@@ -370,6 +369,7 @@ def compare_candidate(name, pin, versions, decisions, directory, candidate):
 
 
 def main():
+    isolation.exit_on_signals()
     pins = json.loads(PINS.read_text())
     decisions = json.loads(DECISIONS.read_text())
     state_decisions = json.loads(STATE_DECISIONS.read_text())
@@ -426,6 +426,10 @@ def main():
                 return args.state and partial(check_state, args.state, name, chosen, discovery, directory, state, part=suffix)
 
             schema = exported_schema(terraform, source, version, args.mirror if primary else None, inspect(sorted(types)[part - 1::parts]))
+            if args.provider:  # small enough to keep, also for tools/aws-gap-inventory
+                file = args.state_report / 'schemas' / f'{name}-{version}.json'
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(json.dumps({'format_version': '1.0', 'provider_schemas': {'registry.terraform.io/' + source.lower(): schema}}))
             sensitive.update(sensitive_paths(schema, types))
             schemas.append(schema)
             errors = list(verify(schema, types))
