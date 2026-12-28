@@ -107,6 +107,12 @@ func TestSeriesNeedsEvidenceToSolve(t *testing.T) {
 			if len(got) != len(tc.want) || got[drift] != tc.want[drift] || got[owners] != tc.want[owners] {
 				t.Errorf("got %v, want %v\n%+v", got, tc.want, r.Progress.Findings)
 			}
+			// The last two reviews agree that nothing is wrong, because both lack the state.
+			forgotten := tc.name == "never solved, the state is not listed"
+			if lost := slices.ContainsFunc(r.Limits, func(c assurance.Change) bool { return c.Kind == "state_no_longer_supplied" && c.Side == "source" }); lost != forgotten ||
+				forgotten && (r.Readiness != "incomplete" || r.Plan.EvidenceComplete || r.Progress.Reviews[2].EvidenceComplete) {
+				t.Errorf("readiness %s, limits %+v, %+v", r.Readiness, r.Limits, r.Progress.Reviews)
+			}
 			// Old evidence proves nothing, however complete it is.
 			r = decodeReport(t, run(t, 0, "assess", "--as-of", "2027-04-10T12:00:00Z", "--max-age", "24h", "--manifest", path))
 			for _, f := range r.Progress.Findings {

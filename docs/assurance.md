@@ -260,8 +260,9 @@ back into `unverified`, and `last_confirmed_review` says when it was last proven
 finding about owners also needs every state to have a lineage. One about a decision needs
 at least one decision in `policy`, because an empty list looks like a forgotten file.
 
-To clear a gap, list the missing scan or state again. For a workspace that was retired,
-list its empty state in one review.
+A scan or state that any listed review had and this one lacks makes the evidence incomplete,
+even if `previous` lacked it too. To clear the gap, list it again. For a workspace that was
+retired, list its empty state in one review.
 
 "Resources that disappeared" separates those that a complete scan no longer shows from
 those that a missing, old or incomplete scan does not show. The second kind may still exist.
@@ -271,7 +272,8 @@ When you retire a source resource, its replacement gets the reason
 the finding says so (`source_gone`). The gates still count it.
 
 A private report does not say which context scans were empty. If you use only the reports,
-with `migration-diff`, such a scan looks missing. `assess` knows it from the manifest.
+with `migration-diff`, such a scan looks missing. `assess` knows better if the manifest
+still lists it.
 
 ### Before and now
 
@@ -346,7 +348,7 @@ list its empty state in one review and use that review as the next `previous`.
 | `unresolved_state_claims` | State resources of a scanned type that cannot be matched to one object, or whose object a [complete scan can miss](adoption.md#when-state-and-inventory-ids-differ). Another owner may be hidden, even if no row is marked `unsupported`. A resource with several such instances counts once. |
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
-| `state_no_longer_supplied`, `scan_no_longer_supplied` | The previous review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
+| `state_no_longer_supplied`, `scan_no_longer_supplied` | An earlier review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
 | Others, such as `freshness_unverified` or `incomplete_coverage` | The same evidence gaps that `migration-diff` reports. |
 

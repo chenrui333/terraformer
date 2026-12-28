@@ -3,6 +3,7 @@
 package migration
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -81,6 +82,27 @@ func (r *Report) Restored(names map[Missing]bool, supplied [2]map[string]bool) {
 		}
 		if back {
 			delete(names, m)
+		}
+	}
+}
+
+// Recall adds what a review still lacks from reviews before the last one. That
+// neither of the last two has it does not make it irrelevant.
+func (l *Lost) Recall(r *Report, earlier map[Missing]bool, supplied [2]map[string]bool) {
+	names := maps.Clone(earlier)
+	r.Restored(names, supplied)
+	for m := range names {
+		if l.Names[m] {
+			continue
+		}
+		if l.Names == nil {
+			l.Names = map[Missing]bool{}
+		}
+		l.Names[m] = true
+		if m.State() {
+			l.States[m.side] = true
+		} else {
+			l.Scans[m.side]++
 		}
 	}
 }
@@ -244,7 +266,7 @@ func (l *Lost) lostStates(before, after [2]*Report) {
 				if supplied(held[at].side) {
 					l.States[held[at].side] = true
 					for _, lineage := range held[at].lineages {
-						l.Names[Missing{name: lineage}] = true
+						l.Names[Missing{side: held[at].side, name: lineage}] = true
 					}
 				}
 			}
@@ -256,7 +278,7 @@ func (l *Lost) lostStates(before, after [2]*Report) {
 			// The claims are hashes, so any of the missing states may have held them.
 			for _, lineage := range before[i].Observation.Lineages {
 				if gone[lineage] {
-					l.Names[Missing{name: lineage}] = true
+					l.Names[Missing{side: i, name: lineage}] = true
 				}
 			}
 		}

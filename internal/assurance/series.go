@@ -188,6 +188,8 @@ func (s *Series) Add(e Entry) error {
 	if lost == nil {
 		lost = &migration.Lost{}
 	}
+	lost.Recall(r, s.missing, e.Supplied)
+	s.missing = lost.Names
 	if e.found == nil {
 		found := collect(sides(r))
 		e.found = &found
@@ -205,10 +207,6 @@ func (s *Series) Add(e Entry) error {
 		point.Comparable = newer[0] && newer[1] && !e.Outdated && !lost.Any() && !lost.Added && !incomparable(s.last) && !incomparable(r)
 	}
 	s.completed = append(s.completed, completed)
-	for name := range lost.Names {
-		s.missing[name] = true
-	}
-	r.Restored(s.missing, e.Supplied)
 
 	settled := r.Settled()
 	nodes := s.observe(r, e.Sequence, at)
@@ -240,8 +238,8 @@ func (s *Series) Add(e Entry) error {
 			s.judge(key, t, settled, nodes[key.side], r, approved, e.Outdated, at)
 			continue
 		}
-		if key.reason == "unexpected_destination" {
-			source := s.seen[0][s.seen[1][key.key].pair]
+		if seen := s.seen[1][key.key]; key.reason == "unexpected_destination" && seen != nil {
+			source := s.seen[0][seen.pair]
 			t.sourceGone = source != nil && source.gone
 		}
 	}
