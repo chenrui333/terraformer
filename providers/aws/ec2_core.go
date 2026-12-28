@@ -11,11 +11,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
 	ec2PlacementGroupResourceType          = "aws_placement_group"
 	ec2CapacityReservationResourceType     = "aws_ec2_capacity_reservation"
+	ec2FleetResourceType                   = "aws_ec2_fleet"
 	ec2HostResourceType                    = "aws_ec2_host"
 	ec2InstanceConnectEndpointResourceType = "aws_ec2_instance_connect_endpoint"
 	ec2NetworkInsightsPathResourceType     = "aws_ec2_network_insights_path"
@@ -51,6 +53,7 @@ func (g *EC2CoreGenerator) InitResources() error {
 		{serviceName: "placement_group", load: g.loadPlacementGroups},
 		{serviceName: "ec2_instance_connect_endpoint", load: g.loadInstanceConnectEndpoints},
 		{serviceName: "ec2_capacity_reservation", load: g.loadCapacityReservations},
+		{serviceName: "ec2_fleet", load: g.loadFleets},
 		{serviceName: "ec2_host", load: g.loadHosts},
 		{serviceName: "ec2_network_insights_path", load: g.loadNetworkInsightsPaths},
 		{serviceName: "ec2_traffic_mirror_filter", load: g.loadTrafficMirrorFilters},
@@ -121,6 +124,51 @@ func (g *EC2CoreGenerator) loadCapacityReservations(svc *ec2SDKReader) error {
 		}
 	}
 	return nil
+}
+
+// loadFleets imports the fleets that keep a target capacity. EC2 lists an
+// instant fleet only by ID.
+func (g *EC2CoreGenerator) loadFleets(svc *ec2SDKReader) error {
+	p := ec2.NewDescribeFleetsPaginator(svc, &ec2.DescribeFleetsInput{})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		for i := range page.Fleets {
+			fleet := &page.Fleets[i]
+			id := StringValue(fleet.FleetId)
+			switch {
+			case id == "":
+			case fleet.FleetState != types.FleetStateCodeActive && fleet.FleetState != types.FleetStateCodeModifying:
+				g.countUnready(false, ec2FleetResourceType, id, awsStateReason(string(fleet.FleetState)))
+			case !ec2FleetReadable(fleet):
+				g.CountSkipped(importreport.ReasonUnsupported, ec2FleetResourceType, id)
+			default:
+				resource := terraformutils.NewSimpleResource(id, ec2CoreResourceName("fleet", id), ec2FleetResourceType, "aws", ec2CoreAllowEmptyValues)
+				// These report the progress of the fleet but are also optional.
+				resource.IgnoreKeys = append(resource.IgnoreKeys, "^fleet_instance_set", "^fleet_state$", "^fulfilled_capacity$", "^fulfilled_on_demand_capacity$")
+				g.Resources = append(g.Resources, resource)
+			}
+		}
+	}
+	return nil
+}
+
+// ec2FleetReadable rejects fleets that the provider cannot refresh or would
+// replace. Its schema has no image or placement for an override. EC2 omits the
+// pool count for the capacity-optimized strategies, but the provider only
+// makes up for that with the diversified one, and the count forces replacement.
+func ec2FleetReadable(fleet *types.FleetData) bool {
+	for i := range fleet.LaunchTemplateConfigs {
+		for j := range fleet.LaunchTemplateConfigs[i].Overrides {
+			if override := &fleet.LaunchTemplateConfigs[i].Overrides[j]; override.ImageId != nil || override.Placement != nil {
+				return false
+			}
+		}
+	}
+	spot := fleet.SpotOptions
+	return spot == nil || spot.InstancePoolsToUseCount != nil || spot.AllocationStrategy == types.SpotAllocationStrategyDiversified
 }
 
 func (g *EC2CoreGenerator) loadHosts(svc *ec2SDKReader) error {

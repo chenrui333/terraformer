@@ -102,6 +102,29 @@ func TestNewEC2PlacementGroupResource(t *testing.T) {
 	}
 }
 
+func TestEC2FleetsThatTheProviderCannotRead(t *testing.T) {
+	config := func(override types.FleetLaunchTemplateOverrides) []types.FleetLaunchTemplateConfig {
+		return []types.FleetLaunchTemplateConfig{{Overrides: []types.FleetLaunchTemplateOverrides{{InstanceType: types.InstanceTypeM5Large}, override}}}
+	}
+	pools := aws.Int32(2)
+	for name, tc := range map[string]struct {
+		fleet types.FleetData
+		want  bool
+	}{
+		"on demand":      {types.FleetData{}, true},
+		"instance type":  {types.FleetData{LaunchTemplateConfigs: config(types.FleetLaunchTemplateOverrides{SubnetId: aws.String("subnet-1")})}, true},
+		"image":          {types.FleetData{LaunchTemplateConfigs: config(types.FleetLaunchTemplateOverrides{ImageId: aws.String("ami-1")})}, false},
+		"placement":      {types.FleetData{LaunchTemplateConfigs: config(types.FleetLaunchTemplateOverrides{Placement: &types.PlacementResponse{}})}, false},
+		"lowest price":   {types.FleetData{SpotOptions: &types.SpotOptions{AllocationStrategy: types.SpotAllocationStrategyLowestPrice, InstancePoolsToUseCount: pools}}, true},
+		"diversified":    {types.FleetData{SpotOptions: &types.SpotOptions{AllocationStrategy: types.SpotAllocationStrategyDiversified}}, true},
+		"price capacity": {types.FleetData{SpotOptions: &types.SpotOptions{AllocationStrategy: types.SpotAllocationStrategyPriceCapacityOptimized}}, false},
+	} {
+		if got := ec2FleetReadable(&tc.fleet); got != tc.want {
+			t.Errorf("%s: readable = %t, want %t", name, got, tc.want)
+		}
+	}
+}
+
 func TestNewEC2InstanceConnectEndpointResource(t *testing.T) {
 	resource, ok := newEC2InstanceConnectEndpointResource(types.Ec2InstanceConnectEndpoint{
 		InstanceConnectEndpointId: aws.String("eice-123"),

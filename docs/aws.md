@@ -422,6 +422,8 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_volume_attachment`
 *   `ec2`
     * `aws_ec2_capacity_reservation`
+    * `aws_ec2_fleet`
+      * EC2 does not list `instant` fleets, so they are not imported. Fleets with an image or placement override cannot be read by the provider. Fleets with a capacity-optimized Spot strategy would be replaced by it. Both count as unsupported.
     * `aws_ec2_host`
     * `aws_ec2_instance_connect_endpoint`
     * `aws_ec2_network_insights_path`
