@@ -3,6 +3,7 @@
 package terraformutils
 
 import (
+	"context"
 	"encoding/json"
 	"strconv"
 	"sync"
@@ -11,7 +12,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/hashicorp/go-plugin"
 )
 
 func TestOutputType(t *testing.T) {
@@ -427,5 +432,29 @@ func TestPanicDoesNotExplainFailureOfNamesake(t *testing.T) {
 	}
 	if _, found := panicked.Load(&failed); found {
 		t.Error("the other object with this name counts as a panic")
+	}
+}
+
+// The guide gives a crashed plugin the code "internal".
+func TestPluginCrashIsInternal(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	client, err := providerproto.VersionedPlugins[5][providerproto.ProviderPluginName].(plugin.GRPCPlugin).GRPCClient(ctx, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop() // go-plugin does this when the process exits
+	batch, finish := (&providerwrapper.ProviderWrapper{Provider: client.(*providerproto.GRPCProvider)}).ForRefresh(t.Context())
+	defer finish()
+	report := importreport.New()
+	report.BeginScope("demo", 1, importreport.Output{})
+	report.RecognizeService("examples")
+	mapping := NewProvidersMapping(nil)
+	mapping.AddService("examples", &Service{Resources: []Resource{NewSimpleResource("1", "one", "demo_item", "demo", nil)}})
+	if err := RefreshResourcesByProvider(mapping, batch, report, ""); err != nil {
+		t.Fatal(err)
+	}
+	reasons := report.Outcome(importreport.Options{}).Scopes[0].Services[0].Reasons
+	if len(reasons) != 1 || reasons[0].Code != importreport.ReasonInternal {
+		t.Errorf("got %+v, want an internal failure", reasons)
 	}
 }

@@ -23,7 +23,7 @@ type ServiceGenerator interface {
 }
 
 func (az *AzureADService) graphClient(ctx context.Context) (*msgraph.Client, error) {
-	environment := environments.AzurePublic()
+	environment := az.Args["environment"].(*environments.Environment)
 	tenantID := az.Args["tenant_id"].(string)
 	clientID := az.Args["client_id"].(string)
 	clientSecret := az.Args["client_secret"].(string)

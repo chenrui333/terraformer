@@ -36,7 +36,9 @@ for plugin in "${!plugins[@]}"; do
     *) tags+=",tfm_$plugin" ;;
   esac
 done
-go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
+# Qualify the code that we ship, although no cache has objects with these flags.
+read -ra flags < build/internal/selection/release-flags
+go build -mod=readonly -tags="$tags" "${flags[@]}" -ldflags='-s -w' -o "$work/terraformer" .
 for name in "${!plugins[@]}"; do
   python3 - "$name" "$work" "${cases[@]}" <<'PY'
 import json

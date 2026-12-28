@@ -66,6 +66,11 @@ retry after correcting the API or access error.
   location formats and sets `force_delete` to false. Satellite clusters use IDs
   instead of names. Database and Cloudant addresses include the instance GUID;
   database discovery resolves the plan before refresh to distinguish Gen 2.
+- `ibm_kp` imports the Key Protect instances of the region in `--region` only.
+  Run the import once for each region. Before, one instance in another region
+  made the import fail.
+- `ibm_is_image` leaves out IBM's public images, which an account cannot change.
+  If older output has them, import into a new directory.
 - COS discovery uses [COS SDK v2](https://github.com/IBM/ibm-cos-sdk-go-v2)
   with `IC_API_KEY`. It lists buckets across locations for each service instance
   through the public `us-south` endpoint. `--region` does not limit that list.

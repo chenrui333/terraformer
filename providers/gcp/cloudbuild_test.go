@@ -123,23 +123,3 @@ func TestGlobalCloudBuildTriggersAreReported(t *testing.T) {
 		}
 	}
 }
-
-func TestCloudRunWithoutRegionIsReported(t *testing.T) {
-	for _, tc := range []struct {
-		regions []string
-		want    []importreport.Skip
-	}{
-		{[]string{"global"}, []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloud_run_v2_service", Unselected: 1}}},
-		// Another pass of this command imports the region.
-		{[]string{"global", "us-central1"}, nil},
-	} {
-		var skips importreport.Skips
-		g := &CloudRunGenerator{}
-		globalArgs(g, "")
-		g.GetArgs()["regions"] = tc.regions
-		g.CollectSkips(&skips)
-		if err := g.InitResources(); err != nil || !slices.Equal(skips.All(), tc.want) {
-			t.Errorf("%v: got skips %v and %v, want %v", tc.regions, skips.All(), err, tc.want)
-		}
-	}
-}

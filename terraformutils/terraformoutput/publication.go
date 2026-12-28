@@ -334,8 +334,11 @@ func firstNames(resources []terraformutils.Resource) map[string]string {
 	var names map[string]string
 	for i := range resources {
 		r := &resources[i]
+		if r.SharedName == "" {
+			continue // Almost all. Do not build their addresses.
+		}
 		address := r.InstanceInfo.Type + "." + r.ResourceName
-		if r.SharedName == "" || r.InstanceInfo.Id != address { // Renamed in a saved plan.
+		if r.InstanceInfo.Id != address { // Renamed in a saved plan.
 			continue
 		}
 		if names == nil {
