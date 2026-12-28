@@ -1,5 +1,7 @@
 // Code generated from scan_tokens.rl of github.com/hashicorp/hcl/v2. DO NOT EDIT.
 
+//go:build !disable_grpc_modules
+
 // Copyright IBM Corp. 2014, 2026
 // SPDX-License-Identifier: MPL-2.0
 

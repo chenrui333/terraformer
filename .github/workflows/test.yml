@@ -52,8 +52,8 @@ jobs:
       run: bash .github/scripts/pr-core-test.sh
     - name: Test the qualification harness and its evidence claims
       run: python3 -m unittest discover -s tests/providers -p 'test_*.py'
-    - name: Exercise release-profile storage and provider transport
-      run: go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
+    - name: Exercise release-profile storage, provider transport and HCL scanner
+      run: go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto ./internal/hcltoken ./internal/upgrade -count=1
     - name: Check fixture allocation budgets
       run: python3 .github/scripts/build-metrics.py allocations
 
@@ -333,9 +333,9 @@ jobs:
       if: runner.os == 'Linux'
       run: go test -tags=tfm_select,tfm_github,tfm_local ./cmd ./terraformutils/terraformoutput -count=1
 
-    - name: Exercise release-profile storage and provider transport
+    - name: Exercise release-profile storage, provider transport and HCL scanner
       if: runner.os == 'Linux'
-      run: go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
+      run: go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto ./internal/hcltoken ./internal/upgrade -count=1
 
     - name: Record fixture benchmarks
       if: runner.os == 'Linux'
