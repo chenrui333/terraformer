@@ -53,17 +53,17 @@ func TestTrustPrincipalProjection(t *testing.T) {
 // A role that already trusted the new principal keeps the same trust, although
 // the mapping also uses that principal as the counterpart of an old one.
 func TestIdenticalPrincipalNeedsNoMapping(t *testing.T) {
-	const old, new = "arn:aws:iam::111111111111:role/app", "arn:aws:iam::222222222222:role/app"
+	const before, after = "arn:aws:iam::111111111111:role/app", "arn:aws:iam::222222222222:role/app"
 	for _, tc := range []struct {
 		name        string
 		left, right []string
 		drift       bool
 	}{
-		{"both trust the new one", []string{new}, []string{new}, false},
-		{"mapped", []string{old}, []string{new}, false},
-		{"mapped beside an identical one", []string{old, "ec2.amazonaws.com"}, []string{"ec2.amazonaws.com", new}, false},
-		{"old one dropped", []string{old, new}, []string{new}, true},
-		{"reversed", []string{new}, []string{old}, true},
+		{"both trust the new one", []string{after}, []string{after}, false},
+		{"mapped", []string{before}, []string{after}, false},
+		{"mapped beside an identical one", []string{before, "ec2.amazonaws.com"}, []string{"ec2.amazonaws.com", after}, false},
+		{"old one dropped", []string{before, after}, []string{after}, true},
+		{"reversed", []string{after}, []string{before}, true},
 	} {
 		role := func(account string, principals []string) inventory.Snapshot {
 			return inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "global", Collections: []inventory.Collection{
@@ -72,7 +72,7 @@ func TestIdenticalPrincipalNeedsNoMapping(t *testing.T) {
 		}
 		rules := `{"left":{"account":"111111111111","region":"global"},"right":{"account":"222222222222","region":"global"},"pairs":[
 			{"logical_id":"reader","type":"aws_iam_role","left":"reader","right":"reader"},
-			{"logical_id":"app","type":"principal","left":"` + old + `","right":"` + new + `"}]}`
+			{"logical_id":"app","type":"principal","left":"` + before + `","right":"` + after + `"}]}`
 		r, err := CompareSnapshots(role("111111111111", tc.left), role("222222222222", tc.right), strings.NewReader(rules))
 		if err != nil {
 			t.Fatal(err)
