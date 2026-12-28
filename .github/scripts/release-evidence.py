@@ -3,6 +3,7 @@
 """List the runs that qualify one commit of main for a release, and what is missing.
 
 release-evidence.py COMMIT_SHA | TAG
+release-evidence.py --recover TAG   do not ask for evidence of v0.22.0 and older commits
 
 Each row needs one successful run of that exact commit on main. A result of
 another commit never counts, also not one with the same files.
@@ -15,9 +16,9 @@ import sys
 
 REPO = os.environ.get('GH_REPO', 'chenrui333/terraformer')
 TARGETS = [f'{system}-{arch}' for system in ('linux', 'darwin', 'windows') for arch in ('amd64', 'arm64')]
-# Tags up to this one have no complete evidence. Their recovery still repeats
-# every gate of the release workflow.
-LAST_WITHOUT = (0, 22, 0)
+# v0.22.0. This commit and those before it have no complete evidence. Their
+# recovery still repeats every gate of the release workflow.
+LAST_WITHOUT = '446cdbd8bf8c91456de49795ce813c08ffff9bfb'
 # What, workflow, jobs that must succeed in one successful run, how to start it,
 # and a step that must not be skipped in these jobs.
 CHECKS = (
@@ -43,9 +44,11 @@ def api(path):
     return [row for page in pages for row in page['jobs' if '/jobs' in path else 'workflow_runs']]
 
 
-def predates(name):
-    version = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', name)
-    return bool(version) and tuple(map(int, version.groups())) <= LAST_WITHOUT
+def exempt(sha):
+    result = subprocess.run(['git', 'merge-base', '--is-ancestor', sha, LAST_WITHOUT])
+    if result.returncode > 1:
+        result.check_returncode()
+    return result.returncode == 0
 
 
 def passed(job, step):
@@ -72,12 +75,13 @@ def evidence(api, sha):
 
 
 def main():
-    if len(sys.argv) != 2 or not re.fullmatch(r'[0-9a-f]{40}|v\d+\.\d+\.\d+', sys.argv[1]):
+    *recover, name = sys.argv[1:] or ['']
+    if recover not in ([], ['--recover']) or not re.fullmatch(r'[0-9a-f]{40}|v\d+\.\d+\.\d+', name):
         raise SystemExit(__doc__)
-    if predates(sys.argv[1]):
-        print(f'{sys.argv[1]} is older than this check.')
+    sha = subprocess.check_output(['git', 'rev-parse', '--verify', name + '^{commit}'], text=True).strip()
+    if recover and exempt(sha):
+        print(f'{name} is not newer than v0.22.0, which is older than this check.')
         return
-    sha = subprocess.check_output(['git', 'rev-parse', '--verify', sys.argv[1] + '^{commit}'], text=True).strip()
     missing = 0
     for what, run, command in evidence(api, sha):
         print(f'{what}: {run or "MISSING"}')

@@ -34,7 +34,6 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Command tests on Windows, with one provider | No: a cold build on a slow runner | Yes | Monthly, dispatch |
 | macOS full suite and publication | No: runners are scarce | No | See [macOS](#macos) |
 | Functional provider fixtures | No: over an hour of cases, on two runners | No: dispatch the affected ones | `main` runs the affected ones |
-| The merge of one or more pull requests with the current base | `merge-guard.py start` runs the quick checks once | — | — |
 | Binary size budgets, native binaries | No: needs six release builds | No: dispatch a [native snapshot](../RELEASE.md) | Release |
 | Build comparison | No: builds two revisions from scratch | No | Dispatch on any branch |
 
@@ -50,7 +49,8 @@ requests already ran it, and they do not use macOS runners.
 When a push creates a development branch, a short job compares its files with
 `main`. If they are the same, as [RELEASE.md](../RELEASE.md#start-the-next-development-branch)
 describes, the full suite and the provider qualification do not run again. That
-saves about 42 runner minutes per release. Any other result runs everything.
+saves about 42 runner minutes per release. Any other result runs them, but the
+qualification keeps its `paths` filter.
 No other run is skipped because the same files passed before: after a squash
 merge that would save only lint (4 to 12 minutes), which also saves the facts
 for the next pull requests.
@@ -61,19 +61,9 @@ older one. On `main`, nothing cancels a dispatched run.
 ### Pull requests that break each other
 
 GitHub tests a pull request merged into the base of that moment. Two green pull
-requests (#1344 and #1345) broke the integration branch together.
-
-The title of each pull request run names the pull request, its base and the
-merge commit that GitHub tested. `merge-guard.py merge` reads the last set of
-these runs. All must have succeeded for the reviewed head. It then builds the
-merge with the current base and compares the Git trees. If the base changed the
-result, only a run of `merge-guard.py start` with exactly that tree counts. This
-run merges the named heads, builds, and runs the core, provider, local-only
-profile and harness tests on one Linux runner. It cannot write caches, because
-it runs code of pull requests in the context of the base branch.
-
-The script reads the base again right before the merge, and GitHub refuses
-another head. It cannot see a push to the base in the second between them.
+requests (#1344 and #1345) broke the integration branch together. No tool
+prevents this. The [merge rules](../AGENTS.md#merging-and-hosted-runs) say when
+to update a branch and wait for its checks again.
 
 ### macOS
 
@@ -590,7 +580,6 @@ part of it that we control.
 | Creation of a development branch | 57 | 15 | calculated; for 0.23 these runs were cancelled by hand |
 | Complete push to a development branch, median | 56 | 60 | calculated, with the Windows command tests |
 | Final head of a pull request, median | 37 | 37 | about 6 less when lint finds its facts |
-| Open pull requests tested together | — | 7 | measured in [run 52259510960](https://github.com/chenrui333/terraformer/actions/runs/52259510960) |
 
 | Waiting for a runner, minutes | Before |
 | --- | ---: |

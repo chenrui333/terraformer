@@ -1,9 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Accept a commit only with one complete, successful run on main per check."""
 
+import contextlib
 import importlib.util
+import io
+import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location('release_evidence', Path(__file__).with_name('release-evidence.py'))
 release = importlib.util.module_from_spec(spec)
@@ -54,11 +61,30 @@ class Evidence(unittest.TestCase):
             self.jobs[index][position]['steps'][1]['conclusion'] = 'skipped'
             self.assertEqual(self.missing(), [index])
 
-    def test_tags_before_the_check(self):
-        for tag in ('v0.13.17', 'v0.21.0', 'v0.22.0'):
-            self.assertTrue(release.predates(tag), tag)
-        for tag in ('v0.22.1', 'v0.23.0', 'v0.100.0', 'v1.0.0', 'a' * 40):
-            self.assertFalse(release.predates(tag), tag)
+    def test_only_a_recovery_of_an_old_commit_is_exempt(self):
+        def git(*args):
+            return subprocess.check_output(['git', *args], text=True).strip()
+
+        clean = {f'GIT_{role}_{key}': 't' for role in ('AUTHOR', 'COMMITTER') for key in ('NAME', 'EMAIL')}
+        clean |= {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_SYSTEM': os.devnull}
+        with tempfile.TemporaryDirectory() as work, contextlib.chdir(work), mock.patch.dict(os.environ, clean):
+            git('init', '--quiet')
+            commits = []
+            for tag in ('v0.21.0', 'v0.22.0', 'v0.21.1'):  # the last one is new, whatever its number says
+                git('commit', '--quiet', '--allow-empty', '-m', tag)
+                git('tag', tag)
+                commits.append(git('rev-parse', 'HEAD'))
+            with mock.patch.object(release, 'LAST_WITHOUT', commits[1]):
+                self.assertEqual([release.exempt(commit) for commit in commits], [True, True, False])
+                for args, checked in ((['--recover', 'v0.21.0'], False), (['--recover', 'v0.22.0'], False),
+                                      (['--recover', 'v0.21.1'], True), (['v0.21.0'], True), (['v0.21.1'], True)):
+                    with (mock.patch.object(sys, 'argv', ['release-evidence.py', *args]),
+                          mock.patch.object(release, 'evidence', return_value=[]) as evidence,
+                          contextlib.redirect_stdout(io.StringIO())):
+                        release.main()
+                    self.assertEqual(evidence.called, checked, args)
+            with self.assertRaises(subprocess.CalledProcessError):  # an unknown commit is an error, not an answer
+                release.exempt(commits[0])
 
     def test_two_partial_runs_are_not_one(self):
         self.runs.append(self.runs[0] | {'id': 99})

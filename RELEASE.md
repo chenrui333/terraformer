@@ -112,9 +112,11 @@ git push origin "HEAD:refs/heads/$NEW"
 ```
 
 Push the finished merge as the first commit of the branch, not `main` first.
-When a push creates a branch, the full suite and the provider qualification
-compare its files with `main`. If they are the same, the runs of `main` count.
-Otherwise everything runs.
+The full suite compares the files of a new branch with `main`. If they are the
+same, the runs of `main` count. Otherwise the suite runs. The provider
+qualification does the same, but like for any push, it starts only when files
+in its `paths` list changed. If a new branch differs from `main` elsewhere, for
+example only in `go.sum`, dispatch the qualification yourself.
 
 ## Recover a failed tag run
 
@@ -129,7 +131,8 @@ gh workflow run release.yaml -R chenrui333/terraformer --ref main \
 
 Leave `review_binaries` enabled, so that the draft has the same files as the
 tag run. The workflow rejects a recovery without them, and without the
-evidence of step 4. Tags up to v0.22.0 are older than that evidence check.
+evidence of step 4. Only tags on the commit of v0.22.0 or on an older commit
+of `main` are exempt, because that check did not exist yet.
 All build and validation checkouts still use that tag. The run's workflow/head
 revision may therefore differ from the artifact source commit: verify the tag
 target and binary `GitCommit`, not just the run's head SHA. Recovery repeats all

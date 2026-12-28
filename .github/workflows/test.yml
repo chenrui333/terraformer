@@ -1,7 +1,4 @@
 name: tests
-# merge-guard.py reads the tested merge from here. An empty name keeps GitHub's default.
-run-name: >-
-  ${{ github.event.pull_request && format('#{0} into {1} as {2}: {3}', github.event.pull_request.number, github.event.pull_request.base.ref, github.sha, github.event.pull_request.title) || inputs.heads && format('integration {0}: {1}', inputs.tree, inputs.heads) || '' }}
 
 on:
   push:
@@ -15,14 +12,6 @@ on:
         description: Also run the full suite on macOS. Runs on main always do
         type: boolean
         default: false
-      heads:
-        description: Only test one merge of these pull request heads (PR:SHA PR:SHA). merge-guard.py start fills in both
-        required: false
-        type: string
-      tree:
-        description: The Git tree that this merge must have
-        required: false
-        type: string
   schedule:
   - cron: "0 12 * * 1"
 
@@ -32,7 +21,7 @@ permissions:
 concurrency:
   # A newer run replaces the same kind of run for the same pull request or
   # branch, but never one on main.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.macos }}-${{ inputs.tree }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.macos }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -194,7 +183,6 @@ jobs:
         bash .github/scripts/test-build-full.sh
         bash .github/scripts/test-trim-go-cache.sh
         bash .github/scripts/test-same-as-main.sh
-        python3 .github/scripts/test-merge-guard.py
         python3 .github/scripts/test-release-evidence.py
         bash .github/scripts/test-free-disk.sh
         bash .github/scripts/test-build-metrics.sh
@@ -244,54 +232,10 @@ jobs:
           exit 1
         fi
 
-  # Two green pull requests can break each other. Test their heads together
-  # before the merge, with the checks that find most of these breaks.
-  integration:
-    name: pull requests together
-    # This runs code of pull requests in the context of the branch, which could
-    # otherwise replace the caches that other runs trust.
-    cache-mode: read
-    if: github.event_name == 'workflow_dispatch' && inputs.heads != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        fetch-depth: 0
-        persist-credentials: false
-    - name: Merge the named heads
-      env:
-        HEADS: ${{ inputs.heads }}
-        TREE: ${{ inputs.tree }}
-      run: |
-        read -ra heads <<< "$HEADS"
-        python3 .github/scripts/merge-guard.py apply "$TREE" "${heads[@]}"
-    - name: Check runner disk space
-      run: bash .github/scripts/free-disk.sh
-    - name: Install Go
-      uses: ./.github/actions/setup-preflight-go
-    - name: Build non-fixture packages
-      env:
-        MODE: full
-        ONLY_BUILD_NON_FIXTURE: "1"
-      run: bash .github/scripts/provider-dependency-preflight.sh
-    - name: Test core packages
-      run: bash .github/scripts/pr-core-test.sh
-    - name: Test the other provider and command packages
-      env:
-        MODE: quick
-        BASE_REF: ${{ github.sha }}
-        ONLY_PROVIDER_COMMAND_TESTS: "1"
-      run: bash .github/scripts/provider-dependency-preflight.sh
-    - name: Test the local-only profile
-      run: go test -tags=tfm_select,tfm_github,tfm_local ./cmd ./terraformutils/terraformoutput -count=1
-    - name: Test the qualification harness and its evidence claims
-      run: python3 -m unittest discover -s tests/providers -p 'test_*.py'
-
   provider-dependency-preflight-full:
     name: provider dependency preflight (full)
     # Pull requests already ran these phases for a development branch.
-    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') && !inputs.heads
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -319,7 +263,7 @@ jobs:
   full:
     name: full test (${{ matrix.platform }})
     needs: new-branch
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.heads && needs.new-branch.outputs.same != 'true' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.new-branch.outputs.same != 'true' }}
     strategy:
       fail-fast: false
       matrix:
