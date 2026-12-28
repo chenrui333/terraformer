@@ -35,4 +35,8 @@ func TestKeyProtectReadsOnlyItsRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireResources(t, g.Resources, "ibm_resource_instance crn:here", "ibm_kms_key crn:key")
+	// Without a region, the instance can be in the selected one.
+	if err := g.addInstances(client, "us-south", []models.ServiceInstanceV2{instance("unknown", "")}); err == nil {
+		t.Error("ignored an instance without a region")
+	}
 }

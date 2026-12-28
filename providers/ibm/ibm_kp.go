@@ -101,6 +101,9 @@ func (g *KPGenerator) InitResources() error {
 
 func (g *KPGenerator) addInstances(client *kp.Client, region string, instances []models.ServiceInstanceV2) error {
 	for _, kpInstance := range instances {
+		if kpInstance.RegionID == "" {
+			return fmt.Errorf("key protect instance %q has no region", kpInstance.ID)
+		}
 		// The list has every region of the account, but the endpoint of one
 		// region does not know the instances of another.
 		if kpInstance.RegionID != region {
