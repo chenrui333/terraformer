@@ -3,9 +3,9 @@
 package logzio
 
 import (
-	"regexp"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/pkg/errors"
 	"github.com/zclconf/go-cty/cty"
@@ -18,7 +18,7 @@ type LogzioProvider struct { //nolint
 }
 
 var (
-	disallowedChars = regexp.MustCompile(`[^A-Za-z0-9-]`)
+	disallowedChars = lazyregexp.New(`[^A-Za-z0-9-]`)
 )
 
 func (p LogzioProvider) GetResourceConnections() map[string]map[string][]string {
