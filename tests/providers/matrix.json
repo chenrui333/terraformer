@@ -1138,7 +1138,7 @@
     "datadog_logs_restriction_query": {"refreshed": "no functional case reads it from an API"},
     "datadog_metric_metadata": {"refreshed": "no functional case reads it from an API"},
     "datadog_metric_tag_configuration": {"valid": "untested: with aggregations: the check finds no valid configuration", "refreshed": "no functional case reads it from an API", "planned": "untested: with aggregations: the check finds no valid configuration", "unchanged": "untested: with aggregations: the check finds no valid configuration", "untested": 1},
-    "datadog_monitor": {"valid": "untested: with variables.aggregate_augmented_query.base_metrics_query: the check finds no valid configuration", "planned": "untested: with variables.aggregate_augmented_query.base_metrics_query: the check finds no valid configuration", "unchanged": "untested: with variables.aggregate_augmented_query.base_metrics_query: the check finds no valid configuration", "untested": 7},
+    "datadog_monitor": {"valid": "untested: with variables.aggregate_augmented_query: the check finds no valid configuration", "planned": "untested: with variables.aggregate_augmented_query: the check finds no valid configuration", "unchanged": "untested: with variables.aggregate_augmented_query: the check finds no valid configuration", "untested": 8},
     "datadog_monitor_config_policy": {},
     "datadog_monitor_json": {"refreshed": "no functional case reads it from an API"},
     "datadog_monitor_notification_rule": {},
