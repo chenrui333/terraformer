@@ -450,7 +450,15 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 		// generator before selecting the next service on this scope.
 		check, err := initServiceResources(service, provider, options, providerWrapper, report)
 		if options.context().Err() != nil && errors.Is(err, context.Canceled) {
-			return // The scope reports the interrupt. Nothing failed.
+			// The next services never started, but this one did.
+			report.Add(importreport.ResourceEvent{
+				Service:  service,
+				Status:   importreport.StatusFailed,
+				Category: importreport.CategoryUnknown,
+				Error:    "discovery was interrupted",
+				Reason:   importreport.ReasonCancelled,
+			})
+			return
 		}
 		if err != nil {
 			cat := importreport.ClassifyError(err)
@@ -636,14 +644,22 @@ const interruptGrace = time.Second
 func interruptible(ctx context.Context, discover func() error) error {
 	done := make(chan error, 1)
 	go func() { done <- terraformutils.CatchPanic(discover) }()
+	// Some clients answer an interrupt with an error of their own, or with the
+	// last response.
+	caused := func(err error) error {
+		if err != nil && ctx.Err() != nil {
+			return fmt.Errorf("%w: %w", ctx.Err(), err)
+		}
+		return err
+	}
 	select {
 	case err := <-done:
-		return err
+		return caused(err)
 	case <-ctx.Done():
 	}
 	select {
 	case err := <-done:
-		return err
+		return caused(err)
 	case <-time.After(interruptGrace):
 		return ctx.Err()
 	}

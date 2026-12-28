@@ -168,7 +168,9 @@ The log on stderr names each argument and says which ones were not tested. Notes
 plan of these objects.
 
 `status` says how far a service got: `published`, `withheld` (discovery finished,
-but nothing was written), `failed` or `not-started`.
+but nothing was written), `failed` or `not-started`. After an interrupt, the
+service that was running is `failed` with the only reason `cancelled`, and the
+services after it are `not-started`.
 
 `output.location` is a path pattern. `{output}` is your `--path-output`.
 `{folder}` replaces a region, a project or a folder that you named.

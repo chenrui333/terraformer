@@ -72,7 +72,7 @@
                 "service": {"$ref": "#/$defs/name"},
                 "status": {
                   "enum": ["published", "withheld", "failed", "not-started"],
-                  "description": "withheld means that discovery finished, but the scope was not written."
+                  "description": "withheld means that discovery finished, but the scope was not written. failed with the only reason cancelled means that an interrupt ended its discovery."
                 },
                 "complete": {"$ref": "#/$defs/complete"},
                 "counts": {"$ref": "#/$defs/counts"},

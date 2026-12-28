@@ -650,6 +650,38 @@ func TestCancelledImportOutcome(t *testing.T) {
 	}
 }
 
+// Both reports must tell the interrupted service from the next one, also if its
+// client answers the interrupt with an error of its own.
+func TestInterruptedServiceIsReported(t *testing.T) {
+	quietLog(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	run, dir := &importRun{ctx: ctx}, t.TempDir()
+	err := importSample(t, run, dir, "one", map[string]*outcomeService{
+		"a": {discover: func(*terraformutils.Service) error {
+			cancel()
+			return errors.New("429 Too Many Requests")
+		}},
+		"b": disks("b"),
+	})
+	var events []string
+	for _, e := range run.report.Events {
+		events = append(events, fmt.Sprintf("%s %s %s", e.Service, e.Status, e.Error))
+	}
+	if !slices.Equal(events, []string{"a failed discovery was interrupted"}) {
+		t.Errorf("events = %q", events)
+	}
+	o, err := readOutcome(t, run, err)
+	if code, _ := ExitStatus(err); code != 1 || !errors.Is(err, context.Canceled) {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	scope := o.Scopes[0]
+	a, b := scope.Services[0], scope.Services[1]
+	if a.Status != importreport.ServiceFailed || len(a.Reasons) != 1 || a.Reasons[0].Code != importreport.ReasonCancelled ||
+		b.Status != importreport.ServiceNotStarted || scope.Output.Status != importreport.OutputWithheld {
+		t.Errorf("%+v", scope)
+	}
+}
+
 // Discovery has its own goroutine, where a crash would end the process without
 // a report and leave the plugin running.
 func TestDiscoveryCrashIsReported(t *testing.T) {
@@ -700,7 +732,7 @@ func TestInterruptStopsBlockedDiscovery(t *testing.T) {
 	}
 	services := o.Scopes[0].Services
 	if files(t, dir) != 0 || o.Complete || o.Published || services[0].Reasons[0].Code != importreport.ReasonCancelled || services[1].Status != importreport.ServiceNotStarted ||
-		o.Scopes[0].Output.Status != importreport.OutputWithheld {
+		services[0].Status != importreport.ServiceFailed || o.Scopes[0].Output.Status != importreport.OutputWithheld {
 		t.Errorf("%+v", o)
 	}
 }

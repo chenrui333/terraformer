@@ -613,12 +613,19 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 		out.Output.Status = OutputNeedsRecovery
 	case in.output.Published:
 		out.Output.Status = OutputPublished
-	case len(in.failures) != 0 || slices.ContainsFunc(out.Services, func(s ServiceOutcome) bool { return s.Status == ServiceFailed }):
+	case len(in.failures) != 0 || slices.ContainsFunc(out.Services, failedItself):
 		out.Output.Status = OutputFailed
 	default:
 		out.Output.Status = OutputWithheld
 	}
 	return out
+}
+
+// failedItself leaves out a service that only the interrupt ended.
+func failedItself(s ServiceOutcome) bool {
+	return s.Status == ServiceFailed && slices.ContainsFunc(s.Reasons, func(r ReasonCount) bool {
+		return r.Effect == effectFailed && r.Code != ReasonCancelled
+	})
 }
 
 // Options describe the command to Outcome.

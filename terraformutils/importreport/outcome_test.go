@@ -432,6 +432,14 @@ func TestOutputStatus(t *testing.T) {
 		{"not written", func(*Report) {}, OutputWithheld},
 		{"cancelled", func(r *Report) { r.ScopeCancelled() }, OutputWithheld},
 		{"written", func(r *Report) { r.ScopePublished(0, nil) }, OutputPublished},
+		{"interrupted service", func(r *Report) {
+			r.Add(ResourceEvent{Service: "disks", Status: StatusFailed, Reason: ReasonCancelled})
+			r.ScopeCancelled()
+		}, OutputWithheld},
+		{"failed service before an interrupt", func(r *Report) {
+			r.Add(ResourceEvent{Service: "disks", Status: StatusFailed})
+			r.ScopeCancelled()
+		}, OutputFailed},
 		{"failed service", func(r *Report) { r.Add(ResourceEvent{Service: "disks", Status: StatusFailed}) }, OutputFailed},
 		{"failed write", func(r *Report) { r.FailScope(0, ResourceEvent{Status: StatusFailed}) }, OutputFailed},
 		{"journal after a failed write", func(r *Report) {
