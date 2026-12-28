@@ -41,7 +41,7 @@ func (options *ImportOptions) inspectOutput(provider terraformutils.ProviderGene
 		if err := terraformoutput.CheckWritable(folder); err != nil {
 			return err
 		}
-		digest, err := fileDigest(path)
+		digest, err := planDigest(path)
 		options.earlier = &earlierOutput{plan: digest}
 		return err
 	}
@@ -60,27 +60,68 @@ func (options *ImportOptions) folder(provider terraformutils.ProviderGenerator, 
 	return Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
 }
 
-// checkPlanLock names what a killed export leaves behind. The system does not
-// remove this lock, and nothing proves that its owner is gone.
+// nameScope keeps the folder of the current scope for messages on stderr. The
+// options of a provider can change its name, for example to google-beta.
+func (options *ImportOptions) nameScope(report *importreport.Report, provider terraformutils.ProviderGenerator) {
+	run := options.run
+	if run == nil {
+		return
+	}
+	if run.folders == nil {
+		run.folders = make(map[int]string)
+	}
+	service := "{service}"
+	if options.Plan {
+		service = "terraformer"
+	}
+	run.folders[report.CurrentScope()] = options.folder(provider, service)
+}
+
+// checkPlanLock refuses an export while another one may be running. The system
+// does not remove this lock with the process, and nothing proves that its owner
+// is gone. So the user has to decide.
 func checkPlanLock(path string) error {
 	lock := path + ".lock"
-	_, err := os.Lstat(lock) // #nosec G703 -- the operator selects the folder
+	info, err := os.Lstat(lock) // #nosec G703 -- the operator selects the folder
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return fmt.Errorf("another export to %s is active, or one was interrupted, which does not damage the plan. "+
-		"If no export is running, remove the folder %s and the files %s, then run the command again",
-		path, lock, filepath.Join(filepath.Dir(path), ".plan-*"))
+	if err != nil {
+		return fmt.Errorf("cannot check for another export to %s: %w", path, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("cannot lock %s: %s exists, and Terraformer did not create it", path, lock)
+	}
+	entries, err := os.ReadDir(lock)
+	if err != nil {
+		return fmt.Errorf("cannot check for another export to %s: %w", path, err)
+	}
+	if len(entries) != 0 {
+		return fmt.Errorf("cannot lock %s: the folder %s has files, and Terraformer did not write them", path, lock)
+	}
+	return fmt.Errorf("another export to %s is active, or one was killed, which does not damage the plan. "+
+		"If you are sure that no export is running, remove the empty folder %s, then run the command again", path, lock)
 }
 
-// fileDigest returns "" for a missing file.
-func fileDigest(path string) (string, error) {
-	f, err := os.Open(path) // #nosec G703 -- the operator selects the file
+// planDigest returns "" for a missing file. Like checkPrevious, it refuses
+// anything but a regular file: a pipe or device might never end.
+func planDigest(path string) (string, error) {
+	info, err := os.Lstat(path) // #nosec G703 -- the operator selects the file
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("refusing to replace non-regular plan %s", path)
+	}
+	f, err := os.Open(path) // #nosec G703 -- the operator selects the file
+	if err != nil {
+		return "", err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(info, opened) {
+		return "", errors.Join(fmt.Errorf("the plan %s changed while it was read", path), err, f.Close())
 	}
 	h := sha256.New()
 	_, err = io.Copy(h, f)
@@ -147,7 +188,7 @@ func (run *importRun) status() string {
 		switch {
 		case scope.Output.Status != importreport.OutputNeedsRecovery:
 			if !scope.Output.Published {
-				text.WriteString(", its files are as before")
+				text.WriteString(", not changed by this command")
 			}
 			continue
 		case scope.Output.Published:
@@ -157,7 +198,7 @@ func (run *importRun) status() string {
 	}
 	text.WriteString("\nregions, projects or accounts that are not in this list were not reached.\n")
 	if recovery {
-		text.WriteString("run the terraformer recover command from the message above first. ")
+		text.WriteString("first recover the interrupted import, as the message above says. ")
 	}
 	text.WriteString("to continue, run the same command again")
 	if run.path != "" {

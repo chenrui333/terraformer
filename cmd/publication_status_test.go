@@ -119,7 +119,7 @@ func TestOutputIsCheckedBeforeDiscovery(t *testing.T) {
 		}}
 		run := &importRun{ctx: t.Context(), strict: strict}
 		o, err := readOutcome(t, run, importRegions(t, run, dir, service))
-		command := "terraformer recover " + strings.TrimSuffix(filepath.Dir(journal), "/")
+		command := "terraformer recover " + filepath.Dir(journal) + "/"
 		if code, _ := ExitStatus(err); code != 1 || discovered || !slices.Equal(statuses(o), []string{"needs-recovery"}) || o.Scopes[0].Output.Published {
 			t.Errorf("strict %v: exit %d, discovered %v, %v, %v", strict, code, discovered, statuses(o), err)
 		}
@@ -138,20 +138,80 @@ func TestOutputIsCheckedBeforeDiscovery(t *testing.T) {
 	}
 }
 
+// Only an empty folder is the lock of a killed export. Nothing else may be
+// removed, and no pattern of names proves who owns a file.
 func TestPlanLockIsCheckedBeforeDiscovery(t *testing.T) {
 	quietLog(t)
-	dir := t.TempDir()
-	lock := filepath.Join(dir, "sample", "terraformer", "one", "plan.json.lock")
-	if err := os.MkdirAll(lock, 0o700); err != nil {
+	for name, tc := range map[string]struct {
+		prepare func(lock string) error
+		advice  bool
+		want    string
+	}{
+		"lock":   {func(lock string) error { return os.Mkdir(lock, 0o700) }, true, "another export"},
+		"file":   {func(lock string) error { return os.WriteFile(lock, nil, 0o600) }, false, "did not create"},
+		"filled": {func(lock string) error { return os.MkdirAll(filepath.Join(lock, "mine"), 0o700) }, false, "did not write"},
+	} {
+		dir := t.TempDir()
+		folder := filepath.Join(dir, "sample", "terraformer", "one")
+		lock := filepath.Join(folder, "plan.json.lock")
+		if err := errors.Join(os.MkdirAll(folder, 0o700), tc.prepare(lock), os.WriteFile(filepath.Join(folder, ".plan-notes"), nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		run := &importRun{ctx: t.Context(), command: importreport.CommandPlan}
+		o, err := readOutcome(t, run, importRegions(t, run, dir, &outcomeService{discover: func(*terraformutils.Service) error {
+			t.Error("started the discovery")
+			return nil
+		}}))
+		if err == nil || !slices.Equal(statuses(o), []string{"failed"}) || !strings.Contains(err.Error(), tc.want) ||
+			strings.Contains(err.Error(), "remove the empty folder") != tc.advice || strings.Contains(err.Error(), ".plan-") {
+			t.Errorf("%s: %v, %v", name, statuses(o), err)
+		}
+	}
+}
+
+// failingMarshal lets an export succeed, but not the release of its lock.
+type failingMarshal string
+
+func (lock failingMarshal) MarshalJSON() ([]byte, error) {
+	return []byte(`"value"`), os.WriteFile(filepath.Join(string(lock), "foreign"), nil, 0o600)
+}
+
+func TestExportedPlanCountsDespiteLaterError(t *testing.T) {
+	quietLog(t)
+	provider, plan, _ := replayFixture(t)
+	run := &importRun{ctx: t.Context(), command: importreport.CommandPlan, path: "events.json", format: reportEvents}
+	plan.Options.run, plan.Options.Plan = run, true
+	path := filepath.Join(plan.planFolder(provider), "plan.json")
+	plan.ImportedResource["svc"][0].Item["name"] = failingMarshal(path + ".lock")
+	report := plan.Options.startReport()
+	plan.Options.beginScope(report, provider)
+	report.RecognizeService("svc")
+	report.ServiceDiscovered("svc", 0, 1)
+	err := plan.publish(provider, report, 0)
+	if err == nil || !strings.Contains(err.Error(), "release plan lock") {
 		t.Fatal(err)
 	}
-	run := &importRun{ctx: t.Context(), command: importreport.CommandPlan}
-	o, err := readOutcome(t, run, importRegions(t, run, dir, &outcomeService{discover: func(*terraformutils.Service) error {
-		t.Error("started the discovery")
-		return nil
-	}}))
-	if err == nil || !strings.Contains(err.Error(), "remove the folder") || !strings.Contains(err.Error(), "plan.json.lock") || !slices.Equal(statuses(o), []string{"failed"}) {
-		t.Errorf("%v, %v", statuses(o), err)
+	savedFile(t, path)
+	if got := report.Summary().ResourcesImport; got != 1 {
+		t.Errorf("the summary counts %d resources, want 1", got)
+	}
+	if o, _ := readOutcome(t, run, err); !slices.Equal(statuses(o), []string{"published"}) || o.Scopes[0].Counts.Imported != 1 {
+		t.Errorf("got %+v", o)
+	}
+}
+
+// For example, --provider-type=beta makes google-beta of google.
+func TestStatusNamesThePreparedFolder(t *testing.T) {
+	quietLog(t)
+	provider := &outcomeProvider{outputTestProvider{testProvider{name: "sample"}}, map[string]terraformutils.ServiceGenerator{}}
+	run, dir := &importRun{ctx: t.Context()}, t.TempDir()
+	options := ImportOptions{run: run, PathPattern: DefaultPathPattern, PathOutput: dir, State: "local", Output: "hcl"}
+	report := options.startReport()
+	options.beginScope(report, provider)
+	provider.name = "sample-beta" // Init
+	_ = importScope(provider, options, nil, "one", samplePlugin(t), report)
+	if got := filepath.ToSlash(run.folders[0]); got != filepath.ToSlash(dir)+"/sample-beta/{service}/" {
+		t.Errorf("got %s", got)
 	}
 }
 

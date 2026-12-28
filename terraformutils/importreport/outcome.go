@@ -63,9 +63,9 @@ type OutputStatus string
 const (
 	// The new output is live and complete.
 	OutputPublished OutputStatus = "published"
-	// Terraformer did not try to write it. Its files are as before.
+	// Terraformer did not try to write it.
 	OutputWithheld OutputStatus = "withheld"
-	// Discovery, a check or the write failed. Its files are as before.
+	// Discovery, a check or the write failed. This command changed no files.
 	OutputFailed OutputStatus = "failed"
 	// This or an earlier import left a journal. terraformer recover must
 	// finish it. If Published is true, the new output is live and complete.

@@ -286,6 +286,7 @@ func importScope(provider terraformutils.ProviderGenerator, options ImportOption
 	providerMapping := terraformutils.NewProvidersMapping(provider)
 	eventStart := processReport.EventCount()
 
+	options.nameScope(processReport, provider)
 	if err := options.inspectOutput(provider); err != nil {
 		if options.run != nil && options.run.strict {
 			err = fmt.Errorf("nothing was published: %w", err)
@@ -575,6 +576,7 @@ func (plan *ImportPlan) publish(provider terraformutils.ProviderGenerator, repor
 	if err != nil {
 		if plan.exported {
 			report.ScopePublished(scope, plan.serviceCounts())
+			plan.recordPublished(report)
 		}
 		return plan.publicationFailed(report, scope, err)
 	}

@@ -314,16 +314,7 @@ func (options ImportOptions) beginScope(report *importreport.Report, provider te
 		options.run.command = command
 	}
 	report.BeginScope(provider.GetName(), countIDs(options.Filter, nil), output)
-	if options.run != nil {
-		if options.run.folders == nil {
-			options.run.folders = make(map[int]string)
-		}
-		service := "{service}"
-		if options.Plan {
-			service = "terraformer"
-		}
-		options.run.folders[report.CurrentScope()] = options.folder(provider, service)
-	}
+	options.nameScope(report, provider)
 }
 
 // publicLocation keeps only the placeholders of a path pattern. Other folders

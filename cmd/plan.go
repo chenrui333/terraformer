@@ -512,7 +512,7 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 		return err
 	}
 	if earlier := plan.Options.earlier; earlier != nil {
-		digest, err := fileDigest(planfilePath)
+		digest, err := planDigest(planfilePath)
 		if err != nil {
 			return err
 		}
