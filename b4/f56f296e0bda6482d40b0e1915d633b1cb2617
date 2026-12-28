@@ -1,0 +1,18 @@
+.github/workflows/probe-headroom.yml
+  h_9df9c32c3f321d 1,37-57
+probe/gc.py
+  h_9df9c32c3f321d 1-49
+probe/semconv.sh
+  h_9df9c32c3f321d 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4f56f296e0bda6482d40b0e1915d633b1cb2617",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
