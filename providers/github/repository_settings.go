@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	githubAPI "github.com/google/go-github/v94/github"
 )
@@ -67,6 +68,7 @@ func (g *RepositorySettingsGenerator) InitResources() error {
 				owner := g.Args["owner"].(string)
 				if ids == nil {
 					log.Printf("[WARN] github: skipping %s; use --filter=%s=<owner> to import the effective policy", name, name)
+					g.CountUnselected("github_" + name)
 					continue
 				}
 				if !selected.includes(name, owner) {
@@ -190,6 +192,7 @@ func (g *RepositorySettingsGenerator) loadOrganizationRulesets(ctx context.Conte
 		rulesets, resp, err := client.Organizations.ListAllRepositoryRulesets(ctx, owner, &page)
 		if missingPlanFeature(err) {
 			log.Printf("github: skipping rulesets for %s: not available on the organization's plan", owner)
+			g.CountUnread(importreport.ReasonUnavailable, "github_"+organizationRuleset)
 			return &githubAPI.Response{}, nil
 		}
 		if err != nil {
@@ -198,6 +201,7 @@ func (g *RepositorySettingsGenerator) loadOrganizationRulesets(ctx context.Conte
 		for _, ruleset := range rulesets {
 			// An enterprise can also apply its own rulesets to the organization.
 			if source := ruleset.SourceType; source != nil && *source != githubAPI.RulesetSourceTypeOrganization {
+				g.CountSkipped(importreport.ReasonOwnership, "github_"+organizationRuleset, strconv.FormatInt(ruleset.GetID(), 10))
 				continue
 			}
 			g.addRuleset(ruleset, "", organizationRuleset)
@@ -212,6 +216,7 @@ func (g *RepositorySettingsGenerator) loadRepositoryRulesets(ctx context.Context
 		rulesets, resp, err := client.Repositories.GetAllRulesets(ctx, g.Args["owner"].(string), repo.GetName(), opts)
 		if missingPlanFeature(err) {
 			log.Printf("github: skipping rulesets for %s: not available on the organization's plan", repo.GetName())
+			g.CountUnread(importreport.ReasonUnavailable, "github_repository_ruleset")
 			return &githubAPI.Response{}, nil
 		}
 		if err != nil {
@@ -234,6 +239,7 @@ func (g *RepositorySettingsGenerator) addRuleset(ruleset *githubAPI.RepositoryRu
 		case githubAPI.RulesetTargetBranch, githubAPI.RulesetTargetTag, githubAPI.RulesetTargetPush:
 		default:
 			log.Printf("github: skipping ruleset %s: the provider does not support its %s target", id, *target)
+			g.CountSkipped(importreport.ReasonUnsupported, "github_"+typ, prefix+id)
 			return
 		}
 	}

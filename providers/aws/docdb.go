@@ -6,10 +6,13 @@ import (
 	"context"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/service/docdb"
-	docdbtypes "github.com/aws/aws-sdk-go-v2/service/docdb/types"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
+
+const docDBEngine = "docdb"
 
 var docDBAllowEmptyValues = []string{"tags."}
 
@@ -37,13 +40,16 @@ func (g *DocDBGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := (*docdbSDKReader)(docdb.NewFromConfig(config))
+	svc := (*rdsSDKReader)(rds.NewFromConfig(config))
 
-	if err := g.getClusters(svc); err != nil {
+	clusters, err := engineClusters(svc, docDBEngine)
+	if err != nil {
 		return err
 	}
+	g.addClusters(clusters)
+	owner := newEngineOwner(clusters...)
 
-	if err := g.getSubnetGroups(svc); err != nil {
+	if err := g.getSubnetGroups(svc, owner.subnets); err != nil {
 		return err
 	}
 
@@ -52,7 +58,7 @@ func (g *DocDBGenerator) InitResources() error {
 	}
 
 	if err := g.loadOptionalResources([]docDBOptionalResourceLoader{
-		{name: "event subscriptions", types: []string{"aws_docdb_event_subscription"}, load: func() error { return g.getEventSubscriptions(svc) }},
+		{name: "event subscriptions", types: []string{"aws_docdb_event_subscription"}, load: func() error { return g.getEventSubscriptions(svc, owner) }},
 	}); err != nil {
 		return err
 	}
@@ -60,41 +66,31 @@ func (g *DocDBGenerator) InitResources() error {
 	return nil
 }
 
-func (g *DocDBGenerator) getClusters(svc *docdbSDKReader) error {
-	clusterPaginator := docdb.NewDescribeDBClustersPaginator(svc, &docdb.DescribeDBClustersInput{})
-	for clusterPaginator.HasMorePages() {
-		page, err := clusterPaginator.NextPage(context.TODO())
-		if err != nil {
-			return err
-		}
+func (g *DocDBGenerator) addClusters(clusters []rdstypes.DBCluster) {
+	for _, cluster := range clusters {
+		resourceName := StringValue(cluster.DBClusterIdentifier)
 
-		for _, cluster := range page.DBClusters {
-			resourceName := StringValue(cluster.DBClusterIdentifier)
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			resourceName,
+			resourceName,
+			"aws_docdb_cluster",
+			"aws",
+			docDBAllowEmptyValues))
 
+		for _, member := range cluster.DBClusterMembers {
+			instanceName := StringValue(member.DBInstanceIdentifier)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				resourceName,
-				resourceName,
-				"aws_docdb_cluster",
+				instanceName,
+				instanceName,
+				"aws_docdb_cluster_instance",
 				"aws",
 				docDBAllowEmptyValues))
-
-			for _, member := range cluster.DBClusterMembers {
-				instanceName := StringValue(member.DBInstanceIdentifier)
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-					instanceName,
-					instanceName,
-					"aws_docdb_cluster_instance",
-					"aws",
-					docDBAllowEmptyValues))
-			}
 		}
 	}
-
-	return nil
 }
 
-func (g *DocDBGenerator) getSubnetGroups(svc *docdbSDKReader) error {
-	subnetGroupPaginator := docdb.NewDescribeDBSubnetGroupsPaginator(svc, &docdb.DescribeDBSubnetGroupsInput{})
+func (g *DocDBGenerator) getSubnetGroups(svc *rdsSDKReader, used map[string]bool) error {
+	subnetGroupPaginator := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
 
 	for subnetGroupPaginator.HasMorePages() {
 		page, err := subnetGroupPaginator.NextPage(context.TODO())
@@ -104,6 +100,10 @@ func (g *DocDBGenerator) getSubnetGroups(svc *docdbSDKReader) error {
 
 		for _, subnetGroup := range page.DBSubnetGroups {
 			resourceName := StringValue(subnetGroup.DBSubnetGroupName)
+			if !used[resourceName] {
+				g.CountSkipped(importreport.ReasonOwnership, "aws_docdb_subnet_group", resourceName)
+				continue
+			}
 
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
@@ -117,8 +117,8 @@ func (g *DocDBGenerator) getSubnetGroups(svc *docdbSDKReader) error {
 	return nil
 }
 
-func (g *DocDBGenerator) getParameterGroups(svc *docdbSDKReader) error {
-	parameterGroupPaginator := docdb.NewDescribeDBClusterParameterGroupsPaginator(svc, &docdb.DescribeDBClusterParameterGroupsInput{})
+func (g *DocDBGenerator) getParameterGroups(svc *rdsSDKReader) error {
+	parameterGroupPaginator := rds.NewDescribeDBClusterParameterGroupsPaginator(svc, &rds.DescribeDBClusterParameterGroupsInput{})
 
 	for parameterGroupPaginator.HasMorePages() {
 		page, err := parameterGroupPaginator.NextPage(context.TODO())
@@ -128,6 +128,9 @@ func (g *DocDBGenerator) getParameterGroups(svc *docdbSDKReader) error {
 
 		for _, parameterGroup := range page.DBClusterParameterGroups {
 			resourceName := StringValue(parameterGroup.DBClusterParameterGroupName)
+			if !strings.HasPrefix(StringValue(parameterGroup.DBParameterGroupFamily), docDBEngine) {
+				continue
+			}
 
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
@@ -141,14 +144,19 @@ func (g *DocDBGenerator) getParameterGroups(svc *docdbSDKReader) error {
 	return nil
 }
 
-func (g *DocDBGenerator) getEventSubscriptions(svc docdb.DescribeEventSubscriptionsAPIClient) error {
-	p := docdb.NewDescribeEventSubscriptionsPaginator(svc, &docdb.DescribeEventSubscriptionsInput{})
+func (g *DocDBGenerator) getEventSubscriptions(svc rds.DescribeEventSubscriptionsAPIClient, owner *engineOwner) error {
+	p := rds.NewDescribeEventSubscriptionsPaginator(svc, &rds.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
 		for _, subscription := range page.EventSubscriptionsList {
+			if !owner.ownsSubscription(subscription) {
+				g.CountSkipped(importreport.ReasonOwnership, "aws_docdb_event_subscription", StringValue(subscription.CustSubscriptionId))
+				continue
+			}
+			g.countUnready(docDBEventSubscriptionStatusImportable(StringValue(subscription.Status)), "aws_docdb_event_subscription", StringValue(subscription.CustSubscriptionId), awsStateReason(StringValue(subscription.Status)))
 			if resource, ok := newDocDBEventSubscriptionResource(subscription); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -157,7 +165,7 @@ func (g *DocDBGenerator) getEventSubscriptions(svc docdb.DescribeEventSubscripti
 	return nil
 }
 
-func newDocDBEventSubscriptionResource(subscription docdbtypes.EventSubscription) (terraformutils.Resource, bool) {
+func newDocDBEventSubscriptionResource(subscription rdstypes.EventSubscription) (terraformutils.Resource, bool) {
 	name := StringValue(subscription.CustSubscriptionId)
 	if name == "" || !docDBEventSubscriptionStatusImportable(StringValue(subscription.Status)) {
 		return terraformutils.Resource{}, false

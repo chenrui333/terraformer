@@ -53,7 +53,31 @@ permission the same way. Terraformer skips those settings unless you select
 `aws_securityhub_organization_admin_account` or
 `aws_securityhub_organization_configuration`.
 
+Terraformer leaves out most objects that AWS is still creating or deleting, or
+that failed. The import summary counts them as `not-ready` or `deleted`. Objects
+that are not ready make the import incomplete, so rerun it when they are stable.
+Children of such objects are not counted. See
+[import-outcome.md](import-outcome.md).
+
 For AWS provider gap audits and unsupported-resource skip-list maintenance, see [aws-gap-inventory.md](aws-gap-inventory.md).
+
+#### Permissions for inventory scans
+
+[`terraformer inventory aws`](inventory.md) needs only `sts:GetCallerIdentity` and the read
+permissions of the types you select. The guide for each area lists them. A scan
+of the types added in 0.22 can use these permissions, all of them read-only:
+
+| Area | Permissions |
+| --- | --- |
+| Route 53 Resolver | `route53resolver:ListResolverEndpoints`, `ListResolverRules`, `ListResolverRuleAssociations`, `ListResolverQueryLogConfigs`, `ListResolverQueryLogConfigAssociations`, `ListFirewallRuleGroups`, `GetFirewallRuleGroup`, `ListFirewallRuleGroupAssociations` |
+| S3 | `s3:ListAllMyBuckets`, `s3:GetBucketNotification`, `s3:GetBucketLogging`, `s3:GetBucketCORS`, `s3:GetBucketObjectLockConfiguration`, `s3:ListAccessPoints`, `s3:GetAccessPoint` |
+| RDS and ElastiCache | `rds:DescribeDBClusters`, `rds:DescribeDBInstances`, `rds:DescribeDBProxyEndpoints`, `rds:DescribeEventSubscriptions`, `elasticache:DescribeServerlessCaches`, `elasticache:DescribeUsers`, `elasticache:DescribeUserGroups` |
+| Backup | `backup:ListBackupVaults`, `backup:ListBackupPlans`, `backup:GetBackupPlan`, `backup:ListBackupSelections`, `backup:GetBackupSelection` |
+| EventBridge | `events:ListArchives`, `scheduler:ListSchedules`, `scheduler:ListScheduleGroups` |
+| Application Auto Scaling | `application-autoscaling:DescribeScalableTargets`, `application-autoscaling:DescribeScalingPolicies` |
+| CloudFront | `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListResponseHeadersPolicies` |
+| IAM | `iam:ListUsers`, `iam:ListGroups`, `iam:ListUserPolicies`, `iam:ListGroupPolicies` |
+| Lambda aliases and URLs | `lambda:GetAccountSettings`, in addition to the earlier permissions. Without it these collections stay incomplete. |
 
 *   `accessanalyzer`
     * `aws_accessanalyzer_analyzer`
@@ -188,6 +212,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_backup_vault_lock_configuration`
     * `aws_backup_vault_notifications`
     * `aws_backup_vault_policy`
+    * Plans that EFS or an organization policy controls are skipped with their selections. Their IDs have a prefix, such as `aws/efs/`.
     * Vaults that AWS services own, such as `aws/efs/automatic-backup-vault`, are skipped, as are restore access and local vaults. Selecting one of them, or its policy, notifications or lock configuration, by exact ID stops the import.
 *   `batch`
     * `aws_batch_compute_environment`
@@ -360,13 +385,14 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dms_s3_endpoint`
     * DMS instances, endpoints and tasks use their identifiers, not their ARNs, as import IDs. Tasks retain references to the instance and endpoint ARNs. DMS-managed read-only endpoints and subnet groups are skipped. Prefer Secrets Manager references or IAM roles: DMS does not return connection passwords. Kafka endpoints with a client key password are skipped, or rejected if selected by exact ID.
     * Use `--filter=dms_endpoint=orders` to discover one endpoint without listing tasks, instances or other DMS resource types. Combine it with `--filter=dms_s3_endpoint=archive` to select both endpoint kinds.
-    * Certificates are written as AWS returns them, including Oracle wallets. Terraformer warns about them.
+    * Certificates with an Oracle wallet or a private key are skipped, or rejected if selected by exact ID.
 *   `docdb`
     * `aws_docdb_cluster`
     * `aws_docdb_cluster_instance`
     * `aws_docdb_cluster_parameter_group`
     * `aws_docdb_event_subscription`
     * `aws_docdb_subnet_group`
+    * Clusters, instances and parameter groups of other engines are left out. Subnet groups are imported if a DocumentDB cluster uses them, and event subscriptions if they name only DocumentDB clusters or instances. `rds` imports all others, except those of `neptune`.
 *   `dx`
     * `aws_dx_connection`
     * `aws_dx_gateway`
@@ -406,6 +432,11 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_placement_group`
 *   `ec2_instance`
     * `aws_instance`
+      * An instance keeps `primary_network_interface` if its first interface was created separately and has source/destination checking on. Otherwise the configuration has the subnet, security groups and addresses instead, because the provider does not accept both.
+      * If the configuration keeps `primary_network_interface`, the subnet, security groups and addresses belong to an `aws_network_interface`. Import it with `--resources=eni`.
+      * Some arguments are left out on purpose. See [Arguments that would replace a healthy resource](#arguments-that-would-replace-a-healthy-resource).
+      * An instance whose launch template version was deleted counts as unsupported. The provider would compare it with the default version and replace it.
+      * The provider does not read an Elastic Fabric Adapter or additional interfaces. The import log names the instances that have them. A rebuilt instance would not get them back.
 *   `ecr`
     * `aws_ecr_account_setting`
     * `aws_ecr_lifecycle_policy`
@@ -701,7 +732,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_msk_vpc_connection`
 *   `mwaa`
     * `aws_mwaa_environment`
-    * `airflow_configuration_options` is written in plain text, including any credentials in it. Terraformer warns about it.
+    * Environments with a credential in `airflow_configuration_options`, such as an SMTP password or a connection URL with one, are skipped, or rejected if selected by exact ID. Other options are written in plain text, and Terraformer warns about them.
 *   `nacl`
     * `aws_default_network_acl`
     * `aws_network_acl`
@@ -717,6 +748,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_neptune_event_subscription`
     * `aws_neptune_parameter_group`
     * `aws_neptune_subnet_group`
+    * Clusters, instances, endpoints and parameter groups of other engines are left out. Subnet groups are imported if a Neptune cluster uses them, except `default`, and event subscriptions if they name only Neptune clusters or instances. `rds` imports all others, except those of `docdb`.
 *   `networkfirewall`
     * `aws_networkfirewall_firewall`
     * `aws_networkfirewall_firewall_policy`
@@ -881,7 +913,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * To read only analytics, Intelligent-Tiering, inventory, metrics or Object Lock settings, filter their types by `bucket` or `id`. Quote named IDs to preserve the colon, for example `--filter="Type=s3_bucket_inventory;Name=id;Value='my-bucket:weekly'"`. Object Lock uses the bucket name. This imports configuration, not report contents or object retention records.
     * The provider cannot parse a second colon in `bucket:configuration`. Terraformer reports and skips those configurations, or stops if selected by exact ID.
 *   `s3control`
-    * `aws_s3_account_public_access_block` (in `us-east-1` or without an explicit region). S3 returns effective settings. Only mixed flag values prove account-level configuration; all-on and all-off can come from [Organizations policies](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_s3.html). Terraformer warns and skips ambiguous blocks, or stops if a typed filter selects one. Keep existing blocks in configuration or remove them from state **without destroying them**.
+    * `aws_s3_account_public_access_block` (in `us-east-1` or without an explicit region). S3 returns effective settings. Only mixed flag values prove account-level configuration; all-on and all-off can come from [Organizations policies](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_s3.html). Terraformer warns and skips ambiguous blocks, or stops if a typed filter selects one. With [`--strict`](import-outcome.md), check the account and its policies, then accept the skip with `--strict-accept=operator-input`. Keep existing blocks in configuration or remove them from state **without destroying them**.
     * `aws_s3_access_point` (use `account-id:name` or the Outposts ARN). The access point ARN must belong to the caller's account. For general purpose buckets in another account, Terraformer preserves `bucket_account_id`. Unverifiable ownership is reported and skipped, or rejected for an exact ID. Denied policy reads stop discovery.
     * `aws_s3control_access_grant`
     * `aws_s3control_access_grants_instance`
@@ -899,12 +931,12 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_s3tables_table_bucket_policy`
     * `aws_s3tables_table_policy`
 *   `sagemaker`
+    * [AWS ended SageMaker Edge Manager](https://docs.aws.amazon.com/sagemaker/latest/dg/edge-eol.html) on April 26, 2024. Device fleets are no longer imported. Remove `aws_sagemaker_device_fleet` filters and regenerate affected plans in a fresh directory.
     * `aws_sagemaker_algorithm`
     * `aws_sagemaker_app`
     * `aws_sagemaker_app_image_config`
     * `aws_sagemaker_code_repository`
     * `aws_sagemaker_data_quality_job_definition`
-    * `aws_sagemaker_device_fleet`
     * `aws_sagemaker_domain`
     * `aws_sagemaker_endpoint`
     * `aws_sagemaker_endpoint_configuration`
@@ -978,6 +1010,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `sg`
     * `aws_security_group`
     * `aws_security_group_rule` (if a rule cannot be inlined)
+    * `aws_vpc_security_group_egress_rule` (only with `SPLIT_SG_RULES=standalone`)
+    * `aws_vpc_security_group_ingress_rule` (only with `SPLIT_SG_RULES=standalone`)
+    * By default, groups list their rules inline. Set `SPLIT_SG_RULES=standalone` to write one resource per rule ID instead and leave `ingress` and `egress` out of every group. This also needs `ec2:DescribeSecurityGroupRules`. Rules of default groups and of groups that other accounts own are skipped and counted in the import report. Any other value writes `aws_security_group_rule` resources. Never mix the forms on one group: Terraform removes the rules that an inline list does not contain.
     * Discovery skips the VPC default group and groups not owned by the caller's account. References to those groups remain external IDs.
 *   `sns`
     * `aws_sns_topic`
@@ -1013,7 +1048,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ssm_resource_data_sync`
     * `aws_ssm_service_setting`
     * `SecureString` parameters are skipped with a message, or rejected if selected by exact ID, because the provider decrypts them. Terraform also stores the decrypted value in state if you import or refresh one yourself. To manage one without that, create it with `value_wo` instead of `value`.
-    * `String` and `StringList` values are written to configuration and state as they are. Review them for secrets before sharing output.
+    * `String` and `StringList` values are written to configuration and state as they are, with a warning. Review them for secrets before sharing output. Parameters are skipped if the value has a private key or a URL with a password.
     * Lambda payloads and Step Functions input of maintenance window tasks are written in plain text. Terraformer warns about them.
 *   `subnet`
     * `aws_subnet`
@@ -1077,7 +1112,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_vpc_dhcp_options`
     * `aws_vpc_dhcp_options_association`
     * `aws_egress_only_internet_gateway`
-    * Only available, account-owned VPCs qualify for attachments and logs. EC2 does not label the default DHCP set, so default-shaped sets and their bindings are skipped. Association state IDs are `dopt-…-vpc-…`; use the VPC ID for `terraform import`. Use a typed filter such as `--filter=ec2_managed_prefix_list=pl-0123456789abcdef0` to limit discovery.
+    * Only available, account-owned VPCs qualify for attachments and logs. EC2 does not label the default DHCP set, so sets with default values and their bindings are skipped. They count as `operator-input`, because you can delete the default set and create the same again. If you do not need them, pass [`--strict-accept=operator-input`](import-outcome.md). Association state IDs are `dopt-…-vpc-…`; use the VPC ID for `terraform import`. Use a typed filter such as `--filter=ec2_managed_prefix_list=pl-0123456789abcdef0` to limit discovery.
 *   `vpc_peering`
     * `aws_vpc_peering_connection`
     * Only active connections in the requester's account and region are imported. Pending connections are reported and skipped, or rejected by exact ID. Cross-region or cross-account accepter DNS options remain under the peer's control. Use `--filter=vpc_peering_connection=pcx-0123456789abcdef0` to narrow discovery.
@@ -1109,6 +1144,31 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Includes registered directories without a WorkSpace, and pool directories.
 *   `xray`
     * `aws_xray_sampling_rule`
+
+#### Arguments that would replace a healthy resource
+
+AWS can change some settings by itself, and the provider replaces the resource if the configuration has another value.
+Terraformer leaves these arguments out. The plan after an import stays empty, and the setting stays as it is.
+
+| Type | Left out | What changes it | What a rebuilt resource gets |
+|---|---|---|---|
+| `aws_db_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
+| `aws_dms_replication_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
+| `aws_redshift_cluster` | `availability_zone` | A failover or relocation. Terraform would move the cluster back or refuse the plan. | A zone that AWS selects |
+| `aws_emr_cluster` | `step` | Every new step | No steps, and it keeps running. Set `keep_job_flow_alive_when_no_steps = false` if it should end by itself. |
+| `aws_instance` | `associate_public_ip_address` | A stop, a start or an Elastic IP | The default of its subnet |
+| `aws_instance` | `host_id` | A start on another dedicated host, or a host that AWS recovers or maintains | A host that AWS selects. The import log names the instances with host affinity. |
+| `aws_instance` | `ebs_block_device` | A data volume that is detached, or attached next to another one | Only the volumes of its image |
+
+Import data volumes and their attachments with `--resources=ebs`. The import log names the instances that have them.
+A replacement deletes the data volumes that are set to be deleted with their instance.
+
+One setting stays in the configuration. If an `aws_emr_cluster` uses instance fleets and managed scaling, AWS can resize the core fleet, and the next plan replaces the cluster.
+Add `lifecycle { ignore_changes = [core_instance_fleet] }` to such a cluster. The import log names every cluster with a core fleet.
+
+Terraformer 0.21.0 and earlier wrote these arguments. Before you plan with such a configuration again, remove them or import again.
+Do not apply a plan that replaces one of these resources because of them.
+An `aws_instance` whose launch template version was deleted needs `lifecycle { ignore_changes = [launch_template] }` instead.
 
 #### Recover organization state
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -209,7 +210,9 @@ func TestServerGeneratorInitResourcesPaginatesInstances(t *testing.T) {
 	assertFlatmapStringSet(t, generator.Resources[0].InstanceState.Attributes, "vpc_ids", []string{"vpc-a", "vpc-b"})
 	assertFlatmapStringSet(t, generator.Resources[0].InstanceState.Attributes, "vpc2_ids", []string{"vpc2-a"})
 	assertVultrResource(t, generator.Resources[1], "instance-2", "instance-2", "vultr_instance")
-	assertFlatmapStringSet(t, generator.Resources[1].InstanceState.Attributes, "vpc_ids", nil)
+	if got := generator.Resources[1].InstanceState.Attributes["vpc_ids.#"]; got != "0" {
+		t.Errorf("vpc_ids of a server without a network has %q entries, want 0", got)
+	}
 	assertFlatmapStringSet(t, generator.Resources[1].InstanceState.Attributes, "vpc2_ids", nil)
 }
 
@@ -377,6 +380,57 @@ func TestDNSDomainGeneratorMapsDomainsAndRecords(t *testing.T) {
 	assertVultrResource(t, generator.Resources[1], "record-1", "record-1", "vultr_dns_record")
 	if got := generator.Resources[1].InstanceState.Attributes["domain"]; got != "example.com" {
 		t.Fatalf("DNS record domain attribute = %q, want example.com", got)
+	}
+}
+
+func TestFirewallRulesOfSeveralGroups(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cursor := r.URL.Query().Get("cursor")
+		switch {
+		case r.URL.Path == "/v2/firewalls" && cursor == "":
+			writeVultrJSON(w, http.StatusOK, map[string]interface{}{
+				"firewall_groups": []map[string]interface{}{{"id": "fw-1"}},
+				"meta":            map[string]interface{}{"links": map[string]interface{}{"next": "second"}},
+			})
+		case r.URL.Path == "/v2/firewalls":
+			writeVultrJSON(w, http.StatusOK, map[string]interface{}{"firewall_groups": []map[string]interface{}{{"id": "fw-2"}}, "meta": emptyVultrMeta()})
+		case r.URL.Path == "/v2/firewalls/fw-1/rules":
+			writeVultrJSON(w, http.StatusOK, map[string]interface{}{"firewall_rules": []map[string]interface{}{{"id": 1, "ip_type": "v4"}}, "meta": emptyVultrMeta()})
+		default:
+			writeVultrJSON(w, http.StatusOK, map[string]interface{}{"firewall_rules": []map[string]interface{}{{"id": 1, "ip_type": "v4"}, {"id": 2, "ip_type": "v6"}}, "meta": emptyVultrMeta()})
+		}
+	}))
+	defer server.Close()
+	for filter, want := range map[string][]string{
+		"":                {"fw-1", "fw-2", "fw-1_1", "fw-2_1", "2"},
+		"firewall_rule=1": {"fw-1", "fw-2", "fw-1_1", "fw-2_1"},
+		"firewall_rule=2": {"fw-1", "fw-2", "2"},
+		"Type=firewall_rule;Name=firewall_group_id;Value=fw-1": {"fw-1", "fw-2", "1"},
+	} {
+		g := &FirewallGroupGenerator{}
+		g.SetProviderName("vultr")
+		if filter != "" {
+			if err := g.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := g.loadGroupsAndRules(newTestVultrClient(t, server)); err != nil {
+			t.Fatal(err)
+		}
+		g.InitialCleanup()
+		g.PostRefreshCleanup()
+		var got []string
+		for _, r := range g.Resources {
+			got = append(got, r.ResourceName)
+		}
+		for i := range want {
+			want[i] = terraformutils.TfSanitize(want[i])
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("filter %q: got %q, want %q", filter, got, want)
+		}
 	}
 }
 

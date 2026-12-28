@@ -62,21 +62,3 @@ func (g *PagesGenerator) InitResources() error {
 	}
 	return nil
 }
-
-// PostConvertHook skips projects with encrypted variables. Cloudflare returns
-// an empty value for them, and an update would store that as the value.
-func (g *PagesGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("cloudflare_pages_project", "Cloudflare does not return its encrypted variables, and an update would overwrite them", func(r *terraformutils.Resource) bool {
-		configs, _ := r.Item["deployment_configs"].(map[string]any)
-		for _, environment := range []string{"preview", "production"} {
-			config, _ := configs[environment].(map[string]any)
-			variables, _ := config["env_vars"].(map[string]any)
-			for _, variable := range variables {
-				if fields, _ := variable.(map[string]any); fields["type"] == "secret_text" {
-					return true
-				}
-			}
-		}
-		return false
-	})
-}

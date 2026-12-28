@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/cloudkms/v1"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/option"
@@ -105,6 +106,28 @@ func TestKMSLocations(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Autokey uses a plain word as the name of its ring, and so can a user.
+func TestKMSAutokeyRingIsNotExpected(t *testing.T) {
+	g := &KmsGenerator{}
+	g.SetProviderName("google")
+	g.SetArgs(map[string]interface{}{"project": "demo", "region": compute.Region{}})
+	skips := &importreport.Skips{}
+	g.CollectSkips(skips)
+	client, err := cloudkms.NewService(t.Context(), jsonServer(t, map[string]string{
+		"/v1/projects/demo/locations":                 `{"locations":[{"locationId":"global"}]}`,
+		"/v1/projects/demo/locations/global/keyRings": `{"keyRings":[{"name":"projects/demo/locations/global/keyRings/autokey"}]}`,
+	})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadKeyRings(t.Context(), client, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := skips.All(); len(got) != 1 || got[0].Reason != importreport.ReasonOperatorInput {
+		t.Errorf("counted %v", got)
 	}
 }
 

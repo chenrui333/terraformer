@@ -15,19 +15,16 @@ import (
 	"os"
 	"time"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	_ "github.com/lib/pq" // Register the PostgreSQL driver for Helm's SQL storage.
-	chart "helm.sh/helm/v4/pkg/chart/v2"
-	"helm.sh/helm/v4/pkg/release/common"
-	helmrelease "helm.sh/helm/v4/pkg/release/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/validation"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
-func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.Release, error) {
+func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*releaseRecord, error) {
 	if len(validation.IsDNS1123Label(namespace)) != 0 || !validReleaseName(name) {
 		return nil, fmt.Errorf("invalid Helm release %q", namespace+"/"+name)
 	}
@@ -35,7 +32,7 @@ func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.
 	if err != nil {
 		return nil, err
 	}
-	var latest *helmrelease.Release
+	var latest *releaseRecord
 	for _, r := range releases {
 		if latest == nil || r.Version > latest.Version {
 			latest = r
@@ -44,7 +41,7 @@ func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.
 	if latest == nil {
 		return nil, fmt.Errorf("no Helm release found for %s/%s", namespace, name)
 	}
-	if externallyManaged(latest) {
+	if latest.External {
 		return nil, importreport.Guidance(fmt.Sprintf("Helm release %q is externally managed; check its controller before adoption", namespace+"/"+name))
 	}
 	return latest, nil
@@ -56,17 +53,11 @@ func validReleaseName(name string) bool {
 	return len(name) <= 53 && len(validation.IsDNS1123Subdomain(name)) == 0
 }
 
-// decodeReleaseMetadata always sets Info, even for unknown statuses. Only
-// Kubernetes ownership tombstones clear it, preserving the revision number.
-func externallyManaged(r *helmrelease.Release) bool {
-	return r.Info == nil
-}
-
-func (d *helmReleaseDiscovery) ListReleases() ([]*helmrelease.Release, error) {
+func (d *helmReleaseDiscovery) ListReleases() ([]*releaseRecord, error) {
 	return d.read("", "")
 }
 
-func (d *helmReleaseDiscovery) read(namespace, name string) ([]*helmrelease.Release, error) {
+func (d *helmReleaseDiscovery) read(namespace, name string) ([]*releaseRecord, error) {
 	driver := os.Getenv("HELM_DRIVER")
 	switch driver {
 	case "memory":
@@ -83,7 +74,7 @@ func (d *helmReleaseDiscovery) read(namespace, name string) ([]*helmrelease.Rele
 		if err != nil {
 			return nil, err
 		}
-		client, err := core.NewForConfig(session.Config)
+		client, err := cluster.NewClient(session.Config)
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +85,7 @@ func (d *helmReleaseDiscovery) read(namespace, name string) ([]*helmrelease.Rele
 		selector["name"] = name
 	}
 	opts := metav1.ListOptions{LabelSelector: selector.AsSelector().String(), Limit: 100}
-	var out []*helmrelease.Release
+	var out []*releaseRecord
 	seen := make(map[string]bool)
 	for {
 		next, err := d.page(driver, namespace, opts, func(item metav1.Object, kind string, data []byte) error {
@@ -102,11 +93,7 @@ func (d *helmReleaseDiscovery) read(namespace, name string) ([]*helmrelease.Rele
 			if err != nil {
 				return err
 			}
-			// Retain the revision as a tombstone. Dropping it here could
-			// make a previous deployed revision look safe to adopt.
-			if ownership.ForeignRelease(item, kind) {
-				r.Info = nil
-			}
+			r.External = ownership.ForeignRelease(item, kind)
 			out = append(out, r)
 			return nil
 		})
@@ -128,7 +115,7 @@ func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOp
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if driver == "configmap" || driver == "configmaps" {
-		page, err := d.client.ConfigMaps(namespace).List(ctx, opts)
+		page, err := cluster.List[string](ctx, d.client, namespace, "configmaps", opts)
 		if err != nil {
 			return "", err
 		}
@@ -140,7 +127,7 @@ func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOp
 		}
 		return page.Continue, nil
 	}
-	page, err := d.client.Secrets(namespace).List(ctx, opts)
+	page, err := cluster.List[[]byte](ctx, d.client, namespace, "secrets", opts)
 	if err != nil {
 		return "", err
 	}
@@ -155,7 +142,7 @@ func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOp
 
 // Helm's SQL driver initializes/migrates its schema on construction. Inventory
 // needs just the existing release bodies, not schema writes or custom labels.
-func readSQLReleases(namespace, name string) ([]*helmrelease.Release, error) {
+func readSQLReleases(namespace, name string) ([]*releaseRecord, error) {
 	dsn := os.Getenv("HELM_DRIVER_SQL_CONNECTION_STRING")
 	if dsn == "" {
 		return nil, errors.New("HELM_DRIVER_SQL_CONNECTION_STRING is required for SQL release discovery")
@@ -172,7 +159,7 @@ func readSQLReleases(namespace, name string) ([]*helmrelease.Release, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []*helmrelease.Release
+	var out []*releaseRecord
 	for rows.Next() {
 		var ns, releaseName string
 		var body []byte
@@ -190,7 +177,7 @@ func readSQLReleases(namespace, name string) ([]*helmrelease.Release, error) {
 
 // Helm v3/v4 store base64(gzip(JSON)); older records may omit compression.
 // Never unmarshal chart files, values, hooks or rendered manifests into inventory.
-func decodeReleaseMetadata(data []byte, namespace, name string) (*helmrelease.Release, error) {
+func decodeReleaseMetadata(data []byte, namespace, name string) (*releaseRecord, error) {
 	invalid := errors.New("invalid Helm release metadata")
 	const maxSize = 64 << 20
 	if len(data) > base64.StdEncoding.EncodedLen(maxSize) {
@@ -217,8 +204,7 @@ func decodeReleaseMetadata(data []byte, namespace, name string) (*helmrelease.Re
 		Name, Namespace string
 		Version         int
 		Info            struct {
-			Status      common.Status
-			Description string
+			Status, Description string
 		}
 		Chart struct {
 			Metadata struct{ Name, Version string }
@@ -227,9 +213,9 @@ func decodeReleaseMetadata(data []byte, namespace, name string) (*helmrelease.Re
 	if json.Unmarshal(raw, &meta) != nil || meta.Name == "" || namespace == "" || meta.Namespace != namespace || (name != "" && meta.Name != name) || meta.Version < 1 {
 		return nil, invalid
 	}
-	return &helmrelease.Release{
+	return &releaseRecord{
 		Name: meta.Name, Namespace: namespace, Version: meta.Version,
-		Info:  &helmrelease.Info{Status: meta.Info.Status, Description: meta.Info.Description},
-		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: meta.Chart.Metadata.Name, Version: meta.Chart.Metadata.Version}},
+		Status: meta.Info.Status, Description: meta.Info.Description,
+		Chart: meta.Chart.Metadata.Name, ChartVersion: meta.Chart.Metadata.Version,
 	}, nil
 }

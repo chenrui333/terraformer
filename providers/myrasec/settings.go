@@ -57,9 +57,3 @@ func (g *SettingsGenerator) InitResourcesContext(ctx context.Context) error {
 
 	return createResourcesPerSubDomain(ctx, api, g.createSettingResources, true)
 }
-
-// PostConvertHook skips settings with a CSP nonce key. Myra returns the key,
-// and an update without it would remove it.
-func (g *SettingsGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("myrasec_settings", "its CSP nonce key would be written to configuration and state", terraformutils.HoldsAny("csp_nonce_psk"))
-}

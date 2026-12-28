@@ -94,7 +94,13 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 
-			options.Resources = panos_terraforming.FilterCallableResources(client, options.Resources)
+			requested := options.Resources
+			options.Resources = panos_terraforming.FilterCallableResources(client, requested)
+			if !slices.Contains(requested, "*") {
+				options.dropped = slices.DeleteFunc(slices.Clone(requested), func(name string) bool {
+					return slices.Contains(options.Resources, name) || slices.Contains(options.Excludes, name)
+				})
+			}
 
 			paths, err := scopePaths(options, "panos", vsys, func(v string) string {
 				return strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+v)

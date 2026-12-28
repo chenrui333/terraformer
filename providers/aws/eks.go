@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -265,6 +266,9 @@ func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eksSD
 			associationID := StringValue(association.AssociationId)
 			// Add-on owned associations are already inline on aws_eks_addon.
 			if associationID == "" || StringValue(association.OwnerArn) != "" {
+				if associationID != "" {
+					g.countKept(importreport.ReasonProviderManaged, "eks_pod_identity_association", clusterName+","+associationID)
+				}
 				continue
 			}
 			resource := terraformutils.NewSimpleResource(
@@ -291,6 +295,7 @@ func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader, e
 		ClusterName: &clusterName,
 	})
 	for p.HasMorePages() {
+		//listcheck:allow error clusters in CONFIG_MAP mode have no access entries
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			// CONFIG_MAP authentication clusters reject this API but can still import
@@ -467,29 +472,45 @@ func (g *EksGenerator) PostRefreshCleanup() {
 			managed[eksPrincipal{attrs["cluster_name"], attrs["pod_execution_role_arn"]}] = true
 		}
 	}
+	// Filters go first, so that a skip counts only what the user selected.
+	g.Service.PostRefreshCleanup()
 	g.Resources = slices.DeleteFunc(g.Resources, func(resource terraformutils.Resource) bool {
-		attrs := resource.InstanceState.Attributes
-		switch resource.InstanceInfo.Type {
-		case "aws_eks_node_group":
+		reason := eksWorkloadSkip(resource, managed)
+		if reason != "" {
+			g.CountSkipped(reason, resource.InstanceInfo.Type, resource.InstanceState.ID)
+		}
+		return reason != ""
+	})
+	resolveAWSAddressCollisions(g.Resources)
+}
+
+// eksWorkloadSkip returns why a refreshed resource must not be imported.
+func eksWorkloadSkip(resource terraformutils.Resource, managed map[eksPrincipal]bool) importreport.Reason {
+	attrs := resource.InstanceState.Attributes
+	switch resource.InstanceInfo.Type {
+	case "aws_eks_node_group", "aws_eks_fargate_profile", "aws_eks_identity_provider_config":
+		switch attrs["status"] {
+		case "ACTIVE":
+			return ""
+		case string(types.NodegroupStatusDegraded), string(types.NodegroupStatusUpdating):
 			// Degraded groups persist until repaired, and updating ones keep
 			// serving workloads. Neither state means that the group is gone.
-			switch types.NodegroupStatus(attrs["status"]) {
-			case types.NodegroupStatusActive, types.NodegroupStatusDegraded, types.NodegroupStatusUpdating:
-				return false
+			if resource.InstanceInfo.Type == "aws_eks_node_group" {
+				return ""
 			}
-			return true
-		case "aws_eks_fargate_profile", "aws_eks_identity_provider_config":
-			return attrs["status"] != "ACTIVE"
-		case "aws_eks_access_entry":
-			switch attrs["type"] {
-			case "EC2_LINUX", "EC2_WINDOWS", "FARGATE_LINUX":
-				return managed[eksPrincipal{attrs["cluster_name"], attrs["principal_arn"]}]
+		case "DELETING":
+			return importreport.ReasonDeleted
+		}
+		return importreport.ReasonNotReady
+	case "aws_eks_access_entry":
+		switch attrs["type"] {
+		case "EC2_LINUX", "EC2_WINDOWS", "FARGATE_LINUX":
+			if managed[eksPrincipal{attrs["cluster_name"], attrs["principal_arn"]}] {
+				return importreport.ReasonProviderManaged
 			}
 		}
-		return false
-	})
-	g.Service.PostRefreshCleanup()
-	resolveAWSAddressCollisions(g.Resources)
+	}
+	return ""
 }
 
 func (g *EksGenerator) PostConvertHook() error {

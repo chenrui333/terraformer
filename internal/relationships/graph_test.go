@@ -16,7 +16,7 @@ func TestDOTQuotesLabelsAndComments(t *testing.T) {
 	const key = "a\";\nother"
 	r := relationships.Report{
 		Coverage: map[string]string{"scope\nother": "incomplete"},
-		Nodes:    []relationships.Node{{Key: key, Ownership: `a\N`}},
+		Nodes:    relationships.NodesOf(relationships.Node{Key: key, Ownership: `a\N`}),
 		Edges:    relationships.ReferencesOf(relationships.Reference{From: key, To: key, Relation: "uses\"\n\\N"}),
 	}
 	var out strings.Builder
@@ -72,11 +72,11 @@ func TestGraphScopedSelection(t *testing.T) {
 		{From: subnet, To: canonical, Relation: "legacy", Inferred: true, CrossAccount: true},
 		{From: subnet, To: canonical, Relation: "network", CrossAccount: true},
 		{From: subnet, To: dangling, Relation: "network"},
-	}) || !slices.Contains(r.Nodes, relationships.Node{Key: canonical, Ownership: "account", Dependents: 1}) {
+	}) || !slices.Contains(r.Nodes.List(), relationships.Node{Key: canonical, Ownership: "account", Dependents: 1}) {
 		t.Fatal(r)
 	}
 	r = build(dangling, true)
-	if len(r.Coverage) != 3 || len(r.Nodes) != 2 || !slices.Contains(r.Nodes, relationships.Node{Key: dangling, Unresolved: true, Dependents: 1}) ||
+	if len(r.Coverage) != 3 || r.Nodes.Len() != 2 || !slices.Contains(r.Nodes.List(), relationships.Node{Key: dangling, Unresolved: true, Dependents: 1}) ||
 		!slices.Equal(slices.Collect(r.Edges.All()), []relationships.Reference{{From: subnet, To: dangling, Relation: "network"}}) ||
 		!reflect.DeepEqual(r.MigrationOrder.Groups(), []relationships.Group{{Members: []string{subnet}}}) {
 		t.Fatal(r)

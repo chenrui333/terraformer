@@ -15,7 +15,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	"github.com/aws/smithy-go"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -100,35 +102,53 @@ func (g *SnsGenerator) loadTopic(svc *sns.Client, topicARN string) ([]terraformu
 			return nil, err
 		}
 		for _, subscription := range page.Subscriptions {
-			if resource, ok := newSNSSubscriptionResource(topicARN, subscription); ok {
-				resources = append(resources, resource)
+			// A subscription has no ARN before it is confirmed. SNS masks
+			// passwords, so endpoints that look the same can be different.
+			name := ""
+			if arn := StringValue(subscription.SubscriptionArn); strings.HasPrefix(arn, "arn:") {
+				name = arn
 			}
+			if endpoint := StringValue(subscription.Endpoint); endpoint != "" && !credentials.URL(endpoint) {
+				name = strings.Join([]string{topicARN, StringValue(subscription.Owner), StringValue(subscription.Protocol), endpoint}, "\x00")
+			}
+			resource, reason := newSNSSubscriptionResource(topicARN, subscription)
+			if reason != "" {
+				g.countObject(reason, snsTopicSubscriptionResourceType, StringValue(subscription.SubscriptionArn), name)
+				continue
+			}
+			g.foundObject(snsTopicSubscriptionResourceType, name, resource.InstanceState.ID)
+			resources = append(resources, resource)
 		}
 	}
 	return resources, nil
 }
 
-func newSNSSubscriptionResource(topicARN string, subscription snstypes.Subscription) (terraformutils.Resource, bool) {
+// newSNSSubscriptionResource returns a reason instead of a resource that cannot
+// be imported.
+func newSNSSubscriptionResource(topicARN string, subscription snstypes.Subscription) (terraformutils.Resource, importreport.Reason) {
 	subscriptionARN := StringValue(subscription.SubscriptionArn)
 	// Unconfirmed and deleted subscriptions have a status in place of an ARN.
 	if !strings.HasPrefix(subscriptionARN, "arn:") {
-		return terraformutils.Resource{}, false
+		if subscriptionARN == "Deleted" {
+			return terraformutils.Resource{}, importreport.ReasonDeleted
+		}
+		return terraformutils.Resource{}, importreport.ReasonNotReady
 	}
 	// A topic also lists subscriptions owned by other accounts. Only their
 	// owner can read or manage them.
 	if owner := StringValue(subscription.Owner); owner != "" && owner != snsTopicAccount(topicARN) {
-		return terraformutils.Resource{}, false
+		return terraformutils.Resource{}, importreport.ReasonOwnership
 	}
 	switch StringValue(subscription.Protocol) {
 	case "email", "email-json":
 		// Recreating these needs the recipient to confirm again.
-		return terraformutils.Resource{}, false
+		return terraformutils.Resource{}, importreport.ReasonUnsupported
 	case "http", "https":
 		// SNS masks a password in the URL, and the endpoint would otherwise
 		// publish webhook keys in configuration and state.
-		if endpointMayContainSecret(StringValue(subscription.Endpoint)) {
+		if credentials.URL(StringValue(subscription.Endpoint)) {
 			log.Printf("skipping SNS subscription %s: endpoint may contain a credential", subscriptionARN)
-			return terraformutils.Resource{}, false
+			return terraformutils.Resource{}, importreport.ReasonCredential
 		}
 	}
 	return terraformutils.NewResource(
@@ -143,7 +163,7 @@ func newSNSSubscriptionResource(topicARN string, subscription snstypes.Subscript
 		},
 		snsAllowEmptyValues,
 		map[string]interface{}{},
-	), true
+	), ""
 }
 
 func snsTopicAccount(topicARN string) string {
@@ -169,6 +189,7 @@ func (g *SnsGenerator) loadTopicPolicies(svc *sns.Client, topicARN, topicName st
 	if !snsTopicSupportsDataProtectionPolicy(topicName) {
 		return resources, nil
 	}
+	//listcheck:allow error topics cannot have this policy in partitions without data protection
 	dataProtectionPolicy, err := svc.GetDataProtectionPolicy(context.TODO(), &sns.GetDataProtectionPolicyInput{
 		ResourceArn: &topicARN,
 	})

@@ -134,4 +134,6 @@ def case(key):
     result["denied"] = lambda message: (403, ("<ErrorResponse><Error><Type>Sender</Type><Code>AuthorizationError</Code>"
                                               f"<Message>{message}</Message></Error></ErrorResponse>"), XML)
     result["identity"] = identity
+    # The colons belong to the ID, so it needs quotes.
+    result["missing_filter"] = f"sns_topic='{prefix}fixture-absent'"
     return result

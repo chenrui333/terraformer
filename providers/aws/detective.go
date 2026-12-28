@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/detective"
 	detectivetypes "github.com/aws/aws-sdk-go-v2/service/detective/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var detectiveAllowEmptyValues = []string{"tags."}
@@ -42,6 +43,7 @@ func (g *DetectiveGenerator) InitResources() error {
 			return err
 		}
 		log.Print("Skipping Detective organization administrators: this account does not administer an organization")
+		g.CountUnread(importreport.ReasonUnavailable, "aws_detective_organization_admin_account")
 	}
 	return nil
 }
@@ -62,6 +64,7 @@ func (g *DetectiveGenerator) addGraphs(svc *detective.Client) error {
 			if err := g.addMembers(svc, graphARN); err != nil {
 				if detectiveOptionalResourceUnavailable(err) {
 					log.Printf("Skipping Detective members of graph %q: this account does not administer it", graphARN)
+					g.CountUnread(importreport.ReasonOwnership, "aws_detective_member")
 					continue
 				}
 				return err

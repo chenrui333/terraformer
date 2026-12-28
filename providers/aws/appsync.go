@@ -209,9 +209,10 @@ func (g *AppSyncGenerator) addAPIKeys(svc *appsyncSDKReader, apiID string) error
 				continue
 			}
 			if g.hasIDFilterFor(appSyncAPIKeyResourceType) {
-				return importreport.Guidance(fmt.Sprintf("cannot import API keys of AppSync API %q: %s", apiID, reason))
+				return importreport.WithReason(importreport.ReasonCredential, importreport.Guidance(fmt.Sprintf("cannot import API keys of AppSync API %q: %s", apiID, reason)))
 			}
 			skipped++
+			g.CountSkipped(importreport.ReasonCredential, "aws_"+appSyncAPIKeyResourceType, appSyncAPIKeyResourceID(apiID, keyID))
 		}
 	}
 	if skipped != 0 {

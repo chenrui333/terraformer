@@ -77,5 +77,6 @@ func (g *WebhookGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(resource id) is required to import datadog_webhook resources because the Datadog API does not provide a webhook list endpoint")
+	g.CountUnselected("datadog_webhook")
 	return nil
 }

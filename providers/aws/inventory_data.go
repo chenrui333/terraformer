@@ -402,7 +402,7 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 				continue
 			}
 			if c.Type != "aws_s3_bucket_replication_configuration" {
-				if err := inventoryBucketMetadata(ctx, client, c, account, name); err != nil {
+				if err := inventoryBucketMetadata(ctx, client, c, cfg.Region, account, name); err != nil {
 					c.Status = inventory.Incomplete
 					if ctx.Err() != nil || awsCredentialRefreshFailed(err) {
 						return nil, err

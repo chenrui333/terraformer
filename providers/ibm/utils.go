@@ -40,6 +40,26 @@ func envFallBack(envs []string, defaultValue string) string {
 	return defaultValue
 }
 
+// useRegion selects the endpoint of a client. The variable of the Terraform
+// provider wins, then what the SDK read from its own configuration. Only then
+// does the region have to be one that the SDK knows.
+func useRegion(client interface {
+	GetServiceURL() string
+	SetServiceURL(url string) error
+}, variable, defaultURL, region string, lookup func(string) (string, error)) error {
+	url := os.Getenv(variable)
+	if url == "" {
+		if client.GetServiceURL() != defaultURL {
+			return nil
+		}
+		var err error
+		if url, err = lookup(region); err != nil {
+			return fmt.Errorf("%w; set %s", err, variable)
+		}
+	}
+	return client.SetServiceURL(url)
+}
+
 func fetchUserDetails(sess *session.Session, generation int) (*UserConfig, error) {
 	config := sess.Config
 	user := UserConfig{}

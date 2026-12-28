@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
 
@@ -19,8 +20,15 @@ import (
 var (
 	builtinClients = []string{"account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console"}
 	builtinScopes  = []string{
-		"acr", "address", "basic", "email", "microprofile-jwt", "offline_access", "organization",
-		"phone", "profile", "role_list", "roles", "service_account", "web-origins",
+		"acr", "address", "email", "microprofile-jwt", "offline_access",
+		"phone", "profile", "role_list", "roles", "web-origins",
+	}
+	// Only some versions create these, with a fixed description. See
+	// OIDCLoginProtocolFactory in Keycloak.
+	versionedScopes = map[string]string{
+		"basic":           "OpenID Connect scope for add all basic claims to the token",
+		"organization":    "Additional claims about the organization a subject belongs to",
+		"service_account": "Specific scope for a client enabled for service accounts",
 	}
 	builtinRoles = []string{"offline_access", "uma_authorization"}
 )
@@ -35,10 +43,38 @@ func builtinRealmRole(realm, name string) bool {
 		(realm == "master" && (name == "admin" || name == "create-realm"))
 }
 
-// withoutBuiltins drops realm furniture unless a filter names its exact ID.
-func withoutBuiltins[T any](g *RealmGenerator, realm, typ string, objects []T, id func(T) string, builtin func(T) bool) []T {
+// builtinScope returns why a scope is left out. If a version-dependent one has
+// another description, a user can have created or changed it.
+func builtinScope(scope *keycloak.OpenidClientScope) importreport.Reason {
+	description, versioned := versionedScopes[scope.Name]
+	if versioned && scope.Description != description {
+		return importreport.ReasonOperatorInput
+	}
+	return providerManaged(versioned || slices.Contains(builtinScopes, scope.Name))
+}
+
+func providerManaged(builtin bool) importreport.Reason {
+	if builtin {
+		return importreport.ReasonProviderManaged
+	}
+	return ""
+}
+
+// withoutBuiltins drops objects that have a reason to be left out, unless a
+// filter names their exact ID.
+func withoutBuiltins[T any](g *RealmGenerator, realm, typ string, objects []T, id func(T) string, builtin func(T) importreport.Reason) []T {
 	before := len(objects)
-	objects = slices.DeleteFunc(objects, func(object T) bool { return builtin(object) && !g.selectedID(typ, id(object)) })
+	objects = slices.DeleteFunc(objects, func(object T) bool {
+		reason := builtin(object)
+		skip := reason != "" && !g.selectedID(typ, id(object))
+		if skip {
+			g.CountSkipped(reason, "keycloak_"+typ, id(object))
+			if reason == importreport.ReasonOperatorInput {
+				log.Printf("keycloak: %s %s in realm %s has a built-in name, but can be yours", typ, id(object), realm)
+			}
+		}
+		return skip
+	})
 	if skipped := before - len(objects); skipped != 0 {
 		log.Printf("keycloak: skipped %d built-in %s objects in realm %s; select an exact ID to import one", skipped, typ, realm)
 	}
@@ -53,6 +89,32 @@ func (g *RealmGenerator) selectedID(typ, id string) bool {
 		}
 	}
 	return false
+}
+
+// The mapper types that the client library returns. It drops all others.
+var ldapMapperTypes = []string{
+	"full-name-ldap-mapper", "group-ldap-mapper", "hardcoded-ldap-attribute-mapper", "hardcoded-ldap-group-mapper",
+	"hardcoded-ldap-role-mapper", "msad-lds-user-account-control-mapper", "msad-user-account-control-mapper",
+	"role-ldap-mapper", "user-attribute-ldap-mapper",
+}
+
+// countUnknownLDAPMappers reports the mappers that the client library drops.
+// Only its list of federations returns every component with its type. End the
+// path of that request early, so that it lists the mappers of one federation.
+func (g *RealmGenerator) countUnknownLDAPMappers(ctx context.Context, kck *keycloak.KeycloakClient, realm, federation string) {
+	const kind = "keycloak_ldap_custom_mapper"
+	components, err := kck.GetCustomUserFederations(ctx, realm+"/components?parent="+federation+"&type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper#", "")
+	if err != nil {
+		log.Printf("keycloak: could not check for LDAP mappers of other types in realm %s", realm)
+		g.CountUnread(importreport.ReasonFor(err, importreport.ReasonIncompleteDiscovery), kind)
+		return
+	}
+	for _, mapper := range *components {
+		if !slices.Contains(ldapMapperTypes, mapper.ProviderId) {
+			log.Printf("keycloak: skipped an LDAP mapper of type %q in realm %s; its settings can hold a secret", mapper.ProviderId, realm)
+			g.CountSkipped(importreport.ReasonUnsupported, kind, mapper.Id)
+		}
+	}
 }
 
 const userPage = 100

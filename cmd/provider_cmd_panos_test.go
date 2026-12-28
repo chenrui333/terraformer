@@ -6,7 +6,13 @@ package cmd
 
 import (
 	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -78,6 +84,45 @@ func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-id") || strings.Contains(err.Error(), id) {
 			t.Errorf("%v: expected a safe adapter error before discovery, got %v", tc.args, err)
 		}
+	}
+}
+
+// The v1 command connects to the device before its first import scope.
+func TestPanosReportsRefusedConnection(t *testing.T) {
+	device := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `<response status="error" code="403"><result><msg>Invalid credentials.</msg></result></response>`)
+	}))
+	t.Cleanup(device.Close)
+	target, err := url.Parse(device.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"PANOS_HOSTNAME": target.Hostname(), "PANOS_PORT": target.Port(), "PANOS_USERNAME": "canary", "PANOS_PASSWORD": "canary",
+		"PANOS_API_KEY": "", "PANOS_PROTOCOL": "https", "PANOS_VERIFY_CERTIFICATE": "false", "PANOS_TARGET": "", "PANOS_LOGGING": "",
+	} {
+		t.Setenv(name, value)
+	}
+	data := t.TempDir()
+	plugin := filepath.Join(data, "providers", "registry.terraform.io", "paloaltonetworks", "panos", "1.8.3", runtime.GOOS+"_"+runtime.GOARCH)
+	if err := os.MkdirAll(plugin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plugin, "terraform-provider-panos_v1.8.3"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("TF_DATA_DIR", data)
+	run := &importRun{}
+	root := newCmdRoot(run)
+	root.SetErr(io.Discard)
+	path := filepath.Join(t.TempDir(), "outcome.json")
+	root.SetArgs([]string{"import", "panos", "--resources=firewall_objects", "--report=" + path, "--report-format=outcome"})
+	if err := run.end(root.Execute()); err == nil || !strings.Contains(err.Error(), "Invalid credentials") {
+		t.Fatalf("got %v", err)
+	}
+	if data := string(savedFile(t, path)); !strings.Contains(data, `"code": "authentication"`) || !strings.Contains(data, `"provider": "panos"`) || strings.Contains(data, "canary") {
+		t.Errorf("got %s", data)
 	}
 }
 

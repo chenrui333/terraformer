@@ -3,46 +3,12 @@
 package aws
 
 import (
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
-	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
-
-var (
-	uuidPattern                = lazyregexp.New(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
-	credentialParameterPattern = lazyregexp.New(`(?i)auth|token|secret|passw|signature|credential|cookie|session|(api|access|routing|integration|subscription|function)[-_.]?key|^(key|code|sig)$`)
-)
-
-// endpointMayContainSecret recognizes the places webhook endpoints carry
-// credentials: userinfo, the query, and opaque path segments such as
-// integration keys. Callers must not log the endpoint.
-func endpointMayContainSecret(endpoint string) bool {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || uuidPattern.MatchString(u.Path) {
-		return true
-	}
-	return slices.ContainsFunc(strings.Split(u.Path, "/"), opaquePathSegment)
-}
-
-func opaquePathSegment(segment string) bool {
-	words := strings.FieldsFunc(segment, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	for _, word := range words {
-		if len(word) >= 16 && strings.ContainsFunc(word, unicode.IsDigit) {
-			return true
-		}
-	}
-	return len(segment) >= 20 && strings.ContainsFunc(segment, unicode.IsDigit) &&
-		strings.ContainsFunc(segment, unicode.IsUpper) && strings.ContainsFunc(segment, unicode.IsLower)
-}
-
-func httpParameterMayBeSecret(name string) bool {
-	return credentialParameterPattern.MatchString(name)
-}
 
 // deleteZeroArguments removes unset integers that the provider reads as zero
 // but rejects in configuration. State keeps them.

@@ -6,6 +6,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/swf"
 	"github.com/aws/aws-sdk-go-v2/service/swf/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type SWFGenerator struct {
@@ -37,7 +38,7 @@ func (g *SWFGenerator) InitResources() error {
 			}
 			for _, domain := range page.DomainInfos {
 				if status == types.RegistrationStatusDeprecated {
-					if err := g.skipResource("swf_domain", *domain.Name, "it is deprecated"); err != nil {
+					if err := g.skipResource(importreport.ReasonDeleted, "swf_domain", *domain.Name, "it is deprecated"); err != nil {
 						return err
 					}
 					continue

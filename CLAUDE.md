@@ -455,16 +455,16 @@ Rules:
 
 ## Empty State Preservation
 
-When a resource has required fields that can be empty strings or zero-count lists, Terraformer's flatmap conversion may strip them.
+An older provider SDK reads an empty value as unset, so conversion drops most of them.
 
 Rules:
 
-- Add field paths to `AllowEmptyValues` to preserve empty-string attributes that would otherwise be stripped. Note: boolean `"false"` is a non-empty string in flatmap and is NOT dropped — AllowEmptyValues is unnecessary for booleans.
-- For required empty lists that `AllowEmptyValues` cannot preserve (zero-count lists are dropped before the allow check), use `PostConvertHook` to set the field to an empty slice (see `IntegrationAWSLogCollectionGenerator` pattern).
+- The schema decides first: conversion keeps an empty value of a required argument, every empty value of a plugin-framework type, empty map entries and empty blocks. Do not list those in `AllowEmptyValues`.
+- Add a path to `AllowEmptyValues` only for an optional argument of an older SDK type whose empty value differs from an unset one.
+- Before writing files, an import asks the provider to validate each resource and leaves out optional empty or zero values that it rejects. Use `OmitZero` only for a zero that the provider accepts there and rejects later, in a plan or through its API.
 - Scope empty-value preservation to the exact provider-state paths that require it. For repeated nested blocks, match indexed flatmap paths precisely enough to preserve the intended empty field without keeping unrelated empty config.
 - `PostConvertHook` should restore provider-read state that is present-but-empty; it must not invent alternate nested config, broaden variants, or overwrite a non-empty block merely to satisfy schema shape.
 - Seed required attributes via `NewResource` when provider refresh depends on context not derivable from the import ID alone (e.g. `org_group_id`, `sink_org_id`, `connection_types`).
-- For resources where the only required configuration field is `id`, verify whether `AdditionalFields` or `PostConvertHook` can inject it before marking the resource unsupported.
 - Test that empty configurations produce valid HCL, not omitted blocks.
 
 ## Mutually Exclusive Nested Blocks
@@ -803,7 +803,7 @@ For docs-only changes, `git diff --check` is usually enough unless links, genera
 - Use raw HTTP only when the generated client lacks the endpoint, query support, or required API version behavior.
 - For every list endpoint, identify the pagination contract (next link, offset/limit, cursor, page size, total count semantics).
 - Page until the API indicates completion. Be careful with page-local fields named `totalCount`.
-- `go test -count=1 ./internal/listcheck` fails when a call ignores the field that announces another page or a missing location. Read the field, or put `//listcheck:allow <field> <reason>` above a call that cannot be incomplete. An exemption that no longer applies fails too.
+- `go test -count=1 ./internal/listcheck` fails when a call ignores the field that announces another page or a missing location. Read the field, or put `//listcheck:allow <field> <reason>` above a call that cannot be incomplete. It also fails when the error of a read gets lost: return it, or recognise it (`CountUnread` or a log line for a refusal, nothing for an object that does not exist). `//listcheck:allow error <reason>` exempts a call whose failure leaves nothing out. An exemption that no longer applies fails too.
 - Treat 404 as empty only when the scope genuinely may not support the child collection.
 - Close response bodies consistently with the surrounding provider code.
 - For beta endpoints, ensure the request sends only the required API version header.
@@ -863,17 +863,13 @@ go build -v
 
 Durable lessons from provider-gap implementation that prevent repeated review cycles.
 
-### AllowEmptyValues for Required Booleans
-
-Terraformer's flatmap parser drops zero-value attributes unless they appear in `AllowEmptyValues`. When a Terraform resource has required boolean fields that can legitimately be `false`, list them in `AllowEmptyValues` or the generated HCL omits required arguments and `terraform plan` fails.
-
 ### AcceptableValues Rewrite for Composite ID Filters
 
 Terraformer's `InitialCleanup` compares `filter.AcceptableValues` against `resource.InstanceState.ID`. When a filter uses a composite format (e.g., `parent_id:child_id`) but the resource state ID is only the child part, rewrite `g.Filter[filterIndex].AcceptableValues` to bare IDs after parsing. See `rum_retention_filter.go` for the canonical pattern.
 
-### Terraformer Strips the id Attribute During HCL Conversion
+### The id Argument
 
-Terraformer unconditionally ignores `InstanceState.Attributes["id"]` when generating HCL. If a Terraform resource's only Required configuration argument is literally `id`, it cannot produce valid HCL through Terraformer. Mark such resources as unsupported with evidence.
+Conversion leaves `id` out of the configuration unless the schema requires it, as `cloudflare_image_variant` does.
 
 ### Metadata-Only Key Imports
 

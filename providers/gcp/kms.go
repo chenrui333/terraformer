@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/cloudkms/v1"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -55,6 +56,7 @@ func (g *KmsGenerator) loadKeyRings(ctx context.Context, client *cloudkms.Servic
 				// Cloud KMS Autokey creates this ring and the keys in it.
 				if name == "autokey" && !slices.Contains(g.values(kmsRing, "id"), ring.Name) {
 					log.Printf("kms: skipping Autokey ring %s; select its ID to import it", ring.Name)
+					g.CountSkipped(importreport.ReasonOperatorInput, "google_"+kmsRing, ring.Name) // a user can own a ring of this name
 					continue
 				}
 				if rings {

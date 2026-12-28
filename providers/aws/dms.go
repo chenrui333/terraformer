@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
 	dmstypes "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -145,6 +146,7 @@ func (g *DmsGenerator) loadReplicationInstances(svc *databasemigrationserviceSDK
 			return err
 		}
 		for _, instance := range page.ReplicationInstances {
+			g.countUnready(dmsReplicationInstanceImportable(instance), dmsReplicationInstanceResourceType, StringValue(instance.ReplicationInstanceIdentifier), awsStateReason(StringValue(instance.ReplicationInstanceStatus)))
 			if resource, ok := newDMSReplicationInstanceResource(instance); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -169,6 +171,7 @@ func (g *DmsGenerator) loadReplicationSubnetGroups(svc *databasemigrationservice
 			return err
 		}
 		for _, group := range page.ReplicationSubnetGroups {
+			g.countUnready(aws.ToBool(group.IsReadOnly) || dmsStableStatusImportable(StringValue(group.SubnetGroupStatus)), dmsReplicationSubnetGroupResourceType, StringValue(group.ReplicationSubnetGroupIdentifier), awsStateReason(StringValue(group.SubnetGroupStatus)))
 			if resource, ok := newDMSReplicationSubnetGroupResource(group); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -196,11 +199,13 @@ func (g *DmsGenerator) loadEndpoints(svc *databasemigrationserviceSDKReader) err
 		}
 		for _, endpoint := range page.Endpoints {
 			if regular {
+				g.countUnready(aws.ToBool(endpoint.IsReadOnly) || strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) || dmsStableStatusImportable(StringValue(endpoint.Status)), dmsEndpointResourceType, StringValue(endpoint.EndpointIdentifier), awsStateReason(StringValue(endpoint.Status)))
 				if resource, ok := newDMSEndpointResource(endpoint); ok {
 					g.Resources = append(g.Resources, resource)
 				}
 			}
 			if s3 {
+				g.countUnready(aws.ToBool(endpoint.IsReadOnly) || !strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) || dmsStableStatusImportable(StringValue(endpoint.Status)), dmsS3EndpointResourceType, dmsS3EndpointImportID(endpoint), awsStateReason(StringValue(endpoint.Status)))
 				if resource, ok := newDMSS3EndpointResource(endpoint); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -226,6 +231,7 @@ func (g *DmsGenerator) loadReplicationTasks(svc *databasemigrationserviceSDKRead
 			return err
 		}
 		for _, task := range page.ReplicationTasks {
+			g.countUnready(dmsReplicationTaskImportable(task), dmsReplicationTaskResourceType, StringValue(task.ReplicationTaskIdentifier), awsStateReason(StringValue(task.Status)))
 			if resource, ok := newDMSReplicationTaskResource(task); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -266,6 +272,7 @@ func (g *DmsGenerator) loadEventSubscriptions(svc *databasemigrationserviceSDKRe
 			return err
 		}
 		for _, subscription := range page.EventSubscriptionsList {
+			g.countUnready(strings.EqualFold(StringValue(subscription.Status), dmsEventSubscriptionStatusActive), dmsEventSubscriptionResourceType, StringValue(subscription.CustSubscriptionId), awsStateReason(StringValue(subscription.Status)))
 			if resource, ok := newDMSEventSubscriptionResource(subscription); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -354,13 +361,17 @@ func newDMSReplicationInstanceResource(instance dmstypes.ReplicationInstance) (t
 	if identifier == "" || !dmsReplicationInstanceImportable(instance) {
 		return terraformutils.Resource{}, false
 	}
-	return terraformutils.NewSimpleResource(
+	r := terraformutils.NewSimpleResource(
 		identifier,
 		dmsResourceName("replication-instance", identifier),
 		dmsReplicationInstanceResourceType,
 		"aws",
 		dmsAllowEmptyValues,
-	), true
+	)
+	// A failover moves a Multi-AZ instance to another zone, and a configured
+	// zone would then replace it.
+	r.IgnoreKeys = append(r.IgnoreKeys, "^availability_zone$")
+	return r, true
 }
 
 func newDMSReplicationSubnetGroupResource(group dmstypes.ReplicationSubnetGroup) (terraformutils.Resource, bool) {
@@ -424,14 +435,7 @@ func newDMSReplicationTaskResource(task dmstypes.ReplicationTask) (terraformutil
 	), true
 }
 
-// The provider copies this password from the response, and an update without it
-// would send Kafka settings that lack it.
-const dmsKeyPasswordReason = "the password of its Kafka client key would be written to configuration and state"
-
 func (g *DmsGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed(dmsEndpointResourceType, dmsKeyPasswordReason, terraformutils.HoldsAny("kafka_settings.ssl_client_key_password")); err != nil {
-		return err
-	}
 	for _, r := range g.Resources {
 		for _, field := range []string{"replication_settings", "replication_task_settings"} {
 			if settings, _ := r.Item[field].(string); settings != "" {

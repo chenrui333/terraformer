@@ -27,6 +27,7 @@ if Path(sys.argv[0]).name != 'terraformer':
         if mode == 'plan-probe':
             try: get('/optional')
             except OSError: pass
+        print('- "gone"' if 'partial' in Path('main.tf').read_text() else 'No changes.')
     sys.exit()
 report = next(Path(a.removeprefix('--report=')) for a in sys.argv if a.startswith('--report='))
 report.write_text('{"events": []}')
@@ -57,10 +58,29 @@ if old.exists() and len(json.loads(old.read_text())['resources']) > len(names):
     # Like Terraformer, refuse to replace a larger inventory.
     report.write_text('{"events": [{"status": "failed"}]}')
     sys.exit(1)
+strict, code = '--strict' in sys.argv, 0
+if strict:
+    accept = next((a.removeprefix('--strict-accept=').split(',') for a in sys.argv if a.startswith('--strict-accept=')), [])
+    codes = ['credential'] if mode.startswith('skips') else ['permission'] if mode == 'denied-list' else []
+    missing = any(a.startswith('--filter=') for a in sys.argv) and mode != 'missing-ignored'
+    unread = mode == 'skips-unread'
+    rows = [{'code': c, 'type': 'fake', 'expected': False, 'accepted': c in accept and mode not in ('skips-stubborn', 'skips-unread'),
+             'objects': int(not unread), 'unread_lists': int(unread)}
+            for c in codes + ['not-found'] * missing]
+    code = 8 if any(not r['accepted'] for r in rows) else 0
+    published = code == 0 or mode == 'skips-published'
+    imported = len(names) if published else 0
+    report.write_text(json.dumps({'published': code == 0, 'not_found': int(missing), 'scopes': [
+        {'reasons': [], 'counts': {'imported': imported}, 'services': [{'reasons': rows}]}]}))
+    if mode == 'skips-exit0':
+        code = 0
+    if not published:
+        sys.exit(code)
 out.mkdir(parents=True, exist_ok=True)
 state = {'resources': [{'mode': 'managed', 'type': 'fake', 'instances': [{'attributes': {'id': n}}]} for n in names]}
 (out / 'terraform.tfstate').write_text(json.dumps(state))
-(out / 'main.tf').write_text('' if mode == 'lossy' else 'route = "kept"\n')
+(out / 'main.tf').write_text('' if mode == 'lossy' else 'route = "kept"\n' + '# strict\n' * (strict and mode == 'strict-differs'))
+sys.exit(code)
 '''
 
 
@@ -113,8 +133,29 @@ class HarnessTest(unittest.TestCase):
     def test_complete_import_passes(self):
         self.qualify()
 
+    def test_strict_imports(self):
+        self.qualify('skips', outcome={('credential', 'fake'): 1}, missing_filter='fake=absent')
+        self.rejects('exit 0 with .*credential', 'skips-exit0')
+        self.rejects('a refused import published files', 'skips-published')
+        self.rejects('did not accept|exit', 'skips-stubborn')
+        self.qualify('skips-unread', outcome={('credential', 'fake'): 1})
+        self.rejects('blocked by .*permission', 'denied-list')
+        self.qualify('denied-list', strict_exempt={'permission': 'synthetic optional feature'})
+        self.rejects('strict_exempt is stale', strict_exempt={'permission': 'synthetic optional feature'})
+        self.rejects('strict output differs', 'strict-differs')
+        self.rejects('wrong outcome', 'skips', outcome={})
+        self.rejects('a missing ID was not reported', 'missing-ignored', missing_filter='fake=absent')
+
     def test_lost_configuration(self):
         self.rejects('lost route', 'lossy')
+
+    def test_older_state(self):
+        def partial(directory):
+            (directory / 'main.tf').write_text('partial')
+
+        self.qualify(old_states={'kept': (lambda directory: None, 'No changes.'), 'lost': (partial, '- "gone"')})
+        self.rejects('kept: terraform does not plan .No changes', old_states={'kept': (partial, 'No changes.')})
+        self.rejects('lost: terraform does not plan .- "gone"', old_states={'lost': (lambda directory: None, '- "gone"')})
 
     def test_swallowed_denial(self):
         # The all-denied pass stops at /alpha. Over existing output, the guard
@@ -143,6 +184,17 @@ class HarnessTest(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.rejects('unhandled requests: .*' + observed, mode)
         self.qualify('probe', optional_probes={'GET 127.0.0.1 /probe': 'synthetic optional feature'})
+
+    def test_changes_run_for_each_cli(self):
+        seen = []
+
+        def check_changes(cli, run, root, args):
+            seen.append((cli, run(root / 'generated/fake', cli, 'plan', allow=(0, 2))))
+            if cli == 'tofu':
+                raise RuntimeError('lost a rule')
+
+        self.rejects('lost a rule', check_changes=check_changes)
+        self.assertEqual(seen, [('terraform', 0), ('tofu', 0)])
 
     def test_opt_outs_need_reasons(self):
         for key, name in {'deny_exempt': '/beta', 'optional_probes': 'GET 127.0.0.1 /probe'}.items():

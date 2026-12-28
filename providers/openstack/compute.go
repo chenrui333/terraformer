@@ -4,12 +4,16 @@ package openstack
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack"
 	"github.com/gophercloud/gophercloud/v2/openstack/blockstorage/v3/volumes"
@@ -19,6 +23,19 @@ import (
 
 type ComputeGenerator struct {
 	OpenStackService
+}
+
+const volumeAttachment = "openstack_compute_volume_attach_v2"
+
+// attachedDevice returns the device of a volume on one server. Several servers
+// can share a volume.
+func attachedDevice(volume volumes.Volume, serverID string) string {
+	for _, attachment := range volume.Attachments {
+		if attachment.ServerID == serverID {
+			return attachment.Device
+		}
+	}
+	return ""
 }
 
 // createResources iterate on all openstack_compute_instance_v2
@@ -35,20 +52,28 @@ func (g *ComputeGenerator) createResources(list *pagination.Pager, volclient *go
 			var bds = []map[string]interface{}{}
 			var vol []volumes.Volume
 			t := map[string]interface{}{}
-			if volclient != nil {
+			if volclient == nil {
+				g.CountObjects(importreport.ReasonUnsupported, volumeAttachment, len(s.AttachedVolumes))
+			} else {
 				for _, av := range s.AttachedVolumes {
 					onevol, err := volumes.Get(ctx, volclient, av.ID).Extract()
-					if err == nil {
-						vol = append(vol, *onevol)
+					if gophercloud.ResponseCodeIs(err, http.StatusNotFound) {
+						if err := g.SkipResource(importreport.ReasonPermission, volumeAttachment, s.ID+"/"+av.ID, "Cinder does not show its volume to this project"); err != nil {
+							return false, err
+						}
+						continue
 					}
+					if err != nil {
+						return false, fmt.Errorf("get attached volume %s of server %s: %w", av.ID, s.ID, err)
+					}
+					vol = append(vol, *onevol)
 				}
 
 				sort.SliceStable(vol, func(i, j int) bool {
-					return vol[i].Attachments[0].Device < vol[j].Attachments[0].Device
+					return attachedDevice(vol[i], s.ID) < attachedDevice(vol[j], s.ID)
 				})
 
 				var bindex = 0
-				var dependsOn = ""
 				for _, v := range vol {
 					if v.Bootable == "true" && v.VolumeImageMetadata != nil {
 						bds = append(bds, map[string]interface{}{
@@ -61,28 +86,17 @@ func (g *ComputeGenerator) createResources(list *pagination.Pager, volclient *go
 						})
 						bindex++
 					} else {
-						tv := map[string]interface{}{}
-						if dependsOn != "" {
-							tv["depends_on"] = []string{dependsOn}
-						}
-
-						name := s.Name + strings.ReplaceAll(v.Attachments[0].Device, "/dev/", "")
+						name := s.Name + strings.ReplaceAll(attachedDevice(v, s.ID), "/dev/", "")
 						rid := s.ID + "/" + v.ID
 						resource := terraformutils.NewResource(
 							rid,
 							name,
-							"openstack_compute_volume_attach_v2",
+							volumeAttachment,
 							"openstack",
 							map[string]string{},
 							[]string{},
-							tv,
+							map[string]interface{}{},
 						)
-						dependsOn = "openstack_compute_volume_attach_v2." + terraformutils.TfSanitize(name)
-						tv["instance_name"] = terraformutils.TfSanitize(s.Name)
-						if v.Name == "" {
-							v.Name = v.ID
-						}
-						tv["volume_name"] = terraformutils.TfSanitize(v.Name)
 						resources = append(resources, resource)
 					}
 				}
@@ -125,19 +139,22 @@ func (g *ComputeGenerator) InitResources() error {
 		return err
 	}
 
-	client, err := openstack.NewComputeV2(provider, gophercloud.EndpointOpts{
-		Region: g.GetArgs()["region"].(string),
-	})
+	return g.loadServers(provider, gophercloud.EndpointOpts{Region: g.GetArgs()["region"].(string)})
+}
+
+func (g *ComputeGenerator) loadServers(provider *gophercloud.ProviderClient, eo gophercloud.EndpointOpts) error {
+	client, err := openstack.NewComputeV2(provider, eo)
 	if err != nil {
 		return err
 	}
 
 	list := servers.List(client, nil)
-	volclient, err := openstack.NewBlockStorageV3(provider, gophercloud.EndpointOpts{
-		Region: g.GetArgs()["region"].(string)})
-	if err != nil {
+	volclient, err := openstack.NewBlockStorageV3(provider, eo)
+	if _, missing := errors.AsType[*gophercloud.ErrEndpointNotFound](err); missing {
 		log.Println("VolumeImageMetadata requires blockStorage API v3")
 		volclient = nil
+	} else if err != nil {
+		return fmt.Errorf("discover Cinder v3 endpoint: %w", err)
 	}
 	resources, err := g.createResources(&list, volclient)
 	if err != nil {
@@ -149,12 +166,24 @@ func (g *ComputeGenerator) InitResources() error {
 }
 
 func (g *ComputeGenerator) PostConvertHook() error {
+	servers := make(map[string]string)
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "openstack_compute_instance_v2" {
+			servers[r.InstanceState.ID] = r.ResourceName
+		}
+	}
+	// Attach the volumes of a server in the order of their devices.
+	previous := make(map[string]string)
 	for i, r := range g.Resources {
-		if r.InstanceInfo.Type == "openstack_compute_volume_attach_v2" {
-			g.Resources[i].Item["volume_id"] = "${openstack_blockstorage_volume_v3." + r.AdditionalFields["volume_name"].(string) + ".id}"
-			g.Resources[i].Item["instance_id"] = "${openstack_compute_instance_v2." + r.AdditionalFields["instance_name"].(string) + ".id}"
-			delete(g.Resources[i].Item, "volume_name")
-			delete(g.Resources[i].Item, "instance_name")
+		if r.InstanceInfo.Type == volumeAttachment {
+			server, _, _ := strings.Cut(r.InstanceState.ID, "/")
+			if name, ok := servers[server]; ok {
+				g.Resources[i].Item["instance_id"] = "${openstack_compute_instance_v2." + name + ".id}"
+			}
+			if address, ok := previous[server]; ok {
+				g.Resources[i].Item["depends_on"] = []string{address}
+			}
+			previous[server] = volumeAttachment + "." + r.ResourceName
 			delete(g.Resources[i].Item, "device")
 		}
 		if r.InstanceInfo.Type != "openstack_compute_instance_v2" {

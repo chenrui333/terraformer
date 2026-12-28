@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var acmAllowEmptyValues = []string{}
@@ -39,8 +40,10 @@ func (g *ACMGenerator) createCertificatesResources(svc *acmSDKReader) ([]terrafo
 		for _, cert := range page.CertificateSummaryList {
 			if cert.Type == acmtypes.CertificateTypeImported {
 				log.Printf("skipping ACM certificate %s: an imported private key cannot be read back", StringValue(cert.CertificateArn))
+				g.CountSkipped(importreport.ReasonCredential, "aws_acm_certificate", StringValue(cert.CertificateArn))
 				continue
 			}
+			g.countUnready(cert.ManagedBy != "" || acmCertificateStatusImportable(cert.Status), "aws_acm_certificate", StringValue(cert.CertificateArn), awsStateReason(string(cert.Status)))
 			resource, ok := newACMCertificateResource(cert)
 			if !ok {
 				continue

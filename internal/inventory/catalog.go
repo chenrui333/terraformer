@@ -5,6 +5,7 @@ package inventory
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
@@ -14,11 +15,16 @@ import (
 // projected from multiple state fields. Nil means no safe projection.
 // ImportByID additionally requires that the inventory key works for import.
 type Capability struct {
-	Service    string
-	Global     bool
-	Fields     []string
+	Service string
+	Global  bool
+	Fields  []string
+	// The fields as one constant. Lists are filled by code, in every binary.
+	fields     string
 	StateID    *lazyregexp.Regexp
 	ImportByID bool
+	// Counted means that a complete scan rests on a count that the service
+	// reports. It proves what exists, but not that an unobserved object is gone.
+	Counted bool
 }
 
 var catalog = map[string]Capability{}
@@ -31,6 +37,9 @@ func Register(kind string, spec Capability) {
 	}
 	if _, ok := catalog[kind]; ok {
 		panic("duplicate inventory capability: " + kind)
+	}
+	if spec.fields != "" {
+		spec.Fields = strings.Fields(spec.fields)
 	}
 	catalog[kind] = spec
 }

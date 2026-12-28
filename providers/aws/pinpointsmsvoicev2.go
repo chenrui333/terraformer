@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2"
 	pinpointsmsvoicev2types "github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -84,6 +85,11 @@ func (g *PinpointSMSVoiceV2Generator) loadPhoneNumbers(svc *pinpointsmsvoicev2SD
 			return err
 		}
 		for _, phoneNumber := range page.PhoneNumbers {
+			reason := importreport.ReasonNotReady
+			if phoneNumber.Status == pinpointsmsvoicev2types.NumberStatusDeleted {
+				reason = importreport.ReasonDeleted
+			}
+			g.countUnready(phoneNumber.NumberType == pinpointsmsvoicev2types.NumberTypeShortCode || pinpointSMSVoiceV2PhoneNumberImportable(phoneNumber), pinpointSMSVoiceV2PhoneNumberResourceType, StringValue(phoneNumber.PhoneNumberId), reason)
 			if resource, ok := newPinpointSMSVoiceV2PhoneNumberResource(phoneNumber); ok {
 				g.Resources = append(g.Resources, resource)
 			}

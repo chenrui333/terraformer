@@ -132,6 +132,16 @@ message GetProviderSchema {
   }
 }
 
+message ValidateResourceConfig {
+  message Request {
+    string type_name = 1;
+    DynamicValue config = 2;
+  }
+  message Response {
+    repeated Diagnostic diagnostics = 1;
+  }
+}
+
 message ConfigureProvider {
   message Request {
     string terraform_version = 1;
@@ -188,6 +198,7 @@ message GetResourceIdentitySchemas {
 service Provider {
   rpc GetProviderSchema(GetProviderSchema.Request) returns (GetProviderSchema.Response);
   rpc GetResourceIdentitySchemas(GetResourceIdentitySchemas.Request) returns (GetResourceIdentitySchemas.Response);
+  rpc ValidateResourceConfig(ValidateResourceConfig.Request) returns (ValidateResourceConfig.Response);
   rpc ConfigureProvider(ConfigureProvider.Request) returns (ConfigureProvider.Response);
   rpc ReadResource(ReadResource.Request) returns (ReadResource.Response);
   rpc ImportResourceState(ImportResourceState.Request) returns (ImportResourceState.Response);

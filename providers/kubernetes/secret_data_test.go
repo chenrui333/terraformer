@@ -3,19 +3,20 @@
 package kubernetes
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestSecretDataInitResources(t *testing.T) {
-	clientset := fake.NewSimpleClientset(
+	client := coreServer(t, "secrets",
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "default",
@@ -54,11 +55,15 @@ func TestSecretDataInitResources(t *testing.T) {
 		},
 	)
 
-	service := &SecretData{}
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	service, skips := &SecretData{}, &importreport.Skips{}
+	service.CollectSkips(skips)
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
+	if want := (importreport.Skip{Reason: importreport.ReasonUnsupported, Type: secretDataTerraformType, Objects: 1}); !slices.Contains(skips.All(), want) {
+		t.Errorf("counted %v, want the binary Secret as %v", skips.All(), want)
+	}
 	if len(service.Resources) != 1 {
 		t.Fatalf("Resources len = %d, want 1", len(service.Resources))
 	}
@@ -96,7 +101,7 @@ func TestSecretDataInitResources(t *testing.T) {
 }
 
 func TestSecretDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
-	clientset := fake.NewSimpleClientset(&corev1.Secret{
+	client := coreServer(t, "secrets", &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "default",
 			Name:      "app-secret",
@@ -105,7 +110,7 @@ func TestSecretDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
 	})
 	service := &SecretData{TerraformType: "custom_secret_data"}
 
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 

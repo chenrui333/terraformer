@@ -22,6 +22,7 @@ def case(key):
                                 '--filter=monitor=90123:90124:90125', '--filter=monitor=90123:90124'],
                 discovery=[*direct, *dashboard['reads'], '/api/v2/current_user'],
                 reads=dashboard['reads'] + monitor['reads'],
+                strict_exempt={'provider-managed': 'Synthetics owns the second monitor'},
                 expected={**dashboard['expected'], **monitor['expected']},
                 route=combine(dashboard['route'], monitor['route']),
                 other_account=lambda: combine(dashboard['other_account'](), monitor['other_account']()))

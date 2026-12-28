@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -25,6 +26,7 @@ func (g *NatGatewayGenerator) createResources(ngws *ec2.DescribeNatGatewaysOutpu
 		// EC2 removes failed gateways by itself.
 		switch ngw.State {
 		case types.NatGatewayStateDeleted, types.NatGatewayStateDeleting, types.NatGatewayStateFailed:
+			g.countKept(importreport.ReasonDeleted, "nat_gateway", StringValue(ngw.NatGatewayId))
 			continue
 		}
 		resource := terraformutils.NewSimpleResource(

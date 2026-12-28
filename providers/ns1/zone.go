@@ -93,19 +93,38 @@ func (g *ZoneGenerator) createZoneResources(client *ns1.Client, includeZones []s
 	return nil
 }
 
-func (g *ZoneGenerator) InitResources() error {
-	filters := make([]string, 0)
+// loadZones reads the zones that filters select by name, or all of them. The
+// API looks up a zone by name, but cleanup compares the ID in state.
+func (g *ZoneGenerator) loadZones(client *ns1.Client) error {
+	var names []string
 	for _, filter := range g.Filter {
 		if filter.FieldPath == "id" && filter.IsApplicable("zone") {
-			filters = append(filters, filter.AcceptableValues...)
+			names = append(names, filter.AcceptableValues...)
 		}
 	}
-	httpClient := &http.Client{Timeout: time.Second * 10}
-	client := ns1.NewClient(httpClient, ns1.SetAPIKey(g.Args["api_key"].(string)))
-
-	if err := g.createZoneResources(client, filters); err != nil {
+	if err := g.createZoneResources(client, names); err != nil {
 		return err
 	}
-
+	ids := map[string]string{}
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "ns1_zone" {
+			ids[r.InstanceState.Attributes["zone"]] = r.InstanceState.ID
+		}
+	}
+	for _, filter := range g.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable("zone") {
+			continue
+		}
+		for i, name := range filter.AcceptableValues {
+			if id := ids[name]; id != "" {
+				filter.AcceptableValues[i] = id
+			}
+		}
+	}
 	return nil
+}
+
+func (g *ZoneGenerator) InitResources() error {
+	httpClient := &http.Client{Timeout: time.Second * 10}
+	return g.loadZones(ns1.NewClient(httpClient, ns1.SetAPIKey(g.Args["api_key"].(string))))
 }

@@ -111,24 +111,7 @@ func (az *AzureService) separateNames() {
 	for i := range az.Resources {
 		r := &az.Resources[i]
 		if len(owners[address{r.InstanceInfo.Type, r.ResourceName}]) > 1 {
-			r.ResourceName += fmt.Sprintf("_%.6x", sha256.Sum256([]byte(strings.ToLower(r.InstanceState.ID))))
-			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
-		}
-	}
-}
-
-// completeObjects restores empty attributes that conversion dropped. AzureRM
-// declares some blocks as attributes, and Terraform then requires each object
-// to set every field.
-func completeObjects(value any, defaults map[string]any) {
-	objects, _ := value.([]any)
-	for _, object := range objects {
-		if fields, ok := object.(map[string]any); ok {
-			for key, empty := range defaults {
-				if fields[key] == nil {
-					fields[key] = empty
-				}
-			}
+			r.Separate(fmt.Sprintf("%s_%.6x", r.ResourceName, sha256.Sum256([]byte(strings.ToLower(r.InstanceState.ID)))))
 		}
 	}
 }

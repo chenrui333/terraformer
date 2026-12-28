@@ -59,14 +59,10 @@ func (g *GuardDutyGenerator) InitResources() error {
 	}
 	svc := (*guarddutySDKReader)(guardduty.NewFromConfig(config))
 	if err := g.loadOrganizationAdminAccounts(svc); err != nil {
-		if !guardDutyOrganizationResourceUnavailable(err) {
-			return err
-		}
+		return err
 	}
 	if err := g.loadMalwareProtectionPlans(svc); err != nil {
-		if !guardDutyMalwareProtectionPlansUnavailable(err) {
-			return err
-		}
+		return err
 	}
 	detectors, e := listGuardDutyDetectors(svc)
 	if e != nil {
@@ -131,27 +127,23 @@ func (g *GuardDutyGenerator) loadDetectorChildren(svc *guarddutySDKReader, detec
 		return err
 	}
 	if err := g.loadOrganizationConfiguration(svc, detectorID); err != nil {
-		if guardDutyResourceNotFound(err) {
-			return err
-		}
-		if !guardDutyOrganizationResourceUnavailable(err) {
-			return err
-		}
+		return err
 	}
 	return g.loadPublishingDestinations(svc, detectorID)
 }
 
 func (g *GuardDutyGenerator) loadOrganizationAdminAccounts(svc *guarddutySDKReader) error {
 	paginator := guardduty.NewListOrganizationAdminAccountsPaginator(svc, &guardduty.ListOrganizationAdminAccountsInput{})
-	for paginator.HasMorePages() {
+	for first := true; paginator.HasMorePages(); first = false {
 		page, err := paginator.NextPage(context.TODO())
-		if guardDutyOrganizationResourceUnavailable(err) {
-			return nil
+		if first && guardDutyOrganizationResourceUnavailable(err) {
+			return g.skipUnavailable("GuardDuty organization administrators", err, guardDutyOrganizationAdminAccountResourceType)
 		}
 		if err != nil {
 			return err
 		}
 		for _, adminAccount := range page.AdminAccounts {
+			g.countUnready(guardDutyOrganizationAdminAccountImportable(adminAccount), guardDutyOrganizationAdminAccountResourceType, guardDutyOrganizationAdminAccountResourceID(StringValue(adminAccount.AdminAccountId)), importreport.ReasonDeleted)
 			resource, ok := newGuardDutyOrganizationAdminAccountResource(adminAccount)
 			if !ok {
 				continue
@@ -218,6 +210,9 @@ func (g *GuardDutyGenerator) loadIPSets(svc *guarddutySDKReader, detectorID stri
 			if err != nil {
 				return err
 			}
+			if ipSet != nil {
+				g.countUnready(ipSet.Status != guarddutytypes.IpSetStatusDeleted, guardDutyIPSetResourceType, guardDutyChildResourceID(detectorID, ipSetID), importreport.ReasonDeleted)
+			}
 			resource, ok := newGuardDutyIPSetResource(detectorID, ipSetID, ipSet)
 			if !ok {
 				continue
@@ -251,6 +246,9 @@ func (g *GuardDutyGenerator) loadThreatIntelSets(svc *guarddutySDKReader, detect
 			if err != nil {
 				return err
 			}
+			if threatIntelSet != nil {
+				g.countUnready(threatIntelSet.Status != guarddutytypes.ThreatIntelSetStatusDeleted, guardDutyThreatIntelSetResourceType, guardDutyChildResourceID(detectorID, threatIntelSetID), importreport.ReasonDeleted)
+			}
 			resource, ok := newGuardDutyThreatIntelSetResource(detectorID, threatIntelSetID, threatIntelSet)
 			if !ok {
 				continue
@@ -266,10 +264,10 @@ func (g *GuardDutyGenerator) loadMembers(svc *guarddutySDKReader, detectorID str
 		DetectorId:     aws.String(detectorID),
 		OnlyAssociated: aws.String("false"),
 	})
-	for paginator.HasMorePages() {
+	for first := true; paginator.HasMorePages(); first = false {
 		page, err := paginator.NextPage(context.TODO())
-		if guardDutyMemberListingUnavailable(err) {
-			return nil
+		if first && guardDutyMemberListingUnavailable(err) {
+			return g.skipUnavailable("GuardDuty members", err, guardDutyMemberResourceType)
 		}
 		if err != nil {
 			return err
@@ -286,6 +284,9 @@ func (g *GuardDutyGenerator) loadMembers(svc *guarddutySDKReader, detectorID str
 			if err != nil {
 				return err
 			}
+			if member != nil {
+				g.countUnready(guardDutyMemberRelationshipImportable(StringValue(member.RelationshipStatus)), guardDutyMemberResourceType, guardDutyMemberResourceID(detectorID, accountID), awsStateReason(StringValue(member.RelationshipStatus)))
+			}
 			resource, ok := newGuardDutyMemberResource(detectorID, accountID, member)
 			if !ok {
 				continue
@@ -301,6 +302,9 @@ func (g *GuardDutyGenerator) loadOrganizationConfiguration(svc *guarddutySDKRead
 	configuration, err := svc.DescribeOrganizationConfiguration(context.TODO(), &guardduty.DescribeOrganizationConfigurationInput{
 		DetectorId: aws.String(detectorID),
 	})
+	if guardDutyOrganizationResourceUnavailable(err) && !guardDutyResourceNotFound(err) {
+		return g.skipUnavailable("GuardDuty organization settings", err, guardDutyOrganizationConfigurationResourceType)
+	}
 	if err != nil {
 		return err
 	}
@@ -347,7 +351,11 @@ func (g *GuardDutyGenerator) loadPublishingDestinations(svc *guarddutySDKReader,
 }
 
 func (g *GuardDutyGenerator) loadMalwareProtectionPlans(svc *guarddutySDKReader) error {
+	requests := g.succeeded.Load()
 	planIDs, err := listGuardDutyMalwareProtectionPlans(svc)
+	if guardDutyMalwareProtectionPlansUnavailable(err) && g.succeeded.Load() == requests {
+		return g.skipUnavailable("GuardDuty malware protection plans", err, guardDutyMalwareProtectionPlanResourceType)
+	}
 	if err != nil {
 		return err
 	}
@@ -359,9 +367,6 @@ func (g *GuardDutyGenerator) loadMalwareProtectionPlans(svc *guarddutySDKReader)
 			MalwareProtectionPlanId: aws.String(planID),
 		})
 		if guardDutyResourceNotFound(err) {
-			continue
-		}
-		if guardDutyMalwareProtectionPlansUnavailable(err) {
 			continue
 		}
 		if err != nil {

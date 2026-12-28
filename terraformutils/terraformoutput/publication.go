@@ -4,6 +4,7 @@ package terraformoutput
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -44,6 +45,9 @@ type Generation struct {
 	// RenderResources writes configuration and returns the inventory for
 	// streaming state to the reserved root instead of buffering it in Render.
 	RenderResources func(stage string) ([]terraformutils.Resource, error)
+	// Staged runs when the state of these resources is written. Nothing reads
+	// them after that: validation compares the staged files with each other.
+	Staged func()
 }
 
 type manifest struct {
@@ -52,6 +56,8 @@ type manifest struct {
 	Counts  map[string]int    `json:"resources"`
 	Files   map[string]string `json:"sha256"`
 	Remote  string            `json:"remote_state_sha256,omitempty"`
+	// Shared maps each address that Terraformer made unique to its first name.
+	Shared map[string]string `json:"shared_names,omitempty"`
 }
 
 // Remote state is staged and backed up, but it is not a local manifest entry.
@@ -204,6 +210,9 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 		}
 	}
 	for _, tx := range transactions {
+		if err := tx.checkAddresses(ctx); err != nil {
+			return fmt.Errorf("comparing addresses in %s: %w", tx.Path, err)
+		}
 		if tx.replay {
 			if err := tx.checkReplayState(ctx); err != nil {
 				return fmt.Errorf("checking prior state for %s: %w", tx.Path, err)
@@ -235,10 +244,135 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	return err
 }
 
+// checkAddresses refuses to move an object of the previous generation only
+// because another one now has, or no longer has, the same name. Both states are
+// verified copies in the journal.
+func (tx *transaction) checkAddresses(ctx context.Context) error {
+	if tx.unchangedState() {
+		return nil
+	}
+	// The names of namesakes are recorded. Other objects cannot be part of such
+	// a change, and most imports have none at all.
+	namesakes := make(map[string]bool)
+	for _, shared := range []map[string]string{tx.Old.Shared, tx.Next.Shared} {
+		for address, name := range shared {
+			kind, _, _ := strings.Cut(address, ".")
+			namesakes[kind+"."+name] = true
+		}
+	}
+	if len(namesakes) == 0 {
+		return nil
+	}
+	// A later destination may have rendered after this one was validated.
+	if err := tx.verify(staged+stateName, tx.Next.hash(stateName)); err != nil {
+		return err
+	}
+	old, err := tx.addresses(ctx, backup+stateName, tx.Old.Shared, namesakes)
+	if err != nil {
+		return err
+	}
+	next, err := tx.addresses(ctx, staged+stateName, tx.Next.Shared, namesakes)
+	if err != nil {
+		return err
+	}
+	var moved [][2]string
+	for key, before := range old {
+		after := next[key]
+		for name, shared := range before {
+			if _, kept := after[name]; kept {
+				continue
+			}
+			for renamed, stillShared := range after {
+				// Several objects can have one ID, for example the number of a rule.
+				// Two different suffixes then mean two different parents.
+				if len(before)+len(after) > 2 && name != shared && renamed != stillShared {
+					continue
+				}
+				if _, known := before[renamed]; !known && shared == stillShared {
+					moved = append(moved, [2]string{key.kind + "." + name, key.kind + "." + renamed})
+				}
+			}
+		}
+	}
+	if len(moved) == 0 {
+		return nil
+	}
+	first := slices.MinFunc(moved, func(a, b [2]string) int { return strings.Compare(a[0]+a[1], b[0]+b[1]) })
+	return fmt.Errorf("%d addresses would change, for example from %s to %s, because objects with the same name appeared or disappeared. "+
+		"Terraform would destroy and create them again with a copy of the old state. Import into an empty directory. "+
+		"For each changed address, add a moved block there or run terraform state mv %s %s", len(moved), first[0], first[1], first[0], first[1])
+}
+
+type object struct{ kind, id string }
+
+// firstNames maps the address of each separated resource to its first name.
+func firstNames(resources []terraformutils.Resource) map[string]string {
+	var names map[string]string
+	for i := range resources {
+		r := &resources[i]
+		address := r.InstanceInfo.Type + "." + r.ResourceName
+		if r.SharedName == "" || r.InstanceInfo.Id != address { // Renamed in a saved plan.
+			continue
+		}
+		if names == nil {
+			names = make(map[string]string)
+		}
+		names[address] = r.SharedName
+	}
+	return names
+}
+
+// addresses returns the names of each namesake in a state, with the name that it
+// had before Terraformer made it unique. IDs of a type need not be unique.
+func (tx *transaction) addresses(ctx context.Context, file string, shared map[string]string, namesakes map[string]bool) (map[object]map[string]string, error) {
+	names := make(map[object]map[string]string)
+	err := tx.eachObject(ctx, file, func(kind, id, name string) {
+		address := kind + "." + name
+		first := cmp.Or(shared[address], name)
+		if !namesakes[kind+"."+first] {
+			return
+		}
+		key := object{kind, id}
+		if names[key] == nil {
+			names[key] = make(map[string]string, 1)
+		}
+		names[key][name] = first
+	})
+	return names, err
+}
+
+func (tx *transaction) eachObject(ctx context.Context, name string, visit func(kind, id, name string)) error {
+	f, err := tx.openRegular(name)
+	if err != nil {
+		return err
+	}
+	var resource struct {
+		Type, Name string
+		Instances  []struct{ Attributes struct{ ID json.RawMessage } }
+	}
+	err = walkState(ctx, f, nil, func(dec *json.Decoder) error {
+		resource.Instances = nil
+		if err := dec.Decode(&resource); err != nil {
+			return errors.New("invalid Terraform state") // The error could quote a value.
+		}
+		for _, instance := range resource.Instances {
+			if id := string(instance.Attributes.ID); id != "" && id != "null" {
+				visit(resource.Type, id, resource.Name)
+			}
+		}
+		return nil
+	})
+	return errors.Join(err, f.Close())
+}
+
+func (tx *transaction) unchangedState() bool {
+	return tx.Old.Version == 0 || (tx.Old.Files[stateName] == tx.Next.Files[stateName] && tx.Old.Remote == tx.Next.Remote)
+}
+
 // Inspect the verified backup, not a live file that could change during
 // preparation. GCS and local state both have a backup for changed generations.
 func (tx *transaction) checkReplayState(ctx context.Context) error {
-	if tx.Old.Version == 0 || (tx.Old.Files[stateName] == tx.Next.Files[stateName] && tx.Old.Remote == tx.Next.Remote) {
+	if tx.unchangedState() {
 		return nil
 	}
 	f, err := tx.openRegular(backup + stateName)
@@ -327,15 +461,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 			return err
 		}
 	}
-	if old, err := tx.readManifest(manifestName); err == nil {
-		tx.Old = old
-		if err := tx.Old.checkRecord(remote); err != nil {
-			return err
-		}
-		if err := CheckReplacement(tx.Old.Owner, g.Owner, tx.Old.Counts, g.Counts); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	if err := tx.readOld(g, remote); err != nil {
 		return err
 	}
 
@@ -375,9 +501,13 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	sharedNames := firstNames(resources)
 	var stateDigest string
 	if g.RenderResources != nil {
 		stateDigest, err = stageState(ctx, files, resources)
+		if g.Staged != nil {
+			g.Staged()
+		}
 		if err == nil {
 			err = index.readStream(ctx, files.FS(), stateDigest)
 		}
@@ -391,13 +521,13 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	if err != nil {
 		return err
 	}
-	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string)}
+	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string), Shared: sharedNames}
 	if err := tx.Next.validate(ctx, files.FS(), &index); err != nil {
 		return err
 	}
 	if remote {
 		if _, err := root.Lstat(stateName); !errors.Is(err, fs.ErrNotExist) {
-			return errors.New("cannot publish remote state over an existing local state")
+			return errLocalState
 		}
 		tx.Next.Remote = stateDigest
 	} else {
@@ -423,11 +553,28 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	for name := range tx.Next.Files {
 		if _, tracked := tx.Old.Files[name]; !tracked {
 			if _, err := root.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("refusing to overwrite unmanaged file %s; use a separate destination", name)
+				return unmanagedFile(name)
 			}
 		}
 	}
 	return nil
+}
+
+// readOld loads the previous generation and refuses to replace another scope or
+// a larger one.
+func (tx *transaction) readOld(g Generation, remote bool) error {
+	old, err := tx.readManifest(manifestName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tx.Old = old
+	if err := tx.Old.checkRecord(remote); err != nil {
+		return err
+	}
+	return CheckReplacement(tx.Old.Owner, g.Owner, tx.Old.Counts, g.Counts)
 }
 
 func (tx *transaction) readManifest(name string) (m manifest, err error) {

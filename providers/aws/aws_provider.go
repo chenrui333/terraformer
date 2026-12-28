@@ -78,7 +78,6 @@ func (p AWSProvider) GetResourceConnections() map[string]map[string][]string {
 		"ec2_instance": {
 			"sg":     []string{"vpc_security_group_ids", "id"},
 			"subnet": []string{"subnet_id", "id"},
-			"ebs":    []string{"ebs_block_device", "id"},
 		},
 		"elasticache": {
 			"vpc":    []string{"vpc_id", "id"},
@@ -174,6 +173,7 @@ func (p AWSProvider) GetResourceConnections() map[string]map[string][]string {
 			"sg": []string{
 				"egress.security_groups", "id",
 				"ingress.security_groups", "id",
+				"referenced_security_group_id", "id",
 				"security_group_id", "id",
 				"source_security_group_id", "id",
 			},

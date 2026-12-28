@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -422,7 +423,7 @@ func (g *S3Generator) addS3BucketNamedConfigurationResource(resources *[]terrafo
 	// All four provider readers split on every colon and require two parts.
 	id := s3BucketNamedConfigurationImportID(bucketName, configurationName)
 	if strings.Contains(configurationName, s3BucketNamedConfigurationIDSeparator) {
-		return g.skipResource(resourceType, id, "the provider cannot import configuration names containing a colon")
+		return g.skipResource(importreport.ReasonUnsupported, resourceType, id, "the provider cannot import configuration names containing a colon")
 	}
 	allowEmpty := S3AllowEmptyValues
 	if resourceType == s3BucketInventoryResourceType {
@@ -595,6 +596,8 @@ func s3BucketWebsiteConfigured(output *s3.GetBucketWebsiteOutput) bool {
 
 // Only an absent configuration is optional. Skipping a denied read would
 // publish an inventory that silently lost the bucket's settings.
+//
+//listcheck:allow error the provider also reads features that a region lacks as unconfigured
 func s3BucketConfigurationError(err error) error {
 	if s3BucketConfigurationMissing(err) {
 		return nil

@@ -5,17 +5,15 @@ package helm
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"log"
 	"sort"
 	"strings"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
-	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
-	helmrelease "helm.sh/helm/v4/pkg/release/v1"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -23,37 +21,34 @@ const (
 	helmProviderName        = "helm"
 )
 
-var helmReleaseUnsafeStateFields = map[string]struct{}{
-	"manifest":            {},
-	"resources":           {},
-	"set":                 {},
-	"set_list":            {},
-	"set_sensitive":       {},
-	"set_wo":              {},
-	"set_wo_revision":     {},
-	"values":              {},
-	"repository_password": {},
-	"repository_username": {},
-}
-
-var helmReleaseUnsafeMetadataFields = map[string]struct{}{
-	"notes":  {},
-	"values": {},
-}
-
 type ReleaseGenerator struct {
 	terraformutils.Service
 	discovery releaseDiscovery
 }
 
 type releaseDiscovery interface {
-	GetRelease(namespace, name string) (*helmrelease.Release, error)
-	ListReleases() ([]*helmrelease.Release, error)
+	GetRelease(namespace, name string) (*releaseRecord, error)
+	ListReleases() ([]*releaseRecord, error)
 }
 
 type helmReleaseDiscovery struct {
-	client core.CoreV1Interface
+	client *cluster.Client
 }
+
+// releaseRecord identifies one revision of a release. A stored release has far
+// more, such as its values and manifests. Reading only this also keeps Helm's
+// SDK, with its typed Kubernetes clients, out of every release binary.
+type releaseRecord struct {
+	Name, Namespace     string
+	Version             int
+	Status, Description string
+	Chart, ChartVersion string
+	// Another controller manages the release. The record still counts as the
+	// latest revision, so that an earlier one is not imported instead.
+	External bool
+}
+
+const statusDeployed = "deployed"
 
 type releaseImportID struct {
 	Namespace string
@@ -104,7 +99,7 @@ func (g *ReleaseGenerator) InitResources() error {
 		return err
 	}
 
-	var releases []*helmrelease.Release
+	var releases []*releaseRecord
 	if len(releaseIDs) > 0 {
 		for _, id := range releaseIDs {
 			release, err := discovery.GetRelease(id.Namespace, id.Name)
@@ -120,7 +115,7 @@ func (g *ReleaseGenerator) InitResources() error {
 		}
 	}
 
-	g.Resources = createReleaseResources(selectLatestImportableReleases(releases))
+	g.Resources = createReleaseResources(g.selectLatestImportableReleases(releases))
 	return nil
 }
 
@@ -195,14 +190,22 @@ func releaseResourceStringAttribute(resource terraformutils.Resource, key string
 	return ""
 }
 
+// PostConvertHook drops a description that can quote a secret. The rules for
+// credentials have already removed values, manifests and notes.
 func (g *ReleaseGenerator) PostConvertHook() error {
 	for i := range g.Resources {
-		scrubHelmReleaseUnsafeState(&g.Resources[i])
+		r := &g.Resources[i]
+		if description := r.InstanceState.Attributes["description"]; description == "" || isSafeReleaseDescription(description) {
+			continue
+		}
+		if err := r.RemoveAttribute("description"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func createReleaseResources(releases []*helmrelease.Release) []terraformutils.Resource {
+func createReleaseResources(releases []*releaseRecord) []terraformutils.Resource {
 	resources := make([]terraformutils.Resource, 0, len(releases))
 	for _, release := range releases {
 		if release == nil || release.Name == "" || release.Namespace == "" {
@@ -213,14 +216,14 @@ func createReleaseResources(releases []*helmrelease.Release) []terraformutils.Re
 			"name":      release.Name,
 			"namespace": release.Namespace,
 		}
-		if chart := releaseChartName(release); chart != "" {
-			attributes["chart"] = chart
+		if release.Chart != "" {
+			attributes["chart"] = release.Chart
 		}
-		if version := releaseChartVersion(release); version != "" {
-			attributes["version"] = version
+		if release.ChartVersion != "" {
+			attributes["version"] = release.ChartVersion
 		}
-		if description := releaseDescription(release); isSafeReleaseDescription(description) {
-			attributes["description"] = description
+		if isSafeReleaseDescription(release.Description) {
+			attributes["description"] = release.Description
 		}
 
 		resource := terraformutils.NewResource(
@@ -245,8 +248,8 @@ func releaseResourceName(id, namespace, name string) string {
 	return fmt.Sprintf("release_%s_%s_%s", namespace, name, hex.EncodeToString(sum[:8]))
 }
 
-func selectLatestImportableReleases(releases []*helmrelease.Release) []*helmrelease.Release {
-	latestByID := map[string]*helmrelease.Release{}
+func (g *ReleaseGenerator) selectLatestImportableReleases(releases []*releaseRecord) []*releaseRecord {
+	latestByID := map[string]*releaseRecord{}
 	for _, release := range releases {
 		if release == nil || release.Name == "" || release.Namespace == "" {
 			continue
@@ -264,54 +267,30 @@ func selectLatestImportableReleases(releases []*helmrelease.Release) []*helmrele
 	}
 	sort.Strings(ids)
 
-	selected := make([]*helmrelease.Release, 0, len(ids))
+	selected := make([]*releaseRecord, 0, len(ids))
 	skipped := 0
 	for _, id := range ids {
 		release := latestByID[id]
-		if externallyManaged(release) {
+		if release.External {
 			skipped++
+			g.CountSkipped(importreport.ReasonOwnership, "helm_release", id)
 			continue
 		}
-		if isImportableReleaseStatus(releaseStatus(release)) {
-			selected = append(selected, release)
+		if release.Status != statusDeployed {
+			reason := importreport.ReasonNotReady
+			switch release.Status {
+			case "uninstalled", "uninstalling":
+				reason = importreport.ReasonDeleted // helm uninstall --keep-history
+			}
+			g.CountSkipped(reason, "helm_release", id)
+			continue
 		}
+		selected = append(selected, release)
 	}
 	if skipped != 0 {
 		log.Printf("helm: skipped %d externally managed releases", skipped)
 	}
 	return selected
-}
-
-func isImportableReleaseStatus(status helmreleasecommon.Status) bool {
-	return status == helmreleasecommon.StatusDeployed
-}
-
-func releaseStatus(release *helmrelease.Release) helmreleasecommon.Status {
-	if release == nil || release.Info == nil {
-		return helmreleasecommon.StatusUnknown
-	}
-	return release.Info.Status
-}
-
-func releaseChartName(release *helmrelease.Release) string {
-	if release == nil || release.Chart == nil || release.Chart.Metadata == nil {
-		return ""
-	}
-	return release.Chart.Metadata.Name
-}
-
-func releaseChartVersion(release *helmrelease.Release) string {
-	if release == nil || release.Chart == nil || release.Chart.Metadata == nil {
-		return ""
-	}
-	return release.Chart.Metadata.Version
-}
-
-func releaseDescription(release *helmrelease.Release) string {
-	if release == nil || release.Info == nil {
-		return ""
-	}
-	return release.Info.Description
 }
 
 func isSafeReleaseDescription(description string) bool {
@@ -337,115 +316,4 @@ func isSafeReleaseDescription(description string) bool {
 		}
 	}
 	return true
-}
-
-func scrubHelmReleaseUnsafeState(resource *terraformutils.Resource) {
-	if resource == nil || resource.InstanceInfo == nil || resource.InstanceInfo.Type != helmReleaseResourceType {
-		return
-	}
-	if resource.InstanceState != nil {
-		scrubHelmReleaseUnsafeFlatAttributes(resource.InstanceState.Attributes)
-		scrubHelmReleaseUnsafeTypedAttributes(resource)
-	}
-	scrubHelmReleaseUnsafeItem(resource.Item)
-}
-
-func scrubHelmReleaseUnsafeFlatAttributes(attributes map[string]string) {
-	for key := range attributes {
-		if isHelmReleaseUnsafeFlatAttribute(key) || (key == "description" && !isSafeReleaseDescription(attributes[key])) {
-			delete(attributes, key)
-		}
-	}
-}
-
-func scrubHelmReleaseUnsafeTypedAttributes(resource *terraformutils.Resource) {
-	if resource.InstanceState == nil || len(resource.InstanceState.TypedAttributes) == 0 {
-		return
-	}
-
-	var attributes map[string]interface{}
-	if err := json.Unmarshal(resource.InstanceState.TypedAttributes, &attributes); err != nil {
-		resource.InstanceState.TypedAttributes = nil
-		return
-	}
-	if attributes == nil {
-		resource.InstanceState.TypedAttributes = nil
-		return
-	}
-	scrubHelmReleaseUnsafeItem(attributes)
-	rawAttributes, err := json.Marshal(attributes)
-	if err != nil {
-		resource.InstanceState.TypedAttributes = nil
-		return
-	}
-	resource.InstanceState.SetTypedAttributes(rawAttributes)
-}
-
-func scrubHelmReleaseUnsafeItem(item map[string]interface{}) {
-	for key, value := range item {
-		if key == "description" {
-			description, _ := value.(string)
-			if !isSafeReleaseDescription(description) {
-				delete(item, key)
-			}
-			continue
-		}
-		if isHelmReleaseUnsafeStateField(key) {
-			delete(item, key)
-			continue
-		}
-		if key == "metadata" {
-			scrubHelmReleaseUnsafeMetadata(value)
-		}
-	}
-}
-
-func scrubHelmReleaseUnsafeMetadata(value interface{}) {
-	switch value := value.(type) {
-	case []interface{}:
-		for _, element := range value {
-			scrubHelmReleaseUnsafeMetadata(element)
-		}
-	case map[string]interface{}:
-		for key, nestedValue := range value {
-			if isHelmReleaseUnsafeMetadataField(key) {
-				delete(value, key)
-				continue
-			}
-			scrubHelmReleaseUnsafeMetadata(nestedValue)
-		}
-	}
-}
-
-func isHelmReleaseUnsafeFlatAttribute(key string) bool {
-	if isHelmReleaseUnsafeStateFieldPath(key) {
-		return true
-	}
-	parts := strings.Split(key, ".")
-	if len(parts) < 2 || parts[0] != "metadata" {
-		return false
-	}
-	if isHelmReleaseUnsafeMetadataField(parts[1]) {
-		return true
-	}
-	return len(parts) > 2 && isHelmReleaseUnsafeMetadataField(parts[2])
-}
-
-func isHelmReleaseUnsafeStateFieldPath(key string) bool {
-	for field := range helmReleaseUnsafeStateFields {
-		if key == field || strings.HasPrefix(key, field+".") {
-			return true
-		}
-	}
-	return false
-}
-
-func isHelmReleaseUnsafeStateField(key string) bool {
-	_, ok := helmReleaseUnsafeStateFields[key]
-	return ok
-}
-
-func isHelmReleaseUnsafeMetadataField(key string) bool {
-	_, ok := helmReleaseUnsafeMetadataFields[key]
-	return ok
 }

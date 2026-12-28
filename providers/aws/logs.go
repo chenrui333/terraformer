@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/iancoleman/strcase"
 )
@@ -161,6 +162,7 @@ func (g *LogsGenerator) loadLogResources(loaders ...logsResourceLoader) error {
 			// The regional service itself reports that it lacks this API.
 			if errors.As(err, &apiErr) && apiErr.ErrorCode() == "UnknownOperationException" {
 				log.Printf("skipping CloudWatch Logs %s: not available in this region", loader.name)
+				g.countUnread(importreport.ReasonUnavailable, loader.kinds...)
 				continue
 			}
 			return fmt.Errorf("discover CloudWatch Logs %s: %w", loader.name, err)
@@ -334,6 +336,7 @@ func (g *LogsGenerator) addDeliverySources(svc *cloudwatchlogsSDKReader) error {
 			return err
 		}
 		for _, source := range page.DeliverySources {
+			g.countUnready(source.StatusReason != types.DeliverySourceStatusReasonResourceDeleted, logsDeliverySourceResourceType, StringValue(source.Name), importreport.ReasonDeleted)
 			if resource, ok := newLogsDeliverySourceResource(source); ok {
 				g.Resources = append(g.Resources, resource)
 			}

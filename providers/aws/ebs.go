@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -107,6 +108,11 @@ func (g *EbsGenerator) InitResources() error {
 
 					if loadVolumeAttachments {
 						for _, attachment := range volume.Attachments {
+							reason := awsStateReason(string(attachment.State))
+							if attachment.State == types.VolumeAttachmentStateBusy {
+								reason = importreport.ReasonDeleted // detaching, but still mounted
+							}
+							g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), reason)
 							if attachment.State == types.VolumeAttachmentStateAttached {
 								attachmentID := g.volumeAttachmentID(
 									StringValue(attachment.Device),
@@ -168,6 +174,11 @@ func (g *EbsGenerator) loadSnapshots(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, snapshot := range page.Snapshots {
+			reason := awsStateReason(string(snapshot.State))
+			if snapshot.State == types.SnapshotStateRecoverable {
+				reason = importreport.ReasonDeleted // in the Recycle Bin
+			}
+			g.countUnready(snapshot.State == types.SnapshotStateCompleted, ebsSnapshotResourceType, StringValue(snapshot.SnapshotId), reason)
 			if resource, ok := newEBSSnapshotResource(snapshot); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -184,6 +195,11 @@ func (g *EbsGenerator) loadFastSnapshotRestores(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, restore := range page.FastSnapshotRestores {
+			reason := importreport.ReasonNotReady
+			if restore.State == types.FastSnapshotRestoreStateCodeDisabling || restore.State == types.FastSnapshotRestoreStateCodeDisabled {
+				reason = importreport.ReasonDeleted
+			}
+			g.countUnready(restore.State == types.FastSnapshotRestoreStateCodeEnabled, ebsFastSnapshotRestoreResourceType, ebsFastSnapshotRestoreImportID(StringValue(restore.AvailabilityZone), StringValue(restore.SnapshotId)), reason)
 			if resource, ok := newEBSFastSnapshotRestoreResource(restore); ok {
 				g.Resources = append(g.Resources, resource)
 			}

@@ -1,14 +1,17 @@
 name: Provider qualification
 
 on:
+  # main runs the functional fixtures a change affects. A development branch
+  # runs what pull requests leave out: the schema sweep, races and Windows.
   push:
-    branches: [main]
+    branches: [main, 'development-*']
     paths:
       - 'providers/**/*.go'
       - 'cmd/*.go'
       - 'main.go'
       - 'terraformutils/**/*.go'
       - 'internal/**/*.go'
+      - 'internal/credentials/sensitive.json'
       - 'tests/providers/**'
       - 'tests/kubernetes/**'
       - 'go.mod'
@@ -23,7 +26,7 @@ on:
         required: false
         type: string
       functional:
-        description: Run isolated functional fixtures instead of the schema sweep
+        description: Run isolated functional fixtures instead of the schema sweep; a blank provider or "all" uses four runners
         type: boolean
         default: false
   schedule:
@@ -32,14 +35,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: provider-qualification-${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  # Select the functional cases and the runners for them.
   targets:
-    if: github.event_name == 'push'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.functional
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       selected: ${{ steps.targets.outputs.selected }}
+      shards: ${{ steps.targets.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,16 +57,32 @@ jobs:
       - id: targets
         env:
           BASE: ${{ github.event.before }}
+          PROVIDER: ${{ inputs.provider }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
-          selected=$(python3 tests/providers/affected.py "$BASE")
+          if [[ -n "$CANDIDATE" ]]; then
+            echo "::error::Functional fixtures require the checked-in pins. Use schema mode to compare candidates."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            selected=$(python3 tests/providers/affected.py "$BASE")
+          else
+            selected=${PROVIDER:-all}
+          fi
+          if [[ -n "$selected" ]]; then
+            IFS=, read -ra selectors <<< "$selected"
+            shards=$(python3 tests/providers/shards.py plan "${selectors[@]}")
+            echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          fi
           echo "selected=$selected" >> "$GITHUB_OUTPUT"
 
   publication:
-    if: github.event_name != 'push' && !inputs.functional && !inputs.provider
+    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-latest, macos-latest, windows-latest]
+        # Merges to a development branch leave out the scarce macOS runners.
+        platform: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 30
     steps:
@@ -75,8 +100,13 @@ jobs:
         run: go test -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
 
   qualify:
+    name: ${{ matrix.name }}
     needs: targets
-    if: ${{ !cancelled() && (github.event_name != 'push' || needs.targets.outputs.selected != '') }}
+    if: ${{ !cancelled() && (needs.targets.result == 'skipped' || needs.targets.outputs.selected != '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.shards || '[{"name":"qualify"}]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -84,6 +114,7 @@ jobs:
       GOWORK: 'off'
       GOFLAGS: -p=2
       TERRAFORMER_EXPORT_INVENTORY: '1'
+      FUNCTIONAL: ${{ inputs.functional || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,12 +127,13 @@ jobs:
       - name: Verify module cache
         run: go mod verify
       - name: Export registered resource inventory
-        if: github.event_name != 'push' && !inputs.functional
+        if: env.FUNCTIONAL != 'true'
         run: |
-          go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
+          go test -c -o "$RUNNER_TEMP/cmd.test" -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd
+          (cd cmd && "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
           python3 -m unittest discover -s tests/providers -p 'test_*.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'push' && !inputs.functional
+        if: env.FUNCTIONAL != 'true'
         with:
           name: provider-inventory
           path: |
@@ -115,8 +147,8 @@ jobs:
           echo 'e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b  terraform.zip' | sha256sum --check -
           unzip -q terraform.zip terraform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Compare signed provider schemas
-        if: github.event_name != 'push' && !inputs.functional
+      - name: Compare signed provider schemas and check generated state
+        if: env.FUNCTIONAL != 'true'
         env:
           PROVIDER: ${{ inputs.provider }}
           CANDIDATE: ${{ inputs.candidate }}
@@ -124,21 +156,52 @@ jobs:
           args=()
           if [[ -n "$PROVIDER" ]]; then args+=(--provider "$PROVIDER"); fi
           if [[ -n "$CANDIDATE" ]]; then args+=(--candidate "$CANDIDATE"); fi
-          python3 tests/providers/qualify.py inventory.json "${args[@]}"
+          python3 tests/providers/qualify.py inventory.json --state "$RUNNER_TEMP/cmd.test" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.FUNCTIONAL != 'true' }}
+        with:
+          name: state-report
+          path: state-report
       - name: Run local discovery, refresh and no-change plans
-        if: github.event_name == 'push' || inputs.functional
+        if: env.FUNCTIONAL == 'true'
         env:
-          PROVIDER: ${{ needs.targets.outputs.selected || inputs.provider }}
-          CANDIDATE: ${{ inputs.candidate }}
+          CASES: ${{ matrix.cases }}
         run: |
-          if [[ -n "$CANDIDATE" ]]; then
-            echo "::error::Functional fixtures require the checked-in pins. Use schema mode to compare candidates."
-            exit 1
-          fi
+          set -o pipefail
           curl --fail --silent --show-error --location --retry 3 \
             https://github.com/opentofu/opentofu/releases/download/v1.11.14/tofu_1.11.14_linux_amd64.zip \
             -o "$RUNNER_TEMP/tofu.zip"
           echo "8279a6c6d4044899ae77190fc50c40c147615a76aca13ea605d68320c424c2a6  $RUNNER_TEMP/tofu.zip" | sha256sum --check -
           unzip -q "$RUNNER_TEMP/tofu.zip" tofu -d "$RUNNER_TEMP"
-          IFS=, read -ra selectors <<< "$PROVIDER"
-          bash tests/providers/functional.sh "${selectors[@]}"
+          IFS=, read -ra selectors <<< "$CASES"
+          bash tests/providers/functional.sh "${selectors[@]}" 2>&1 | tee "$RUNNER_TEMP/functional.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && env.FUNCTIONAL == 'true' }}
+        with:
+          name: functional-log-${{ matrix.shard }}
+          path: ${{ runner.temp }}/functional.log
+          # A re-run replaces the log of the same runner.
+          overwrite: true
+
+  # A cancelled, skipped or missing runner must not look like a pass.
+  functional:
+    name: functional result
+    needs: [targets, qualify]
+    if: ${{ always() && needs.targets.result != 'skipped' && (needs.targets.result != 'success' || needs.targets.outputs.selected != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: functional-log-*
+          path: ${{ runner.temp }}/logs
+      - name: Require one pass for every selected case
+        env:
+          RESULT: ${{ needs.qualify.result }}
+          SELECTED: ${{ needs.targets.outputs.selected }}
+        run: |
+          IFS=, read -ra selectors <<< "${SELECTED:-all}"
+          python3 tests/providers/shards.py check "$RESULT" "$RUNNER_TEMP/logs" "${selectors[@]}"

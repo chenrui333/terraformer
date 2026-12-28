@@ -69,6 +69,7 @@ func (g *SyntheticsGlobalVariableGenerator) InitResources() error {
 
 	if len(globalVariableIDs) == 0 {
 		log.Print("Filter(Synthetics Global Variable IDs) is required for importing datadog_synthetics_global_variable resource")
+		g.CountUnselected("datadog_synthetics_global_variable")
 		return nil
 	}
 

@@ -58,8 +58,8 @@ func (g *LambdaGenerator) wantsLambda(types ...string) bool {
 
 func (g *LambdaGenerator) discoverLambda(svc *lambdaSDKReader) error {
 	// Only publish a complete inventory, including the last page of each child.
-	discovery := &LambdaGenerator{}
-	discovery.Filter = g.Filter
+	discovery := &LambdaGenerator{AWSService: g.AWSService}
+	discovery.Resources = nil
 	if err := discovery.loadLambda(svc); err != nil {
 		return err
 	}
@@ -120,14 +120,15 @@ func (g *LambdaGenerator) PostConvertHook() error {
 			delete(r.Item, "tags_all")
 			continue
 		}
-		if _, exist := r.Item["environment"]; !exist {
+		blocks, _ := r.Item["environment"].([]any)
+		if len(blocks) == 0 {
 			continue
 		}
-		variables := g.Resources[i].Item["environment"].([]interface{})[0].(map[string]interface{})["variables"]
-		g.Resources[i].Item["environment"] = []interface{}{
-			map[string]interface{}{
-				"variables": []map[string]interface{}{variables.(map[string]interface{})},
-			},
+		environment, _ := blocks[0].(map[string]any)
+		variables, _ := environment["variables"].(map[string]any)
+		if len(variables) == 0 {
+			// Lambda also returns an environment that has no variables.
+			delete(g.Resources[i].Item, "environment")
 		}
 	}
 	for i := range g.Resources {
@@ -568,6 +569,7 @@ func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader,
 			}
 			for _, config := range page.ProvisionedConcurrencyConfigs {
 				qualifier, ok := function.qualifier(StringValue(config.FunctionArn))
+				g.countUnready(!ok || qualifier == "" || config.Status == lambdatypes.ProvisionedConcurrencyStatusEnumReady, "aws_lambda_provisioned_concurrency_config", lambdaProvisionedConcurrencyConfigImportID(function.name, qualifier), awsStateReason(string(config.Status)))
 				if !ok || qualifier == "" || config.Status != lambdatypes.ProvisionedConcurrencyStatusEnumReady ||
 					aws.ToInt32(config.AllocatedProvisionedConcurrentExecutions) <= 0 {
 					continue
@@ -650,6 +652,7 @@ func (g *LambdaGenerator) addEventSourceMappings(svc *lambdaSDKReader) error {
 			eventSourceARN := StringValue(mapping.EventSourceArn)
 			functionARN := StringValue(mapping.FunctionArn)
 			state := StringValue(mapping.State)
+			g.countUnready(functionARN == "" || state == "Enabled" || state == "Disabled", "aws_lambda_event_source_mapping", mappingUUID, awsStateReason(state))
 			if mappingUUID == "" || functionARN == "" || (state != "Enabled" && state != "Disabled") ||
 				(eventSourceARN == "") == (mapping.SelfManagedEventSource == nil) {
 				continue

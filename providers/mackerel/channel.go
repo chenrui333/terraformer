@@ -5,7 +5,9 @@ package mackerel
 import (
 	"fmt"
 
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/mackerelio/mackerel-client-go"
 )
 
@@ -14,20 +16,18 @@ type ChannelGenerator struct {
 	MackerelService
 }
 
-// The provider requires the URL of these channels, which Mackerel returns in
-// full. Anyone who knows such a URL can post to the channel.
-const channelURLReason = "its URL can be a credential, and would be written to configuration and state"
-
 func (g *ChannelGenerator) createResources(channels []*mackerel.Channel) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	for _, channel := range channels {
-		switch channel.Type {
-		case "email":
-			if channel.Events != nil {
-				resources = append(resources, g.createResource(channel.ID))
+		switch {
+		case channel.Type == "email" && channel.Events != nil:
+			resources = append(resources, g.createResource(channel.ID))
+		case channel.Type == "slack", channel.Type == "webhook", channel.Type == "google-chat":
+			if err := g.SkipResource(importreport.ReasonCredential, "mackerel_channel", channel.ID, credentials.For("mackerel_channel").Reason()); err != nil {
+				return nil, err
 			}
-		case "slack", "webhook", "google-chat":
-			if err := g.SkipResource("mackerel_channel", channel.ID, channelURLReason); err != nil {
+		default:
+			if err := g.SkipResource(importreport.ReasonUnsupported, "mackerel_channel", channel.ID, "the provider only manages email channels with events"); err != nil {
 				return nil, err
 			}
 		}

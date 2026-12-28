@@ -4,6 +4,7 @@ package adoption
 
 import (
 	"cmp"
+	"encoding/json"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -331,8 +332,7 @@ func (c *comparison) unjoinedClaims(col *inventory.Collection, counts map[key]in
 }
 
 // The provider requires one permission per service and principal, and reads
-// by that pair. The recorded ID is a permission ID, or a hash before 4.0,
-// that inventory does not observe.
+// by that pair. The recorded ID is a permission ID, or a hash before 4.0.
 func (i *instance) permissionKey(service, principal string) (string, error) {
 	if service == "" || principal == "" {
 		return "", nil
@@ -360,9 +360,17 @@ func observedVariants(col *inventory.Collection, variants []string) (found strin
 	return found, count
 }
 
-func (c *comparison) observedVariant(typ string, variants []string) string {
+// observedVariant prefers the permission ID, which state records too. It names
+// one permission even if this version does not know its type.
+func (c *comparison) observedVariant(typ, permission string, variants []string) string {
 	for n := range c.snapshot.Collections {
 		if col := &c.snapshot.Collections[n]; col.Type == typ {
+			service := serviceOf(key{typ, variants[0]})
+			for i := range col.Resources {
+				if r := &col.Resources[i]; permission != "" && r.Name == permission && serviceOf(key{typ, r.ID}) == service {
+					return r.ID
+				}
+			}
 			switch found, count := observedVariants(col, variants); count {
 			case 0:
 			case 1:
@@ -388,4 +396,85 @@ func (i *instance) functionURLKey(function, qualifier string, s scope) (string, 
 		return "", conflict
 	}
 	return id, nil
+}
+
+// Application Auto Scaling state records only the resource ID of a target and
+// only the name of a policy. Several targets or policies can share either, so
+// the key also needs the namespace and dimension that the provider reads by.
+func (i *instance) scalingKey(typ string, a, p *parts, s scope) (string, error) {
+	if a.Namespace == "" || a.Scaled == "" || a.Dimension == "" {
+		return "", nil
+	}
+	if conflicts(p.Namespace, a.Namespace) || conflicts(p.Scaled, a.Scaled) || conflicts(p.Dimension, a.Dimension) {
+		return "", conflict
+	}
+	key, native := a.Namespace+"/"+a.Scaled+"/"+a.Dimension, a.Scaled
+	if typ == "aws_appautoscaling_policy" {
+		native = i.Attributes.Name
+		if native == "" {
+			return "", nil
+		}
+		key += "/" + native
+		// The ARN names everything but the dimension.
+		suffix := ":resource/" + a.Namespace + "/" + a.Scaled + ":policyName/" + native
+		if conflicts(i.Identity.Name, native) || i.Attributes.ARN != "" && (!strings.HasPrefix(i.Attributes.ARN, s.arn("autoscaling")+"scalingPolicy:") || !strings.HasSuffix(i.Attributes.ARN, suffix)) {
+			return "", conflict
+		}
+	}
+	// Terraformer seeds the import ID, which the provider then shortens.
+	if id := i.Attributes.ID; id != native && id != key {
+		return "", conflict
+	}
+	return key, nil
+}
+
+var groupRuleTypes = map[string]string{
+	"ingress": "aws_vpc_security_group_ingress_rule",
+	"egress":  "aws_vpc_security_group_egress_rule",
+}
+
+func (c *comparison) scansGroupRules() bool {
+	for _, typ := range groupRuleTypes {
+		if _, ok := c.coverage[typ]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// groupRule reads the types that an aws_security_group_rule can mean and the
+// ID of its one rule. The provider records no ID if the resource has several
+// sources, each of which is a separate rule.
+func (i *instance) groupRule(raw []byte) (types []string, id string) {
+	var projection struct {
+		Attributes struct {
+			Type string `json:"type"`
+			Rule string `json:"security_group_rule_id"`
+		} `json:"attributes"`
+	}
+	if json.Unmarshal(raw, &projection) != nil || groupRuleTypes[projection.Attributes.Type] == "" {
+		return []string{groupRuleTypes["ingress"], groupRuleTypes["egress"]}, ""
+	}
+	return []string{groupRuleTypes[projection.Attributes.Type]}, projection.Attributes.Rule
+}
+
+// observes reports whether the snapshot has a row, in a scan of any status.
+func (c *comparison) observes(k key) bool {
+	for n := range c.snapshot.Collections {
+		if col := &c.snapshot.Collections[n]; col.Type == k.typ {
+			_, count := observedVariants(col, []string{k.id})
+			return count != 0
+		}
+	}
+	return false
+}
+
+// unresolve records what an object could mean but does not prove.
+func (c *comparison) unresolve(at slot, claims ...partial) {
+	if c.report.unresolved == nil {
+		c.report.unresolved = make(map[partial][]slot)
+	}
+	for _, p := range claims {
+		c.report.unresolved[p] = append(c.report.unresolved[p], at)
+	}
 }

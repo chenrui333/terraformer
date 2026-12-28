@@ -103,6 +103,7 @@ func (g *CloudInventorySyncConfigGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(Cloud Inventory Sync Config IDs) is required for importing datadog_cloud_inventory_sync_config resource")
+	g.CountUnselected("datadog_cloud_inventory_sync_config")
 	return nil
 }
 

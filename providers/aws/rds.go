@@ -14,21 +14,85 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var RDSAllowEmptyValues = []string{"tags."}
 
 type RDSGenerator struct {
 	AWSService
+	docDB, neptune *engineOwner    // What the docdb and neptune services import.
+	subnets        map[string]bool // Used by RDS clusters and instances.
 }
 
-// An optional API can be unavailable in a region. Once it has returned
-// a page, even an unavailable response means the inventory is incomplete.
-func awsOptionalPageError(err error, first bool) error {
-	if first && awsUnsupported(err) {
-		return nil
+// foreign reports what the docdb or the neptune service imports.
+func (g *RDSGenerator) foreign(owns func(*engineOwner) bool) bool {
+	return g.docDB != nil && owns(g.docDB) || g.neptune != nil && owns(g.neptune)
+}
+
+// engineClusters lists the clusters of one database engine.
+func engineClusters(svc rds.DescribeDBClustersAPIClient, engine string) ([]rdstypes.DBCluster, error) {
+	var clusters []rdstypes.DBCluster
+	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{Filters: engineFilter(engine)})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return nil, err
+		}
+		for _, cluster := range page.DBClusters {
+			if StringValue(cluster.Engine) == engine {
+				clusters = append(clusters, cluster)
+			}
+		}
 	}
-	return err
+	return clusters, nil
+}
+
+func engineFilter(engine string) []rdstypes.Filter {
+	return []rdstypes.Filter{{Name: aws.String("engine"), Values: []string{engine}}}
+}
+
+// An engineOwner knows which objects without an engine belong to the clusters of
+// one engine: subnet groups and event subscriptions.
+type engineOwner struct {
+	clusters, instances, subnets map[string]bool
+}
+
+func newEngineOwner(clusters ...rdstypes.DBCluster) *engineOwner {
+	owner := &engineOwner{map[string]bool{}, map[string]bool{}, map[string]bool{}}
+	for _, cluster := range clusters {
+		owner.add(cluster)
+	}
+	return owner
+}
+
+func (o *engineOwner) add(cluster rdstypes.DBCluster) {
+	o.clusters[StringValue(cluster.DBClusterIdentifier)] = true
+	for _, member := range cluster.DBClusterMembers {
+		o.instances[StringValue(member.DBInstanceIdentifier)] = true
+	}
+	// The neptune service never imports the default group, so rds keeps it.
+	if group := StringValue(cluster.DBSubnetGroup); StringValue(cluster.Engine) != neptuneEngine || !neptuneDefaultSubnetGroup(group) {
+		o.subnets[group] = true
+	}
+}
+
+// ownsSubscription reports whether a subscription names only clusters or
+// instances of this engine. The rds service has all others.
+func (o *engineOwner) ownsSubscription(subscription rdstypes.EventSubscription) bool {
+	var owned map[string]bool
+	switch StringValue(subscription.SourceType) {
+	case "db-cluster":
+		owned = o.clusters
+	case "db-instance":
+		owned = o.instances
+	}
+	for _, id := range subscription.SourceIdsList {
+		if !owned[id] {
+			return false
+		}
+	}
+	return owned != nil && len(subscription.SourceIdsList) != 0
 }
 
 func rdsStatusImportable(status string) bool {
@@ -58,6 +122,7 @@ func rdsSnapshotUserOwned(id string, snapshotType *string) bool {
 }
 
 func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
+	g.docDB, g.neptune, g.subnets = newEngineOwner(), newEngineOwner(), map[string]bool{}
 	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
@@ -69,6 +134,15 @@ func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 			return err
 		}
 		for _, cluster := range page.DBClusters {
+			switch StringValue(cluster.Engine) {
+			case docDBEngine:
+				g.docDB.add(cluster)
+			case neptuneEngine:
+				g.neptune.add(cluster)
+			default:
+				g.subnets[StringValue(cluster.DBSubnetGroup)] = true
+			}
+			g.countUnready(rdsForeignEngine(cluster.Engine) || rdsStatusImportable(StringValue(cluster.Status)), "aws_rds_cluster", StringValue(cluster.DBClusterIdentifier), awsStateReason(StringValue(cluster.Status)))
 			if StringValue(cluster.DBClusterIdentifier) == "" || rdsForeignEngine(cluster.Engine) ||
 				!rdsStatusImportable(StringValue(cluster.Status)) {
 				continue
@@ -85,7 +159,7 @@ func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_rds_cluster_parameter_group")
 		}
 		if err := seen.check("DescribeDBClusterParameterGroups", page.Marker, false); err != nil {
 			return err
@@ -117,7 +191,7 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_rds_cluster_endpoint")
 		}
 		if err := seen.check("DescribeDBClusterEndpoints", page.Marker, false); err != nil {
 			return err
@@ -125,6 +199,11 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 		for _, endpoint := range page.DBClusterEndpoints {
 			endpointID := StringValue(endpoint.DBClusterEndpointIdentifier)
 			clusterID := StringValue(endpoint.DBClusterIdentifier)
+			if g.foreign(func(owner *engineOwner) bool { return owner.clusters[clusterID] }) {
+				continue // The neptune service lists it.
+			}
+			status := StringValue(endpoint.Status)
+			g.countUnready(StringValue(endpoint.EndpointType) != "CUSTOM" || status == "available", "aws_rds_cluster_endpoint", endpointID, awsStateReason(status))
 			if endpointID == "" || clusterID == "" || !rdsCustomClusterEndpoint(endpoint) {
 				continue
 			}
@@ -186,6 +265,7 @@ func (g *RDSGenerator) loadDBProxies(svc *rdsSDKReader) error {
 		}
 		for _, db := range page.DBProxies {
 			resourceName := StringValue(db.DBProxyName)
+			g.countUnready(rdsStatusImportable(string(db.Status)), "aws_db_proxy", resourceName, awsStateReason(string(db.Status)))
 			if resourceName == "" || !rdsStatusImportable(string(db.Status)) {
 				continue
 			}
@@ -221,7 +301,7 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName stri
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_default_target_group")
 		}
 		if err := seen.check("DescribeDBProxyTargetGroups", page.Marker, false); err != nil {
 			return err
@@ -264,7 +344,7 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGr
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_target")
 		}
 		if err := seen.check("DescribeDBProxyTargets", page.Marker, false); err != nil {
 			return err
@@ -314,13 +394,14 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_endpoint")
 		}
 		if err := seen.check("DescribeDBProxyEndpoints", page.Marker, false); err != nil {
 			return err
 		}
 		for _, endpoint := range page.DBProxyEndpoints {
 			endpointName := StringValue(endpoint.DBProxyEndpointName)
+			g.countUnready(StringValue(endpoint.DBProxyName) != proxyName || rdsDefaultDBProxyEndpoint(endpoint) || rdsStatusImportable(string(endpoint.Status)), "aws_db_proxy_endpoint", rdsDBProxyEndpointImportID(proxyName, endpointName), awsStateReason(string(endpoint.Status)))
 			if endpointName == "" || StringValue(endpoint.DBProxyName) != proxyName ||
 				rdsDefaultDBProxyEndpoint(endpoint) || !rdsStatusImportable(string(endpoint.Status)) {
 				continue
@@ -355,6 +436,17 @@ func (g *RDSGenerator) loadDBInstances(svc *rdsSDKReader) error {
 		}
 		for _, db := range page.DBInstances {
 			resourceName := StringValue(db.DBInstanceIdentifier)
+			if group := db.DBSubnetGroup; group != nil && !rdsForeignEngine(db.Engine) && g.subnets != nil {
+				g.subnets[StringValue(group.DBSubnetGroupName)] = true
+			}
+			if !rdsForeignEngine(db.Engine) && !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
+				// Members of a Multi-AZ DB cluster are never imported.
+				if StringValue(db.DBClusterIdentifier) == "" {
+					g.countUnready(false, "aws_db_instance", resourceName, awsStateReason(StringValue(db.DBInstanceStatus)))
+				} else if strings.HasPrefix(StringValue(db.Engine), "aurora") {
+					g.countUnready(false, "aws_rds_cluster_instance", resourceName, awsStateReason(StringValue(db.DBInstanceStatus)))
+				}
+			}
 			if resourceName == "" || rdsForeignEngine(db.Engine) || !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
 				continue
 			}
@@ -398,7 +490,9 @@ func newRDSInstanceResource(db rdstypes.DBInstance) terraformutils.Resource {
 		attributes["replicate_source_db_cluster"] = source
 	}
 	r := terraformutils.NewResource(name, name, "aws_db_instance", "aws", attributes, RDSAllowEmptyValues, map[string]interface{}{})
-	r.IgnoreKeys = append(r.IgnoreKeys, "^identifier_prefix$")
+	// A failover moves a Multi-AZ instance to another zone, and any instance can
+	// become Multi-AZ. A configured zone would then replace the database.
+	r.IgnoreKeys = append(r.IgnoreKeys, "^identifier_prefix$", "^availability_zone$")
 	return r
 }
 
@@ -434,6 +528,7 @@ func (g *RDSGenerator) addDBInstanceRoleAssociations(instanceID string, roles []
 	for _, role := range roles {
 		roleARN := StringValue(role.RoleArn)
 		featureName := StringValue(role.FeatureName)
+		g.countUnready(roleARN == "" || featureName == "" || rdsRoleAssociationStatusImportable(StringValue(role.Status)), "aws_db_instance_role_association", rdsRoleAssociationImportID(instanceID, roleARN), awsStateReason(StringValue(role.Status)))
 		if roleARN == "" || featureName == "" || !rdsRoleAssociationStatusImportable(StringValue(role.Status)) {
 			continue
 		}
@@ -574,6 +669,10 @@ func (g *RDSGenerator) loadDBSubnetGroups(svc *rdsSDKReader) error {
 		}
 		for _, subnet := range page.DBSubnetGroups {
 			resourceName := StringValue(subnet.DBSubnetGroupName)
+			if !g.subnets[resourceName] && g.foreign(func(owner *engineOwner) bool { return owner.subnets[resourceName] }) {
+				g.CountSkipped(importreport.ReasonOwnership, "aws_db_subnet_group", resourceName)
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
@@ -600,10 +699,12 @@ func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 		for _, optionGroup := range page.OptionGroupsList {
 			resourceName := StringValue(optionGroup.OptionGroupName)
 			if strings.Contains(resourceName, ".") || strings.Contains(resourceName, ":") {
+				g.CountSkipped(importreport.ReasonProviderManaged, "aws_db_option_group", resourceName)
 				continue // skip default Default OptionGroups like default.mysql5.6
 			}
 			if option, setting, masked := rdsMaskedOptionSetting(optionGroup); masked {
 				log.Printf("Skipping RDS option group %s: AWS masks the value of setting %s in option %s, so its configuration cannot be exported", resourceName, setting, option)
+				g.CountSkipped(importreport.ReasonCredential, "aws_db_option_group", resourceName)
 				continue
 			}
 			g.Resources = append(g.Resources, newRDSOptionGroupResource(optionGroup))
@@ -664,6 +765,11 @@ func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 		for _, eventSubscription := range page.EventSubscriptionsList {
 			// CustomerAwsId is the account number shared by every subscription.
 			resourceName := StringValue(eventSubscription.CustSubscriptionId)
+			if g.foreign(func(owner *engineOwner) bool { return owner.ownsSubscription(eventSubscription) }) {
+				g.CountSkipped(importreport.ReasonOwnership, "aws_db_event_subscription", resourceName)
+				continue
+			}
+			g.countUnready(rdsStatusImportable(StringValue(eventSubscription.Status)), "aws_db_event_subscription", resourceName, awsStateReason(StringValue(eventSubscription.Status)))
 			if resourceName == "" || !rdsStatusImportable(StringValue(eventSubscription.Status)) {
 				continue
 			}
@@ -702,6 +808,27 @@ func rdsLocalGlobalCluster(cluster rdstypes.GlobalCluster, region string) bool {
 	return local
 }
 
+// rdsGlobalClusterSkip returns why rdsLocalGlobalCluster refused a cluster. The
+// region that has its writer imports it, but a cluster can have no writer.
+func rdsGlobalClusterSkip(cluster rdstypes.GlobalCluster, region string) importreport.Reason {
+	if rdsForeignEngine(cluster.Engine) {
+		return importreport.ReasonUnsupported // no service imports these
+	}
+	if status := StringValue(cluster.Status); status != "available" {
+		return awsStateReason(status)
+	}
+	if cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
+		return importreport.ReasonNotReady
+	}
+	for _, member := range cluster.GlobalClusterMembers {
+		writer, err := arn.Parse(StringValue(member.DBClusterArn))
+		if aws.ToBool(member.IsWriter) && err == nil && writer.Service == "rds" && writer.Region != "" && writer.Region != region {
+			return importreport.ReasonOwnership
+		}
+	}
+	return importreport.ReasonUnsupported
+}
+
 func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) error {
 	p := rds.NewDescribeGlobalClustersPaginator(svc, &rds.DescribeGlobalClustersInput{})
 	seen := awsPageTokens{}
@@ -719,7 +846,7 @@ func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) e
 				continue
 			}
 			if !rdsLocalGlobalCluster(cluster, region) {
-				if err := g.skipResource("rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
+				if err := g.skipResource(rdsGlobalClusterSkip(cluster, region), "rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
 					return err
 				}
 				continue

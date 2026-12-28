@@ -19,7 +19,7 @@ List of supported Auth0 services:
 * `auth0_custom_domain`
 * `auth0_hook`
 * `auth0_log_stream`
-  * Streams with a Datadog key, Segment key, Splunk token, HTTP authorization value or custom HTTP headers such as `X-Api-Key` are skipped, or rejected if selected by exact ID. Sumo Logic source addresses are written, and can be credentials.
+  * Streams with a Datadog key, Segment key, Splunk token, Sumo Logic source address, HTTP authorization value or custom HTTP headers such as `X-Api-Key` are skipped, or rejected if selected by exact ID.
 * `auth0_prompt`
 * `auth0_resource_server`
   * The HS256 signing secret is left out, which does not change it. A later Terraform refresh still reads it into state, so protect it.
@@ -39,8 +39,11 @@ Auth0 is retiring two extensibility features in favor of Actions:
 | `auth0_hook` | April 30, 2027 | [Migrate from Hooks to Actions](https://auth0.com/docs/customize/actions/migrate/migrate-from-hooks-to-actions) |
 | `auth0_rule`, `auth0_rule_config` | January 31, 2028 | [Migrate from Rules to Actions](https://auth0.com/docs/customize/actions/migrate/migrate-from-rules-to-actions) |
 
-Hooks and Rules stop running and are removed after these dates. Auth0 has
-already blocked code edits to both, including through Terraform. Use these
-services to export existing configuration before the deadline, then convert
-the code by following the vendor guides. Renaming a hook or rule in Terraform
-state does not turn it into an Action.
+Both still run until these dates, then Auth0 removes them. Their code has been
+read-only since November 18, 2024, including through Terraform.
+
+Terraformer keeps importing all three services until Auth0 removes them. Use
+them to export existing configuration, then convert the code by following the
+vendor guides. Import the new Actions with `auth0_action` and
+`auth0_trigger_actions`. Renaming a hook or rule in Terraform state does not
+turn it into an Action.

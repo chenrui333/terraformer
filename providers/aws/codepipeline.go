@@ -6,7 +6,6 @@ import (
 	"context"
 
 	"github.com/aws/aws-sdk-go-v2/service/codepipeline"
-	"github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -71,16 +70,4 @@ func (g *CodePipelineGenerator) InitResources() error {
 	}
 
 	return nil
-}
-
-// AWS redacts the secret token of a GitHub webhook. Any later update sends the
-// whole webhook, with the redacted text or no token as its new secret.
-const codepipelineSkipReason = "AWS redacts its secret token, and Terraform would overwrite the token"
-
-func (g *CodePipelineGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("aws_codepipeline_webhook", codepipelineSkipReason, codepipelineTokenRedacted)
-}
-
-func codepipelineTokenRedacted(r *terraformutils.Resource) bool {
-	return r.Item["authentication"] == string(types.WebhookAuthenticationTypeGithubHmac)
 }

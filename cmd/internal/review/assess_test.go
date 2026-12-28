@@ -22,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chenrui333/terraformer/internal/assurance"
 	"github.com/chenrui333/terraformer/internal/migration"
 	"github.com/spf13/cobra"
 )
@@ -447,7 +446,7 @@ func TestAssessRejectsInvocationFirst(t *testing.T) {
 		{"--max-age", "-1h"},
 		{"--as-of", "2027-03-10"},
 		{"--as-of", ""},
-		{"--format", "html"},
+		{"--format", "pdf"},
 		{"--private-report", ""},
 		{"canary.json"},
 	} {
@@ -794,10 +793,7 @@ func TestAssessExplanations(t *testing.T) {
 				tc.write(e)
 			}
 			args := append([]string{"assess", "--as-of", asOf, "--manifest", e.manifest(tc.edit)}, tc.args...)
-			var r assurance.Report
-			if err := json.Unmarshal([]byte(run(t, 0, args...)), &r); err != nil {
-				t.Fatal(err)
-			}
+			r := decodeReport(t, run(t, 0, args...))
 			text := run(t, 0, append(args, "--format", "markdown")...)
 			var got []string
 			for _, x := range r.Explanations {
@@ -888,7 +884,7 @@ func TestAssessPrivateDiagnostics(t *testing.T) {
 			t.Errorf("previous %q: %s", tc.input, out)
 		}
 	}
-	for _, format := range []string{"json", "markdown"} {
+	for _, format := range []string{"json", "markdown", "html"} {
 		code, diagnostic := execute(brokenOutput{}, "assess", "--manifest", e.manifest(nil), "--format", format, "--private-report", private)
 		if code != 1 || !strings.Contains(diagnostic, "verdict") || strings.Contains(diagnostic, "canary") {
 			t.Errorf("failed stdout: exit %d, %s", code, diagnostic)
@@ -981,7 +977,7 @@ func TestAssessDeterministic(t *testing.T) {
 			source["bindings"] = []string{"1:aws:" + leftAccount + ":us-east-1", "2:aws:" + leftAccount + ":us-east-1"}
 		}))
 	}
-	for _, format := range []string{"json", "markdown"} {
+	for _, format := range []string{"json", "markdown", "html"} {
 		if a, b := render(false, format), render(true, format); a != b {
 			t.Errorf("output depends on input order:\n%s\n%s", a, b)
 		}
@@ -1008,7 +1004,7 @@ func TestAssessPrivateReport(t *testing.T) {
 		}
 	}
 	t.Run("failed output", func(t *testing.T) {
-		for _, format := range []string{"json", "markdown"} {
+		for _, format := range []string{"json", "markdown", "html"} {
 			for _, out := range []io.Writer{shortWriter{}, closedWriter{}} {
 				if code, diagnostic := execute(out, append(args, "--format", format, "--fail-on", "blockers")...); code != 1 || diagnostic == "" {
 					t.Fatalf("%T: exit %d %s", out, code, diagnostic)

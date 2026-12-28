@@ -104,6 +104,15 @@ func (az *AzureADService) appendDirectoryObject(kind string, object *directoryOb
 	return nil
 }
 
+// omitFeatureBlocks keeps only the tags. Reads show the same tags as feature
+// blocks too, but the provider accepts one form in a configuration.
+func (az *AzureADService) omitFeatureBlocks() {
+	for i := range az.Resources {
+		delete(az.Resources[i].Item, "feature_tags")
+		delete(az.Resources[i].Item, "features")
+	}
+}
+
 func azureADQualifiedResourceName(displayName, id string) string {
 	if displayName == "" || displayName == id {
 		return id

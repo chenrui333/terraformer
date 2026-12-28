@@ -45,6 +45,12 @@ On Windows, download `terraformer-review-windows-amd64.exe` or `-arm64.exe`.
 attestation. Keep the name `terraformer-review`, so that it does not replace the
 full CLI.
 
+With Homebrew, it installs beside the `terraformer` formula and adds shell completions:
+
+```sh
+brew install chenrui333/tap/terraformer-review
+```
+
 You can also build it from a checkout:
 
 ```sh
@@ -141,25 +147,3 @@ in a directory with its `SHA256SUMS` and pass the full CLI last:
 ```sh
 python3 .github/scripts/smoke-review.py DIRECTORY linux-amd64 VERSION COMMIT ./terraformer-aws-linux-amd64
 ```
-
-## Draft Homebrew formula
-
-[`terraformer-review.rb`](homebrew/Formula/terraformer-review.rb) is a draft, not a
-published formula. No tap contains it. It builds v0.20.0 from the source archive,
-installs beside the `terraformer` formula without a conflict, and adds shell completions.
-For another version, replace the URL and checksum after the tag exists. Its test needs
-no network. Check it in a temporary tap:
-
-```sh
-brew style docs/homebrew/Formula/terraformer-review.rb
-brew tap-new --no-git local/review
-brew trust local/review
-cp docs/homebrew/Formula/terraformer-review.rb "$(brew --repository local/review)/Formula/"
-brew install --build-from-source local/review/terraformer-review
-brew test local/review/terraformer-review
-brew uninstall local/review/terraformer-review && brew untap local/review
-```
-
-Homebrew denies all network access to the build and the test on macOS. On Linux this
-depends on the kernel: before Landlock ABI 10, Homebrew warns that it can only apply part
-of the restriction.

@@ -36,8 +36,7 @@ func (s *DigitalOceanService) separateAddresses(name func(*terraformutils.Resour
 	}
 	for i := range s.Resources {
 		if r := &s.Resources[i]; shared[r.InstanceInfo.Id] {
-			r.ResourceName = name(r)
-			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+			r.Separate(name(r))
 		}
 	}
 }

@@ -12,7 +12,7 @@ type GroupGenerator struct {
 	OpalService
 }
 
-func (g *GroupGenerator) createResources(groups []opalsdk.Group, countByName map[string]int) ([]terraformutils.Resource, error) {
+func (g *GroupGenerator) createResources(groups []opalsdk.Group) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 
 	for _, group := range groups {
@@ -20,7 +20,7 @@ func (g *GroupGenerator) createResources(groups []opalsdk.Group, countByName map
 		if err != nil {
 			return nil, err
 		}
-		name := opalUniqueResourceName(opalResourceDisplayName(group.Name, resourceID), countByName)
+		name := normalizeResourceName(opalResourceDisplayName(group.Name, resourceID))
 
 		resources = append(resources, terraformutils.NewSimpleResource(
 			resourceID,
@@ -45,10 +45,8 @@ func (g *GroupGenerator) InitResources() error {
 		return fmt.Errorf("unable to list opal groups: %w", err)
 	}
 
-	countByName := make(map[string]int)
-
 	for {
-		resources, err := g.createResources(groups.Results, countByName)
+		resources, err := g.createResources(groups.Results)
 		if err != nil {
 			return err
 		}

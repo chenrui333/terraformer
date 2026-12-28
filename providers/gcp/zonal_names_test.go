@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/compute/v1"
 )
 
@@ -81,6 +82,38 @@ func TestZonalNames(t *testing.T) {
 	}
 }
 
+// An instance answers only for its own zone, whichever form of ID selects it.
+func TestZonalNamesThatAreMissing(t *testing.T) {
+	const a, b = "projects/demo/zones/us-central1-a/instances/web", "projects/demo/zones/us-central1-b/instances/web"
+	for filter, want := range map[string][]string{
+		"compute_instance=" + b + ":" + a: {a},
+		"compute_instance=" + a + ":web":  {a, "web"},
+		"compute_instance=web:" + b:       {"web"},
+	} {
+		g, skips := &InstancesGenerator{}, &importreport.Skips{}
+		g.SetProviderName("google")
+		g.CollectSkips(skips)
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		check := terraformutils.NewFilterCheck([]string{filter}, g)
+		g.Resources = []terraformutils.Resource{terraformutils.NewResource("web", "web", "google_compute_instance", "google",
+			map[string]string{"name": "web", "project": "demo", "zone": "us-central1-a"}, nil, nil)}
+		check.Discovered(g, skips)
+		g.InitialCleanup()
+		check.Kept(g)
+		var found []string
+		for _, request := range check.Requests() {
+			if request.Found {
+				found = append(found, request.ID)
+			}
+		}
+		if !slices.Equal(found, want) {
+			t.Errorf("%s: found %v, want %v", filter, found, want)
+		}
+	}
+}
+
 // Runs every registered Compute service, so that a new zonal one cannot use the
 // name alone as its ID. The server puts one object of the same name anywhere.
 func TestEveryZonalServiceKeepsEqualNames(t *testing.T) {
@@ -145,6 +178,7 @@ func TestEveryZonalServiceKeepsEqualNames(t *testing.T) {
 }
 
 func TestInstanceSelection(t *testing.T) {
+	var skips *importreport.Skips
 	list := func(body string, filters ...string) ([]string, error) {
 		client, err := compute.NewService(t.Context(), jsonServer(t, map[string]string{"/projects/demo/zones/us-central1-a/instances": body})...)
 		if err != nil {
@@ -153,6 +187,8 @@ func TestInstanceSelection(t *testing.T) {
 		g := InstancesGenerator{}
 		g.SetProviderName("google")
 		globalArgs(&g, "us-central1")
+		skips = &importreport.Skips{}
+		g.CollectSkips(skips)
 		if err := g.ParseFilters(filters); err != nil {
 			t.Fatal(err)
 		}
@@ -162,6 +198,14 @@ func TestInstanceSelection(t *testing.T) {
 	const items = `{"items":[{"name":"gke-prod-pool-1"},{"name":"web"}]`
 	if got, err := list(items + `}`); err != nil || !slices.Equal(got, []string{"web"}) {
 		t.Errorf("GKE nodes must be left to their node pool: %v, %v", got, err)
+	}
+	// A user can choose the name. Only the label of GKE proves its owner.
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonProviderManaged, Type: "google_compute_instance", Objects: 1},
+		{Reason: importreport.ReasonUnsupported, Type: "google_compute_instance", Objects: 1},
+	}
+	if _, err := list(`{"items":[{"name":"gke-bastion"},{"name":"gke-prod-pool-2","labels":{"goog-gke-node":""}}]}`); err != nil || !slices.Equal(skips.All(), want) {
+		t.Errorf("counted %v, want %v: %v", skips.All(), want, err)
 	}
 	for _, id := range []string{"gke-prod-pool-1", "projects/demo/zones/us-central1-a/instances/gke-prod-pool-1"} {
 		if got, err := list(items+`}`, "compute_instance="+id); err == nil || !strings.Contains(err.Error(), "GKE") {

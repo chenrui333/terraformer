@@ -35,7 +35,8 @@ underscored names. Do not combine `alert` with its individual groups.
 
 New Relic
 [retires the legacy alert channels API](https://docs.newrelic.com/eol/2026/07/eol-07-31-26-rest-api-v2/)
-on July 31, 2027. Policies and conditions are not affected. Both `alert` and
+on July 31, 2027. Channel import keeps working until then. Policies and
+conditions are not affected. Both `alert` and
 `alert_channel` list channels, and the import stops if that request fails, even
 with a filter for another type. Select the other groups to leave channels out:
 
@@ -45,8 +46,9 @@ with a filter for another type. Select the other groups to leave channels out:
 ```
 
 Export any `newrelic_alert_channel` configuration that you need before that
-date. Terraformer does not import the replacement notification destinations,
-channels and workflows.
+date. The replacements are `newrelic_notification_destination`,
+`newrelic_notification_channel` and `newrelic_workflow`. Terraformer does not
+import them.
 
 List of supported New Relic resources:
 
@@ -69,3 +71,4 @@ List of supported New Relic resources:
     * `newrelic_synthetics_monitor`
 *   `tags`
     * `newrelic_entity_tags`
+    * One resource holds all tags of a synthetic monitor or alert condition. Filters take the entity GUID. `NEW_RELIC_ACCOUNT_ID` must be the account that owns them.

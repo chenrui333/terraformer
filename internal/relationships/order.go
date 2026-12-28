@@ -4,7 +4,6 @@ package relationships
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"iter"
 )
 
@@ -12,7 +11,7 @@ import (
 // has one member, so members are positions in the report's nodes and carry the
 // group boundaries themselves.
 type Order struct {
-	nodes   []Node
+	nodes   Nodes
 	members []uint32
 }
 
@@ -35,9 +34,26 @@ func (o Order) All() iter.Seq[Group] {
 		for members, cycle := range o.groups() {
 			g := Group{Members: make([]string, len(members)), Cycle: cycle}
 			for i, m := range members {
-				g.Members[i] = o.nodes[m>>memberShift].Key
+				g.Members[i] = o.nodes.Key(int(m >> memberShift))
 			}
 			if !yield(g) {
+				return
+			}
+		}
+	}
+}
+
+// Positions yields the members of each group by their position in the report's
+// nodes. The slice is valid only until the next group.
+func (o Order) Positions() iter.Seq2[[]int, bool] {
+	return func(yield func([]int, bool) bool) {
+		var positions []int
+		for members, cycle := range o.groups() {
+			positions = positions[:0]
+			for _, m := range members {
+				positions = append(positions, int(m>>memberShift))
+			}
+			if !yield(positions, cycle) {
 				return
 			}
 		}
@@ -67,14 +83,24 @@ func (o Order) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if err := enc.WriteToken(jsontext.BeginArray); err != nil {
 		return err
 	}
-	var row Group
+	// One group can have every node of a graph, so write its members one by one.
+	var key []byte
 	for members, cycle := range o.groups() {
-		row.Members, row.Cycle = row.Members[:0], cycle
-		for _, m := range members {
-			row.Members = append(row.Members, o.nodes[m>>memberShift].Key)
+		for _, token := range [...]jsontext.Token{jsontext.BeginObject, jsontext.String("members"), jsontext.BeginArray} {
+			if err := enc.WriteToken(token); err != nil {
+				return err
+			}
 		}
-		if err := jsonv2.MarshalEncode(enc, &row); err != nil {
-			return err
+		for _, m := range members {
+			key = o.nodes.appendQuoted(key[:0], m>>memberShift, quoteJSON)
+			if err := enc.WriteValue(key); err != nil {
+				return err
+			}
+		}
+		for _, token := range [...]jsontext.Token{jsontext.EndArray, jsontext.String("cycle"), jsontext.Bool(cycle), jsontext.EndObject} {
+			if err := enc.WriteToken(token); err != nil {
+				return err
+			}
 		}
 	}
 	return enc.WriteToken(jsontext.EndArray)

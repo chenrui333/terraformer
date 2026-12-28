@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type VpcEndpointServiceGenerator struct {
@@ -53,6 +54,7 @@ func (g *VpcEndpointServiceGenerator) loadEndpointServices(svc ec2.DescribeVpcEn
 	ids := awsTypedIDFilterValues(g.Filter, endpointServiceKind)
 	return ownEndpointServices(svc, ids, func(service *types.ServiceConfiguration) {
 		id := StringValue(service.ServiceId)
+		g.countUnready(aws.ToBool(service.ManagesVpcEndpoints) || service.ServiceState == types.ServiceStateAvailable, "aws_vpc_endpoint_service", id, awsStateReason(string(service.ServiceState)))
 		if id == "" || !awsIDFilterAllows(ids, id) || !vpcEndpointServiceImportable(*service) {
 			return
 		}
@@ -83,7 +85,7 @@ func (g *VpcEndpointServiceGenerator) loadEndpointNotifications(svc *ec2SDKReade
 			}
 			// The provider requires exactly one parent, a topic and events.
 			if (service == "") == (endpoint == "") || StringValue(n.ConnectionNotificationArn) == "" || len(n.ConnectionEvents) == 0 {
-				if err := g.skipResource(endpointNotificationKind, id, "AWS did not report one service or endpoint, a topic and events"); err != nil {
+				if err := g.skipResource(importreport.ReasonIncompleteDiscovery, endpointNotificationKind, id, "AWS did not report one service or endpoint, a topic and events"); err != nil {
 					return err
 				}
 				continue
@@ -119,7 +121,7 @@ func (g *VpcEndpointServiceGenerator) loadEndpointNotifications(svc *ec2SDKReade
 	for _, n := range found {
 		id := StringValue(n.ConnectionNotificationId)
 		if !owned[cmp.Or(StringValue(n.ServiceId), StringValue(n.VpcEndpointId))] {
-			if err := g.skipResource(endpointNotificationKind, id, "its endpoint service or endpoint is not managed by this account"); err != nil {
+			if err := g.skipResource(importreport.ReasonOwnership, endpointNotificationKind, id, "its endpoint service or endpoint is not managed by this account"); err != nil {
 				return err
 			}
 			continue

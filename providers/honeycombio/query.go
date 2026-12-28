@@ -50,7 +50,7 @@ func (g *QueryGenerator) InitResources() error {
 	for _, board := range boards {
 		for _, query := range boardQueryPanels(board) {
 			dataset := boardQueryDataset(query)
-			if _, exists := g.datasets[dataset]; exists {
+			if g.selectsDataset(dataset) {
 				g.Resources = append(g.Resources, terraformutils.NewResource(
 					query.QueryID,
 					query.QueryID,

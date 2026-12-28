@@ -37,16 +37,3 @@ func (g *AlertNotificationEndpointsGenerator) InitResources() error {
 	}
 	return nil
 }
-
-// Logz.io returns these credentials in plain text, and the provider requires
-// each of them.
-func (g *AlertNotificationEndpointsGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("logzio_endpoint", "its credential would be written to configuration and state", terraformutils.HoldsAny(
-		"bigpanda.api_token",
-		"datadog.api_key",
-		"opsgenie.api_key",
-		"pagerduty.service_key",
-		"servicenow.password",
-		"victorops.service_api_key",
-	))
-}

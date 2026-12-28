@@ -24,6 +24,7 @@ import (
 
 type assessOptions struct {
 	manifest, format, asOf, private string
+	resources                       bool
 	maxAge                          time.Duration
 	gates                           []string
 }
@@ -40,9 +41,13 @@ The manifest lists your files. The smallest one names two inventories:
 
 Paths are relative to the directory of the manifest. Create each inventory with
 "terraformer inventory aws --snapshot-version 2". Exit 0 means that the assessment
-completed and every gate in --fail-on passed, 7 that a gate did not pass, and 1 an error.`,
+completed and every gate in --fail-on passed, 7 that a gate did not pass, and 1 an error.
+
+The report also proposes an order for reviewing what still has to move, and lists what
+holds back the retirement of the source. Neither is permission to apply or delete.`,
 		Example: `  terraformer assess --manifest review.json --format markdown
-  terraformer assess --manifest review.json --max-age 24h --fail-on blockers,stale-evidence`,
+  terraformer assess --manifest review.json --max-age 24h --fail-on blockers,stale-evidence
+  terraformer assess --manifest review.json --format html > review.html`,
 		// Cobra would echo the argument, which may be a private path.
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -54,7 +59,8 @@ completed and every gate in --fail-on passed, 7 that a gate did not pass, and 1 
 	cmd.SetFlagErrorFunc(flagError)
 	f := cmd.Flags()
 	f.StringVar(&o.manifest, "manifest", "", "Version 1 JSON file listing the evidence, relative to its own directory")
-	f.StringVar(&o.format, "format", "json", "json or markdown, both redacted")
+	f.StringVar(&o.format, "format", "json", "json, markdown or html, all redacted")
+	f.BoolVar(&o.resources, "resources", false, "Add a row for every source resource to the JSON report")
 	f.StringVar(&o.asOf, "as-of", "", "RFC 3339 time for evidence age and decision expiry (default now)")
 	f.DurationVar(&o.maxAge, "max-age", 0, "Check inventory completion times against this age, such as 24h")
 	f.StringVar(&o.private, "private-report", "", "New file for the identity-bearing review; becomes the next previous review")
@@ -113,7 +119,10 @@ func (o *assessOptions) run(cmd *cobra.Command, _ []string) error {
 	if err := cmd.Context().Err(); err != nil {
 		return err
 	}
-	in.NotSupplied, in.AsOf, in.MaxAge, in.Gates = missing, now, o.maxAge, o.gates
+	in.NotSupplied, in.AsOf, in.MaxAge, in.Gates, in.Resources = missing, now, o.maxAge, o.gates, o.resources
+	if err := in.Order(); err != nil {
+		return err
+	}
 	report := assurance.Assess(in)
 	if err := o.publish(cmd, &report, &in.Current); err != nil {
 		return err
@@ -135,6 +144,9 @@ func (o *assessOptions) check(cmd *cobra.Command) (time.Time, error) {
 	}
 	if err := assurance.CheckFormat(o.format); err != nil {
 		return now, err
+	}
+	if o.resources && o.format != "json" {
+		return now, errors.New("--resources requires --format json; html always has a table of resources")
 	}
 	if cmd.Flags().Changed("private-report") && o.private == "" {
 		return now, errors.New("empty --private-report")
@@ -176,12 +188,16 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, erro
 		return in, manifestError(m.locate(err))
 	}
 	in.Current = built.report
-	for _, side := range []struct {
+	for i, side := range []struct {
 		name      string
 		snapshots []inventory.Snapshot
 	}{{"source", built.source}, {"destination", built.targets}} {
-		for i, s := range side.snapshots {
-			evidence := assurance.Inventory{Side: side.name, Context: i > 0}
+		in.Supplied[i] = make(map[string]bool)
+		for j, s := range side.snapshots {
+			for _, c := range s.Collections {
+				in.Supplied[i][migration.Scope(s.Account, s.Region, c.Type)] = true
+			}
+			evidence := assurance.Inventory{Side: side.name, Context: j > 0}
 			if s.Provenance != nil {
 				evidence.Completed = s.Provenance.CompletedAt
 			}

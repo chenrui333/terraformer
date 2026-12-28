@@ -146,27 +146,50 @@ secret-free.
 Diagnostics must not dump resource attributes or serialized configuration.
 Report resource addresses and error context without credential-bearing values.
 
-After refresh, Terraformer warns about each generated argument that has a value
-and that the provider schema marks as sensitive. The warning has the resource
-address and the argument path, not the value. State records the same paths as
-Terraform does, so later plans hide these values.
+After refresh, Terraformer warns about each sensitive value that is left in
+configuration or state. The warning has the resource address and the path, not
+the value. State records the same paths as Terraform does, so later plans hide
+these values.
 
-`tests/providers/sensitive.json` records a decision for each of these arguments
-in the pinned providers. The provider qualification workflow fails if a
-supported resource gets a sensitive argument without a decision.
+`internal/credentials/sensitive.json` has a decision for each sensitive value of
+the pinned providers. Imports apply it before `PostConvertHook`, and saved plans
+are checked against it again, so a plan cannot publish what an import leaves
+out. The provider qualification workflow fails if a supported resource gets a
+sensitive value without a decision.
 
 | Decision | Meaning |
 |---|---|
-| `cleared` | The importer removes the value, and the next plan is still empty. |
-| `skipped` | The importer skips a resource that has this value. IBM toolchain tools can still be imported by exact ID, with a hash as the value. |
+| `cleared` | An import removes the value, and the next plan is still empty. |
+| `skipped` | An import skips a resource that has this value. |
+| `checked` | An import skips a resource if the value is recognized as a credential. Other values are written with a warning. |
+| `state` | State still has the value, and an import warns about it. |
 | `unread` | The provider does not set it from the API, or sets a mask or placeholder. |
-| `not-secret` | The value is marked as sensitive but is not a credential. |
-| `documented` | The value is written, and the provider guide says so. |
-| `to-fix` | The provider copies what its API returns. Check if the API hides it, then clear or skip it. |
+| `not-secret` | The provider marks the value, but it is not a credential. An import does not warn, but it still skips a resource with a private key or a URL with a password there. |
 
-The `unmarked` group has credentials that the provider does not mark. Add them
-to `unmarkedCredentials` in `terraformutils/sensitive.go` too, so that an import
-warns about them.
+The table has three groups. Configuration can have the `marked` arguments. Only
+state can have the `computed` ones. The `unmarked` ones are credentials that the
+provider does not mark.
+
+`internal/credentials/conditions.go` completes the table for a resource type:
+
+- why a resource is skipped, in words that help the user
+- a check that needs more than one value, such as the type of a parameter. It
+  lists its arguments, and the qualification workflow looks for them in the
+  provider schemas
+- `onRequest`, if a user can still import the resource by its exact ID
+- `secretID`, if the ID itself is a credential, which must not be logged
+
+Add an unsafe and a safe example for each new check to
+`internal/credentialtest/cases.go`. The tests run all rules against
+configuration, typed state and flat state, both as an import and as an edited
+plan. Those cases come from the table, so also add a credential that a provider
+does not mark to `TestRequiredRules`. For a new `cleared` decision, add a
+functional fixture that plans no change.
+
+`cmd/canary_test.go` runs the whole command with a synthetic provider that puts
+a different fake credential in each place. It fails if one of them reaches the
+configuration, state, a plan, a report, a log, an error or a leftover file. Add
+new kinds of output to it.
 
 ## Data shape and refresh stability
 
@@ -179,6 +202,36 @@ warns about them.
   item, and event data.
 - Reject discovered source variants that the Terraform provider cannot validate
   or refresh.
+
+## Report what discovery leaves out
+
+[`--strict` and the import outcome](import-outcome.md) see only what a generator
+reports. Never `continue` past a user-owned object or an unreadable list in
+silence. Each helper takes a reason code from `terraformutils/importreport`.
+
+| Case | Helper |
+|---|---|
+| One object | `SkipResource` logs and counts it. It fails if an ID filter names the object. |
+| Objects that turn out to hold a secret after refresh | `SkipRefreshed` in `PostConvertHook` |
+| An object that already has a log message | `CountSkipped`, or `CountObjects` for several |
+| A list that failed, and that you tolerate, such as an optional service | `CountUnread` |
+| A list that you did not request, because it needs a filter or an option from the user | `CountUnselected` |
+| An error | Return it. Add `importreport.WithReason` if the code would be wrong. |
+
+`--strict-accept` never takes a `CountUnread`, whatever its reason. If you know
+the objects, count them.
+
+Use `ReasonUnavailable` only if the service itself says that it does not offer
+the feature. If the answer could also be a missing permission, use
+`ReasonPermission`. Pass the full Terraform type, never a name or an ID.
+
+Some codes let a strict import pass, for example `ReasonProviderManaged`. Use them
+only for what the service says about the object. A name or a default flag that a
+user could also have chosen is a guess, and needs another code.
+
+A hook that drops a refreshed resource must count it. Terraformer compares the
+resources before and after the hooks and reports the rest as `unexplained`. If a
+filter on one type also excludes another type, call `CountFiltered`.
 
 ## Unsupported resources metadata
 
@@ -223,26 +276,106 @@ worktree unchanged instead of creating a docs-only record of the no-op.
 
 ## Provider lifecycle notices
 
-Reviewed on 2026-12-26. All 44 pinned Terraform providers can still be
+Reviewed on 2026-12-27. All 44 pinned Terraform providers can still be
 installed, and none of their source repositories is archived. An old release
 alone does not show that a provider is retired. Remove a type when its vendor
 API has ended or no provider version can manage it. Otherwise keep it, document
 the end date, and leave removal to a maintainer.
 
+An import does not warn about an end date that is still ahead. The provider
+guides show those dates. Saved plans and filters that name a removed type stop
+with an error.
+
 | Provider or type | Status | Decision |
 | --- | --- | --- |
 | `cloudflare_filter`, `cloudflare_firewall_rule`, `cloudflare_rate_limit` | [Unsupported since 2025-06-15](https://developers.cloudflare.com/waf/reference/legacy/firewall-rules-upgrade/) | Removed; import `cloudflare_ruleset` |
+| `aws_sagemaker_device_fleet` | [Edge Manager ended on 2024-04-26, its APIs no longer work](https://docs.aws.amazon.com/sagemaker/latest/dg/edge-eol.html) | Removed |
 | `auth0_hook` | [Ends 2027-04-30](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
-| `newrelic_alert_channel` | [REST API v2 ends 2027-07-31](https://docs.newrelic.com/eol/2026/07/eol-07-31-26-rest-api-v2/) | Remove after the end date |
+| `newrelic_alert_channel` | [REST API v2 channels end 2027-07-31](https://docs.newrelic.com/eol/2026/07/eol-07-31-26-rest-api-v2/) | Remove after the end date |
+| NSG targets of `azurerm_network_watcher_flow_log` | [End 2027-09-30](https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview) | Keep the type; it also manages virtual network flow logs |
 | `opsgenie` | [Shuts down 2027-12-15](https://www.atlassian.com/software/opsgenie/migration) | Remove after the shutdown |
 | `auth0_rule`, `auth0_rule_config` | [End 2028-01-31](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
-| `pagerduty_ruleset`, `pagerduty_ruleset_rule` | [Ended in the web app on 2025-01-31, API still works](https://support.pagerduty.com/main/docs/rulesets) | Keep for export |
+| `azurerm_redis_cache` | [Ends 2028-09-30](https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq) | Remove after the end date; add `azurerm_managed_redis` |
+| `ibm_cis_filter` | [API unsupported after 2025-07-30](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) | Keep until CIS removes the API. Filters of a rule that a ruleset type imports are skipped |
+| `ibm_cis_waf_group`, `ibm_cis_waf_package` | [Deprecated by the provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.12.0/website/docs/r/cis_waf_package.html.markdown), no end date found | Keep for domains that do not use managed rules yet |
+| `vault_ad_secret_role` | [Engine support ended, removal planned for early 2025](https://developer.hashicorp.com/vault/docs/updates/deprecation) | Keep for older Vault servers |
+| `openstack_blockstorage_volume_v1`, `openstack_blockstorage_volume_v2` | [Block Storage v2 was removed in Xena](https://docs.openstack.org/releasenotes/cinder/xena.html) | Keep for older clouds, on provider 1.54.1 |
+| `pagerduty_ruleset`, `pagerduty_ruleset_rule` | [Ended in the web app on 2025-01-31, API still works](https://docs.pagerduty.com/ai-automation/aiops/rulesets) | Keep for export |
+| `pagerduty_schedule` | [Deprecated by the provider](https://github.com/PagerDuty/terraform-provider-pagerduty/blob/v3.38.0/pagerduty/resource_pagerduty_schedule.go), [API still works](https://docs.pagerduty.com/incident-management/schedules/shift-based-schedules/api-upgrade-examples) | Keep; add `pagerduty_schedulev2` |
+| `newrelic_alert_condition`, `newrelic_infra_alert_condition` | [Deprecated by the provider](https://github.com/newrelic/terraform-provider-newrelic/blob/v3.104.2/website/docs/r/infra_alert_condition.html.markdown), no end date | Keep |
+| `datadog_downtime` | [Deprecated by the provider](https://github.com/DataDog/terraform-provider-datadog/blob/v4.35.0/docs/resources/downtime.md) | Keep; prefer `datadog_downtime_schedule` |
+| AWS App Runner, Bedrock Agents Classic, Cloud9, Kendra, S3 Object Lambda and SNS data protection | [Closed to new customers, no end date](https://docs.aws.amazon.com/general/latest/gr/maintenance_services.html) | Keep for existing customers |
 | `digitalocean_floating_ip` | [Renamed to reserved IP in 2022, API still documented](https://docs.digitalocean.com/reference/api/reference/floating-ips/) | Keep; add `digitalocean_reserved_ip` |
-| `mikrotik` | [Last provider release 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest), one importable type | Candidate for removal |
+| `heroku` | [Vendor statement of 2026-12-04: still maintained and open to new customers](https://www.heroku.com/blog/an-update-on-heroku/) | Keep |
+| `mikrotik` | [Upstream is active](https://github.com/ddelnano/terraform-provider-mikrotik/commits/master/), last commit 2026-08-11 | Keep |
 | `rabbitmq` | [Provider supports RabbitMQ 3.10 to 3.13](https://github.com/cyrilgdn/terraform-provider-rabbitmq#readme), last release 2025-09-05 | Keep; 4.x is not supported upstream |
-| `opal` | Provider 3.x cannot read back owner members | Keep on 2.0.2 |
-| `panos` | The default importer uses the 1.x provider and a 2023 SDK | Keep; prefer `--panos-v2` for new imports |
-| `xenorchestra` | Provider is active, but discovery uses a 2021 client | Keep; move to `vatesfr/xenorchestra-go-sdk` |
+| `opal` | [Provider 3.x does not read back owner members](https://github.com/opalsecurity/terraform-provider-opal/blob/v3.11.19/internal/provider/owner_resource.go) | Keep on 2.0.2 |
+| `panos` | The default importer uses the 1.x provider and a [2023 SDK](https://github.com/PaloAltoNetworks/pango/releases/tag/v0.10.2) | Keep; prefer `--panos-v2` for new imports |
+| `xenorchestra` | Provider is active, but discovery uses a 2021 client | Keep; move to [`vatesfr/xenorchestra-go-sdk`](https://github.com/vatesfr/xenorchestra-go-sdk/releases) |
+
+**MikroTik.** Upstream tagged 0.17.0 on 2026-07-28, but its
+[release job failed](https://github.com/ddelnano/terraform-provider-mikrotik/actions/runs/30341962923),
+so the registry still has 0.16.1. That version imported static DHCP leases from
+RouterOS 7.25.3 and 7.24.8 with an empty plan in Terraform and OpenTofu
+([run 52062057812](https://github.com/chenrui333/terraformer/actions/runs/52062057812)).
+It does not manage the `server` or `lease-time` of a lease. The alternative with
+more resource types is
+[`terraform-routeros/routeros`](https://registry.terraform.io/providers/terraform-routeros/routeros/latest);
+Terraformer does not import for it. Remove `mikrotik` if upstream archives the
+provider or a current RouterOS no longer works with it.
+
+### Reviewed releases
+
+"Tested types" have a local test that ends with an empty plan, in the pinned
+version. A test compares both columns with `tests/providers/pins.json`. See
+[Provider cost](#provider-cost) for the binary size.
+
+| Provider | Latest release | Pinned | Tested types | Decision |
+| --- | --- | --- | ---: | --- |
+| `auth0` | [1.66.0, 2026-12-21](https://registry.terraform.io/providers/auth0/auth0/latest) | 1.64.0 | 5 | Keep; three types end |
+| `aws` | [6.75.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/aws/latest) | 6.75.0 | 261 | Keep |
+| `azuread` | [3.10.0, 2026-09-24](https://registry.terraform.io/providers/hashicorp/azuread/latest) | 3.10.0 | 2 | Keep |
+| `azuredevops` | [1.16.0, 2026-07-17](https://registry.terraform.io/providers/microsoft/azuredevops/latest) | 1.16.0 | 1 | Keep |
+| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 53 | Keep |
+| `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 21 | Keep |
+| `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
+| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 17 | Keep |
+| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 8 | Keep |
+| `fastly` | [10.6.0, 2026-12-16](https://registry.terraform.io/providers/fastly/fastly/latest) | 10.5.0 | 1 | Keep |
+| `github` | [6.13.0, 2026-07-08](https://registry.terraform.io/providers/integrations/github/latest) | 6.13.0 | 22 | Keep |
+| `gitlab` | [19.7.0, 2026-12-18](https://registry.terraform.io/providers/gitlabhq/gitlab/latest) | 19.6.0 | 6 | Keep |
+| `google` | [8.12.0, 2026-11-17](https://registry.terraform.io/providers/hashicorp/google/latest) | 8.12.0 | 36 | Keep |
+| `google-beta` | [8.12.0, 2026-11-17](https://registry.terraform.io/providers/hashicorp/google-beta/latest) | 8.12.0 | 1 | Keep |
+| `grafana` | [5.3.0, 2026-12-15](https://registry.terraform.io/providers/grafana/grafana/latest) | 5.2.0 | 2 | Keep |
+| `helm` | [3.3.0, 2026-09-02](https://registry.terraform.io/providers/hashicorp/helm/latest) | 3.3.0 | 1 | Keep |
+| `heroku` | [5.4.2, 2026-10-22](https://registry.terraform.io/providers/heroku/heroku/latest) | 5.4.2 | 3 | Keep |
+| `honeycombio` | [0.59.0, 2026-12-18](https://registry.terraform.io/providers/honeycombio/honeycombio/latest) | 0.58.0 | 1 | Keep |
+| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 17 | Keep |
+| `ionoscloud` | [6.7.44, 2026-12-02](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest) | 6.7.44 | 4 | Keep |
+| `kafka` | [0.13.2, 2026-11-02](https://registry.terraform.io/providers/mongey/kafka/latest) | 0.13.2 | 2 | Keep |
+| `keycloak` | [5.12.0, 2026-12-23](https://registry.terraform.io/providers/keycloak/keycloak/latest) | 5.11.0 | 12 | Keep |
+| `kubernetes` | [3.6.0, 2026-11-27](https://registry.terraform.io/providers/hashicorp/kubernetes/latest) | 3.6.0 | 22 | Keep |
+| `launchdarkly` | [3.5.0, 2026-12-17](https://registry.terraform.io/providers/launchdarkly/launchdarkly/latest) | 3.4.0 | 3 | Keep |
+| `linode` | [4.11.0, 2026-12-15](https://registry.terraform.io/providers/linode/linode/latest) | 4.10.0 | 2 | Keep |
+| `logzio` | [1.30.1, 2026-12-08](https://registry.terraform.io/providers/logzio/logzio/latest) | 1.30.1 | 1 | Keep |
+| `mackerel` | [0.16.0, 2026-12-21](https://registry.terraform.io/providers/mackerelio-labs/mackerel/latest) | 0.15.0 | 3 | Keep |
+| `mikrotik` | [0.16.1, 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest) | 0.16.1 | 1 | Keep; see below |
+| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 1 | Keep |
+| `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 2 | Keep; one type ends |
+| `ns1` | [2.9.0, 2026-06-11](https://registry.terraform.io/providers/ns1-terraform/ns1/latest) | 2.9.0 | 1 | Keep |
+| `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 1 | Keep |
+| `okta` | [8.2.0, 2026-12-23](https://registry.terraform.io/providers/okta/okta/latest) | 8.0.0 | 10 | Keep |
+| `opal` | [3.11.19, 2026-12-17](https://registry.terraform.io/providers/opalsecurity/opal/latest) | 2.0.2 | 1 | Keep on 2.0.2 |
+| `openstack` | [3.6.0, 2026-12-15](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) | 3.5.1 | 1 | Keep |
+| `opsgenie` | [0.6.40, 2025-10-28](https://registry.terraform.io/providers/opsgenie/opsgenie/latest) | 0.6.40 | 1 | Keep until 2027-12-15 |
+| `pagerduty` | [3.38.0, 2026-12-18](https://registry.terraform.io/providers/pagerduty/pagerduty/latest) | 3.37.0 | 1 | Keep |
+| `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 3 | Keep; prefer `--panos-v2` (9 types with 2.0.15) |
+| `rabbitmq` | [1.10.1, 2025-09-05](https://registry.terraform.io/providers/cyrilgdn/rabbitmq/latest) | 1.10.1 | 1 | Keep; RabbitMQ 3.x only |
+| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 2 | Keep |
+| `vault` | [5.14.0, 2026-11-24](https://registry.terraform.io/providers/hashicorp/vault/latest) | 5.14.0 | 22 | Keep |
+| `vultr` | [2.34.1, 2026-12-16](https://registry.terraform.io/providers/vultr/vultr/latest) | 2.34.0 | 5 | Keep |
+| `xenorchestra` | [0.42.0, 2026-11-27](https://registry.terraform.io/providers/vatesfr/xenorchestra/latest) | 0.42.0 | 2 | Keep; replace the client |
+| `yandex` | [0.272.0, 2026-12-25](https://registry.terraform.io/providers/yandex-cloud/yandex/latest) | 0.264.0 | 4 | Keep |
 
 ## Provider cost
 
@@ -254,12 +387,15 @@ a provider to the full binary costs much less:
 | Providers | Added to the full binary |
 | --- | ---: |
 | `aws` | 60.2 MiB |
-| `azure`, `cloudflare`, `datadog`, `okta` | 8.5 to 14.9 MiB each |
+| `cloudflare`, `datadog`, `okta` | 8.5 to 14.9 MiB each |
+| `azure` | 6.6 MiB |
 | `google`, `auth0`, `launchdarkly`, `ibm`, `panos`, `yandex`, `pagerduty` | 2.3 to 5.0 MiB each |
-| `tencentcloud`, `commercetools`, `octopusdeploy`, `gitlab`, `helm`, `kafka`, `ionoscloud`, `digitalocean`, `github` | 1.0 to 1.8 MiB each |
-| The other 22 | 0.8 MiB or less each, 5.7 MiB in total |
+| `tencentcloud`, `commercetools`, `octopusdeploy`, `gitlab`, `kafka`, `ionoscloud`, `digitalocean`, `github` | 1.0 to 1.8 MiB each |
+| The other 23, including `helm` | 0.8 MiB or less each |
 
-Kubernetes and Helm share their API types, so removing only one saves little.
+`azure`, `helm` and `kubernetes` were measured again in
+[run 52082218651](https://github.com/chenrui333/terraformer/actions/runs/52082218651).
+Kubernetes and Helm share their cluster client: each adds 0.6 MiB, both 3.5 MiB.
 Removing a rarely used provider does not make the binary noticeably smaller.
 Decide on its lifecycle and maintenance cost instead.
 
@@ -357,18 +493,55 @@ authorized read-only live environment. A pin alone is not evidence of a
 successful run. Recheck affected families before carrying forward stronger
 claims to another version.
 
+The same run checks generated state and configuration without an API. For each
+type it builds states from the schema and passes them through the import code and
+the hooks of the services that own the type. It then asks the pinned plugin
+whether it can read the state and accepts the configuration. Run it for one
+provider with Docker:
+
+```sh
+go test -c -o cmd.test ./cmd
+python3 tests/providers/qualify.py inventory.json --provider auth0 --state cmd.test
+```
+
+It also compares a plan with the state, but only for types of the plugin
+framework that can plan without a configured provider. Types of the old plugin
+SDK are never planned. `not_planned` in the report gives the reason for each
+type, so use a functional case to prove a plan without changes.
+
+`state-report` lists the findings per type, the untested parts, arguments that
+exclude each other, and arguments whose empty value the provider rejects. A
+finding, a crash and an untested part all fail the run. Fix the cause, or record
+why nothing can be done in `tests/providers/state.json` as
+`"<check> <path>": "<reason>"`. The type `*` holds a limit that many types of a
+provider share. A decision without a finding also fails. The check does not know
+what an API returns, so it proves neither discovery nor a refresh.
+
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select
 comma-separated registry types or individual `type_family` cases. Each plugin
-is installed once. Kubernetes and Helm run together as a
-separate fixture. Terraformer must discover the expected IDs, read them back
-and produce a zero-change plan with both Terraform and OpenTofu.
+is installed once per runner, and an `opt_in` version is offered only to its own
+cases. Kubernetes and Helm run together as a separate fixture. Terraformer must
+discover the expected IDs, read them back and produce a zero-change plan with
+both Terraform and OpenTofu.
+
+`tests/providers/shards.py` splits a selection with more than 50 minutes of
+cases across four runners, balanced by `case_seconds.json`. Smaller selections
+use one. The `functional result` job fails unless every selected case passed
+exactly once. A new case needs no entry: it gets the median time. To measure
+again, download the `functional-log-*` artifacts of a full run and use
+`python3 tests/providers/shards.py times LOG...`.
 
 Each case then loses permission to all of its `discovery` operations, which
 must leave the previous generation unchanged. Next it loses each one alone,
 with a fresh output path so that the guard against smaller inventories cannot
 hide an ignored error. Every import must exit with the ordinary error status,
 record the failure in its report and publish nothing. A crash does not count.
+
+Each case also runs with `--strict` and the outcome report. The import must
+either publish the same files as without it, or exit 8, publish nothing and give
+a reason. It then runs again and accepts these reasons.
+
 List every operation Terraformer uses to find resources, not only
 the first. A request the fixture does not model fails the case at any stage,
 even if the client ignores the response. Cases can add:
@@ -377,17 +550,30 @@ even if the client ignores the response. Cases can add:
   `{relative path: text}`. Raise `RuntimeError` if configuration was lost. Use
   it for arguments that are both optional and computed, because omitting them
   still produces a clean plan.
+- `old_states`: `{name: (edit, text)}`. `edit` changes a copy of the output
+  folder, for example to state that an older release wrote. The plan of both
+  CLIs must then contain the text.
 - `deny_individually`: more operations to deny alone, in addition to `discovery`.
 - `deny_exempt`: `{operation: reason}` for a discovery operation whose denial
   is deliberately tolerated.
 - `denied`: a function that builds the denial for services with their own error
   format.
+- `strict_exempt`: `{reason code: reason}` for a code that blocks `--strict` and
+  that `--strict-accept` does not take.
+- `outcome`: `{(reason code, type): number}` with every skip of the case.
+- `missing_filter`: an ID filter that matches nothing. The outcome must report it.
 - `optional_probes`: `{"METHOD host operation": reason}` for a request that is
   expected to have no answer.
+- `check_changes`: a function that runs after the plans, once for each CLI. It
+  can change the synthetic service behind Terraform's back, plan, and apply. Use
+  it if a plan without changes proves little, for example because the provider
+  does not read a setting. It must work on a copy of `generated`, and restore the
+  service.
 
 The runner installs the plugins first, then runs the binaries in a container
 with only loopback networking, synthetic credentials and temporary TLS trust.
-No live account, cluster, Terraform backend or apply is required.
+No live account, cluster or Terraform backend is required. Only `check_changes`
+applies anything, and only to the synthetic service.
 
 On main, provider and case changes select affected plugins. Changes to the
 harness or to shared import and output code select every case. A `go.mod`

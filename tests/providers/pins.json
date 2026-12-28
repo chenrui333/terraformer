@@ -3,7 +3,7 @@
     "source": "auth0/auth0",
     "version": "1.64.0",
     "protocol": "5.0",
-    "lifecycle": "Confirm Hooks and Rules lifecycle before new imports.",
+    "lifecycle": "Hooks end 2027-04-30; Rules and rule configs end 2028-01-31.",
     "families": {
       "auth0_client": "P",
       "auth0_log_stream": "P",
@@ -41,6 +41,8 @@
       "aws_autoscaling_lifecycle_hook": "P",
       "aws_autoscaling_policy": "P",
       "aws_autoscaling_schedule": "P",
+      "aws_backup_plan": "P",
+      "aws_backup_selection": "P",
       "aws_backup_vault": "P",
       "aws_backup_vault_lock_configuration": "P",
       "aws_backup_vault_notifications": "P",
@@ -67,6 +69,7 @@
       "aws_cloudwatch_log_resource_policy": "P",
       "aws_cloudwatch_log_subscription_filter": "P",
       "aws_cloudwatch_metric_alarm": "P",
+      "aws_cognito_user_pool_client": "P",
       "aws_customer_gateway": "P",
       "aws_db_cluster_snapshot": "P",
       "aws_db_event_subscription": "P",
@@ -140,6 +143,7 @@
       "aws_elasticache_subnet_group": "P",
       "aws_elasticache_user": "P",
       "aws_elasticache_user_group": "P",
+      "aws_emr_cluster": "P",
       "aws_flow_log": "P",
       "aws_iam_account_alias": "P",
       "aws_iam_group": "P",
@@ -157,6 +161,7 @@
       "aws_iam_user_group_membership": "P",
       "aws_iam_user_policy": "P",
       "aws_iam_user_policy_attachment": "P",
+      "aws_instance": "P",
       "aws_internet_gateway": "P",
       "aws_kms_alias": "P",
       "aws_kms_grant": "P",
@@ -198,10 +203,25 @@
       "aws_rds_cluster_parameter_group": "P",
       "aws_rds_cluster_role_association": "P",
       "aws_rds_global_cluster": "P",
+      "aws_redshift_cluster": "P",
+      "aws_redshift_parameter_group": "P",
+      "aws_redshift_subnet_group": "P",
       "aws_route53_delegation_set": "P",
       "aws_route53_health_check": "P",
       "aws_route53_query_log": "P",
       "aws_route53_record": "P",
+      "aws_route53_resolver_config": "P",
+      "aws_route53_resolver_dnssec_config": "P",
+      "aws_route53_resolver_endpoint": "P",
+      "aws_route53_resolver_firewall_config": "P",
+      "aws_route53_resolver_firewall_domain_list": "P",
+      "aws_route53_resolver_firewall_rule": "P",
+      "aws_route53_resolver_firewall_rule_group": "P",
+      "aws_route53_resolver_firewall_rule_group_association": "P",
+      "aws_route53_resolver_query_log_config": "P",
+      "aws_route53_resolver_query_log_config_association": "P",
+      "aws_route53_resolver_rule": "P",
+      "aws_route53_resolver_rule_association": "P",
       "aws_route53_zone": "P",
       "aws_route_table": "P",
       "aws_route_table_association": "P",
@@ -239,6 +259,7 @@
       "aws_sqs_queue_policy": "P",
       "aws_sqs_queue_redrive_allow_policy": "P",
       "aws_sqs_queue_redrive_policy": "P",
+      "aws_ssm_parameter": "P",
       "aws_subnet": "P",
       "aws_vpc": "P",
       "aws_vpc_dhcp_options": "P",
@@ -247,6 +268,8 @@
       "aws_vpc_endpoint_connection_notification": "P",
       "aws_vpc_endpoint_service": "P",
       "aws_vpc_peering_connection": "P",
+      "aws_vpc_security_group_egress_rule": "P",
+      "aws_vpc_security_group_ingress_rule": "P",
       "aws_vpn_connection": "P",
       "aws_vpn_gateway": "P",
       "aws_wafv2_ip_set": "P",
@@ -263,7 +286,8 @@
     "version": "3.10.0",
     "protocol": "5.0",
     "families": {
-      "azuread_group": "P"
+      "azuread_group": "P",
+      "azuread_service_principal": "P"
     },
     "lifecycle": "Graph path IDs are required."
   },
@@ -284,6 +308,8 @@
       "azurerm_container_registry_webhook": "P",
       "azurerm_cosmosdb_sql_container": "P",
       "azurerm_cosmosdb_sql_database": "P",
+      "azurerm_data_factory_linked_service_azure_blob_storage": "P",
+      "azurerm_data_factory_linked_service_sql_server": "P",
       "azurerm_data_factory_pipeline": "P",
       "azurerm_data_factory_trigger_schedule": "P",
       "azurerm_dns_a_record": "P",
@@ -345,6 +371,8 @@
       "cloudflare_list": "P",
       "cloudflare_r2_bucket": "P",
       "cloudflare_ruleset": "P",
+      "cloudflare_spectrum_application": "P",
+      "cloudflare_turnstile_widget": "P",
       "cloudflare_web_analytics_site": "P",
       "cloudflare_worker": "P",
       "cloudflare_workers_cron_trigger": "P",
@@ -374,6 +402,7 @@
     "version": "4.33.0",
     "protocol": "6.0",
     "families": {
+      "datadog_api_key": "P",
       "datadog_dashboard": "P",
       "datadog_downtime_schedule": "P",
       "datadog_incident_notification_rule": "P",
@@ -397,6 +426,11 @@
     "version": "2.111.0",
     "protocol": "5.0",
     "families": {
+      "digitalocean_database_cluster": "P",
+      "digitalocean_database_connection_pool": "P",
+      "digitalocean_database_replica": "P",
+      "digitalocean_database_user": "P",
+      "digitalocean_kubernetes_cluster": "P",
       "digitalocean_loadbalancer": "P",
       "digitalocean_tag": "P",
       "digitalocean_vpc": "P"
@@ -488,6 +522,7 @@
       "google_project_iam_member": "P",
       "google_pubsub_subscription": "P",
       "google_pubsub_topic": "P",
+      "google_redis_instance": "P",
       "google_secret_manager_secret": "P",
       "google_sql_database": "P",
       "google_sql_database_instance": "P",
@@ -529,6 +564,8 @@
     "version": "5.4.2",
     "protocol": "5.0",
     "families": {
+      "heroku_addon": "P",
+      "heroku_app": "P",
       "heroku_pipeline": "P"
     }
   },
@@ -545,6 +582,21 @@
     "version": "2.11.0",
     "protocol": "5.0",
     "families": {
+      "ibm_cd_tekton_pipeline": "P",
+      "ibm_cd_tekton_pipeline_definition": "P",
+      "ibm_cd_tekton_pipeline_property": "P",
+      "ibm_cd_tekton_pipeline_trigger": "P",
+      "ibm_cd_tekton_pipeline_trigger_property": "P",
+      "ibm_cd_toolchain": "P",
+      "ibm_cd_toolchain_tool_custom": "P",
+      "ibm_cd_toolchain_tool_githubconsolidated": "P",
+      "ibm_cd_toolchain_tool_pipeline": "P",
+      "ibm_cis": "P",
+      "ibm_cis_domain": "P",
+      "ibm_cis_filter": "P",
+      "ibm_cis_ruleset": "P",
+      "ibm_cis_ruleset_entrypoint_version": "P",
+      "ibm_cis_ruleset_rule": "P",
       "ibm_cos_bucket": "I",
       "ibm_is_ike_policy": "P",
       "ibm_is_ipsec_policy": "P"
@@ -559,6 +611,7 @@
       "ionoscloud_application_loadbalancer_forwardingrule": "P",
       "ionoscloud_datacenter": "P",
       "ionoscloud_mongo_cluster": "I",
+      "ionoscloud_s3_key": "P",
       "ionoscloud_target_group": "P"
     },
     "lifecycle": "MongoDB v1 cluster only. No Data Platform or required-password users."
@@ -626,6 +679,8 @@
     "version": "3.4.0",
     "protocol": "6.0",
     "families": {
+      "launchdarkly_environment": "P",
+      "launchdarkly_project": "P",
       "launchdarkly_team": "P"
     }
   },
@@ -745,7 +800,7 @@
     "source": "opsgenie/opsgenie",
     "version": "0.6.40",
     "protocol": "5.0",
-    "lifecycle": "Migration only; service retirement expected 2027-12-15.",
+    "lifecycle": "Export only; the service shuts down 2027-12-15.",
     "families": {
       "opsgenie_team": "P"
     }
@@ -836,7 +891,9 @@
       }
     },
     "families": {
-      "panos_address": "P"
+      "panos_address": "P",
+      "panos_general_settings": "P",
+      "panos_telemetry": "P"
     }
   },
   "rabbitmq": {
@@ -891,8 +948,10 @@
     "version": "2.34.0",
     "protocol": "5.0",
     "families": {
+      "vultr_bare_metal_server": "P",
       "vultr_firewall_group": "P",
       "vultr_firewall_rule": "P",
+      "vultr_instance": "P",
       "vultr_vpc": "P"
     }
   },

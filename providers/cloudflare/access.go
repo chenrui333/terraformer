@@ -368,7 +368,7 @@ func listAccessCustomPages(ctx context.Context, api *cf.API, rc *cf.ResourceCont
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageCustomPages []cf.AccessCustomPage
 		if err := json.Unmarshal(response.Result, &pageCustomPages); err != nil {
@@ -413,7 +413,7 @@ func listAccessTags(ctx context.Context, api *cf.API, rc *cf.ResourceContainer) 
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageTags []cf.AccessTag
 		if err := json.Unmarshal(response.Result, &pageTags); err != nil {
@@ -431,7 +431,7 @@ func (g *AccessGenerator) appendAccountAccessInfrastructureTargetResources(ctx c
 	targets, err := listAccessInfrastructureTargets(ctx, api, accountID)
 	if err != nil {
 		if cloudflareNotFoundError(err) || cloudflareFeatureUnavailable(err) {
-			logCloudflareFeatureUnavailable("Access infrastructure targets", "account "+accountID)
+			g.skipFeature("Access infrastructure targets", "account "+accountID)
 			return nil
 		}
 		return err
@@ -470,7 +470,7 @@ func listAccessInfrastructureTargets(ctx context.Context, api *cf.API, accountID
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageTargets []accessInfrastructureTarget
 		if err := json.Unmarshal(response.Result, &pageTargets); err != nil {
@@ -547,16 +547,7 @@ func (g *AccessGenerator) InitResources() error {
 // PostConvertHook restores selectors without arguments. Rules such as
 // everyone = {} have no values, so the flatmap conversion drops them and
 // leaves a rule that matches nobody.
-//
-// It first skips applications that provision users over SCIM. Every scheme needs
-// a credential, and an update replaces the whole application, so Cloudflare
-// would lose it.
 func (g *AccessGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed("cloudflare_zero_trust_access_application",
-		"its SCIM credential would be written to configuration and state, or lost in an update",
-		terraformutils.HoldsAny("scim_config.authentication.scheme")); err != nil {
-		return err
-	}
 	for _, r := range g.Resources {
 		switch r.InstanceInfo.Type {
 		case "cloudflare_zero_trust_access_group", "cloudflare_zero_trust_access_policy":

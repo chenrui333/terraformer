@@ -65,6 +65,37 @@ func TestAWSWildcardMatchesExplicitScopes(t *testing.T) {
 	}
 }
 
+// An empty selection starts no scope. That is not a complete import.
+func TestAWSChecksNeedASelection(t *testing.T) {
+	report := filepath.Join(t.TempDir(), "outcome.json")
+	for _, tc := range []struct {
+		flags []string
+		fails bool
+	}{
+		{nil, false},
+		{[]string{"--report=" + report}, false},
+		{[]string{"--strict"}, true},
+		{[]string{"--report=" + report, "--report-format=outcome"}, true},
+	} {
+		for _, command := range []string{"import", "plan"} {
+			run := &importRun{}
+			root := newCmdRoot(run)
+			root.SetArgs(append([]string{command, "aws", "--resources=vpc", "--excludes=vpc", "--regions=us-east-1"}, tc.flags...))
+			if err := run.end(root.Execute()); (err != nil) != tc.fails || err != nil && !strings.Contains(err.Error(), "select no service") {
+				t.Errorf("%s %v: %v", command, tc.flags, err)
+			}
+		}
+	}
+	run := &importRun{strict: true}
+	list, _, err := newCmdRoot(run).Find([]string{"import", "aws", "list"})
+	if err != nil || list.Name() != "list" {
+		t.Fatalf("found %v, %v", list, err)
+	}
+	if err := run.checkStarted(list); err != nil {
+		t.Errorf("list: %v", err)
+	}
+}
+
 func TestAWSRejectsRetiredSelectorsBeforeRouting(t *testing.T) {
 	if _, err := planAWSImports(ImportOptions{Resources: []string{"*", "chimesdkvoice_voice_profile_domain"}}); err == nil || !strings.Contains(err.Error(), "aws_chimesdkvoice_voice_profile_domain") {
 		t.Fatalf("wildcard hid retired Voice Analytics selector: %v", err)

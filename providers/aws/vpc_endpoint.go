@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -26,14 +27,24 @@ func (g *VpcEndpointGenerator) createResources(vpceps *ec2.DescribeVpcEndpointsO
 		id, state := StringValue(vpcEndpoint.VpcEndpointId), string(vpcEndpoint.State)
 		// Service-managed endpoints belong to the requesting service, not to
 		// an independent aws_vpc_endpoint.
-		if id == "" || (vpcEndpoint.RequesterManaged != nil && *vpcEndpoint.RequesterManaged) {
+		if id == "" {
+			continue
+		}
+		if vpcEndpoint.RequesterManaged != nil && *vpcEndpoint.RequesterManaged {
+			g.CountSkipped(importreport.ReasonProviderManaged, "aws_vpc_endpoint", id)
 			continue
 		}
 		// EC2 also returns lower-case states.
 		if !strings.EqualFold(state, string(types.StateAvailable)) {
-			if awsIDFilterAllows(selected, id) && !strings.EqualFold(state, string(types.StateDeleting)) && !strings.EqualFold(state, string(types.StateDeleted)) {
+			// A rejected or expired endpoint still exists until its owner deletes it.
+			reason := importreport.ReasonNotReady
+			if strings.HasPrefix(strings.ToLower(state), "delet") {
+				reason = importreport.ReasonDeleted
+			}
+			if reason == importreport.ReasonNotReady && awsIDFilterAllows(selected, id) {
 				log.Printf("Skipping VPC endpoint %s: its state is %s, not available", id, state)
 			}
+			g.CountSkipped(reason, "aws_vpc_endpoint", id)
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

@@ -164,6 +164,7 @@ func listBedrockGuardrails(svc *bedrockSDKReader, guardrailIdentifier string) ([
 
 func (g *BedrockGenerator) loadGuardrails(guardrails []bedrocktypes.GuardrailSummary) {
 	for _, guardrail := range guardrails {
+		g.countUnready(bedrockGuardrailImportable(guardrail.Status), bedrockGuardrailResourceType, bedrockGuardrailImportID(StringValue(guardrail.Id), StringValue(guardrail.Version)), awsStateReason(string(guardrail.Status)))
 		if resource, ok := newBedrockGuardrailResource(guardrail); ok {
 			g.Resources = append(g.Resources, resource)
 		}
@@ -184,6 +185,7 @@ func (g *BedrockGenerator) loadGuardrailVersions(svc *bedrockSDKReader, guardrai
 			return err
 		}
 		for _, version := range versions {
+			g.countUnready(strings.EqualFold(StringValue(version.Version), bedrockGuardrailDraftVersion) || bedrockGuardrailImportable(version.Status), bedrockGuardrailVersionResourceType, bedrockGuardrailVersionImportID(StringValue(version.Arn), StringValue(version.Version)), awsStateReason(string(version.Status)))
 			if resource, ok := newBedrockGuardrailVersionResource(version); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -202,6 +204,7 @@ func (g *BedrockGenerator) loadInferenceProfiles(svc *bedrockSDKReader) error {
 			return err
 		}
 		for _, profile := range page.InferenceProfileSummaries {
+			g.countUnready(profile.Type != bedrocktypes.InferenceProfileTypeApplication || bedrockInferenceProfileImportable(profile), bedrockInferenceProfileResourceType, StringValue(profile.InferenceProfileId), awsStateReason(string(profile.Status)))
 			if resource, ok := newBedrockInferenceProfileResource(profile); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -232,6 +235,7 @@ func (g *BedrockGenerator) loadProvisionedModelThroughputs(svc *bedrockSDKReader
 			return err
 		}
 		for _, throughput := range page.ProvisionedModelSummaries {
+			g.countUnready(bedrockProvisionedModelThroughputImportable(throughput.Status), bedrockProvisionedModelThroughputResourceType, StringValue(throughput.ProvisionedModelArn), awsStateReason(string(throughput.Status)))
 			if resource, ok := newBedrockProvisionedModelThroughputResource(throughput); ok {
 				g.Resources = append(g.Resources, resource)
 			}

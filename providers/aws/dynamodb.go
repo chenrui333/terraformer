@@ -15,6 +15,7 @@ import (
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var dynamodbAllowEmptyValues = []string{"tags."}
@@ -68,7 +69,11 @@ func (g *DynamoDbGenerator) InitResources() error {
 			continue
 		}
 		// Some partitions and regions do not offer every DynamoDB feature.
-		if err := loader.load(); err != nil && !dynamodbOperationUnknown(err) {
+		err := loader.load()
+		if dynamodbOperationUnknown(err) {
+			err = g.skipOptional("DynamoDB "+loader.kind, err, "aws_"+loader.kind)
+		}
+		if err != nil {
 			return fmt.Errorf("discovering %s: %w", loader.kind, err)
 		}
 	}
@@ -109,6 +114,7 @@ func (g *DynamoDbGenerator) loadTables(svc *dynamodbSDKReader) ([]dynamodbTableR
 					return nil, err
 				}
 				if !exists {
+					g.countUnready(!selected, "aws_dynamodb_table", tableName, importreport.ReasonDeleted)
 					continue
 				}
 				table = described
@@ -203,11 +209,12 @@ func (g *DynamoDbGenerator) loadGlobalTables(svc *dynamodbSDKReader) error {
 			if tableName == "" {
 				continue
 			}
-			importable, err := dynamodbGlobalTableImportable(svc, tableName)
+			status, err := dynamodbGlobalTableStatus(svc, tableName)
 			if err != nil {
 				return err
 			}
-			if !importable {
+			if !dynamodbGlobalTableStatusImportable(status) {
+				g.countUnready(false, "aws_dynamodb_global_table", tableName, awsStateReason(string(status)))
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -226,19 +233,20 @@ func (g *DynamoDbGenerator) loadGlobalTables(svc *dynamodbSDKReader) error {
 	return nil
 }
 
-func dynamodbGlobalTableImportable(svc *dynamodbSDKReader, tableName string) (bool, error) {
+// A table that is gone by now counts as being deleted.
+func dynamodbGlobalTableStatus(svc *dynamodbSDKReader, tableName string) (dynamodbtypes.GlobalTableStatus, error) {
 	output, err := svc.DescribeGlobalTable(context.TODO(), &dynamodb.DescribeGlobalTableInput{GlobalTableName: &tableName})
 	if err != nil {
 		var missing *dynamodbtypes.GlobalTableNotFoundException
 		if errors.As(err, &missing) {
-			return false, nil
+			return dynamodbtypes.GlobalTableStatusDeleting, nil
 		}
-		return false, err
+		return "", err
 	}
 	if output == nil || output.GlobalTableDescription == nil {
-		return false, fmt.Errorf("DescribeGlobalTable returned no description of %s", tableName)
+		return "", fmt.Errorf("DescribeGlobalTable returned no description of %s", tableName)
 	}
-	return dynamodbGlobalTableStatusImportable(output.GlobalTableDescription.GlobalTableStatus), nil
+	return output.GlobalTableDescription.GlobalTableStatus, nil
 }
 
 func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodbSDKReader, accountID string) error {
@@ -255,6 +263,13 @@ func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodbSDKReader, acco
 		for _, summary := range page.ContributorInsightsSummaries {
 			tableName := StringValue(summary.TableName)
 			indexName := StringValue(summary.IndexName)
+			// Tables without contributor insights are listed as disabled.
+			switch summary.ContributorInsightsStatus {
+			case dynamodbtypes.ContributorInsightsStatusEnabling, dynamodbtypes.ContributorInsightsStatusFailed:
+				g.countUnready(tableName == "", "aws_dynamodb_contributor_insights", dynamodbContributorInsightsImportID(tableName, indexName, accountID), importreport.ReasonNotReady)
+			case dynamodbtypes.ContributorInsightsStatusDisabling:
+				g.countUnready(tableName == "", "aws_dynamodb_contributor_insights", dynamodbContributorInsightsImportID(tableName, indexName, accountID), importreport.ReasonDeleted)
+			}
 			if tableName == "" || !dynamodbContributorInsightsImportable(summary) {
 				continue
 			}
@@ -309,6 +324,13 @@ func (g *DynamoDbGenerator) loadKinesisStreamingDestinations(svc *dynamodbSDKRea
 		}
 		for _, destination := range output.KinesisDataStreamDestinations {
 			streamARN := StringValue(destination.StreamArn)
+			if streamARN != "" && !dynamodbKinesisStreamingDestinationImportable(destination) {
+				reason := importreport.ReasonNotReady
+				if destination.DestinationStatus == dynamodbtypes.DestinationStatusDisabling || destination.DestinationStatus == dynamodbtypes.DestinationStatusDisabled {
+					reason = importreport.ReasonDeleted
+				}
+				g.countUnready(false, "aws_dynamodb_kinesis_streaming_destination", dynamodbKinesisStreamingDestinationImportID(table.name, streamARN), reason)
+			}
 			if streamARN == "" || !dynamodbKinesisStreamingDestinationImportable(destination) {
 				continue
 			}
@@ -403,6 +425,7 @@ func (g *DynamoDbGenerator) loadTableExports(svc *dynamodbSDKReader) error {
 		}
 		for _, export := range page.ExportSummaries {
 			exportARN := StringValue(export.ExportArn)
+			g.countUnready(dynamodbTableExportImportable(export), "aws_dynamodb_table_export", exportARN, awsStateReason(string(export.ExportStatus)))
 			if exportARN == "" || !dynamodbTableExportImportable(export) {
 				continue
 			}

@@ -10,7 +10,132 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ram/types"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
+
+// Only a VPC that the account does not have proves that the log is not ours.
+func TestNetworkFlowLogSkipReasons(t *testing.T) {
+	s := discoveryService(func(req *http.Request) (*http.Response, error) {
+		if err := req.ParseForm(); err != nil {
+			return nil, err
+		}
+		if req.Form.Get("Action") == "DescribeVpcs" {
+			return discoveryXML(200, `<DescribeVpcsResponse><vpcSet>
+				<item><vpcId>vpc-one</vpcId><ownerId>123456789012</ownerId><state>available</state></item>
+				<item><vpcId>vpc-new</vpcId><ownerId>123456789012</ownerId><state>pending</state></item></vpcSet></DescribeVpcsResponse>`)
+		}
+		var logs strings.Builder
+		for _, target := range []string{"vpc-one", "vpc-new", "vpc-shared", "subnet-1", "eni-1", "tgw-1"} {
+			logs.WriteString("<item><flowLogId>fl-" + target + "</flowLogId><resourceId>" + target + `</resourceId><flowLogStatus>ACTIVE</flowLogStatus>
+				<trafficType>ALL</trafficType><logDestination>arn:aws:s3:::logs</logDestination></item>`)
+		}
+		return discoveryXML(200, "<DescribeFlowLogsResponse><flowLogSet>"+logs.String()+"</flowLogSet></DescribeFlowLogsResponse>")
+	})
+	cfg, err := s.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, skips := &vpcNetworkGenerator{}, &importreport.Skips{}
+	g.CollectSkips(skips)
+	if err := g.ParseFilters([]string{"Type=flow_log;Name=name;Value=any"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discover((*ec2SDKReader)(ec2.NewFromConfig(cfg)), networkTestAccount, cfg.Region); err != nil {
+		t.Fatal(err)
+	}
+	if got := awsResourceIDs(g.Resources, "aws_flow_log"); !slices.Equal(got, []string{"fl-vpc-one"}) {
+		t.Errorf("found %v", got)
+	}
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonNotReady, Type: "aws_flow_log", Objects: 1},
+		{Reason: importreport.ReasonOwnership, Type: "aws_flow_log", Objects: 1},
+		{Reason: importreport.ReasonUnsupported, Type: "aws_flow_log", Objects: 3},
+	}
+	if got := skips.All(); !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
+	}
+}
+
+// IPAM writes the entries, but the user made the list and can want it.
+func TestNetworkPrefixListSkipReasons(t *testing.T) {
+	s := discoveryService(func(*http.Request) (*http.Response, error) {
+		list := func(id, owner, state, more string) string {
+			return "<item><prefixListId>" + id + "</prefixListId><ownerId>" + owner + "</ownerId><state>" + state + "</state>" + more + "</item>"
+		}
+		return discoveryXML(200, "<DescribeManagedPrefixListsResponse><prefixListSet>"+
+			list("pl-ok", networkTestAccount, "create-complete", "")+
+			list("pl-ipam", networkTestAccount, "create-complete", "<ipamPrefixListResolverTargetId>target</ipamPrefixListResolverTargetId>")+
+			list("pl-new", networkTestAccount, "create-in-progress", "")+
+			list("pl-foreign", "210987654321", "create-complete", "")+"</prefixListSet></DescribeManagedPrefixListsResponse>")
+	})
+	cfg, err := s.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, skips := &vpcNetworkGenerator{}, &importreport.Skips{}
+	g.CollectSkips(skips)
+	if err := g.ParseFilters([]string{"Type=ec2_managed_prefix_list;Name=name;Value=any"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discover((*ec2SDKReader)(ec2.NewFromConfig(cfg)), networkTestAccount, cfg.Region); err != nil {
+		t.Fatal(err)
+	}
+	if got := awsResourceIDs(g.Resources, prefixKind); !slices.Equal(got, []string{"pl-ok"}) {
+		t.Errorf("found %v", got)
+	}
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonNotReady, Type: prefixKind, Objects: 1},
+		{Reason: importreport.ReasonOwnership, Type: prefixKind, Objects: 1},
+		{Reason: importreport.ReasonUnsupported, Type: prefixKind, Objects: 1},
+	}
+	if got := skips.All(); !slices.Equal(got, want) {
+		t.Errorf("counted %v, want %v", got, want)
+	}
+}
+
+// EC2 does not label the default set. You can delete it and create the same, so
+// a set with its values is undecided.
+func TestNetworkDefaultDHCPSets(t *testing.T) {
+	amazon := dhcpOption("domain-name-servers", "AmazonProvidedDNS")
+	standard := dhcpOption("domain-name", "ec2.internal") + amazon
+	set := func(id, options string) string { return dhcpSet(id, networkTestAccount, options, "") }
+	foreign := dhcpSet("dopt-foreign", "210987654321", standard, "")
+	for _, tc := range []struct {
+		name, sets, filter string
+		want               []importreport.Skip
+	}{
+		{"ordinary account", set("dopt-default", standard) + set("dopt-corp", dhcpOption("domain-name", "corp.example")) + foreign, "Type=vpc_dhcp_options;Name=tags.a;Value=b",
+			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 1}, {Reason: importreport.ReasonOwnership, Type: dhcpKind, Objects: 1}}},
+		{"two sets", set("dopt-default", standard) + set("dopt-copy", standard), "Type=vpc_dhcp_options;Name=tags.a;Value=b",
+			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 2}}},
+		{"other values", set("dopt-default", standard) + set("dopt-plain", amazon), "Type=vpc_dhcp_options;Name=tags.a;Value=b",
+			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 2}}},
+		{"unknown option", set("dopt-new", standard+dhcpOption("new-option", "1")), "Type=vpc_dhcp_options;Name=tags.a;Value=b",
+			[]importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: dhcpKind, Objects: 1}}},
+		{"selected", set("dopt-default", standard), "vpc_dhcp_options=dopt-default",
+			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 1, Requested: true}}},
+	} {
+		s := discoveryService(func(*http.Request) (*http.Response, error) {
+			return discoveryXML(200, "<DescribeDhcpOptionsResponse><dhcpOptionsSet>"+tc.sets+"</dhcpOptionsSet></DescribeDhcpOptionsResponse>")
+		})
+		cfg, err := s.generateConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, skips := &vpcNetworkGenerator{}, &importreport.Skips{}
+		g.SetProviderName("aws")
+		g.CollectSkips(skips)
+		if err := g.ParseFilters([]string{tc.filter}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.discover((*ec2SDKReader)(ec2.NewFromConfig(cfg)), networkTestAccount, cfg.Region); err != nil {
+			t.Fatal(err)
+		}
+		if got := skips.All(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: counted %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
 
 func TestNetworkDHCPAssociationScope(t *testing.T) {
 	s := discoveryService(func(req *http.Request) (*http.Response, error) {

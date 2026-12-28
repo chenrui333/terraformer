@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type transitGatewayTableReader struct{}
@@ -29,7 +30,8 @@ func (transitGatewayTableReader) DescribeTransitGatewayRouteTables(context.Conte
 
 func TestTransitGatewayDefaultRouteTables(t *testing.T) {
 	output := captureDiscoveryLog(t)
-	g := TransitGatewayGenerator{}
+	g, skips := TransitGatewayGenerator{}, &importreport.Skips{}
+	g.CollectSkips(skips)
 	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}, map[string]struct{}{"tgw-local": {}}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +44,11 @@ func TestTransitGatewayDefaultRouteTables(t *testing.T) {
 	if want := []string{"tgw-rtb-propagation", "tgw-rtb-custom"}; !slices.Equal(got, want) {
 		t.Fatalf("route tables = %v, want %v", got, want)
 	}
+	// A user can have created the default table, so the skip is not expected.
+	checkSkips(t, skips,
+		skipped(importreport.ReasonDeleted, transitGatewayRouteTableResourceType),
+		skipped(importreport.ReasonOwnership, transitGatewayRouteTableResourceType),
+		skipped(importreport.ReasonUnsupported, transitGatewayRouteTableResourceType))
 	for _, diagnostic := range []string{"Skipping transit gateway route table tgw-rtb-default:", "Importing transit gateway route table tgw-rtb-propagation,"} {
 		if !strings.Contains(output.String(), diagnostic) {
 			t.Errorf("missing %q: %s", diagnostic, output)
@@ -136,6 +143,52 @@ func TestEC2NetworkDiscoveryRejectsRepeatedTokens(t *testing.T) {
 				t.Fatalf("accepted a repeated token: %v", err)
 			}
 		})
+	}
+}
+
+// A list can show an object on two pages while its state changes. An object
+// that is imported is not left out, also if a filter names it.
+func TestTransitGatewayChildrenThatBecomeReady(t *testing.T) {
+	item := func(attachment, state string) string {
+		return "<item><transitGatewayAttachmentId>" + attachment + "</transitGatewayAttachmentId><state>" + state + "</state></item>"
+	}
+	for _, tc := range []struct {
+		kind, action, list string
+		pages              [2]string
+	}{
+		{transitGatewayRouteTableAssociationResourceType, "GetTransitGatewayRouteTableAssociations", "associations",
+			[2]string{item("moving", "associating") + item("steady", "associated") + item("new", "associating"), item("moving", "associated") + item("steady", "associating")}},
+		{transitGatewayRouteTablePropagationResourceType, "GetTransitGatewayRouteTablePropagations", "transitGatewayRouteTablePropagations",
+			[2]string{item("moving", "enabling") + item("steady", "enabled") + item("new", "enabling"), item("moving", "enabled") + item("steady", "enabling")}},
+	} {
+		svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+			action, fields := queryAction(t, r)
+			if action != tc.action {
+				t.Errorf("unexpected %s", action)
+			}
+			page, next := tc.pages[0], "<nextToken>more</nextToken>"
+			if fields.Get("NextToken") != "" {
+				page, next = tc.pages[1], ""
+			}
+			return discoveryXML(200, "<"+action+"Response><"+tc.list+">"+page+"</"+tc.list+">"+next+"</"+action+"Response>")
+		})
+		g, skips := &TransitGatewayGenerator{}, &importreport.Skips{}
+		g.CollectSkips(skips)
+		g.SetProviderName("aws")
+		if err := g.ParseFilters([]string{tc.kind + "=table_moving:table_steady:table_new"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.settleSkips(func() error {
+			return g.getTransitGatewayRouteTableChildren(svc, types.TransitGatewayRouteTable{TransitGatewayRouteTableId: aws.String("table")})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := awsResourceIDs(g.Resources, tc.kind); !slices.Equal(got, []string{"table_moving", "table_steady"}) {
+			t.Errorf("%s: found %v", tc.kind, got)
+		}
+		want := skipped(importreport.ReasonNotReady, tc.kind)
+		want.Requested = true
+		checkSkips(t, skips, want)
 	}
 }
 

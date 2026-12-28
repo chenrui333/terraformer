@@ -228,6 +228,7 @@ func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterRe
 					(details.ServiceName != nil && *details.ServiceName != name) {
 					return fmt.Errorf("ECS described a different service for %s/%s", cluster.name, name)
 				}
+				g.countUnready(!selected || StringValue(details.Status) == "ACTIVE", "aws_ecs_service", id, awsStateReason(StringValue(details.Status)))
 				if StringValue(details.Status) != "ACTIVE" {
 					continue
 				}
@@ -369,14 +370,22 @@ func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecsSDKReader, cluster
 			return err
 		}
 		for _, capacityProvider := range output.CapacityProviders {
+			capacityProviderARN := StringValue(capacityProvider.CapacityProviderArn)
+			if capacityProvider.AutoScalingGroupProvider != nil || capacityProvider.ManagedInstancesProvider != nil {
+				state := string(capacityProvider.Status)
+				if capacityProvider.Status == ecstypes.CapacityProviderStatusActive {
+					state = string(capacityProvider.UpdateStatus)
+				}
+				g.countUnready(ecsCapacityProviderImportable(capacityProvider), "aws_ecs_capacity_provider", capacityProviderARN, awsStateReason(state))
+			}
 			if !ecsCapacityProviderImportable(capacityProvider) {
 				continue
 			}
-			capacityProviderARN := StringValue(capacityProvider.CapacityProviderArn)
 			capacityProviderName := StringValue(capacityProvider.Name)
 			if capacityProviderARN == "" || capacityProviderName == "" {
 				continue
 			}
+			// The list of a cluster repeats providers of the account.
 			if _, ok := seen[capacityProviderARN]; ok {
 				continue
 			}
@@ -423,6 +432,7 @@ func (g *EcsGenerator) addClusterCapacityProviders(svc *ecsSDKReader, clusters [
 			return err
 		}
 		for _, describedCluster := range output.Clusters {
+			g.countUnready(StringValue(describedCluster.Status) == "ACTIVE", "aws_ecs_cluster_capacity_providers", cluster.name, awsStateReason(StringValue(describedCluster.Status)))
 			if StringValue(describedCluster.Status) != "ACTIVE" {
 				continue
 			}
@@ -451,6 +461,7 @@ func (g *EcsGenerator) addClusterCapacityProviders(svc *ecsSDKReader, clusters [
 
 func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceReference) error {
 	for _, service := range services {
+		//listcheck:allow error only services with an external deployment controller have task sets
 		output, err := svc.DescribeTaskSets(context.TODO(), &ecs.DescribeTaskSetsInput{
 			Cluster: &service.clusterARN,
 			Include: []ecstypes.TaskSetField{ecstypes.TaskSetFieldTags},
@@ -472,6 +483,7 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 			}
 			taskSetID := StringValue(taskSet.Id)
 			status := StringValue(taskSet.Status)
+			g.countUnready(taskSetID == "" || ((status == "PRIMARY" || status == "ACTIVE") && taskSet.StabilityStatus == ecstypes.StabilityStatusSteadyState), "aws_ecs_task_set", ecsTaskSetImportID(taskSetID, service.name, service.clusterName), awsStateReason(status))
 			if taskSetID == "" || StringValue(taskSet.TaskDefinition) == "" ||
 				(status != "PRIMARY" && status != "ACTIVE") || taskSet.StabilityStatus != ecstypes.StabilityStatusSteadyState {
 				continue

@@ -5,10 +5,12 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
@@ -34,6 +36,7 @@ func (g *ElastiCacheGenerator) loadCacheClusters(svc *elasticacheSDKReader) erro
 		}
 		for _, cluster := range page.CacheClusters {
 			resourceName := StringValue(cluster.CacheClusterId)
+			g.countUnready(StringValue(cluster.ReplicationGroupId) != "" || elastiCacheStatusImportable(StringValue(cluster.CacheClusterStatus)), "aws_elasticache_cluster", resourceName, awsStateReason(StringValue(cluster.CacheClusterStatus)))
 			// The replication group creates, counts and configures its members.
 			if resourceName == "" || StringValue(cluster.ReplicationGroupId) != "" ||
 				!elastiCacheStatusImportable(StringValue(cluster.CacheClusterStatus)) {
@@ -116,6 +119,7 @@ func (g *ElastiCacheGenerator) loadReplicationGroups(svc *elasticacheSDKReader) 
 			return err
 		}
 		for _, replicationGroup := range page.ReplicationGroups {
+			g.countUnready(elastiCacheStatusImportable(StringValue(replicationGroup.Status)), "aws_elasticache_replication_group", StringValue(replicationGroup.ReplicationGroupId), awsStateReason(StringValue(replicationGroup.Status)))
 			if StringValue(replicationGroup.ReplicationGroupId) == "" || !elastiCacheStatusImportable(StringValue(replicationGroup.Status)) {
 				continue
 			}
@@ -189,7 +193,7 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_global_replication_group")
 		}
 		if err := seen.check("DescribeGlobalReplicationGroups", page.Marker, false); err != nil {
 			return err
@@ -201,7 +205,15 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 				continue
 			}
 			if primary == "" {
-				if err := g.skipResource("elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
+				reason := awsStateReason(StringValue(globalReplicationGroup.Status))
+				// The region that has the primary imports the group.
+				if slices.ContainsFunc(globalReplicationGroup.Members, func(member elasticachetypes.GlobalReplicationGroupMember) bool {
+					other := StringValue(member.ReplicationGroupRegion)
+					return StringValue(member.Role) == "PRIMARY" && other != "" && other != region
+				}) {
+					reason = importreport.ReasonOwnership
+				}
+				if err := g.skipResource(reason, "elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
 					return err
 				}
 				continue
@@ -229,13 +241,14 @@ func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) e
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_serverless_cache")
 		}
 		if err := seen.check("DescribeServerlessCaches", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, serverlessCache := range page.ServerlessCaches {
 			resourceName := StringValue(serverlessCache.ServerlessCacheName)
+			g.countUnready(StringValue(serverlessCache.Status) == "available", "aws_elasticache_serverless_cache", resourceName, awsStateReason(StringValue(serverlessCache.Status)))
 			if resourceName == "" || StringValue(serverlessCache.Status) != "available" {
 				continue
 			}
@@ -257,13 +270,17 @@ func (g *ElastiCacheGenerator) loadUsers(svc *elasticacheSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_user")
 		}
 		if err := seen.check("DescribeUsers", page.Marker, false); err != nil {
 			return err
 		}
 		for _, user := range page.Users {
+			g.countUnready(StringValue(user.UserId) == "default" || elastiCacheStatusImportable(StringValue(user.Status)), "aws_elasticache_user", StringValue(user.UserId), awsStateReason(StringValue(user.Status)))
 			if !elastiCacheUserImportable(user) {
+				if id := StringValue(user.UserId); id == "default" {
+					g.countKept(importreport.ReasonProviderManaged, "elasticache_user", id) // AWS reserves the ID
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, newElastiCacheUserResource(user))
@@ -278,13 +295,14 @@ func (g *ElastiCacheGenerator) loadUserGroups(svc *elasticacheSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_user_group")
 		}
 		if err := seen.check("DescribeUserGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, userGroup := range page.UserGroups {
 			resourceName := StringValue(userGroup.UserGroupId)
+			g.countUnready(elastiCacheStatusImportable(StringValue(userGroup.Status)), "aws_elasticache_user_group", resourceName, awsStateReason(StringValue(userGroup.Status)))
 			if resourceName == "" || !elastiCacheStatusImportable(StringValue(userGroup.Status)) {
 				continue
 			}

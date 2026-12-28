@@ -22,6 +22,7 @@ func (g *VpnConnectionGenerator) createResources(vpncs *ec2.DescribeVpnConnectio
 	var resources []terraformutils.Resource
 	for _, vpnc := range vpncs.VpnConnections {
 		if vpnc.State == types.VpnStateDeleted || vpnc.State == types.VpnStateDeleting {
+			g.countUnready(false, "aws_vpn_connection", StringValue(vpnc.VpnConnectionId), awsStateReason(string(vpnc.State)))
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(
@@ -35,18 +36,9 @@ func (g *VpnConnectionGenerator) createResources(vpncs *ec2.DescribeVpnConnectio
 	return resources
 }
 
-// PostConvertHook keeps the tunnel keys out of configuration and state. AWS
-// returns them in the device configuration, where the provider reads them on
-// every refresh. All three fields are computed, and the provider sends a key
-// only if the configuration changes it. Leaving them out rotates nothing.
 func (g *VpnConnectionGenerator) PostConvertHook() error {
 	for i := range g.Resources {
 		r := &g.Resources[i]
-		for _, key := range []string{"customer_gateway_configuration", "tunnel1_preshared_key", "tunnel2_preshared_key"} {
-			if err := r.RemoveAttribute(key); err != nil {
-				return err
-			}
-		}
 		// The provider reads these for every connection, but rejects them as
 		// arguments for the other gateway types.
 		if r.InstanceState.Attributes["transit_gateway_id"] == "" {

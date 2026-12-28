@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
 	schedulertypes "github.com/aws/aws-sdk-go-v2/service/scheduler/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -80,6 +81,7 @@ func (g *SchedulerGenerator) loadScheduleGroups(svc *scheduler.Client) (map[stri
 		}
 		for _, group := range page.ScheduleGroups {
 			if group.State == schedulertypes.ScheduleGroupStateDeleting {
+				g.countUnready(false, schedulerScheduleGroupResourceType, StringValue(group.Name), importreport.ReasonDeleted)
 				deleting[StringValue(group.Name)] = true
 				continue
 			}

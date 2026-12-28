@@ -73,7 +73,8 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 - **Empty**: the offline comparator accepts identical, complete empty collections
   in the correct scope. This exercises no resource pairs.
 - **Compare**: the comparator pairs identical synthetic account-owned observations
-  without findings and detects presence drift when one is removed.
+  without findings and detects presence drift when one is removed. For Lambda
+  aliases and function URLs it reports an unknown presence instead.
 - **Drift fields**: number of catalog fields individually changed on a paired
   observation and reported as drift by name. Each field must also compare equal
   for identical nonempty values. A missing field on one side or an explicit empty

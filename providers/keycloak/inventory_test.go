@@ -12,7 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
 
@@ -125,7 +127,9 @@ func TestBuiltinObjectsNeedExactSelection(t *testing.T) {
 		}
 		got := withoutBuiltins(g, tc.realm, "openid_client", clients(),
 			func(client *keycloak.OpenidClient) string { return client.Id },
-			func(client *keycloak.OpenidClient) bool { return builtinClient(tc.realm, client.ClientId) })
+			func(client *keycloak.OpenidClient) importreport.Reason {
+				return providerManaged(builtinClient(tc.realm, client.ClientId))
+			})
 		if len(got) != tc.want {
 			t.Errorf("%s %q kept %d clients, want %d", tc.realm, tc.filter, len(got), tc.want)
 		}
@@ -133,6 +137,38 @@ func TestBuiltinObjectsNeedExactSelection(t *testing.T) {
 	for name, want := range map[string]bool{"default-roles-tenant": true, "offline_access": true, "admin": false, "deployer": false} {
 		if builtinRealmRole("Tenant", name) != want {
 			t.Errorf("%s: want built-in = %t", name, want)
+		}
+	}
+}
+
+// Keycloak 24 has no such scopes, so a user can have created one.
+func TestScopesOfSomeVersionsNeedTheirDescription(t *testing.T) {
+	scope := func(name, description string) *keycloak.OpenidClientScope {
+		return &keycloak.OpenidClientScope{Id: name, Name: name, Description: description}
+	}
+	for _, tc := range []struct {
+		name   string
+		scopes []*keycloak.OpenidClientScope
+		want   []importreport.Skip
+	}{
+		{"healthy", []*keycloak.OpenidClientScope{
+			scope("profile", "changed by the user"),
+			scope("basic", "OpenID Connect scope for add all basic claims to the token"),
+			scope("organization", "Additional claims about the organization a subject belongs to"),
+			scope("service_account", "Specific scope for a client enabled for service accounts"),
+		}, []importreport.Skip{{Reason: importreport.ReasonProviderManaged, Type: "keycloak_openid_client_scope", Objects: 4}}},
+		{"created by a user", []*keycloak.OpenidClientScope{scope("organization", "Our departments"), scope("basic", ""), scope("service_account", "Bots")},
+			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "keycloak_openid_client_scope", Objects: 3}}},
+	} {
+		g, skips := &RealmGenerator{}, &importreport.Skips{}
+		g.CollectSkips(skips)
+		kept := withoutBuiltins(g, "tenant", "openid_client_scope", append(tc.scopes, scope("orders", "")),
+			func(scope *keycloak.OpenidClientScope) string { return scope.Id }, builtinScope)
+		if len(kept) != 1 || kept[0].Name != "orders" {
+			t.Errorf("%s: kept %v", tc.name, kept)
+		}
+		if got := skips.All(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: counted %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -155,7 +191,7 @@ func TestUnselectedReferencesStayLiteral(t *testing.T) {
 		row("default_groups", "defaults", map[string]any{"group_ids": []any{"parent"}}),
 		row("openid_client_default_scopes", "scopes", map[string]any{"client_id": "client", "default_scopes": []any{"profile"}}),
 	}
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(g); err != nil {
 		t.Fatal(err)
 	}
 	items := g.Resources

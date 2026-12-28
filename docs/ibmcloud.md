@@ -16,10 +16,14 @@ terraformer import ibm --resources=ibm_satellite_data_plane --vpc=vpc01
 it is not a global account filter. Satellite data-plane discovery requires a
 VPC name. Avoid importing its resources again through individual VPC selectors.
 Set `IBM_CD_TOOLCHAIN_TARGET` to a toolchain GUID to narrow toolchain discovery.
+Toolchains and Tekton pipelines are read from the selected region. As in the IBM
+provider, `IBMCLOUD_TOOLCHAIN_ENDPOINT` and `IBMCLOUD_TEKTON_PIPELINE_ENDPOINT`
+replace the service URL. Set them for a region that Terraformer does not know. The
+SDK variables `CD_TOOLCHAIN_URL` and `CD_TEKTON_PIPELINE_URL` also work.
 
 Cloudant and the `ibm_database_*` selectors include only instances in the
 selected region whose Resource Controller state is `active`. Disabled
-(`inactive`), provisioning and pending-reclamation instances are excluded.
+(`inactive`), provisioning and pending-reclamation instances are excluded and counted as skipped.
 
 #### Changes for existing imports
 
@@ -71,6 +75,50 @@ retry after correcting the API or access error.
   The [Container Services SDK](https://github.com/IBM-Cloud/container-services-go-sdk)
   was archived, not the Satellite service.
 
+#### CIS rules and console changes
+
+The IBM provider keeps the rules of your last import or apply in state. It does
+not compare them with CIS. **"No changes" in a plan does not mean that nobody
+changed the rules.** Every import that contains rules logs a warning about this.
+
+| | `ibm_cis_ruleset_entrypoint_version` | `ibm_cis_ruleset` | `ibm_cis_ruleset_rule` |
+| --- | --- | --- | --- |
+| What a refresh reads | The rules, but only into the computed `rulesets_response` | Only that the ruleset exists | Nothing, not even that somebody deleted the rule |
+| `terraform plan` after a console change | No changes | No changes | No changes |
+| `terraform plan -refresh-only` after a console change | Shows it in `rulesets_response` | No changes | No changes |
+| What an edit sends | The description and every rule in your configuration | The description and every rule in your configuration | The settings of this one rule in your configuration |
+| What an edit undoes | Every console change to the entry point. Rules that someone added are deleted | Every console change to the ruleset. Rules that someone added are deleted | Console changes to these settings. Other rules stay |
+
+This is true for any edit, also if you change only a description. The plan lists
+your edit, but not what it undoes. An apply without an edit sends nothing. If you
+lose the state of an entry point, the next apply also replaces all its rules,
+because the provider creates and updates it with the same request.
+
+The version in the name `ibm_cis_ruleset_entrypoint_version` is not a setting.
+The resource always uses the current version of the entry point, and a plan does
+not show that somebody made a new one.
+
+To edit rules safely:
+
+1. Ask everybody to stop changing the rules in the console.
+2. Import again into an **empty** directory, directly before the edit.
+3. Compare the rules with your configuration, and copy what is missing. With
+   your old state, the plan then shows the copied rules as changes. That is
+   expected.
+4. Make your edit, review the plan and apply it without delay.
+
+`terraform plan -refresh-only` is a quick check for entry points only. Do not
+use it as proof for the other two types.
+
+This describes the provider version that Terraformer is tested with, 2.11.0: the
+[entry point](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/ibm/service/cis/resource_ibm_cis_ruleset_entrypoint_version.go#L14-L165),
+the [ruleset](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/ibm/service/cis/resource_ibm_cis_ruleset.go#L312-L434)
+and the [rule](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/ibm/service/cis/resource_ibm_cis_ruleset_rule.go#L543-L684).
+IBM calls the requests for the first two
+[replace operations](https://cloud.ibm.com/docs/cis?topic=cis-at_iam_CIS).
+The [test](../tests/providers/ibm_cis_case.py) runs that provider with Terraform
+and OpenTofu against a synthetic CIS service, not against a live account.
+
 #### Supported IBM Cloud resources
 
 Top-level entries are `--resources` selectors. Nested entries are Terraform
@@ -96,9 +144,20 @@ resource types, not additional selectors.
     * `ibm_cis_rate_limit`
     * `ibm_cis_routing`
         * CIS answers the same way when the plan lacks range applications, rate limits or smart routing and when the API key lacks permission. Terraformer logs and skips those three types. Select one with a filter to make a refusal stop the import.
+    * `ibm_cis_ruleset`
+    * `ibm_cis_ruleset_entrypoint_version`
+    * `ibm_cis_ruleset_rule`
+        * Each rule has one owner. Entry points, for example the custom rules or the managed rules of a domain, use `ibm_cis_ruleset_entrypoint_version`. Other rulesets of yours use `ibm_cis_ruleset`. If a ruleset has rules that neither type can hold, such as rate limits, Terraformer writes one `ibm_cis_ruleset_rule` for each rule instead.
+        * A plan does not show rules that someone changes in the console, and your next edit can undo those changes. Read [CIS rules and console changes](#cis-rules-and-console-changes) before you edit rules.
+        * If you destroy `ibm_cis_ruleset` or `ibm_cis_ruleset_rule`, the rules are deleted. If you destroy an entry point, they stay.
+        * The provider would lose some settings in an update, for example a skip rule without logs, a sensitivity level, or an override without `enabled`. Terraformer skips such rules and counts them as `unsupported`. Rulesets that IBM manages are skipped.
+        * The provider [cannot create an `ibm_cis_ruleset`](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/ibm/service/cis/resource_ibm_cis_ruleset.go#L253-L258). After a destroy, or if you lose the state, the configuration cannot rebuild the ruleset. Create it in CIS, then import it again.
+        * CIS upgraded the old rate limits to rules. If a domain has rate limit rules that Terraformer can import, it imports these and skips every `ibm_cis_rate_limit` of the domain as `duplicate`. To keep the old form, select an `ibm_cis_rate_limit` by ID. Terraformer then leaves the rate limit rules of the domain out of the ruleset types.
     * `ibm_cis_tls_settings`
     * `ibm_cis_waf_group`
     * `ibm_cis_waf_package`
+        * IBM replaced [filters and firewall rules](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) with custom rules, and does not support the Filters API after July 30, 2025. The provider deprecates both WAF types. If CIS refuses to list filters, WAF packages or rulesets, Terraformer skips only that type and reports the reason. Select the type with a filter to make a refusal stop the import.
+        * CIS returns a filter for each custom rule. Terraformer imports the custom rule and skips a filter with the same expression. To keep a filter, select it by ID. Terraformer then leaves its rule out of the ruleset types.
 *   `ibm_cloud_sysdig_monitor`
     * `ibm_resource_instance`
 *   `ibm_cloud_watson_machine_learning`

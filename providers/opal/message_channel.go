@@ -14,14 +14,12 @@ type MessageChannelGenerator struct {
 
 func (g *MessageChannelGenerator) createResources(messageChannels []opalsdk.MessageChannel) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	countByName := make(map[string]int)
-
 	for _, channel := range messageChannels {
 		resourceID, err := opalRequiredString("opal_message_channel", "message_channel_id", channel.MessageChannelId)
 		if err != nil {
 			return nil, err
 		}
-		name := opalUniqueResourceName(opalResourceDisplayName(channel.Name, resourceID), countByName)
+		name := normalizeResourceName(opalResourceDisplayName(channel.Name, resourceID))
 
 		resources = append(resources, terraformutils.NewSimpleResource(
 			resourceID,

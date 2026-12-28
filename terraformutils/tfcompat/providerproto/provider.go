@@ -81,6 +81,7 @@ type providerClient interface {
 	ConfigureProvider(context.Context, ConfigureProviderRequest, GetProviderSchemaResponse) ConfigureProviderResponse
 	ReadResource(context.Context, ReadResourceRequest, GetProviderSchemaResponse) ReadResourceResponse
 	ImportResourceState(context.Context, ImportResourceStateRequest, GetProviderSchemaResponse) ImportResourceStateResponse
+	ValidateResourceConfig(ctx context.Context, typeName string, config []byte) Diagnostics
 }
 
 type provider5Client struct {
@@ -269,6 +270,26 @@ func (p *GRPCProvider) ImportResourceState(r ImportResourceStateRequest) ImportR
 	return p.client.ImportResourceState(ctx, r, schema)
 }
 
+// ValidateResourceConfig asks the provider to check a configuration. A plugin
+// does not need to be configured for this.
+func (p *GRPCProvider) ValidateResourceConfig(typeName string, config cty.Value) Diagnostics {
+	schema := p.GetProviderSchema()
+	if schema.Diagnostics.HasErrors() {
+		return schema.Diagnostics
+	}
+	block := schema.ResourceTypes[typeName].Block
+	if block == nil {
+		return diagnosticsFromError(fmt.Errorf("missing schema for resource type %q", typeName))
+	}
+	raw, err := msgpack.Marshal(config, schema.ResourceType(block).WithoutOptionalAttributesDeep())
+	if err != nil {
+		return diagnosticsFromError(err)
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, providerRPCTimeout)
+	defer cancel()
+	return p.client.ValidateResourceConfig(ctx, typeName, raw)
+}
+
 func (p provider5Client) GetProviderSchema(ctx context.Context) (GetProviderSchemaResponse, bool) {
 	protoResp, err := p.client.GetSchema(
 		ctx,
@@ -411,6 +432,17 @@ func (p provider5Client) ImportResourceState(ctx context.Context, r ImportResour
 	return resp
 }
 
+func (p provider5Client) ValidateResourceConfig(ctx context.Context, typeName string, config []byte) Diagnostics {
+	resp, err := p.client.ValidateResourceTypeConfig(ctx, &tfplugin5.ValidateResourceTypeConfig_Request{
+		TypeName: typeName,
+		Config:   &tfplugin5.DynamicValue{Msgpack: config},
+	})
+	if err != nil {
+		return diagnosticsFromError(err)
+	}
+	return diagnosticsFromProto(resp.Diagnostics)
+}
+
 func shouldSendProviderMeta(providerMeta cty.Value, schema configschema.Schema) bool {
 	if schema.Block == nil || providerMeta == cty.NilVal {
 		return false
@@ -489,6 +521,7 @@ func (r *GetProviderSchemaResponse) protoToConfigSchema(b *tfplugin5.Schema_Bloc
 			Computed:        a.Computed,
 			Sensitive:       a.Sensitive,
 			Deprecated:      a.Deprecated,
+			WriteOnly:       a.WriteOnly,
 		}
 		if len(a.Type) == 0 {
 			attr.Type = cty.DynamicPseudoType

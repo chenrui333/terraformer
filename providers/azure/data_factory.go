@@ -4,13 +4,18 @@ package azure
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
-	"regexp"
+	"net/http"
+	"net/url"
 	"strings"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/armdatafactory/v11"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type DataFactoryGenerator struct {
@@ -52,7 +57,7 @@ var (
 		"CustomDataSource":         "azurerm_data_factory_linked_custom_service",
 		"AzureBlobFS":              "azurerm_data_factory_linked_service_data_lake_storage_gen2",
 		"AzureKeyVault":            "azurerm_data_factory_linked_service_key_vault",
-		"AzureDataExplore":         "azurerm_data_factory_linked_service_kusto",
+		"AzureDataExplorer":        "azurerm_data_factory_linked_service_kusto",
 		"MySql":                    "azurerm_data_factory_linked_service_mysql",
 		"OData":                    "azurerm_data_factory_linked_service_odata",
 		"PostgreSql":               "azurerm_data_factory_linked_service_postgresql",
@@ -95,6 +100,7 @@ func (az *DataFactoryGenerator) appendResourceFrom(resources []terraformutils.Re
 		if resourceType == "" {
 			msg := fmt.Sprintf(`azurerm_data_factory: resource "%s" id: %s type: %s not handled yet by terraform or terraformer`, name, id, typeValue)
 			log.Println(msg)
+			az.CountSkipped(importreport.ReasonUnsupported, "", id)
 		} else {
 			resources = az.appendResourceAs(resources, id, name, resourceType, "adf")
 		}
@@ -102,318 +108,144 @@ func (az *DataFactoryGenerator) appendResourceFrom(resources []terraformutils.Re
 	return resources
 }
 
-func (az *DataFactoryGenerator) listFactories() ([]*armdatafactory.Factory, error) {
-	subscriptionID, resourceGroup, credential, clientOptions := az.getClientArgs()
-	client, err := armdatafactory.NewFactoriesClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	var resources []*armdatafactory.Factory
-	if resourceGroup != "" {
-		pager := client.NewListByResourceGroupPager(resourceGroup, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			resources = append(resources, page.Value...)
-		}
-	} else {
-		pager := client.NewListPager(nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			resources = append(resources, page.Value...)
+// factoryItem is a factory or one of its objects. The SDK for Data Factory
+// decodes every property of some 400 activity and connector types, and adds
+// more than 5 MiB to each binary. An importer needs only what is here.
+type factoryItem struct {
+	ID         string
+	Name       string
+	Properties struct {
+		Type           string
+		TypeProperties struct {
+			SsisProperties json.RawMessage
 		}
 	}
-	return unmanaged(&az.AzureService, resources, func(r *armdatafactory.Factory) *string { return r.ID }, dataFactoryKinds()...)
 }
 
-func (az *DataFactoryGenerator) createDataFactoryResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-	for _, item := range dataFactories {
-		resources = az.appendResourceAs(resources, *item.ID, *item.Name, "azurerm_data_factory", "adf")
-	}
-	return resources, nil
-}
-
-func (az *DataFactoryGenerator) createIntegrationRuntimesResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {
-	subscriptionID, _, credential, clientOptions := az.getClientArgs()
-	client, err := armdatafactory.NewIntegrationRuntimesClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	var resources []terraformutils.Resource
-	for _, factory := range dataFactories {
-		id, err := ParseAzureResourceID(*factory.ID)
-		if err != nil {
+// listItems reads one collection below a provider namespace.
+func (az *DataFactoryGenerator) listItems(client *arm.Client, path string) ([]*factoryItem, error) {
+	var items []*factoryItem
+	seen := map[string]bool{}
+	for next := strings.TrimRight(client.Endpoint(), "/") + path + "?api-version=2018-06-01"; next != ""; {
+		if seen[next] {
+			return nil, errors.New("repeated Data Factory continuation")
+		}
+		seen[next] = true
+		var page struct {
+			Value    []*factoryItem
+			NextLink string
+		}
+		if err := readARM(client, next, &page); err != nil {
 			return nil, err
 		}
-		pager := client.NewListByFactoryPager(id.ResourceGroup, *factory.Name, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range page.Value {
-				resourceType := getIntegrationRuntimeType(item)
-				resources = az.appendResourceAs(resources, *item.ID, *item.Name, resourceType, "adfr")
+		for _, item := range page.Value {
+			if item == nil || item.ID == "" || item.Name == "" {
+				return nil, errors.New("incomplete Data Factory inventory")
 			}
 		}
+		items = append(items, page.Value...)
+		// Like the SDK: the service can return characters that need escaping.
+		var err error
+		if next, err = runtime.EncodeQueryParams(page.NextLink); err != nil {
+			return nil, err
+		}
 	}
-	return resources, nil
+	return items, nil
 }
 
-func getIntegrationRuntimeType(item *armdatafactory.IntegrationRuntimeResource) string {
-	if item.Properties == nil {
-		return "azurerm_data_factory_integration_runtime_azure"
+// readARM returns the errors of the Azure SDK, which tell a refusal from an
+// interrupted connection.
+func readARM(client *arm.Client, endpoint string, result any) error {
+	req, err := runtime.NewRequest(context.Background(), http.MethodGet, endpoint)
+	if err != nil {
+		return err
 	}
-	switch props := item.Properties.(type) {
-	case *armdatafactory.SelfHostedIntegrationRuntime:
-		_ = props
+	req.Raw().Header.Set("Accept", "application/json")
+	resp, err := client.Pipeline().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return runtime.NewResponseError(resp)
+	}
+	return runtime.UnmarshalAsJSON(resp, result)
+}
+
+func integrationRuntimeType(item *factoryItem) string {
+	switch properties := item.Properties; {
+	case properties.Type == "SelfHosted":
 		return "azurerm_data_factory_integration_runtime_self_hosted"
-	case *armdatafactory.ManagedIntegrationRuntime:
-		if props.TypeProperties != nil && props.TypeProperties.SsisProperties != nil {
-			return "azurerm_data_factory_integration_runtime_azure_ssis"
-		}
-		return "azurerm_data_factory_integration_runtime_azure"
+	case properties.Type == "Managed" && len(properties.TypeProperties.SsisProperties) != 0 && string(properties.TypeProperties.SsisProperties) != "null":
+		return "azurerm_data_factory_integration_runtime_azure_ssis"
 	default:
 		return "azurerm_data_factory_integration_runtime_azure"
 	}
 }
 
-func (az *DataFactoryGenerator) createLinkedServiceResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {
-	subscriptionID, _, credential, clientOptions := az.getClientArgs()
-	client, err := armdatafactory.NewLinkedServicesClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	var resources []terraformutils.Resource
-	for _, factory := range dataFactories {
-		id, err := ParseAzureResourceID(*factory.ID)
-		if err != nil {
-			return nil, err
-		}
-		pager := client.NewListByFactoryPager(id.ResourceGroup, *factory.Name, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range page.Value {
-				typeValue := getLinkedServiceType(item)
-				resources = az.appendResourceFrom(resources, *item.ID, *item.Name, typeValue)
-			}
-		}
-	}
-	return resources, nil
-}
-
-func getLinkedServiceType(item *armdatafactory.LinkedServiceResource) string {
-	if item.Properties == nil {
-		return ""
-	}
-	ls := item.Properties.GetLinkedService()
-	if ls.Type == nil {
-		return ""
-	}
-	return *ls.Type
-}
-
-func (az *DataFactoryGenerator) createPipelineResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {
-	subscriptionID, _, credential, clientOptions := az.getClientArgs()
-	client, err := armdatafactory.NewPipelinesClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	var resources []terraformutils.Resource
-	for _, factory := range dataFactories {
-		id, err := ParseAzureResourceID(*factory.ID)
-		if err != nil {
-			return nil, err
-		}
-		pager := client.NewListByFactoryPager(id.ResourceGroup, *factory.Name, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range page.Value {
-				resources = az.appendResourceAs(resources, *item.ID, *item.Name, "azurerm_data_factory_pipeline", "adfp")
-			}
-		}
-	}
-	return resources, nil
-}
-
-func (az *DataFactoryGenerator) createPipelineTriggerScheduleResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {
-	subscriptionID, _, credential, clientOptions := az.getClientArgs()
-	client, err := armdatafactory.NewTriggersClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	var resources []terraformutils.Resource
-	for _, factory := range dataFactories {
-		id, err := ParseAzureResourceID(*factory.ID)
-		if err != nil {
-			return nil, err
-		}
-		pager := client.NewListByFactoryPager(id.ResourceGroup, *factory.Name, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range page.Value {
-				typeValue := getTriggerType(item)
-				resources = az.appendResourceFrom(resources, *item.ID, *item.Name, typeValue)
-			}
-		}
-	}
-	return resources, nil
-}
-
-func getTriggerType(item *armdatafactory.TriggerResource) string {
-	if item.Properties == nil {
-		return ""
-	}
-	t := item.Properties.GetTrigger()
-	if t.Type == nil {
-		return ""
-	}
-	return *t.Type
-}
-
-func (az *DataFactoryGenerator) createDataFlowResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {
-	subscriptionID, _, credential, clientOptions := az.getClientArgs()
-	client, err := armdatafactory.NewDataFlowsClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	var resources []terraformutils.Resource
-	for _, factory := range dataFactories {
-		id, err := ParseAzureResourceID(*factory.ID)
-		if err != nil {
-			return nil, err
-		}
-		pager := client.NewListByFactoryPager(id.ResourceGroup, *factory.Name, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range page.Value {
-				resources = az.appendResourceAs(resources, *item.ID, *item.Name, "azurerm_data_factory_data_flow", "adfl")
-			}
-		}
-	}
-	return resources, nil
-}
-
-func (az *DataFactoryGenerator) createPipelineDatasetResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {
-	subscriptionID, _, credential, clientOptions := az.getClientArgs()
-	client, err := armdatafactory.NewDatasetsClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	var resources []terraformutils.Resource
-	for _, factory := range dataFactories {
-		id, err := ParseAzureResourceID(*factory.ID)
-		if err != nil {
-			return nil, err
-		}
-		pager := client.NewListByFactoryPager(id.ResourceGroup, *factory.Name, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range page.Value {
-				typeValue := getDatasetType(item)
-				resources = az.appendResourceFrom(resources, *item.ID, *item.Name, typeValue)
-			}
-		}
-	}
-	return resources, nil
-}
-
-func getDatasetType(item *armdatafactory.DatasetResource) string {
-	if item.Properties == nil {
-		return ""
-	}
-	ds := item.Properties.GetDataset()
-	if ds.Type == nil {
-		return ""
-	}
-	return *ds.Type
-}
-
 func (az *DataFactoryGenerator) InitResources() error {
-	dataFactories, err := az.listFactories()
+	subscriptionID, resourceGroup, credential, clientOptions := az.getClientArgs()
+	client, err := arm.NewClient("github.com/chenrui333/terraformer/providers/azure", "v1.0.0", credential, clientOptions)
 	if err != nil {
 		return err
 	}
-
-	factoriesFunctions := []func([]*armdatafactory.Factory) ([]terraformutils.Resource, error){
-		az.createDataFactoryResources,
-		az.createIntegrationRuntimesResources,
-		az.createLinkedServiceResources,
-		az.createPipelineResources,
-		az.createPipelineTriggerScheduleResources,
-		az.createPipelineDatasetResources,
-		az.createDataFlowResources,
-	}
-
-	for _, f := range factoriesFunctions {
-		resources, ero := f(dataFactories)
-		if ero != nil {
-			return ero
+	scope := func(group string) string {
+		path := "/subscriptions/" + url.PathEscape(subscriptionID)
+		if group != "" {
+			path += "/resourceGroups/" + url.PathEscape(group)
 		}
-		az.Resources = append(az.Resources, resources...)
+		return path + "/providers/Microsoft.DataFactory/factories"
+	}
+	factories, err := az.listItems(client, scope(resourceGroup))
+	if err != nil {
+		return err
+	}
+	factories, err = unmanaged(&az.AzureService, factories, func(r *factoryItem) *string { return &r.ID }, dataFactoryKinds()...)
+	if err != nil {
+		return err
+	}
+	for _, factory := range factories {
+		az.Resources = az.appendResourceAs(az.Resources, factory.ID, factory.Name, "azurerm_data_factory", "adf")
+	}
+	for _, collection := range []struct {
+		name string
+		add  func(*factoryItem)
+	}{
+		{"integrationRuntimes", func(item *factoryItem) {
+			az.Resources = az.appendResourceAs(az.Resources, item.ID, item.Name, integrationRuntimeType(item), "adfr")
+		}},
+		{"linkedservices", az.addByType},
+		{"pipelines", func(item *factoryItem) {
+			az.Resources = az.appendResourceAs(az.Resources, item.ID, item.Name, "azurerm_data_factory_pipeline", "adfp")
+		}},
+		{"triggers", az.addByType},
+		{"datasets", az.addByType},
+		{"dataflows", func(item *factoryItem) {
+			az.Resources = az.appendResourceAs(az.Resources, item.ID, item.Name, "azurerm_data_factory_data_flow", "adfl")
+		}},
+	} {
+		for _, factory := range factories {
+			id, err := ParseAzureResourceID(factory.ID)
+			if err != nil {
+				return err
+			}
+			items, err := az.listItems(client, scope(id.ResourceGroup)+"/"+url.PathEscape(factory.Name)+"/"+collection.name)
+			if err != nil {
+				return err
+			}
+			for _, item := range items {
+				collection.add(item)
+			}
+		}
 	}
 	return nil
 }
 
-// The provider reads the connection string of these linked services.
-var connectionStringServices = []string{
-	"azurerm_data_factory_linked_service_snowflake",
-	"azurerm_data_factory_linked_service_sql_server",
-	"azurerm_data_factory_linked_service_synapse",
+func (az *DataFactoryGenerator) addByType(item *factoryItem) {
+	az.Resources = az.appendResourceFrom(az.Resources, item.ID, item.Name, item.Properties.Type)
 }
 
-var (
-	connectionSecret = regexp.MustCompile(`(?i)(?:^|[;?&])\s*[^=;?&]*(?:password|pwd|passcode|token|secret|private_?key|account_?key)\s*=`)
-	connectionUser   = regexp.MustCompile(`(?i)(?:^|[;?&])\s*(?:user|user ?id|user ?name|uid)\s*=`)
-)
-
-// needsUnreadPassword selects a linked service that signs in with a password
-// outside Key Vault. Data Factory returns the connection string without its
-// password. An update sends the whole linked service, so it would remove the
-// password that is stored there. A SecureString hides the whole string, and
-// AzureRM reads it as empty. Only SQL Server can keep the string in Key Vault.
-func needsUnreadPassword(r *terraformutils.Resource) bool {
-	text, _ := r.Item["connection_string"].(string)
-	if text == "" && !terraformutils.HoldsAny("key_vault_connection_string.secret_name")(r) {
-		return true
-	}
-	if connectionSecret.MatchString(text) {
-		return true
-	}
-	user, _ := r.Item["user_name"].(string)
-	return r.Item["key_vault_password"] == nil && (user != "" || connectionUser.MatchString(text))
-}
-
-// PostConvertHook skips linked services that depend on a password, and formats
-// the pipeline activities as a heredoc.
+// PostConvertHook formats the pipeline activities as a heredoc.
 func (az *DataFactoryGenerator) PostConvertHook() error {
 	az.OmitZero("azurerm_data_factory_pipeline", "concurrency")
 	az.OmitZero("azurerm_data_factory_trigger_schedule", "schedule.monthly.week")
@@ -428,16 +260,6 @@ func (az *DataFactoryGenerator) PostConvertHook() error {
 		"pipeline_external_compute_scale.number_of_pipeline_nodes",
 		"pipeline_external_compute_scale.time_to_live",
 	)
-	for _, kind := range connectionStringServices {
-		if err := az.SkipRefreshed(kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
-			return err
-		}
-	}
-	// A readable connection string needs an account key or a shared access
-	// signature. Every other login of Blob storage uses another argument.
-	if err := az.SkipRefreshed("azurerm_data_factory_linked_service_azure_blob_storage", "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal", terraformutils.HoldsAny("connection_string_insecure")); err != nil {
-		return err
-	}
 	for i, resource := range az.Resources {
 		// AzureRM also reads the first pipeline into the older arguments.
 		if resource.InstanceInfo.Type == "azurerm_data_factory_trigger_schedule" && resource.Item["pipeline"] != nil {

@@ -119,6 +119,7 @@ func (g *AppStreamGenerator) loadImageBuilders(svc *appstream.Client) error {
 			return err
 		}
 		for _, imageBuilder := range page.ImageBuilders {
+			g.countUnready(appStreamImageBuilderStateImportable(imageBuilder.State), appStreamImageBuilderResourceType, appStreamImageBuilderImportID(StringValue(imageBuilder.Name)), awsStateReason(string(imageBuilder.State)))
 			if resource, ok := newAppStreamImageBuilderResource(imageBuilder); ok {
 				g.Resources = append(g.Resources, resource)
 			}

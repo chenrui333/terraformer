@@ -10,9 +10,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	simplegraph "gonum.org/v1/gonum/graph/simple"
 	"gonum.org/v1/gonum/graph/topo"
 )
@@ -29,8 +31,8 @@ type SecurityGenerator struct {
 
 func (SecurityGenerator) createResources(securityGroups []types.SecurityGroup) []terraformutils.Resource {
 	var sgIDsToMoveOut []string
-	_, shouldSplitRules := os.LookupEnv("SPLIT_SG_RULES")
-	if shouldSplitRules {
+	mode := groupRuleMode()
+	if mode != groupRulesInline {
 		ids := make(map[string]struct{})
 		for _, sg := range securityGroups {
 			if groupID := StringValue(sg.GroupId); groupID != "" {
@@ -59,6 +61,8 @@ func (SecurityGenerator) createResources(securityGroups []types.SecurityGroup) [
 		// we must move out all of the rules - https://github.com/hashicorp/terraform/issues/11011#issuecomment-283076580
 		if _, ok := moveRulesOut[groupID]; ok {
 			ruleAttributes["clearRules"] = true
+		}
+		if _, ok := moveRulesOut[groupID]; ok && mode != groupRulesStandalone {
 			for _, rule := range sg.IpPermissions {
 				resources = processRule(rule, "ingress", sg, resources)
 			}
@@ -78,6 +82,74 @@ func (SecurityGenerator) createResources(securityGroups []types.SecurityGroup) [
 			ruleAttributes))
 	}
 	return resources
+}
+
+const (
+	groupRulesInline     = ""
+	groupRulesSplit      = "split"
+	groupRulesStandalone = "standalone"
+)
+
+// groupRuleMode reads how to write the rules of a group. A group must have only
+// one form: Terraform removes standalone rules that inline rules do not list.
+func groupRuleMode() string {
+	switch value, set := os.LookupEnv("SPLIT_SG_RULES"); {
+	case !set:
+		return groupRulesInline
+	case value == groupRulesStandalone:
+		return groupRulesStandalone
+	}
+	return groupRulesSplit
+}
+
+// addStandaloneRules writes one resource for each rule ID of the given groups,
+// all of which createResources left without inline rules. It reports the rules
+// of the groups that discovery left out.
+func (g *SecurityGenerator) addStandaloneRules(svc *ec2SDKReader, groups []types.SecurityGroup, left map[string]importreport.Reason) error {
+	managed := make(map[string]bool, len(groups))
+	for _, group := range groups {
+		managed[StringValue(group.GroupId)] = group.VpcId != nil
+	}
+	seen := awsPageTokens{}
+	p := ec2.NewDescribeSecurityGroupRulesPaginator(svc, &ec2.DescribeSecurityGroupRulesInput{})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeSecurityGroupRules", page.NextToken, false); err != nil {
+			return err
+		}
+		for i := range page.SecurityGroupRules {
+			rule := &page.SecurityGroupRules[i]
+			id := StringValue(rule.SecurityGroupRuleId)
+			kind := "aws_vpc_security_group_ingress_rule"
+			if aws.ToBool(rule.IsEgress) {
+				kind = "aws_vpc_security_group_egress_rule"
+			}
+			if !managed[StringValue(rule.GroupId)] {
+				reason, detail := left[StringValue(rule.GroupId)], "discovery left out its security group"
+				if reason == "" {
+					reason, detail = importreport.ReasonIncompleteDiscovery, "the list of security groups did not include its group"
+				}
+				if err := g.skipResource(reason, kind, id, detail); err != nil {
+					return err
+				}
+				continue
+			}
+			if id == "" || rule.IsEgress == nil {
+				return fmt.Errorf("incomplete rule of security group %s", *rule.GroupId)
+			}
+			attributes := map[string]string{"security_group_id": *rule.GroupId}
+			// Read keeps -1 only if it was configured. ICMP needs it to mean
+			// every type. Rules for all protocols must not have ports.
+			if strings.HasPrefix(StringValue(rule.IpProtocol), "icmp") {
+				attributes["from_port"], attributes["to_port"] = fmt.Sprint(aws.ToInt32(rule.FromPort)), fmt.Sprint(aws.ToInt32(rule.ToPort))
+			}
+			g.Resources = append(g.Resources, terraformutils.NewResource(id, id, kind, "aws", attributes, SgAllowEmptyValues, map[string]interface{}{}))
+		}
+	}
+	return nil
 }
 
 func processRule(rule types.IpPermission, ruleType string, sg types.SecurityGroup, resources []terraformutils.Resource) []terraformutils.Resource {
@@ -299,6 +371,7 @@ func (g *SecurityGenerator) InitResources() error {
 	seen := awsPageTokens{}
 	p := ec2.NewDescribeSecurityGroupsPaginator(svc, &ec2.DescribeSecurityGroupsInput{})
 	var resourcesToFilter []types.SecurityGroup
+	left := make(map[string]importreport.Reason)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -310,7 +383,15 @@ func (g *SecurityGenerator) InitResources() error {
 		// Filter before cycle detection: references to shared or default groups
 		// must not force a managed group to split its inline rules.
 		for _, group := range page.SecurityGroups {
-			if StringValue(group.GroupName) == "default" || StringValue(group.OwnerId) != accountID {
+			reason := importreport.Reason("")
+			if StringValue(group.OwnerId) != accountID {
+				reason = importreport.ReasonOwnership
+			} else if StringValue(group.GroupName) == "default" {
+				reason = importreport.ReasonProviderManaged // nobody else can use this name
+			}
+			if reason != "" {
+				left[StringValue(group.GroupId)] = reason
+				g.countKept(reason, "security_group", StringValue(group.GroupId))
 				continue
 			}
 			resourcesToFilter = append(resourcesToFilter, group)
@@ -320,7 +401,9 @@ func (g *SecurityGenerator) InitResources() error {
 		return StringValue(resourcesToFilter[i].GroupId) < StringValue(resourcesToFilter[j].GroupId)
 	})
 	g.Resources = g.createResources(resourcesToFilter)
-
+	if groupRuleMode() == groupRulesStandalone && len(resourcesToFilter) != 0 {
+		return g.addStandaloneRules(svc, resourcesToFilter, left)
+	}
 	return nil
 }
 
@@ -358,12 +441,11 @@ func normalizeSecurityGroupRules(rules []interface{}) {
 		ruleMap := rule.(map[string]interface{})
 		// Ingress and egress are attributes containing complete objects, not
 		// nested blocks. Restore empty fields omitted by flatmap conversion.
-		if _, ok := ruleMap["description"]; !ok {
+		if ruleMap["description"] == nil {
 			ruleMap["description"] = ""
 		}
 		for _, field := range []string{"cidr_blocks", "ipv6_cidr_blocks", "prefix_list_ids", "security_groups"} {
-			if val, ok := ruleMap[field]; ok {
-				values := val.([]interface{})
+			if values, _ := ruleMap[field].([]any); values != nil {
 				sort.Slice(values, func(i, j int) bool {
 					return values[i].(string) < values[j].(string)
 				})

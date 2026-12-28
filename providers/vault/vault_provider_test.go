@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -109,7 +110,7 @@ func TestVaultPostConversion(t *testing.T) {
 	}
 	g := &ServiceGenerator{resource: "auth_backend"}
 	g.Resources = []terraformutils.Resource{r, backend}
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(g); err != nil {
 		t.Fatal(err)
 	}
 	data, err := json.Marshal(g.Resources)
@@ -133,9 +134,6 @@ func TestVaultPlanRejectsUnsafeState(t *testing.T) {
 		raw         string
 		item        map[string]interface{}
 	}{
-		{"approle_auth_backend_role", "auth/login/role/app", nil, `{"role_id":"fixture-secret"}`, nil},
-		{"nomad_secret_backend", "nomad", map[string]string{"backend": "nomad", "client_key": "fixture-secret"}, "", map[string]interface{}{"backend": "nomad"}},
-		{"aws_secret_backend", "aws", map[string]string{"path": "aws"}, "", map[string]interface{}{"path": "aws", "access_key": "fixture-secret"}},
 		{"okta_auth_backend", "sso", map[string]string{"path": "sso"}, "", map[string]interface{}{"path": "sso", "group": []string{"admin"}}},
 		{"mount", "sys", map[string]string{"type": "system", "path": "sys"}, "", map[string]interface{}{"path": "sys", "type": "system"}},
 		{"okta_auth_backend_group", "auth/sso/groups/team", map[string]string{"path": "sso", "group_name": "team"}, "", nil},
@@ -152,18 +150,11 @@ func TestVaultPlanRejectsUnsafeState(t *testing.T) {
 			r.InstanceState.TypedAttributes = []byte(tc.raw)
 			r.Item = tc.item
 			err := p.ValidateImportPlan(map[string][]terraformutils.Resource{tc.service: {r}})
-			if err == nil || strings.Contains(err.Error(), "fixture-secret") {
-				t.Fatal("unsafe replay accepted or secret exposed")
+			if err == nil {
+				t.Fatal("unsafe replay accepted")
 			}
-			switch tc.service {
-			case "mount":
-				if !strings.Contains(err.Error(), "system-managed mount") {
-					t.Fatalf("wrong rejection reason: %v", err)
-				}
-			case "approle_auth_backend_role", "nomad_secret_backend", "aws_secret_backend":
-				if !strings.Contains(err.Error(), "credential-bearing") {
-					t.Fatalf("wrong rejection reason: %v", err)
-				}
+			if tc.service == "mount" && !strings.Contains(err.Error(), "system-managed mount") {
+				t.Fatalf("wrong rejection reason: %v", err)
 			}
 		})
 	}

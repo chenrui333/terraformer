@@ -136,6 +136,7 @@ def case(key):
     config.update(
         # The realm itself carries mail and brute-force settings; leave it out.
         args=[key, '--resources=realms', '--targets=engineering', '--filter=realm=none'],
+        strict_exempt={'not-found': 'the filter leaves the realm out with an ID that does not exist'},
         route=route, identity=identity, expected=expected, discovery=discovery,
         reads=[*details, f'{base}/groups/{child_id}/members'])
     return config

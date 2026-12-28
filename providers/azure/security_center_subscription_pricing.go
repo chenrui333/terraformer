@@ -23,6 +23,8 @@ func (g SecurityCenterSubscriptionPricingGenerator) listSubscriptionPricing() ([
 	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
 
 	if rg := g.Args["resource_group"].(string); rg != "" {
+		// It belongs to the subscription, not to a resource group.
+		g.CountUnselected("azurerm_security_center_subscription_pricing")
 		return resources, nil
 	}
 

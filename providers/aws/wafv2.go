@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/wafv2"
 	"github.com/aws/aws-sdk-go-v2/service/wafv2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var wafv2AllowEmptyValues = []string{"tags."}
@@ -128,6 +129,7 @@ func (g *Wafv2Generator) loadWebACL(svc *wafv2.Client) error {
 			}
 			if acl.WebACL.ManagedByFirewallManager {
 				log.Printf("skipping WAFv2 web ACL %s: managed by Firewall Manager", StringValue(summary.Name))
+				g.CountSkipped(importreport.ReasonOwnership, "aws_wafv2_web_acl", StringValue(summary.Id))
 				continue
 			}
 			if g.wantsWAF("wafv2_web_acl") {
@@ -150,6 +152,7 @@ func (g *Wafv2Generator) loadWebACLAssociations(svc *wafv2.Client, webACLArn *st
 		if strings.HasPrefix(string(resourceType), string(types.ResourceTypeAmplify)) {
 			continue
 		}
+		//listcheck:allow error web ACLs cannot protect a kind of resource that the region lacks
 		output, err := svc.ListResourcesForWebACL(context.TODO(),
 			&wafv2.ListResourcesForWebACLInput{WebACLArn: webACLArn, ResourceType: resourceType})
 		if wafv2ResourceTypeUnavailable(err) {
@@ -234,6 +237,7 @@ func (g *Wafv2Generator) loadWebACLLoggingConfiguration(svc *wafv2.Client) error
 		for _, config := range page.LoggingConfigurations {
 			resourceArn := StringValue(config.ResourceArn)
 			if resourceArn == "" || config.ManagedByFirewallManager {
+				g.countForeign("wafv2_web_acl_logging_configuration", resourceArn)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

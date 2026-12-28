@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -75,12 +77,20 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, list := range page.PrefixLists {
-				if aws.ToString(list.OwnerId) != account || aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
+				id := aws.ToString(list.PrefixListId)
+				if aws.ToString(list.OwnerId) != account {
+					g.countForeign(prefixKind, id)
+					continue
+				}
+				if aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
+					g.countKept(importreport.ReasonUnsupported, prefixKind, id) // IPAM writes its entries, and Terraform would, too
 					continue
 				}
 				switch list.State {
 				case types.PrefixListStateCreateComplete, types.PrefixListStateModifyComplete, types.PrefixListStateRestoreComplete:
-					g.add(prefixKind, aws.ToString(list.PrefixListId))
+					g.add(prefixKind, id)
+				default:
+					g.countUnready(false, prefixKind, id, awsStateReason(string(list.State)))
 				}
 			}
 		}
@@ -88,6 +98,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 	// Neither flow logs nor egress-only gateways carry an OwnerId. Join them
 	// to the caller's available VPCs, never to a participant's shared VPC.
 	vpcs := map[string]string{}
+	unavailable := map[string]bool{}
 	if want(flowKind) || want(egressKind) || want(bindingKind) {
 		input := &ec2.DescribeVpcsInput{Filters: []types.Filter{{Name: aws.String("owner-id"), Values: []string{account}}}}
 		if !want(flowKind) && !want(egressKind) {
@@ -115,8 +126,12 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, vpc := range page.Vpcs {
-				if id := aws.ToString(vpc.VpcId); id != "" && aws.ToString(vpc.OwnerId) == account && vpc.State == types.VpcStateAvailable {
-					vpcs[id] = aws.ToString(vpc.DhcpOptionsId)
+				if id := aws.ToString(vpc.VpcId); id != "" && aws.ToString(vpc.OwnerId) == account {
+					if vpc.State == types.VpcStateAvailable {
+						vpcs[id] = aws.ToString(vpc.DhcpOptionsId)
+					} else {
+						unavailable[id] = true
+					}
 				}
 			}
 		}
@@ -150,16 +165,28 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 			if err := seen.check("DescribeFlowLogs", page.NextToken, false); err != nil {
 				return err
 			}
-			for _, log := range page.FlowLogs {
-				_, owned := vpcs[aws.ToString(log.ResourceId)]
-				if !owned {
-					if err := g.skipResource(flowKind, aws.ToString(log.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
+			for _, flow := range page.FlowLogs {
+				target := aws.ToString(flow.ResourceId)
+				if _, owned := vpcs[target]; !owned {
+					// The account's own subnets, interfaces and gateways have
+					// flow logs too. Only a VPC that is missing from the
+					// account's list belongs to someone else.
+					reason := importreport.ReasonUnsupported
+					switch {
+					case unavailable[target]:
+						reason = importreport.ReasonNotReady
+					case strings.HasPrefix(target, "vpc-"):
+						reason = importreport.ReasonOwnership
+					}
+					if err := g.skipResource(reason, flowKind, aws.ToString(flow.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
 						return err
 					}
 					continue
 				}
-				if aws.ToString(log.FlowLogStatus) == "ACTIVE" && log.TrafficType != "" && (aws.ToString(log.LogDestination) != "" || log.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(log.LogGroupName) != "") {
-					g.add(flowKind, aws.ToString(log.FlowLogId))
+				if aws.ToString(flow.FlowLogStatus) == "ACTIVE" && flow.TrafficType != "" && (aws.ToString(flow.LogDestination) != "" || flow.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(flow.LogGroupName) != "") {
+					g.add(flowKind, aws.ToString(flow.FlowLogId))
+				} else {
+					g.CountSkipped(importreport.ReasonNotReady, flowKind, aws.ToString(flow.FlowLogId))
 				}
 			}
 		}
@@ -176,11 +203,22 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 				return err
 			}
 			for _, gateway := range page.EgressOnlyInternetGateways {
-				if len(gateway.Attachments) != 1 || gateway.Attachments[0].State != types.AttachmentStatusAttached {
+				id := aws.ToString(gateway.EgressOnlyInternetGatewayId)
+				if len(gateway.Attachments) != 1 {
+					g.countKept(importreport.ReasonNotReady, egressKind, id)
 					continue
 				}
-				if _, owned := vpcs[aws.ToString(gateway.Attachments[0].VpcId)]; owned {
-					g.add(egressKind, aws.ToString(gateway.EgressOnlyInternetGatewayId))
+				vpc, state := aws.ToString(gateway.Attachments[0].VpcId), gateway.Attachments[0].State
+				_, owned := vpcs[vpc]
+				switch {
+				case !owned && unavailable[vpc]:
+					g.countKept(importreport.ReasonNotReady, egressKind, id)
+				case !owned:
+					g.countForeign(egressKind, id)
+				case state != types.AttachmentStatusAttached:
+					g.countUnready(false, egressKind, id, awsStateReason(string(state)))
+				default:
+					g.add(egressKind, id)
 				}
 			}
 		}
@@ -202,7 +240,20 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 		}
 		for _, option := range page.DhcpOptions {
 			id := aws.ToString(option.DhcpOptionsId)
-			if id == "" || aws.ToString(option.OwnerId) != account || !customDHCP(option.DhcpConfigurations, region) {
+			if aws.ToString(option.OwnerId) != account {
+				g.countForeign(dhcpKind, id)
+				continue
+			}
+			if id == "" || !customDHCP(option.DhcpConfigurations, region) {
+				switch {
+				case !sets || id == "":
+				case !knownDHCP(option.DhcpConfigurations):
+					g.countKept(importreport.ReasonUnsupported, dhcpKind, id)
+				default:
+					// AWS creates one in each Region. You can delete it and create the same.
+					log.Printf("Skipping %s %s: it has default values, and EC2 does not say if AWS or you created it", dhcpKind, id)
+					g.countKept(importreport.ReasonOperatorInput, dhcpKind, id)
+				}
 				continue
 			}
 			if sets {
@@ -222,6 +273,17 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 		}
 	}
 	return nil
+}
+
+// knownDHCP reports whether the provider can express every option of a set.
+func knownDHCP(config []types.DhcpConfiguration) bool {
+	return !slices.ContainsFunc(config, func(option types.DhcpConfiguration) bool {
+		switch aws.ToString(option.Key) {
+		case "domain-name", "domain-name-servers", "ntp-servers", "netbios-name-servers", "netbios-node-type", "ipv6-address-preferred-lease-time":
+			return false
+		}
+		return true
+	})
 }
 
 // EC2 has no default flag for DHCP sets. Only claim a set with demonstrably

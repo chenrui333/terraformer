@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/fastly/go-fastly/v19/fastly"
 )
 
@@ -60,8 +60,9 @@ func (s *FastlyService) selected(resourceType, scope string) bool {
 func (s *FastlyService) PostConvertHook() error {
 	var failures []error
 	s.Resources = slices.DeleteFunc(s.Resources, func(r terraformutils.Resource) bool {
-		if reason := skipReason(r); reason != "" {
-			log.Printf("fastly: skipping %s: %s", r.InstanceInfo.Id, reason)
+		if reason, detail := skipReason(r); reason != "" {
+			log.Printf("fastly: skipping %s: %s", r.InstanceInfo.Id, detail)
+			s.CountSkipped(reason, r.InstanceInfo.Type, r.InstanceState.ID)
 			return true
 		}
 		// Fastly 10.5's ACL importer returns entry.#=0 even after Read
@@ -78,6 +79,7 @@ func (s *FastlyService) PostConvertHook() error {
 			}
 			if len(entries) != 0 || page.HasNext() {
 				log.Printf("fastly: skipping %s: could not verify empty ACL", r.InstanceInfo.Id)
+				s.CountSkipped(importreport.ReasonIncompleteDiscovery, r.InstanceInfo.Type, r.InstanceState.ID)
 				return true
 			}
 		}
@@ -113,107 +115,47 @@ func (e *aclVerificationError) Unwrap() error { return e.err }
 
 // Import fallback can return only the importer seed if Read failed. In
 // particular, never hand Terraform an empty managed collection in that case.
-func skipReason(r terraformutils.Resource) string {
+func skipReason(r terraformutils.Resource) (reason importreport.Reason, detail string) {
 	attrs := r.InstanceState.Attributes
 	switch r.InstanceInfo.Type {
 	case "fastly_service_vcl", "fastly_service_compute":
 		if attrs["name"] == "" || attrs["imported"] == "true" {
-			return "service read incomplete"
+			return importreport.ReasonIncompleteDiscovery, "service read incomplete"
 		}
 		if n := attrs["package.#"]; n != "" && n != "0" {
-			return "Compute package content or filename must be supplied locally"
-		}
-		if hasServiceCredentials(attrs) {
-			return "service includes credential-backed configuration"
+			return importreport.ReasonUnsupported, "Compute package content or filename must be supplied locally"
 		}
 	case "fastly_service_acl_entries":
 		if attrs["entry.#"] == "" {
-			return "ACL entries unreadable"
+			return importreport.ReasonIncompleteDiscovery, "ACL entries unreadable"
 		}
 	case "fastly_service_dictionary_items":
 		if attrs["items.%"] == "" || r.Item == nil {
-			return "dictionary items unreadable"
+			return importreport.ReasonIncompleteDiscovery, "dictionary items unreadable"
 		}
 	case "fastly_service_dynamic_snippet_content":
 		if _, ok := r.Item["content"]; !ok {
-			return "snippet content unreadable"
+			return importreport.ReasonIncompleteDiscovery, "snippet content unreadable"
 		}
 	case "fastly_tls_subscription":
 		if attrs["domains.#"] == "" || attrs["domains.#"] == "0" || attrs["certificate_authority"] == "" {
-			return "incomplete TLS subscription"
+			return importreport.ReasonIncompleteDiscovery, "incomplete TLS subscription"
 		}
 	case "fastly_tls_activation":
 		if attrs["certificate_id"] == "" || attrs["domain"] == "" {
-			return "incomplete TLS activation"
+			return importreport.ReasonIncompleteDiscovery, "incomplete TLS activation"
 		}
 	case "fastly_user":
 		if attrs["login"] == "" || attrs["name"] == "" {
-			return "incomplete user identity"
+			return importreport.ReasonIncompleteDiscovery, "incomplete user identity"
 		}
 		switch attrs["role"] {
 		case "", "user", "billing", "engineer", "superuser":
 		default:
-			return "unsupported user role"
+			return importreport.ReasonUnsupported, "unsupported user role"
 		}
 	}
-	return ""
-}
-
-// Skip the whole parent, not just the secret: removing a logging endpoint
-// from a service would make the next apply delete it.
-func hasServiceCredentials(attrs map[string]string) bool {
-	for path, value := range attrs {
-		if value == "" {
-			continue
-		}
-		block, rest, _ := strings.Cut(path, ".")
-		_, field, _ := strings.Cut(rest, ".")
-		if block == "backend" && (field == "ssl_client_key" || field == "ssl_client_cert") {
-			return true
-		}
-		if !strings.HasPrefix(block, "logging_") {
-			continue
-		}
-		// Even a redacted/absent token cannot be reconstructed for these endpoints.
-		if rest == "#" && value != "0" {
-			switch block {
-			case "logging_blobstorage", "logging_cloudfiles", "logging_datadog", "logging_digitalocean", "logging_ftp",
-				"logging_grafanacloudlogs", "logging_heroku", "logging_honeycomb", "logging_logentries",
-				"logging_loggly", "logging_logshuttle", "logging_newrelic", "logging_newrelicotlp",
-				"logging_openstack", "logging_scalyr", "logging_sftp", "logging_splunk", "logging_sumologic":
-				return true
-			}
-		}
-		switch field {
-		case "name":
-			// Role/account-based logging needs no secret. Without that
-			// identity, a missing key can mean it was withheld on read.
-			prefix := strings.TrimSuffix(path, "name")
-			switch block {
-			case "logging_s3":
-				if attrs[prefix+"s3_iam_role"] == "" {
-					return true
-				}
-			case "logging_kinesis":
-				if attrs[prefix+"iam_role"] == "" {
-					return true
-				}
-			case "logging_bigquery", "logging_gcs", "logging_googlepubsub":
-				if attrs[prefix+"account_name"] == "" {
-					return true
-				}
-			}
-		case "url":
-			u, err := url.Parse(value)
-			if err != nil || u.User != nil || u.RawQuery != "" {
-				return true
-			}
-		case "token", "sas_token", "secret_key", "access_key", "s3_access_key", "s3_secret_key",
-			"password", "tls_client_key", "tls_client_cert", "header_value":
-			return true
-		}
-	}
-	return false
+	return "", ""
 }
 
 // Fastly VCL, logging formats and dictionary values are literal strings, not

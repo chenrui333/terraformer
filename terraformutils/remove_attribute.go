@@ -5,21 +5,37 @@ package terraformutils
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
+	"maps"
+	"slices"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 )
 
-// RemoveAttribute clears an attribute in every representation of a refreshed
-// resource, for values which must not reach configuration or state. The path
-// names nested blocks without their indexes.
-func (r *Resource) RemoveAttribute(path string) error {
-	steps := strings.Split(path, ".")
-	visitAttribute(r.Item, steps, func(block map[string]any, name string) { delete(block, name) })
+// RemoveAttribute clears attributes in every representation of a refreshed
+// resource, for values which must not reach configuration or state. The paths
+// name nested blocks without their indexes.
+func (r *Resource) RemoveAttribute(paths ...string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	steps := make([][]string, len(paths))
+	for i, path := range paths {
+		steps[i] = strings.Split(path, ".")
+		visitAttribute(r.Item, steps[i], func(block map[string]any, name string) { delete(block, name) })
+	}
+	if len(r.AdditionalFields) != 0 {
+		// The configuration already has these fields, so a whole block can go.
+		// Generators share the map between resources.
+		r.AdditionalFields = maps.Clone(r.AdditionalFields)
+		for _, steps := range steps {
+			delete(r.AdditionalFields, steps[0])
+		}
+	}
 	state := r.InstanceState
 	for key := range state.Attributes {
-		if flatAttribute(key, steps) {
+		if slices.ContainsFunc(steps, func(steps []string) bool { return credentials.MatchFlat(key, steps) }) {
 			delete(state.Attributes, key)
 		}
 	}
@@ -31,7 +47,9 @@ func (r *Resource) RemoveAttribute(path string) error {
 		return err
 	}
 	found := false
-	visitAttribute(attrs, steps, func(block map[string]any, name string) { block[name], found = nil, true })
+	for _, steps := range steps {
+		visitAttribute(attrs, steps, func(block map[string]any, name string) { block[name], found = nil, true })
+	}
 	if !found {
 		return nil
 	}
@@ -62,10 +80,21 @@ func (s *Service) OmitZero(resourceType string, paths ...string) {
 	}
 }
 
-// visitAttribute calls visit for each block that has the attribute.
+// visitAttribute calls visit for each block that has the attribute. The step
+// "*" is any map key, or any entry of a list that older providers have instead.
 func visitAttribute(value any, steps []string, visit func(block map[string]any, name string)) {
+	entry, keyed := steps, steps[0] == "*" && len(steps) > 1
+	if keyed {
+		entry = steps[1:]
+	}
 	switch value := value.(type) {
 	case map[string]any:
+		if keyed {
+			for _, item := range value {
+				visitAttribute(item, entry, visit)
+			}
+			return
+		}
 		child, ok := value[steps[0]]
 		if ok && len(steps) == 1 {
 			visit(value, steps[0])
@@ -74,22 +103,11 @@ func visitAttribute(value any, steps []string, visit func(block map[string]any, 
 		}
 	case []any:
 		for _, item := range value {
-			visitAttribute(item, steps, visit)
+			visitAttribute(item, entry, visit)
+		}
+	case []map[string]any:
+		for _, item := range value {
+			visitAttribute(item, entry, visit)
 		}
 	}
-}
-
-// flatAttribute reports whether a flatmap key is the attribute or part of it.
-func flatAttribute(key string, steps []string) bool {
-	for _, step := range steps {
-		name, rest, _ := strings.Cut(key, ".")
-		if _, err := strconv.ParseUint(name, 10, 64); err == nil {
-			name, rest, _ = strings.Cut(rest, ".")
-		}
-		if name != step {
-			return false
-		}
-		key = rest
-	}
-	return true
 }

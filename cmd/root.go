@@ -30,6 +30,10 @@ func newCmdRoot(run *importRun) *cobra.Command {
 		Version:       terraformerVersion.Version,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			run.ctx = cmd.Context()
+			if err := run.checkOutcomeFlags(cmd); err != nil {
+				return err
+			}
+			run.cmd = cmd
 			if err := run.ctx.Err(); err != nil {
 				return err
 			}
@@ -39,6 +43,12 @@ func newCmdRoot(run *importRun) *cobra.Command {
 				return terraformoutput.CheckBucketSupport()
 			}
 			return nil
+		},
+		PersistentPostRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := run.checkStarted(cmd); err != nil {
+				return err
+			}
+			return run.publishPending()
 		},
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
@@ -82,15 +92,41 @@ func Execute() error {
 	defer stop()
 	// A second interrupt must still terminate a blocked discovery SDK.
 	context.AfterFunc(ctx, stop)
-	err := newCmdRoot(run).ExecuteContext(ctx)
+	return run.execute(ctx, newCmdRoot(run))
+}
+
+// execute runs a command to its report and final error.
+func (run *importRun) execute(ctx context.Context, root *cobra.Command) error {
+	err := root.ExecuteContext(ctx)
 	if err == nil && run.report != nil && run.report.HasFailures() {
 		err = errors.New("import reported failures")
 	}
-	return errors.Join(err, run.finish())
+	return run.end(err)
 }
 
-// ExitStatus distinguishes completed reviews from errors needing a diagnostic.
+// end writes the report after the command. A strict refusal has its own exit
+// code only if automation can read why.
+func (run *importRun) end(err error) error {
+	if err != nil {
+		run.reportEarly(err)
+	}
+	_, refused := errors.AsType[*strictError](err)
+	if err != nil && !refused && run.report != nil {
+		run.report.SetStopped()
+	}
+	reportErr := run.finish()
+	if refused && reportErr != nil {
+		err = errors.New(err.Error())
+	}
+	return errors.Join(err, reportErr, run.held.close())
+}
+
+// ExitStatus distinguishes completed reviews and refused strict imports from
+// errors needing a diagnostic.
 func ExitStatus(err error) (int, error) {
+	if _, ok := errors.AsType[*strictError](err); ok {
+		return exitStrict, err
+	}
 	return review.ExitStatus(err)
 }
 

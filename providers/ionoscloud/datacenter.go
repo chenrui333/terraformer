@@ -5,6 +5,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -17,6 +18,7 @@ func (g DatacenterGenerator) createResources(datacentersList []ionoscloud.Datace
 	for _, datacenter := range datacentersList {
 		if datacenter.Properties == nil || datacenter.Properties.Name == nil {
 			log.Printf("[WARNING] 'nil' values in the response for Datacenter with ID %v, skipping this resource.\n", *datacenter.Id)
+			g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 			continue
 		}
 		resources = append(resources, terraformutils.NewResource(
@@ -34,7 +36,7 @@ func (g DatacenterGenerator) createResources(datacentersList []ionoscloud.Datace
 func (g *DatacenterGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
-	output, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	output, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}

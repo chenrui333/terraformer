@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -339,7 +338,6 @@ func TestSensitiveArgumentsAreReportedWithoutTheirValue(t *testing.T) {
 		want string // field paths, or nothing if there must be no warning
 	}{
 		{"argument", with("demo_key", map[string]any{"key": sensitiveTestValue}), "key"},
-		{"computed only", with("demo_key", map[string]any{"fingerprint": sensitiveTestValue}), ""},
 		{"empty", with("demo_key", map[string]any{"key": ""}), ""},
 		{"null", with("demo_key", map[string]any{"key": nil}), ""},
 		{"reference", with("demo_key", map[string]any{"key": "${demo_password.one.result}"}), ""},
@@ -351,11 +349,11 @@ func TestSensitiveArgumentsAreReportedWithoutTheirValue(t *testing.T) {
 			"login":   []any{map[string]any{"user": "a"}, map[string]any{"password": sensitiveTestValue}},
 			"member":  []map[string]any{{"user": sensitiveTestValue}},
 		}), "by_name.*.token, login.password, single.token"},
-		{"not marked by the provider", with("heroku_app", map[string]any{"name": "a", "config_vars": map[string]any{"KEY": sensitiveTestValue}}), "config_vars"},
+		{"not marked by the provider", with("kubernetes_secret_v1_data", map[string]any{"data": map[string]any{"KEY": sensitiveTestValue}}), "data"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			schema := sensitiveTestSchema()
-			schema.ResourceTypes["heroku_app"] = configschema.Schema{Block: &configschema.Block{}}
+			schema.ResourceTypes["kubernetes_secret_v1_data"] = configschema.Schema{Block: &configschema.Block{}}
 			want := ""
 			if tc.want != "" {
 				want = "[WARN] " + tc.row.InstanceInfo.Type + ".tfer--one: the generated configuration contains sensitive values: " + tc.want + "\n"
@@ -367,36 +365,64 @@ func TestSensitiveArgumentsAreReportedWithoutTheirValue(t *testing.T) {
 	}
 }
 
-// The hosted schema check reads the same file, so a credential that a provider
-// does not mark must be both decided there and reported here.
-func TestUnmarkedCredentialsHaveADecision(t *testing.T) {
-	raw, err := os.ReadFile("../tests/providers/sensitive.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var table struct {
-		Unmarked map[string]map[string]map[string]string `json:"unmarked"`
-	}
-	if err := json.Unmarshal(raw, &table); err != nil {
-		t.Fatal(err)
-	}
-	decided := make(map[string]bool)
-	for _, types := range table.Unmarked {
-		for kind, paths := range types {
-			for path := range paths {
-				decided[kind+"."+path] = true
+func TestSensitiveStateIsReportedWithoutItsValue(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind string
+		item       map[string]any
+		attributes map[string]string
+		want       string
+	}{
+		{"computed", "demo_key", nil, map[string]string{"fingerprint": sensitiveTestValue}, "fingerprint"},
+		{"argument that is only in state", "demo_key", nil, map[string]string{"key": sensitiveTestValue}, "key"},
+		{"empty", "demo_key", nil, map[string]string{"fingerprint": ""}, ""},
+		{"nested", "demo_nested", nil, map[string]string{
+			"login.#": "1", "login.0.user": "a", "login.0.password": sensitiveTestValue,
+			"by_name.%": "1", "by_name.one.token": sensitiveTestValue, "single.token": "", "member.#": "1", "member.123.user": "a",
+		}, "by_name.*.token, login.password"},
+		{"map", "heroku_addon", nil, map[string]string{"config_var_values.%": "1", "config_var_values.KEY": sensitiveTestValue}, "config_var_values"},
+		{"empty map", "heroku_addon", nil, map[string]string{"config_var_values.%": "0"}, ""},
+		{"not a credential", "launchdarkly_environment", nil, map[string]string{"client_side_id": "public", "api_key": sensitiveTestValue}, "api_key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := sensitiveTestSchema()
+			computed := func(ty cty.Type) *configschema.Attribute {
+				return &configschema.Attribute{Type: ty, Computed: true, Sensitive: true}
 			}
-		}
-	}
-	for _, entry := range unmarkedCredentials {
-		for _, path := range entry.paths {
-			if !decided[entry.kind+"."+path] {
-				t.Errorf("%s.%s has no decision in sensitive.json", entry.kind, path)
+			schema.ResourceTypes["heroku_addon"] = configschema.Schema{Block: &configschema.Block{
+				Attributes: map[string]*configschema.Attribute{"config_var_values": computed(cty.Map(cty.String))}}}
+			schema.ResourceTypes["launchdarkly_environment"] = configschema.Schema{Block: &configschema.Block{
+				Attributes: map[string]*configschema.Attribute{"api_key": computed(cty.String), "client_side_id": computed(cty.String)}}}
+			r := sensitiveTestResource(tc.kind, "one", `{"id":"1"}`)
+			r.Item, r.InstanceState.Attributes = tc.item, tc.attributes
+			want := ""
+			if tc.want != "" {
+				want = "[WARN] " + tc.kind + ".tfer--one: the generated state contains sensitive values: " + tc.want + "\n"
 			}
-			delete(decided, entry.kind+"."+path)
-		}
+			if got := reviewLog(t, schema, r); got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
 	}
-	if len(decided) != 0 {
-		t.Errorf("not reported at import: %v", decided)
+}
+
+// Common headers are not worth a warning about sensitive values.
+func TestPlainHeadersAreNotReported(t *testing.T) {
+	item := map[string]any{
+		"plain_headers": map[string]any{"Content-Type": "application/json"},
+		"headers":       map[string]any{"Accept": "*/*", "Authorization": "a"},
+		"text":          map[string]any{"headers": "X-Token=a"},
+		"data":          map[string]any{"user-agent": "a"},
+		"sink": []any{map[string]any{
+			"custom_headers": []any{map[string]any{"header": "Content-Type", "value": "application/json"}},
+			"signed_headers": []any{map[string]any{"header": "X-Token", "value": "a"}},
+		}},
+	}
+	for path, want := range map[string]bool{
+		"plain_headers": false, "headers": true, "text.headers": true, "data": true, "absent": false,
+		"sink.custom_headers": false, "sink.signed_headers": true,
+	} {
+		if got := holdsSensitiveValue(item, strings.Split(path, ".")); got != want {
+			t.Errorf("%s: reported = %t, want %t", path, got, want)
+		}
 	}
 }

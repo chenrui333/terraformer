@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Standalone instances, replicas, option groups and event subscriptions."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, query_case, unchanged_after
 from aws_xml import items, xml
 
 
@@ -51,7 +51,7 @@ def case(key):
         # AWS reports the inherited database and user names on replicas too.
         instance("fixture-orders-replica", "db-REPLICA000000000000000001", BackupRetentionPeriod=0,
                  ReadReplicaSourceDBInstanceIdentifier=orders),
-        instance("fixture-reports", "db-REPORTS000000000000000001", ReadReplicaSourceDBClusterIdentifier="fixture-multi-az"),
+        instance("fixture-reports", "db-REPORTS000000000000000001", MultiAZ=True, ReadReplicaSourceDBClusterIdentifier="fixture-multi-az"),
         instance("fixture-directory", "db-DIRECTORY00000000000000001", "sqlserver-se", EngineVersion="16.00.4165.4.v1",
                  DBName=None, LicenseModel="license-included", CharacterSetName="SQL_Latin1_General_CP1_CI_AS",
                  Timezone="UTC", EngineLifecycleSupport=None, IAMDatabaseAuthenticationEnabled=False,
@@ -185,6 +185,10 @@ def case(key):
             raise RuntimeError("instance association is not linked to the active database")
 
     result["check_hcl"] = check_hcl
+    reports = next(db for db in owned if db["MultiAZ"])
+    result["check_changes"] = unchanged_after({
+        "a Multi-AZ instance fails over": (reports, {**reports, "AvailabilityZone": REGION + "b"}),
+    })
     result["identity"] = identity
     result["sensitive"].append(pending_password)
     return result

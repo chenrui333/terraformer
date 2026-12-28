@@ -146,7 +146,7 @@ func (s *InstanceState) AttrsAsObjectValue(ty cty.Type) (cty.Value, error) {
 	}
 	// The ID is an input to the read, not a change to the provider snapshot.
 	// Multiple discovery rows may also share the same attribute map.
-	return hcl2ValueFromFlatmapObject(s.Attributes, "", ty.AttributeTypes(), s.ID)
+	return hcl2ValueFromFlatmapObject(s.Attributes, "", concreteType(ty).AttributeTypes(), s.ID)
 }
 
 func cloneStringMap(input map[string]string) map[string]string {

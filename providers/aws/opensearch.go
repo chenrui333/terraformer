@@ -6,12 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
@@ -135,6 +138,11 @@ func (g *OpenSearchGenerator) loadDomains(svc *opensearchSDKReader) ([]opensearc
 			continue
 		}
 		domain := *domainOutput.DomainStatus
+		reason := awsStateReason(string(domain.DomainProcessingStatus))
+		if aws.ToBool(domain.Deleted) {
+			reason = importreport.ReasonDeleted
+		}
+		g.countUnready(openSearchDomainImportable(domain), openSearchDomainResourceType, openSearchDomainImportID(domain), reason)
 		if resource, ok := newOpenSearchDomainResource(domain); ok {
 			g.Resources = append(g.Resources, resource)
 			domains = append(domains, domain)
@@ -156,7 +164,7 @@ func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearchSDKReader) error {
 	for {
 		output, err := svc.ListVpcEndpoints(context.TODO(), input)
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_opensearch_vpc_endpoint")
 		}
 		if err := seen.check("ListVpcEndpoints", output.NextToken, false); err != nil {
 			return err
@@ -184,6 +192,7 @@ func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearchSDKReader) error {
 			}
 		}
 		for _, endpoint := range output.VpcEndpoints {
+			g.countUnready(openSearchVPCEndpointStatusImportable(endpoint.Status), openSearchVPCEndpointResourceType, openSearchVPCEndpointImportID(endpoint), awsStateReason(string(endpoint.Status)))
 			if resource, ok := newOpenSearchVPCEndpointResource(endpoint); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -205,7 +214,7 @@ func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearchSDKReader, 
 				if openSearchNotFound(err) {
 					break
 				}
-				if err := awsOptionalPageError(err, len(seen) == 0); err != nil {
+				if err := g.optionalPageError(err, len(seen) == 0, "aws_opensearch_package_association"); err != nil {
 					return err
 				}
 				break
@@ -214,6 +223,7 @@ func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearchSDKReader, 
 				return err
 			}
 			for _, association := range page.DomainPackageDetailsList {
+				g.countUnready(openSearchPackageAssociationImportable(association), openSearchPackageAssociationResourceType, openSearchPackageAssociationImportID(association), awsStateReason(string(association.DomainPackageStatus)))
 				if resource, ok := newOpenSearchPackageAssociationResource(association); ok {
 					g.Resources = append(g.Resources, resource)
 				}
@@ -229,12 +239,15 @@ func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearchSDKReader) 
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_opensearch_outbound_connection")
 		}
 		if err := seen.check("DescribeOutboundConnections", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, connection := range page.Connections {
+			if status := connection.ConnectionStatus; status != nil {
+				g.countUnready(slices.Contains([]opensearchtypes.OutboundConnectionStatusCode{opensearchtypes.OutboundConnectionStatusCodeActive, opensearchtypes.OutboundConnectionStatusCodeApproved, opensearchtypes.OutboundConnectionStatusCodePendingAcceptance}, status.StatusCode), openSearchOutboundConnectionResourceType, openSearchOutboundConnectionImportID(connection), awsStateReason(string(status.StatusCode)))
+			}
 			if resource, ok := newOpenSearchOutboundConnectionResource(connection); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -249,12 +262,15 @@ func (g *OpenSearchGenerator) loadInboundConnectionAccepters(svc *opensearchSDKR
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_opensearch_inbound_connection_accepter")
 		}
 		if err := seen.check("DescribeInboundConnections", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, connection := range page.Connections {
+			if status := connection.ConnectionStatus; status != nil {
+				g.countUnready(status.StatusCode == opensearchtypes.InboundConnectionStatusCodeActive, openSearchInboundConnectionAccepterResourceType, openSearchInboundConnectionAccepterImportID(connection), awsStateReason(string(status.StatusCode)))
+			}
 			if resource, ok := newOpenSearchInboundConnectionAccepterResource(connection); ok {
 				g.Resources = append(g.Resources, resource)
 			}

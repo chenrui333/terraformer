@@ -6,7 +6,7 @@ import re
 import unittest
 
 import functional
-from qualify import DECISIONS, decision_errors, sensitive_arguments, types_for_version, verify, version_for_case
+from qualify import DECISIONS, condition_errors, decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -50,45 +50,112 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(list(verify(old, ['test_item'], old)), [])
 
 
-class SensitiveDecisionTest(unittest.TestCase):
-    def test_new_and_stale_arguments(self):
-        secret = {'type': 'string', 'optional': True, 'sensitive': True}
-        block = {'attributes': {
-            'password': secret, 'name': {'type': 'string', 'required': True},
-            'token': {'type': 'string', 'computed': True, 'sensitive': True},
-            'password_wo': {**secret, 'write_only': True},
-            'login': {'optional': True, 'nested_type': {'nesting_mode': 'map', 'attributes': {'key': secret}}},
-        }, 'block_types': {'server': {'nesting_mode': 'list', 'block': {'attributes': {'key': secret}}}}}
-        required = set(sensitive_arguments(schema(block), ['test_item', 'test_missing']))
-        self.assertEqual(required, {'test_item.password', 'test_item.login.key', 'test_item.server.key'})
-        paths = {'password': 'cleared', 'login.key': 'unread', 'server.key': 'skipped'}
-        table = {'marked': {'test': {'test_item': paths}}, 'unmarked': {}}
-        for name in ('test', 'test-beta'):  # google-beta shares the google decisions
-            self.assertEqual(list(decision_errors(table, name, required)), [])
-        del paths['server.key']
-        paths['old'] = 'unread'
-        errors = list(decision_errors(table, 'test', required))
-        self.assertEqual(len(errors), 2)
-        self.assertIn('test_item.server.key: sensitive argument without a decision', errors[0])
-        self.assertIn('test_item.old: decision for an argument', errors[1])
-        self.assertEqual(len(list(decision_errors(table, 'other', required))), 3)
+class StateDecisionTest(unittest.TestCase):
+    def test_new_stale_and_missing_results(self):
+        table = {'test_a': {'config wait': 'no import sets it', 'zero size': 'fixed since'},
+                 '*': {'crash plan': 'needs a configured client', 'untested service': 'gone'}}
+        results = [{'type': 'test_a', 'findings': [{'check': 'config', 'path': 'wait', 'detail': 'Unsupported argument'},
+                                                   {'check': 'zero', 'path': 'ttl', 'detail': 'expected ttl to be at least 1'}]},
+                   {'type': 'test_b', 'findings': [{'check': 'state', 'detail': 'cannot read it'}, {'check': 'crash', 'path': 'plan', 'detail': 'EOF'}]},
+                   {'type': 'test_c', 'untested': [{'check': 'untested', 'path': 'configuration', 'detail': 'the plugin stopped'}],
+                    'findings': [{'check': 'crash', 'path': 'validate', 'detail': 'the plugin stopped'}]}]
+        self.assertEqual(list(state_errors(table, ['test_a', 'test_b', 'test_c', 'test_d'], results)), [
+            'test_d: the state check did not finish', 'test_a: zero ttl: expected ttl to be at least 1',
+            'test_b: state: cannot read it', 'test_c: crash validate: the plugin stopped',
+            'test_c: untested configuration: the plugin stopped', 'test_a: zero size: decision in state.json without a finding',
+            '*: untested service: decision in state.json without a finding'])
 
-    def test_argument_that_a_provider_starts_to_mark(self):
-        table = {'marked': {'test': {'test_item': {'key': 'to-fix'}}}, 'unmarked': {'test': {'test_item': {'key': 'to-fix'}}}}
-        errors = list(decision_errors(table, 'test', {'test_item.key'}))
-        self.assertEqual(len(errors), 1)
-        self.assertIn('test_item.key: now marked', errors[0])
+
+class SensitiveDecisionTest(unittest.TestCase):
+    def test_new_and_stale_attributes(self):
+        secret = {'type': 'string', 'optional': True, 'sensitive': True}
+        computed = {'type': 'string', 'computed': True, 'sensitive': True}
+        block = {'attributes': {
+            'password': secret, 'name': {'type': 'string', 'required': True}, 'token': computed,
+            'password_wo': {**secret, 'write_only': True}, 'variables': {'type': ['map', 'string'], 'optional': True},
+            'login': {'optional': True, 'nested_type': {'nesting_mode': 'map', 'attributes': {'key': secret, 'hash': computed}}},
+        }, 'block_types': {'server': {'nesting_mode': 'list', 'block': {'attributes': {'key': secret}}}}}
+        source = schema(block)
+        required = set(sensitive_paths(source, ['test_item', 'test_missing']))
+        self.assertEqual(required, {
+            ('marked', 'test_item.password'), ('marked', 'test_item.login.*.key'), ('marked', 'test_item.server.key'),
+            ('computed', 'test_item.token'), ('computed', 'test_item.login.*.hash')})
+        paths = {'password': 'cleared', 'login.*.key': 'unread', 'server.key': 'skipped'}
+        state = {'token': 'cleared', 'login.*.hash': 'not-secret'}
+        table = {'marked': {'test': {'test_item': paths}}, 'computed': {'test': {'test_item': state}},
+                 'unmarked': {'test': {'test_item': {'variables.KEY': 'checked', 'server': 'checked'}}}}
+        for name in ('test', 'test-beta'):  # google-beta shares the google decisions
+            self.assertEqual(list(decision_errors(table, name, required, [source])), [])
+        del paths['server.key'], state['token']
+        paths['old'] = 'unread'
+        paths['token'] = 'unread'  # became computed
+        table['unmarked']['test']['test_item'] = {'server.typo': 'cleared', 'login.user': 'cleared'}
+        self.assertEqual(list(decision_errors(table, 'test', required, [source])), [
+            'test_item.server.key: sensitive marked attribute without a decision in sensitive.json',
+            'test_item.old: "marked" decision for an attribute that is no longer sensitive or supported',
+            'test_item.token: "marked" decision for an attribute that is no longer sensitive or supported',
+            'test_item.token: sensitive computed attribute without a decision in sensitive.json',
+            'test_item.login.user: decision for an attribute that no longer exists',
+            'test_item.server.typo: decision for an attribute that no longer exists'])
+        self.assertEqual(len(list(decision_errors(table, 'other', required, [source]))), 5)
+
+    def test_arguments_of_conditions(self):
+        source = schema({'attributes': {
+            'type': {'type': 'string', 'optional': True}, 'login': {'type': ['list', ['object', {'user': 'string'}]], 'optional': True},
+            'headers': {'type': ['map', 'string'], 'optional': True},
+        }, 'block_types': {'action': {'nesting_mode': 'list', 'block': {'attributes': {'type': {'type': 'string', 'required': True}}}}}})
+        conditions = {'test_item': ['type', 'login.user', 'headers.X-Key', 'action.type'], 'test_other': ['typo']}
+        self.assertEqual(list(condition_errors(conditions, ['test_item'], [source])), [])
+        conditions['test_item'] = ['login.name', 'action.kind', 'types']
+        self.assertEqual([error.split(':')[0] for error in condition_errors(conditions, ['test_item'], [source])],
+                         ['test_item.login.name', 'test_item.action.kind', 'test_item.types'])
+
+    def test_attribute_that_a_provider_starts_to_mark(self):
+        source = schema({'attributes': {'key': {'type': 'string', 'computed': True, 'sensitive': True}}})
+        table = {'marked': {}, 'computed': {}, 'unmarked': {'test': {'test_item': {'key': 'cleared'}}}}
+        self.assertEqual(list(decision_errors(table, 'test', set(sensitive_paths(source, ['test_item'])), [source])), [
+            'test_item.key: now marked by the provider; move its decision to "computed"'])
 
     def test_recorded_decisions(self):
         table = json.loads(DECISIONS.read_text())
         providers = json.loads((HERE / 'pins.json').read_text())
         guide = (HERE.parent.parent / 'docs' / 'provider-architecture.md').read_text()
-        for group in ('marked', 'unmarked'):
+        self.assertEqual(set(table), {'marked', 'computed', 'unmarked'})
+        for group in table:
             self.assertLessEqual(set(table[group]), set(providers))
             for types in table[group].values():
                 for kind, paths in types.items():
                     for path, decision in paths.items():
                         self.assertIn(f'| `{decision}` |', guide, f'{kind}.{path}: undocumented decision')
+
+    def test_guide_counts_the_tested_types(self):
+        guide = (HERE.parent.parent / 'docs' / 'provider-architecture.md').read_text()
+        table = guide.partition('### Reviewed releases')[2].partition('\n## ')[0]
+        rows = {}
+        for line in table.splitlines():
+            cells = [cell.strip() for cell in line.strip('|').split('|')]
+            if len(cells) == 5 and cells[0].startswith('`'):
+                rows[cells[0].strip('`')] = (cells[2], int(cells[3]), re.findall(r'(\d+) types with', cells[4]))
+        providers = json.loads((HERE / 'pins.json').read_text())
+        self.assertEqual(rows, {name: (pin['version'], sum(claim == 'P' for claim in pin.get('families', {}).values()),
+                                       [str(len(pin['opt_in']['types']))] if 'opt_in' in pin else [])
+                                for name, pin in providers.items()})
+
+    def test_cleared_values_plan_no_change(self):
+        table = json.loads(DECISIONS.read_text())
+        providers = json.loads((HERE / 'pins.json').read_text())
+        proven = {kind for pin in providers.values() for claims in (pin, pin.get('opt_in', {}))
+                  for kind, claim in claims.get('families', {}).items() if claim == 'P'}
+        cleared = {kind for types in table.values() for kinds in types.values()
+                   for kind, paths in kinds.items() if 'cleared' in paths.values()}
+        self.assertEqual(cleared - proven, UNPLANNED, 'add a functional fixture for each new cleared decision')
+
+
+# These were cleared before each new "cleared" decision needed a fixture.
+UNPLANNED = {
+    'azurerm_cosmosdb_account', 'azurerm_data_factory_integration_runtime_self_hosted', 'azurerm_eventhub_namespace',
+    'azurerm_eventhub_namespace_authorization_rule', 'azurerm_purview_account', 'azurerm_windows_web_app',
+    'ibm_cd_toolchain_tool_jenkins'}
 
 
 def fixture_evidence(pins):

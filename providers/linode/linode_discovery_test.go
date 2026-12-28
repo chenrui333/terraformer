@@ -126,15 +126,16 @@ func TestLinodeResourceGeneratorsCreateResources(t *testing.T) {
 			wantAttrs: []map[string]string{{}},
 		},
 		{
-			name: "stackscript excludes public scripts",
+			name: "stackscript excludes public scripts of other users",
 			resources: (&StackScriptGenerator{}).createResources([]linodego.Stackscript{
 				{ID: 301, IsPublic: false},
 				{ID: 302, IsPublic: true},
+				{ID: 303, IsPublic: true, Mine: true},
 			}),
-			wantIDs:   []string{"301"},
-			wantNames: []string{terraformutils.TfSanitize("301")},
-			wantTypes: []string{"linode_stackscript"},
-			wantAttrs: []map[string]string{{}},
+			wantIDs:   []string{"301", "303"},
+			wantNames: []string{terraformutils.TfSanitize("301"), terraformutils.TfSanitize("303")},
+			wantTypes: []string{"linode_stackscript", "linode_stackscript"},
+			wantAttrs: []map[string]string{{}, {}},
 		},
 		{
 			name:      "token",

@@ -17,6 +17,7 @@ import (
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/platform-services-go-sdk/iampolicymanagementv1"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type ToolchainGenerator struct {
@@ -199,6 +200,9 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			if err != nil {
 				return nil, fmt.Errorf("read Tekton pipeline %q: %w", plID, err)
 			}
+			if err := useRegion(cdTektonPipelineService, "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", cdtektonpipelinev2.DefaultServiceURL, g.Args["region"].(string), cdtektonpipelinev2.GetServiceURLForRegion); err != nil {
+				return nil, err
+			}
 
 			getTektonPipelineOptions := cdTektonPipelineService.NewGetTektonPipelineOptions(plID)
 
@@ -208,12 +212,7 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			}
 
 			// Definitions
-			for _, def := range tektonPipeline.Definitions {
-				defID := fmt.Sprintf("%s/%s", plID, *(def.ID))
-				defName := normalizeResourceName("definition", false)
-
-				resources = append(resources, g.loadPLDef("ibm_cd_tekton_pipeline_definition", defID, defName, plIDref, plID))
-			}
+			resources = append(resources, g.loadDefinitions(ref, plIDref, tektonPipeline.Definitions)...)
 
 			// Properties
 			for _, prop := range tektonPipeline.Properties {
@@ -252,6 +251,17 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 		}
 	}
 	return resources, nil
+}
+
+func (g *ToolchainGenerator) loadDefinitions(ref toolRef, plIDref string, definitions []cdtektonpipelinev2.Definition) []terraformutils.Resource {
+	resources := make([]terraformutils.Resource, 0, len(definitions))
+	toolchainID, pipelineID, _ := strings.Cut(ref.id, "/")
+	for _, def := range definitions {
+		defID := fmt.Sprintf("%s/%s", pipelineID, *(def.ID))
+		defName := normalizeResourceName("definition", false)
+		resources = append(resources, g.loadPLDef("ibm_cd_tekton_pipeline_definition", defID, defName, plIDref, toolchainID))
+	}
+	return resources
 }
 
 // Called within InitResources when IBM_CD_TOOLCHAIN_INCLUDE_S2S is set
@@ -396,6 +406,10 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 				return err
 			}
 
+			if err := useRegion(toolchainClient, "IBMCLOUD_TOOLCHAIN_ENDPOINT", cdtoolchainv2.DefaultServiceURL, region, cdtoolchainv2.GetServiceURLForRegion); err != nil {
+				return err
+			}
+
 			tools, err := listTools(toolchainClient, tcID)
 			if err != nil {
 				return fmt.Errorf("listing tools for toolchain %s: %w", tcID, err)
@@ -483,98 +497,29 @@ func (g *ToolchainGenerator) updateRepos(i int, res terraformutils.Resource, rep
 		if repos[tcID] == nil {
 			repos[tcID] = make(map[string]string)
 		}
-		repos[tcID][paramsMap["repo_url"].(string)] = res.InstanceInfo.ResourceAddress().String()
-	}
-}
-
-// toolCredentials lists the credential parameters by tool. All of them are
-// required, or cannot be left out without removing the stored credential.
-var toolCredentials = map[string][]string{
-	"artifactory":        {"token"},
-	"githubconsolidated": {"api_token", "github_app_credential_private_key"},
-	"gitlab":             {"api_token"},
-	"hashicorpvault":     {"password", "role_id", "secret_id", "token"},
-	"hostedgit":          {"api_token"},
-	"jenkins":            {"api_token"},
-	"jira":               {"api_token"},
-	"nexus":              {"token"},
-	"pagerduty":          {"service_key"},
-	"privateworker":      {"worker_queue_credentials"},
-	"saucelabs":          {"access_key"},
-	"securitycompliance": {"scc_api_key"},
-	"slack":              {"webhook"},
-	"sonarqube":          {"user_password"},
-}
-
-// secretReference names a secret in Key Protect, Secrets Manager or Vault.
-func secretReference(value string) bool {
-	return strings.HasPrefix(value, "{vault::") || strings.HasPrefix(value, "ref://") || strings.HasPrefix(value, "crn:")
-}
-
-// skipToolCredentials drops tools with a credential that is not a reference.
-// The API returns a hash of it. An update sends only changed arguments, but
-// Terraform would store the hash as the credential when it recreates the tool.
-// The provider accepts the credential in place of its hash without a change,
-// so a tool that is requested by its ID is imported for the user to complete.
-func (g *ToolchainGenerator) skipToolCredentials() error {
-	for _, tool := range slices.Sorted(maps.Keys(toolCredentials)) {
-		fields, kind := toolCredentials[tool], "ibm_cd_toolchain_tool_"+tool
-		if g.RequestedByID(kind) {
-			continue
-		}
-		err := g.SkipRefreshed(kind, hashedCredential, func(r *terraformutils.Resource) bool {
-			return slices.ContainsFunc(fields, func(field string) bool { return holdsHash(r, "parameters."+field) })
-		})
-		if err != nil {
-			return err
+		if url, ok := paramsMap["repo_url"].(string); ok {
+			repos[tcID][url] = res.InstanceInfo.ResourceAddress().String()
 		}
 	}
-	return nil
 }
 
-const (
-	hashedCredential = "IBM Cloud returns only a hash of its credential, which Terraform would store when it recreates the resource; use a secret reference, or select it by ID and replace the hash"
-	hashedSecret     = "IBM Cloud returns only a hash of its secret, which an update could store; use a secret reference"
-)
-
-func holdsHash(r *terraformutils.Resource, path string) bool {
-	return slices.ContainsFunc(terraformutils.WalkAndGet(path, r.Item), func(value any) bool {
-		text := fmt.Sprint(value)
-		return text != "" && !secretReference(text)
-	})
-}
-
-// skipTektonSecrets drops secure properties and webhook triggers in the same
-// case, even if they are requested: an update sends the whole property or
-// secret. A trigger property refers to its trigger, so it cannot be imported
-// without it.
-func (g *ToolchainGenerator) skipTektonSecrets() error {
+// skipOrphanedProperties drops properties of a trigger that is not imported. A
+// trigger property refers to its trigger, which can have a secret.
+func (g *ToolchainGenerator) skipOrphanedProperties() error {
 	const trigger, triggerProperty = "ibm_cd_tekton_pipeline_trigger", "ibm_cd_tekton_pipeline_trigger_property"
-	secure := func(r *terraformutils.Resource) bool { return r.Item["type"] == "secure" && holdsHash(r, "value") }
-	for _, kind := range []string{"ibm_cd_tekton_pipeline_property", triggerProperty} {
-		if err := g.SkipRefreshed(kind, hashedSecret, secure); err != nil {
-			return err
-		}
-	}
-	if err := g.SkipRefreshed(trigger, hashedSecret, func(r *terraformutils.Resource) bool { return holdsHash(r, "secret.value") }); err != nil {
-		return err
-	}
 	imported := map[string]bool{}
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type == trigger {
 			imported[r.InstanceState.Attributes["trigger_id"]] = true
 		}
 	}
-	return g.SkipRefreshed(triggerProperty, "its trigger is not imported", func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed(importreport.ReasonCredential, triggerProperty, "its trigger is not imported", func(r *terraformutils.Resource) bool {
 		return !imported[r.InstanceState.Attributes["trigger_id"]]
 	})
 }
 
 func (g *ToolchainGenerator) PostConvertHook() error {
-	if err := g.skipToolCredentials(); err != nil {
-		return err
-	}
-	if err := g.skipTektonSecrets(); err != nil {
+	if err := g.skipOrphanedProperties(); err != nil {
 		return err
 	}
 	workerIDs := map[string]string{}
@@ -612,13 +557,6 @@ func (g *ToolchainGenerator) PostConvertHook() error {
 		case "ibm_cd_tekton_pipeline_trigger_property":
 			g.TektonPropertyPostProcess(i, res, tools)
 
-		case "ibm_cd_toolchain_tool_jenkins":
-			// The webhook URL is a credential. It is computed, and the provider
-			// never sends it.
-			if err := g.Resources[i].RemoveAttribute("parameters.webhook_url"); err != nil {
-				return err
-			}
-
 		case "ibm_cd_toolchain_tool_bitbucketgit":
 			g.GitRepositoryPostProcess(i, res)
 
@@ -639,18 +577,15 @@ func (g *ToolchainGenerator) PostConvertHook() error {
 // PostConvertHook helper to add private workers refs to tekton pipelines
 func (g *ToolchainGenerator) TektonPipelinePostProcess(i int, _ terraformutils.Resource, workerIDs map[string]string) {
 	worker, ok := g.Resources[i].Item["worker"].([]interface{})
-	if !ok {
+	if !ok || len(worker) == 0 {
 		return
 	}
 	workerMap, ok := worker[0].(map[string]interface{})
 	if !ok {
 		return
 	}
-	plWorkerID := workerMap["id"]
-	if plWorkerID == nil || plWorkerID == "public" {
-		return
-	}
-	if wkr, ok := workerIDs[plWorkerID.(string)]; ok {
+	id, _ := workerMap["id"].(string)
+	if wkr, ok := workerIDs[id]; ok {
 		workerMap["id"] = fmt.Sprintf("${%s.tool_id}", wkr)
 		return
 	}
@@ -658,6 +593,8 @@ func (g *ToolchainGenerator) TektonPipelinePostProcess(i int, _ terraformutils.R
 
 // PostConvertHook helper to add repo depends_on to tekton pipeline definitions
 func (g *ToolchainGenerator) TektonDefinitionPostProcess(i int, _ terraformutils.Resource, repos map[string](map[string]string)) {
+	tcID, _ := g.Resources[i].Item["toolchain_id_actual"].(string)
+	delete(g.Resources[i].Item, "toolchain_id_actual")
 	defSource, ok := g.Resources[i].Item["source"].([]interface{})
 	if !ok || len(defSource) == 0 {
 		return
@@ -674,14 +611,10 @@ func (g *ToolchainGenerator) TektonDefinitionPostProcess(i int, _ terraformutils
 	if !ok {
 		return
 	}
-	tcID, ok := g.Resources[i].Item["toolchain_id_actual"]
-	if !ok {
-		return
-	}
-	if repo, ok := repos[tcID.(string)][defPropsMap["url"].(string)]; ok {
+	url, _ := defPropsMap["url"].(string)
+	if repo, ok := repos[tcID][url]; ok {
 		g.Resources[i].Item["depends_on"] = []string{repo}
 	}
-	delete(g.Resources[i].Item, "toolchain_id_actual")
 }
 
 // PostConvertHook helper to add tool refs to tekton pipeline properties and additional escape appconfig substitution
@@ -742,7 +675,7 @@ func (g *ToolchainGenerator) GitRepositoryPostProcess(i int, res terraformutils.
 	// add missing initialization to terraform state attributes
 	g.Resources[i].InstanceState.Attributes["initialization.#"] = "1"
 	for key, val := range initMap {
-		g.Resources[i].InstanceState.Attributes["initialization.0."+key] = val.(string)
+		g.Resources[i].InstanceState.Attributes["initialization.0."+key] = fmt.Sprint(val)
 	}
 
 	// only include non-computed parameters

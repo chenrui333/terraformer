@@ -227,3 +227,19 @@ func TestDependencyMapping(t *testing.T) {
 		}
 	}
 }
+
+// Coverage of these types rests on Lambda's function count. One function can
+// replace another during a scan without changing the count.
+func TestCountedCoverageDoesNotProveAbsence(t *testing.T) {
+	const url = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[{"type":"aws_lambda_function_url","status":"complete","resources":[%s]}]}`
+	full, empty := strings.Replace(url, "%s", `{"id":"web","ownership":"account"}`, 1), strings.Replace(url, "%s", "", 1)
+	pair := `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"111111111111","region":"us-east-1"},"pairs":[{"logical_id":"web","type":"aws_lambda_function_url","left":"web","right":"web"}]}`
+	for _, tc := range []struct{ name, left, right, rules string }{
+		{"left only", full, empty, ""}, {"right only", empty, full, ""}, {"mapped", full, empty, pair},
+	} {
+		r := compareJSON(t, tc.left, tc.right, tc.rules)
+		if len(r.Findings) != 1 || r.Findings[0].Kind != "unknown" || r.Findings[0].Field != "presence" || r.Migration[0].Readiness != "incomplete" {
+			t.Errorf("%s: %+v", tc.name, r)
+		}
+	}
+}

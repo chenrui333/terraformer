@@ -325,8 +325,7 @@ func (g *IamGenerator) resolveAttachmentNames() {
 		if c.total < 2 || (c.managed == 1 && iamAWSManagedPolicy(r.InstanceState.Attributes["policy_arn"])) {
 			continue
 		}
-		r.ResourceName = terraformutils.TfSanitize(iamAttachmentName(r.InstanceState.ID))
-		r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+		r.Separate(terraformutils.TfSanitize(iamAttachmentName(r.InstanceState.ID)))
 	}
 }
 

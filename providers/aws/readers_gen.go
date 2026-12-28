@@ -32,7 +32,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/connect"
 	"github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
 	"github.com/aws/aws-sdk-go-v2/service/devicefarm"
-	"github.com/aws/aws-sdk-go-v2/service/docdb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
@@ -53,7 +52,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lexmodelsv2"
 	"github.com/aws/aws-sdk-go-v2/service/medialive"
 	"github.com/aws/aws-sdk-go-v2/service/memorydb"
-	"github.com/aws/aws-sdk-go-v2/service/neptune"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall"
 	"github.com/aws/aws-sdk-go-v2/service/networkmanager"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
@@ -242,6 +240,14 @@ func (c *backupSDKReader) DescribeGlobalSettings(ctx context.Context, in *backup
 
 func (c *backupSDKReader) DescribeRegionSettings(ctx context.Context, in *backup.DescribeRegionSettingsInput, opts ...func(*backup.Options)) (*backup.DescribeRegionSettingsOutput, error) {
 	return (*backup.Client)(c).DescribeRegionSettings(ctx, in, opts...)
+}
+
+func (c *backupSDKReader) GetBackupPlan(ctx context.Context, in *backup.GetBackupPlanInput, opts ...func(*backup.Options)) (*backup.GetBackupPlanOutput, error) {
+	return (*backup.Client)(c).GetBackupPlan(ctx, in, opts...)
+}
+
+func (c *backupSDKReader) GetBackupSelection(ctx context.Context, in *backup.GetBackupSelectionInput, opts ...func(*backup.Options)) (*backup.GetBackupSelectionOutput, error) {
+	return (*backup.Client)(c).GetBackupSelection(ctx, in, opts...)
 }
 
 func (c *backupSDKReader) GetBackupVaultAccessPolicy(ctx context.Context, in *backup.GetBackupVaultAccessPolicyInput, opts ...func(*backup.Options)) (*backup.GetBackupVaultAccessPolicyOutput, error) {
@@ -798,24 +804,6 @@ func (c *devicefarmSDKReader) ListTestGridProjects(ctx context.Context, in *devi
 
 func (c *devicefarmSDKReader) ListUploads(ctx context.Context, in *devicefarm.ListUploadsInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListUploadsOutput, error) {
 	return (*devicefarm.Client)(c).ListUploads(ctx, in, opts...)
-}
-
-type docdbSDKReader docdb.Client
-
-func (c *docdbSDKReader) DescribeDBClusterParameterGroups(ctx context.Context, in *docdb.DescribeDBClusterParameterGroupsInput, opts ...func(*docdb.Options)) (*docdb.DescribeDBClusterParameterGroupsOutput, error) {
-	return (*docdb.Client)(c).DescribeDBClusterParameterGroups(ctx, in, opts...)
-}
-
-func (c *docdbSDKReader) DescribeDBClusters(ctx context.Context, in *docdb.DescribeDBClustersInput, opts ...func(*docdb.Options)) (*docdb.DescribeDBClustersOutput, error) {
-	return (*docdb.Client)(c).DescribeDBClusters(ctx, in, opts...)
-}
-
-func (c *docdbSDKReader) DescribeDBSubnetGroups(ctx context.Context, in *docdb.DescribeDBSubnetGroupsInput, opts ...func(*docdb.Options)) (*docdb.DescribeDBSubnetGroupsOutput, error) {
-	return (*docdb.Client)(c).DescribeDBSubnetGroups(ctx, in, opts...)
-}
-
-func (c *docdbSDKReader) DescribeEventSubscriptions(ctx context.Context, in *docdb.DescribeEventSubscriptionsInput, opts ...func(*docdb.Options)) (*docdb.DescribeEventSubscriptionsOutput, error) {
-	return (*docdb.Client)(c).DescribeEventSubscriptions(ctx, in, opts...)
 }
 
 type dynamodbSDKReader dynamodb.Client
@@ -1664,6 +1652,10 @@ func (c *lakeformationSDKReader) ListLFTags(ctx context.Context, in *lakeformati
 
 type lambdaSDKReader lambda.Client
 
+func (c *lambdaSDKReader) GetAccountSettings(ctx context.Context, in *lambda.GetAccountSettingsInput, opts ...func(*lambda.Options)) (*lambda.GetAccountSettingsOutput, error) {
+	return (*lambda.Client)(c).GetAccountSettings(ctx, in, opts...)
+}
+
 func (c *lambdaSDKReader) GetFunction(ctx context.Context, in *lambda.GetFunctionInput, opts ...func(*lambda.Options)) (*lambda.GetFunctionOutput, error) {
 	return (*lambda.Client)(c).GetFunction(ctx, in, opts...)
 }
@@ -1784,36 +1776,6 @@ func (c *memorydbSDKReader) DescribeParameterGroups(ctx context.Context, in *mem
 
 func (c *memorydbSDKReader) DescribeSubnetGroups(ctx context.Context, in *memorydb.DescribeSubnetGroupsInput, opts ...func(*memorydb.Options)) (*memorydb.DescribeSubnetGroupsOutput, error) {
 	return (*memorydb.Client)(c).DescribeSubnetGroups(ctx, in, opts...)
-}
-
-type neptuneSDKReader neptune.Client
-
-func (c *neptuneSDKReader) DescribeDBClusterEndpoints(ctx context.Context, in *neptune.DescribeDBClusterEndpointsInput, opts ...func(*neptune.Options)) (*neptune.DescribeDBClusterEndpointsOutput, error) {
-	return (*neptune.Client)(c).DescribeDBClusterEndpoints(ctx, in, opts...)
-}
-
-func (c *neptuneSDKReader) DescribeDBClusterParameterGroups(ctx context.Context, in *neptune.DescribeDBClusterParameterGroupsInput, opts ...func(*neptune.Options)) (*neptune.DescribeDBClusterParameterGroupsOutput, error) {
-	return (*neptune.Client)(c).DescribeDBClusterParameterGroups(ctx, in, opts...)
-}
-
-func (c *neptuneSDKReader) DescribeDBClusters(ctx context.Context, in *neptune.DescribeDBClustersInput, opts ...func(*neptune.Options)) (*neptune.DescribeDBClustersOutput, error) {
-	return (*neptune.Client)(c).DescribeDBClusters(ctx, in, opts...)
-}
-
-func (c *neptuneSDKReader) DescribeDBInstances(ctx context.Context, in *neptune.DescribeDBInstancesInput, opts ...func(*neptune.Options)) (*neptune.DescribeDBInstancesOutput, error) {
-	return (*neptune.Client)(c).DescribeDBInstances(ctx, in, opts...)
-}
-
-func (c *neptuneSDKReader) DescribeDBParameterGroups(ctx context.Context, in *neptune.DescribeDBParameterGroupsInput, opts ...func(*neptune.Options)) (*neptune.DescribeDBParameterGroupsOutput, error) {
-	return (*neptune.Client)(c).DescribeDBParameterGroups(ctx, in, opts...)
-}
-
-func (c *neptuneSDKReader) DescribeDBSubnetGroups(ctx context.Context, in *neptune.DescribeDBSubnetGroupsInput, opts ...func(*neptune.Options)) (*neptune.DescribeDBSubnetGroupsOutput, error) {
-	return (*neptune.Client)(c).DescribeDBSubnetGroups(ctx, in, opts...)
-}
-
-func (c *neptuneSDKReader) DescribeEventSubscriptions(ctx context.Context, in *neptune.DescribeEventSubscriptionsInput, opts ...func(*neptune.Options)) (*neptune.DescribeEventSubscriptionsOutput, error) {
-	return (*neptune.Client)(c).DescribeEventSubscriptions(ctx, in, opts...)
 }
 
 type networkfirewallSDKReader networkfirewall.Client
@@ -2268,10 +2230,6 @@ func (c *sagemakerSDKReader) ListCodeRepositories(ctx context.Context, in *sagem
 
 func (c *sagemakerSDKReader) ListDataQualityJobDefinitions(ctx context.Context, in *sagemaker.ListDataQualityJobDefinitionsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDataQualityJobDefinitionsOutput, error) {
 	return (*sagemaker.Client)(c).ListDataQualityJobDefinitions(ctx, in, opts...)
-}
-
-func (c *sagemakerSDKReader) ListDeviceFleets(ctx context.Context, in *sagemaker.ListDeviceFleetsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDeviceFleetsOutput, error) {
-	return (*sagemaker.Client)(c).ListDeviceFleets(ctx, in, opts...)
 }
 
 func (c *sagemakerSDKReader) ListDomains(ctx context.Context, in *sagemaker.ListDomainsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDomainsOutput, error) {

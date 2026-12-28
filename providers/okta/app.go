@@ -5,6 +5,7 @@ package okta
 import (
 	"context"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
@@ -18,18 +19,23 @@ type oktaApplicationSummary struct {
 	SignOnMode string
 }
 
-func getApplications(ctx context.Context, client *okta.APIClient, signOnMode string) ([]okta.ListApplications200ResponseInner, error) {
-	supportedApps, err := getAllApplications(ctx, client)
+func (s *OktaService) getApplications(ctx context.Context, client *okta.APIClient, signOnMode, resourceType string) ([]okta.ListApplications200ResponseInner, error) {
+	apps, err := collectPages(client.ApplicationAPI.ListApplications(ctx).Execute())
 	if err != nil {
 		return nil, err
 	}
 
 	var filterApps []okta.ListApplications200ResponseInner
-	for _, app := range supportedApps {
+	for _, app := range apps {
 		summary, ok := getApplicationSummary(app)
-		if ok && summary.SignOnMode == signOnMode {
-			filterApps = append(filterApps, app)
+		if !ok || summary.SignOnMode != signOnMode {
+			continue
 		}
+		if reason := unsupportedApplication(summary.Name); reason != "" {
+			s.CountSkipped(reason, resourceType, summary.ID)
+			continue
+		}
+		filterApps = append(filterApps, app)
 	}
 	return filterApps, nil
 }
@@ -46,18 +52,24 @@ func getAllApplications(ctx context.Context, client *okta.APIClient) ([]okta.Lis
 		if !ok {
 			continue
 		}
-		//NOTE: Okta provider does not support the following app type/name
-		if summary.Name == "template_wsfed" ||
-			summary.Name == "template_swa_two_page" ||
-			summary.Name == "okta_enduser" ||
-			summary.Name == "okta_browser_plugin" ||
-			summary.Name == "saasure" {
-			continue
+		if unsupportedApplication(summary.Name) == "" {
+			supportedApps = append(supportedApps, app)
 		}
-		supportedApps = append(supportedApps, app)
 	}
 
 	return supportedApps, nil
+}
+
+// unsupportedApplication returns a reason for the applications that the Okta
+// provider does not support.
+func unsupportedApplication(name string) importreport.Reason {
+	switch name {
+	case "template_wsfed", "template_swa_two_page":
+		return importreport.ReasonUnsupported
+	case "okta_enduser", "okta_browser_plugin", "saasure":
+		return importreport.ReasonProviderManaged
+	}
+	return ""
 }
 
 func getApplicationSummary(app okta.ListApplications200ResponseInner) (oktaApplicationSummary, bool) {

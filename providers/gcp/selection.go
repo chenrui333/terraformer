@@ -92,20 +92,44 @@ func (s *GCPService) absent(kind, prefix, name string, err error) bool {
 	return true
 }
 
-// ineligible logs an object that Terraform cannot own, and fails if a typed
-// filter asked for it. The reason must not contain text from an API response.
-func ineligible(kind, name, reason string, explicit bool) error {
-	if explicit {
-		return importreport.Guidance(fmt.Sprintf("selected google_%s %q cannot be imported: %s", kind, name, reason))
+// ineligible logs and counts an object that Terraform cannot own, and fails if
+// a typed filter asked for it. The detail must not contain text from an API
+// response.
+func (s *GCPService) ineligible(reason importreport.Reason, kind, name, detail string, explicit bool) error {
+	err := refuse(reason, kind, name, detail, explicit)
+	if err == nil {
+		// IDs can be longer than the names that errors show.
+		ids := s.values(kind, "id")
+		if i := slices.IndexFunc(ids, func(id string) bool { return id == name || strings.HasSuffix(id, "/"+name) }); i >= 0 {
+			s.CountNamed(reason, "google_"+kind, ids[i])
+		} else {
+			s.CountObjects(reason, "google_"+kind, 1)
+		}
 	}
-	log.Printf("Skipping google_%s %q: %s", kind, name, reason)
+	return err
+}
+
+// ineligibleList is ineligible for all objects of a parent, which are unread.
+func (s *GCPService) ineligibleList(reason importreport.Reason, kind, parent, detail string, explicit bool) error {
+	err := refuse(reason, kind, parent+":*", detail, explicit)
+	if err == nil {
+		s.CountUnread(reason, "google_"+kind)
+	}
+	return err
+}
+
+func refuse(reason importreport.Reason, kind, name, detail string, explicit bool) error {
+	if explicit {
+		return importreport.WithReason(reason, importreport.Guidance(fmt.Sprintf("selected google_%s %q cannot be imported: %s", kind, name, detail)))
+	}
+	log.Printf("Skipping google_%s %q: %s", kind, name, detail)
 	return nil
 }
 
 // unsettled fails the import. Omitting an object that is only changing state
 // would make Terraform plan to destroy it.
 func unsettled(kind, name string) error {
-	return importreport.Guidance(fmt.Sprintf("google_%s %q is still changing state; retry the import later", kind, name))
+	return importreport.WithReason(importreport.ReasonNotReady, importreport.Guidance(fmt.Sprintf("google_%s %q is still changing state; retry the import later", kind, name)))
 }
 
 // Strip only the current scope. A foreign ID must never trigger a GET in

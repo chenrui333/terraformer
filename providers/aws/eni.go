@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -23,7 +24,7 @@ func (g *EniGenerator) addInterfaces(interfaces []types.NetworkInterface) error 
 		// NAT gateways, load balancers and other services create interfaces in
 		// the caller's account, and change or delete them on their own.
 		if aws.ToBool(eni.RequesterManaged) || eni.Operator != nil && aws.ToBool(eni.Operator.Managed) {
-			if err := g.skipResource("network_interface", StringValue(eni.NetworkInterfaceId), "an AWS service manages this interface"); err != nil {
+			if err := g.skipResource(importreport.ReasonProviderManaged, "network_interface", StringValue(eni.NetworkInterfaceId), "an AWS service manages this interface"); err != nil {
 				return err
 			}
 			continue

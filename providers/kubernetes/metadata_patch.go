@@ -3,11 +3,15 @@
 package kubernetes
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/iancoleman/strcase"
@@ -16,7 +20,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 )
 
@@ -42,22 +45,26 @@ func (m *MetadataPatch) InitResources() error {
 	if err != nil {
 		return err
 	}
-	lists, err := clients.preferred()
+	apis, err := clients.preferred()
 	if err != nil {
 		return err
 	}
-	return m.initResources(clients.dynamic, lists)
+	m.countUnreadGroups(m.terraformType(), apis.unread)
+	return m.initResources(clients.dynamic, apis.lists)
 }
 
-func kubernetesPreferredResources(dc discovery.DiscoveryInterface) ([]*metav1.APIResourceList, error) {
-	lists, err := dc.ServerPreferredResources()
+//listcheck:allow error the caller counts the groups that were not read
+func withoutFailedGroups(lists []*metav1.APIResourceList, err error) (clusterAPIs, error) {
+	apis := clusterAPIs{lists: lists}
 	if err != nil {
-		if len(lists) == 0 || !discovery.IsGroupDiscoveryFailedError(err) {
-			return nil, err
+		failed, partial := errors.AsType[*cluster.GroupError](err)
+		if !partial || len(lists) == 0 {
+			return clusterAPIs{}, err
 		}
 		log.Printf("kubernetes: discovery skipped unavailable API groups: %v", err)
+		apis.unread = slices.SortedFunc(maps.Keys(failed.Groups), func(a, b schema.GroupVersion) int { return strings.Compare(a.String(), b.String()) })
 	}
-	return lists, nil
+	return apis, nil
 }
 
 func (m *MetadataPatch) initResources(client dynamic.Interface, lists []*metav1.APIResourceList) error {

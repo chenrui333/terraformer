@@ -5,11 +5,14 @@ package terraformoutput
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 func TestPublicationRejectsOverlappingDestinations(t *testing.T) {
@@ -146,6 +149,72 @@ func TestPublicationRejectsIncompleteOwnership(t *testing.T) {
 		t.Error("accepted an owner record that recovery cannot restore")
 	}
 	assertAbsent(t, dir, "after.tf", stateName)
+}
+
+func TestPublicationKeepsAddressesOfNamesakes(t *testing.T) {
+	type row struct{ name, id, separated string }
+	generation := func(dir string, rows []row) Generation {
+		g := testGeneration(dir, "main")
+		g.Counts = map[string]int{"items": len(rows)}
+		g.Render = nil
+		var resources []terraformutils.Resource
+		g.Staged = func() { clear(resources) } // As an import does.
+		g.RenderResources = func(stage string) ([]terraformutils.Resource, error) {
+			var config []string
+			for _, row := range rows {
+				r := terraformutils.NewResource(row.id, row.name, "test_item", "test", map[string]string{"id": row.id}, nil, nil)
+				r.InstanceState.SetTypedAttributes(json.RawMessage(fmt.Sprintf(`{"id":%q}`, row.id)))
+				if row.separated != "" {
+					r.Separate("tfer--" + row.separated)
+				}
+				if row.name == "edited" { // As in a saved plan with another resource name.
+					r.SharedName, r.InstanceInfo.Id = "tfer--web", "test_item.tfer--web_a"
+				}
+				resources = append(resources, r)
+				config = append(config, fmt.Sprintf("resource \"test_item\" %q {}", r.ResourceName))
+			}
+			return resources, PrintFile(filepath.Join(stage, "main.tf"), []byte(strings.Join(config, "\n")))
+		}
+		return g
+	}
+	one := []row{{"web", "1", ""}}
+	for name, tc := range map[string]struct {
+		before, after []row
+		refused       string
+	}{
+		"first import":        {nil, []row{{"web", "1", "web-6b86b273ff34fce1"}, {"web", "2", "web-d4735e3a265e16ee"}}, ""},
+		"digest":              {one, []row{{"web", "1", "web-6b86b273ff34fce1"}, {"web", "2", "web-d4735e3a265e16ee"}}, "web-6b86b273ff34fce1"},
+		"Azure":               {one, []row{{"web", "1", "web_0123456789ab"}, {"web", "2", "web_ba9876543210"}}, "web_0123456789ab"},
+		"IBM":                 {one, []row{{"web", "1", "web_r006-1"}, {"web", "2", "web_r006-2"}}, "web_r006-1"},
+		"Google":              {one, []row{{"web", "1", "a-002F-web"}, {"web", "2", "b-002F-web"}}, "a-002F-web"},
+		"namesake disappears": {[]row{{"web", "1", "a-002F-web"}, {"web", "2", "b-002F-web"}}, []row{{"web", "1", ""}, {"db", "3", ""}}, "a-002F-web"},
+		"same names":          {[]row{{"web", "1", "web_1"}, {"web", "2", "web_2"}}, []row{{"web", "1", "web_1"}, {"web", "2", "web_2"}, {"db", "3", ""}}, ""},
+		"other parent":        {[]row{{"1", "1", "fw-1_1"}, {"1", "1", "fw-2_1"}}, []row{{"1", "1", "fw-1_1"}, {"1", "1", "fw-3_1"}}, ""},
+		"shared ID":           {[]row{{"api", "1", ""}, {"web", "1", ""}}, []row{{"api", "1", ""}, {"web", "1", "web_1"}, {"web", "2", "web_2"}}, "web_1"},
+		"renamed object":      {one, []row{{"shop", "1", ""}}, ""},
+		"renamed in a plan":   {one, []row{{"edited", "1", ""}}, ""},
+		"replaced object":     {one, []row{{"web", "4", ""}, {"web-6b86b273ff34fce1", "5", ""}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.before != nil {
+				if err := Publish(t.Context(), []Generation{generation(dir, tc.before)}, nil); err != nil {
+					t.Fatal(err)
+				}
+				if tc.refused != "" {
+					defer captureFiles(t, dir, "main.tf", stateName, manifestName)()
+				}
+			}
+			err := Publish(t.Context(), []Generation{generation(dir, tc.after)}, nil)
+			if tc.refused == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.refused != "" && (err == nil || !strings.Contains(err.Error(), "test_item.tfer--"+tc.refused) || !strings.Contains(err.Error(), "terraform state mv")) {
+				t.Fatalf("got %v", err)
+			}
+			assertAbsent(t, dir, journal)
+		})
+	}
 }
 
 func BenchmarkPublicationChanged(b *testing.B) {

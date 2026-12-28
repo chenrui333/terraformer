@@ -40,13 +40,13 @@ func TestSharedParticipantOnly(t *testing.T) {
 		return r
 	}
 	r := build(false, view(b), view(c))
-	if !reflect.DeepEqual(r, build(false, view(c), view(b))) || len(r.Nodes) != 3 || r.Edges.Len() != 4 ||
-		!slices.Contains(r.Nodes, relationships.Node{Key: subnet, Ownership: "unknown"}) {
+	if !reflect.DeepEqual(r, build(false, view(c), view(b))) || r.Nodes.Len() != 3 || r.Edges.Len() != 4 ||
+		!slices.Contains(r.Nodes.List(), relationships.Node{Key: subnet, Ownership: "unknown"}) {
 		t.Fatal(r)
 	}
 	for _, account := range []string{b, c} {
 		target := "aws/" + account + "/us-east-1/aws_vpc/vpc"
-		if !slices.Contains(r.Nodes, relationships.Node{Key: target, Unresolved: true, Dependents: 1}) {
+		if !slices.Contains(r.Nodes.List(), relationships.Node{Key: target, Unresolved: true, Dependents: 1}) {
 			t.Fatal(r)
 		}
 		for _, relation := range []string{"legacy", "network"} {
@@ -107,7 +107,7 @@ func TestSharedRelativeTargets(t *testing.T) {
 	}
 	{
 		r := build(false, view(owner), view(participant))
-		if !reflect.DeepEqual(r, build(false, view(participant), view(owner))) || len(r.Nodes) != 5 ||
+		if !reflect.DeepEqual(r, build(false, view(participant), view(owner))) || r.Nodes.Len() != 5 ||
 			r.Coverage[participantPrefix+"aws_vpc"] != inventory.Denied || !slices.Equal(slices.Collect(r.Edges.All()), []relationships.Reference{
 			{From: ownerPrefix + "aws_route_table/route", To: ownerPrefix + "aws_ec2_managed_prefix_list/pl", Relation: "destination", Inferred: true},
 			{From: ownerPrefix + "aws_subnet/subnet", To: ownerPrefix + "aws_vpc/vpc", Relation: "legacy", Inferred: true},
@@ -116,7 +116,7 @@ func TestSharedRelativeTargets(t *testing.T) {
 		}
 	}
 	r := build(false, view(participant))
-	if !slices.Contains(r.Nodes, relationships.Node{Key: participantPrefix + "aws_vpc/vpc", Unresolved: true, Dependents: 1}) {
+	if !slices.Contains(r.Nodes.List(), relationships.Node{Key: participantPrefix + "aws_vpc/vpc", Unresolved: true, Dependents: 1}) {
 		t.Fatal(r)
 	}
 	for _, conflict := range []func(*inventory.Snapshot){

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -88,6 +89,38 @@ func TestCleanupPropagatesConversionFailure(t *testing.T) {
 	}
 }
 
+type crashingService struct {
+	Service
+	where string
+}
+
+func (s *crashingService) PostRefreshCleanup() {
+	if s.where == "cleanup" {
+		panic("a value of the user")
+	}
+}
+
+func (s *crashingService) PostConvertHook() error {
+	_ = s.Resources[0].Item["environment"].(map[string]any)
+	return nil
+}
+
+func TestCrashingHookFailsOnlyItsService(t *testing.T) {
+	for _, where := range []string{"cleanup", "hook"} {
+		p := NewProvidersMapping(nil)
+		r := NewSimpleResource("id", "name", "demo_item", "demo", nil)
+		p.AddService("lambda", &crashingService{Service: Service{Resources: []Resource{r}}, where: where})
+		report := importreport.New()
+		p.CleanupProviders(t.Context(), report, 0)
+		if len(report.Events) != 1 || report.Events[0].Service != "lambda" || report.Events[0].Reason != importreport.ReasonInternal {
+			t.Fatalf("%s: missing crash: %+v", where, report.Events)
+		}
+		if text := report.Events[0].Error; !strings.Contains(text, "crashed") || strings.Contains(text, "a value of the user") {
+			t.Errorf("%s: unclear or unsafe error: %s", where, text)
+		}
+	}
+}
+
 func BenchmarkServiceBatch(b *testing.B) {
 	p := NewProvidersMapping(nil)
 	s := &Service{Resources: make([]Resource, 1000)}
@@ -102,5 +135,41 @@ func BenchmarkServiceBatch(b *testing.B) {
 		if len(rows) != 1000 || owners[rows[0]] != "items" {
 			b.Fatal("incorrect refresh batch")
 		}
+	}
+}
+
+type namingService struct {
+	Service
+	seen []string
+}
+
+func (s *namingService) PostConvertHook() error {
+	for _, r := range s.Resources {
+		s.seen = append(s.seen, r.ResourceName)
+	}
+	return nil
+}
+
+func TestNamesAreSeparatedAfterFilters(t *testing.T) {
+	run := func(filters ...string) []string {
+		row := func(id, env string) Resource {
+			return NewResource(id, "web", "demo_item", "demo", map[string]string{"id": id, "env": env}, nil, nil)
+		}
+		service := &namingService{Service: Service{Resources: []Resource{row("1", "prod"), row("2", "test")}}}
+		if err := service.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
+		service.InitialCleanup()
+		p := NewProvidersMapping(nil)
+		p.AddService("items", service)
+		p.CleanupProviders(t.Context(), importreport.New(), 0)
+		return service.seen
+	}
+	if got := run("Name=env;Value=prod"); len(got) != 1 || got[0] != "tfer--web" {
+		t.Errorf("a name that is unique in the output became %v", got)
+	}
+	// Hooks build references, so they must see the final names.
+	if got := run(); len(got) != 2 || got[0] != "tfer--web-6b86b273ff34fce1" || got[1] != "tfer--web-d4735e3a265e16ee" {
+		t.Errorf("hooks saw the names %v", got)
 	}
 }

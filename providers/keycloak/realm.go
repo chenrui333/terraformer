@@ -138,8 +138,13 @@ func (g RealmGenerator) createLdapMapperResources(realmID, providerName string, 
 			mapperID = reflect.ValueOf(mapper).Interface().(*keycloak.LdapUserAttributeMapper).Id
 			mapperName = reflect.ValueOf(mapper).Interface().(*keycloak.LdapUserAttributeMapper).Name
 			mapperType = "user_attribute"
+		case "*keycloak.LdapHardcodedAttributeMapper":
+			providerID = reflect.ValueOf(mapper).Interface().(*keycloak.LdapHardcodedAttributeMapper).LdapUserFederationId
+			mapperID = reflect.ValueOf(mapper).Interface().(*keycloak.LdapHardcodedAttributeMapper).Id
+			mapperName = reflect.ValueOf(mapper).Interface().(*keycloak.LdapHardcodedAttributeMapper).Name
+			mapperType = "hardcoded_attribute"
 		default:
-			continue
+			continue // countUnknownLDAPMappers reports it
 		}
 		name = "ldap_" + mapperType + "_mapper_" + normalizeResourceName(realmID) + "_" + normalizeResourceName(providerName) + "_" + normalizeResourceName(mapperName)
 		for k, v := range mapperNames {

@@ -56,14 +56,14 @@ func cloudflareSecurityIDString(resource cloudflareSecurityRawResource, keys ...
 	return ""
 }
 
-func runCloudflareSecurityDiscoveries(discoveries []cloudflareSecurityDiscovery) error {
+func (s *CloudflareService) runCloudflareSecurityDiscoveries(discoveries []cloudflareSecurityDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
 		}
 		if err := discovery.discover(); err != nil {
 			if cloudflareFeatureUnavailable(err) {
-				logCloudflareFeatureUnavailable("security "+discovery.name, discovery.scope)
+				s.skipFeature("security "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare security %s for %s: %w", discovery.name, discovery.scope, err)
@@ -92,7 +92,7 @@ func listCloudflareSecurityResources(ctx context.Context, api *cf.API, path stri
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		if len(response.Result) == 0 || string(response.Result) == "null" {
 			return resources, nil
@@ -564,7 +564,7 @@ func (g *SecurityGenerator) appendEmailSecurityImpersonationRegistryResources(ct
 }
 
 func (g *SecurityGenerator) appendZoneSecurityResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
-	return runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
+	return g.runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
 		{
 			name:  "API Shield configuration",
 			scope: zone.ID,
@@ -646,7 +646,7 @@ func (g *SecurityGenerator) appendZoneSecurityResources(ctx context.Context, api
 }
 
 func (g *SecurityGenerator) appendAccountSecurityResources(ctx context.Context, api *cf.API, accountID string) error {
-	return runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
+	return g.runCloudflareSecurityDiscoveries([]cloudflareSecurityDiscovery{
 		{
 			name:  "vulnerability scanner credential sets",
 			scope: accountID,

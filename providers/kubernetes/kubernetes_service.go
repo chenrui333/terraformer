@@ -22,9 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/pager"
@@ -38,10 +36,16 @@ type KubernetesService struct { //nolint
 
 type clusterClients struct {
 	session   *cluster.Session
-	core      core.CoreV1Interface
+	core      *cluster.Client
 	metadata  metadata.Interface
 	dynamic   dynamic.Interface
-	preferred func() ([]*metav1.APIResourceList, error)
+	preferred func() (clusterAPIs, error)
+}
+
+// clusterAPIs has what the cluster serves, and the groups that did not answer.
+type clusterAPIs struct {
+	lists  []*metav1.APIResourceList
+	unread []schema.GroupVersion
 }
 
 func newClusterClients() (*clusterClients, error) {
@@ -54,11 +58,7 @@ func newClusterClients() (*clusterClients, error) {
 	if err != nil {
 		return nil, err
 	}
-	typed, err := core.NewForConfigAndClient(config, httpClient)
-	if err != nil {
-		return nil, err
-	}
-	discoveryClient, err := discovery.NewDiscoveryClientForConfigAndClient(config, httpClient)
+	coreClient, err := cluster.NewClientForHTTP(config, httpClient)
 	if err != nil {
 		return nil, err
 	}
@@ -72,11 +72,11 @@ func newClusterClients() (*clusterClients, error) {
 	}
 	return &clusterClients{
 		session:  session,
-		core:     typed,
+		core:     coreClient,
 		metadata: metadataClient,
 		dynamic:  dynamicClient,
-		preferred: sync.OnceValues(func() ([]*metav1.APIResourceList, error) {
-			return kubernetesPreferredResources(discoveryClient)
+		preferred: sync.OnceValues(func() (clusterAPIs, error) {
+			return withoutFailedGroups(cluster.PreferredResources(context.Background(), config, httpClient))
 		}),
 	}, nil
 }
@@ -103,17 +103,34 @@ func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.G
 		page, err := listClient.List(ctx, opts)
 		if opts.Continue == "" && (apierrors.IsForbidden(err) || apierrors.IsNotFound(err)) {
 			if s.selectsKind(terraformType, metadataPatchAPIVersion(gv), resource.Kind) {
-				return nil, fmt.Errorf("%w: %w", importreport.Guidance(fmt.Sprintf("cannot list the selected %s %s; grant list permission or remove the selection", gv, resource.Name)), err)
+				return nil, importreport.WithReason(importreport.ReasonPermission, fmt.Errorf("%w: %w", importreport.Guidance(fmt.Sprintf("cannot list the selected %s %s; grant list permission or remove the selection", gv, resource.Name)), err))
 			}
-			reason := "RBAC denies list"
+			reason, detail := importreport.ReasonPermission, "RBAC denies list"
 			if apierrors.IsNotFound(err) {
-				reason = "the API is no longer served"
+				reason, detail = importreport.ReasonUnavailable, "the API is no longer served"
 			}
-			log.Printf("kubernetes: skipping %s/%s: %s", gv, resource.Name, reason)
+			log.Printf("kubernetes: skipping %s/%s: %s", gv, resource.Name, detail)
+			s.CountUnread(reason, terraformType)
 			return &unstructured.UnstructuredList{}, nil
 		}
 		return page, err
 	}, visit)
+}
+
+// countUnreadGroups reports API groups that did not answer discovery. Their
+// objects can have what a patch service imports.
+func (s *KubernetesService) countUnreadGroups(terraformType string, groups []schema.GroupVersion) {
+	service := strings.TrimPrefix(terraformType, "kubernetes_")
+	for _, gv := range groups {
+		prefix := "apiVersion=" + metadataPatchAPIVersion(gv) + ","
+		if slices.ContainsFunc(s.Filter, func(filter terraformutils.ResourceFilter) bool {
+			return filter.FieldPath == "id" && filter.IsApplicable(service) &&
+				!slices.ContainsFunc(filter.AcceptableValues, func(id string) bool { return strings.HasPrefix(id, prefix) })
+		}) {
+			continue
+		}
+		s.CountUnread(importreport.ReasonIncompleteDiscovery, terraformType)
+	}
 }
 
 // Patch import IDs start with the API version and kind of their object.
@@ -173,6 +190,7 @@ func listItems[T runtime.Object](
 func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terraformType, id string, builtin bool) bool {
 	if ownership.Metadata(item, group, kind).Blocked {
 		s.skipped++
+		s.CountSkipped(importreport.ReasonOwnership, terraformType, id)
 		return true
 	}
 	if !builtin {
@@ -185,6 +203,7 @@ func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terrafor
 		}
 	}
 	s.skipped++
+	s.CountSkipped(importreport.ReasonProviderManaged, terraformType, id)
 	return true
 }
 

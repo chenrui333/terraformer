@@ -5,7 +5,9 @@ package terraformutils
 import (
 	"bytes"
 	"log"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -29,16 +31,28 @@ func TestSkipResource(t *testing.T) {
 			if err := s.ParseFilters(tc.filters); err != nil {
 				t.Fatal(err)
 			}
+			skips := &importreport.Skips{}
+			s.CollectSkips(skips)
 			var output bytes.Buffer
 			defer log.SetOutput(log.Writer())
 			log.SetOutput(&output)
-			err := s.SkipResource("example_image", "public", "someone else owns it")
+			err := s.SkipResource(importreport.ReasonOwnership, "example_image", "public", "someone else owns it")
 			// The command line prints only guidance about a failed discovery.
 			if shown := err != nil && strings.Contains(importreport.ProviderFailure("discovery", err).Error(), `cannot import example_image "public"`); shown != tc.refused || err != nil != tc.refused {
 				t.Errorf("error = %v, want refusal %t", err, tc.refused)
 			}
 			if logged := strings.Contains(output.String(), `Skipping example_image "public"`); logged != tc.logged {
 				t.Errorf("log = %q, want a message %t", output.String(), tc.logged)
+			}
+			want := []importreport.Skip{{Reason: importreport.ReasonOwnership, Type: "example_image", Objects: 1}}
+			if !tc.logged {
+				want = nil
+			}
+			if got := skips.All(); !slices.Equal(got, want) {
+				t.Errorf("counted %v, want %v", got, want)
+			}
+			if tc.refused && importreport.ReasonFor(importreport.ProviderFailure("discovery", err), importreport.ReasonInternal) != importreport.ReasonOwnership {
+				t.Error("the refusal lost its reason")
 			}
 		})
 	}
@@ -68,7 +82,7 @@ func TestSkipRefreshed(t *testing.T) {
 		other := NewSimpleResource("b", "b", "example_bucket", "example", nil)
 		other.Item = map[string]any{"output": []any{map[string]any{"token": "canary"}}}
 		s.Resources = append(s.Resources, other)
-		err := s.SkipRefreshed("example_stream", "it has a token", HoldsAny("output.token"))
+		err := s.SkipRefreshed(importreport.ReasonCredential, "example_stream", "it has a token", func(r *Resource) bool { return r.InstanceState.ID == "arn:secret" })
 		if (err != nil) != tc.refused {
 			t.Errorf("filter %q: error = %v, want refusal %t", tc.filter, err, tc.refused)
 		}
@@ -83,5 +97,37 @@ func TestSkipRefreshed(t *testing.T) {
 				t.Errorf("filter %q: kept the resource with a token", tc.filter)
 			}
 		}
+	}
+}
+
+// Generators pass themselves by value, run concurrently and can exist without
+// a collector. Reports are public, so a type that is not one is dropped.
+func TestCountSkips(t *testing.T) {
+	(&Service{}).CountUnread(importreport.ReasonPermission, "example_image")
+
+	skips := &importreport.Skips{}
+	s := Service{ProviderName: "example"}
+	s.CollectSkips(skips)
+	if err := s.ParseFilters([]string{"image=mine"}); err != nil {
+		t.Fatal(err)
+	}
+	var wait sync.WaitGroup
+	for range 8 {
+		wait.Go(func() {
+			byValue := s
+			byValue.CountSkipped(importreport.ReasonCredential, "example_volume", "any")
+		})
+	}
+	wait.Wait()
+	s.CountSkipped(importreport.ReasonCredential, "example_image", "other")
+	s.CountSkipped(importreport.ReasonCredential, "example_image", "mine")
+	s.CountUnread(importreport.ReasonPermission, "Canary Name/with.path")
+	want := []importreport.Skip{
+		{Reason: importreport.ReasonCredential, Type: "example_image", Objects: 1, Requested: true},
+		{Reason: importreport.ReasonCredential, Type: "example_volume", Objects: 8},
+		{Reason: importreport.ReasonPermission, Lists: 1},
+	}
+	if got := skips.All(); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

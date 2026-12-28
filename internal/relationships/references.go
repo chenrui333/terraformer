@@ -5,7 +5,7 @@ package relationships
 import (
 	"cmp"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"fmt"
 	"iter"
 )
 
@@ -13,7 +13,7 @@ import (
 // Dense graphs have far more edges than nodes, so each edge holds positions in
 // the report's nodes and relation names instead of repeating their strings.
 type References struct {
-	nodes     []Node
+	nodes     Nodes
 	relations []string
 	refs      []reference
 }
@@ -51,20 +51,36 @@ func (r References) All() iter.Seq[Reference] {
 	}
 }
 
+// A Dependency is a Reference by positions in the report's nodes.
+type Dependency struct {
+	From, To               int
+	Inferred, CrossAccount bool
+}
+
+func (r References) Positions() iter.Seq[Dependency] {
+	return func(yield func(Dependency) bool) {
+		for _, ref := range r.refs {
+			if !yield(Dependency{int(ref.from), int(ref.to), ref.label&flagInferred != 0, ref.label&flagCross != 0}) {
+				return
+			}
+		}
+	}
+}
+
 func (r References) expand(ref reference) Reference {
 	return Reference{
-		From: r.nodes[ref.from].Key, To: r.nodes[ref.to].Key, Relation: r.relations[ref.label>>relationShift],
+		From: r.nodes.Key(int(ref.from)), To: r.nodes.Key(int(ref.to)), Relation: r.relations[ref.label>>relationShift],
 		Inferred: ref.label&flagInferred != 0, CrossAccount: ref.label&flagCross != 0,
 	}
 }
 
-// labels renders each distinct edge label once, not once per edge.
-func (r References) labels(render func(string) string) func(reference) string {
+// labels renders the text of each distinct label once, not once per edge.
+func (r References) labels(render func(Reference) string) func(reference) string {
 	cache := map[uint32]string{}
 	return func(ref reference) string {
 		text, ok := cache[ref.label]
 		if !ok {
-			text = render(r.expand(ref).label())
+			text = render(r.expand(ref))
 			cache[ref.label] = text
 		}
 		return text
@@ -79,10 +95,14 @@ func (r References) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if err := enc.WriteToken(jsontext.BeginArray); err != nil {
 		return err
 	}
-	var row Reference
+	label := r.labels(func(e Reference) string {
+		return fmt.Sprintf(`,"relation":%s,"inferred":%t,"cross_account":%t}`, quoteJSON(e.Relation), e.Inferred, e.CrossAccount)
+	})
+	var row []byte
 	for _, ref := range r.refs {
-		row = r.expand(ref)
-		if err := jsonv2.MarshalEncode(enc, &row); err != nil {
+		row = r.nodes.appendQuoted(append(row[:0], `{"from":`...), ref.from, quoteJSON)
+		row = r.nodes.appendQuoted(append(row, `,"to":`...), ref.to, quoteJSON)
+		if err := enc.WriteValue(append(row, label(ref)...)); err != nil {
 			return err
 		}
 	}

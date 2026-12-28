@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
@@ -15,6 +16,8 @@ type ServiceGenerator interface {
 	SetResources(resources []Resource)
 	ParseFilter(rawFilter string) ([]ResourceFilter, error)
 	ParseFilters(rawFilters []string) error
+	// GetFilters returns the parsed filters. Facades must forward it.
+	GetFilters() []ResourceFilter
 	PostConvertHook() error
 	GetArgs() map[string]interface{}
 	SetArgs(args map[string]interface{})
@@ -25,6 +28,12 @@ type ServiceGenerator interface {
 	GetName() string
 	InitialCleanup()
 	PostRefreshCleanup()
+	// ApplyCredentialRules drops or clears refreshed resources that hold a
+	// credential. Facades must forward it to the wrapped service.
+	ApplyCredentialRules() error
+	// CollectSkips selects the collector for SkipResource and its siblings.
+	// Facades must forward it to the wrapped service.
+	CollectSkips(*importreport.Skips)
 }
 
 type Service struct {
@@ -34,6 +43,8 @@ type Service struct {
 	Args         map[string]interface{}
 	Filter       []ResourceFilter
 	Verbose      bool
+	// A pointer, because some generators pass themselves by value.
+	skips *importreport.Skips
 }
 
 func ConfigureService(service ServiceGenerator, name string, verbose bool, providerName string) {
@@ -229,6 +240,8 @@ func (s *Service) ParseFilters(rawFilters []string) error {
 	s.Filter = filters
 	return nil
 }
+
+func (s *Service) GetFilters() []ResourceFilter { return s.Filter }
 
 func (s *Service) ParseFilter(rawFilter string) ([]ResourceFilter, error) {
 	return ParseFilter(rawFilter)

@@ -10,6 +10,7 @@ import (
 	"github.com/PaloAltoNetworks/pango/plugin"
 	"github.com/PaloAltoNetworks/pango/util"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type PanoramaPluginsGenerator struct {
@@ -81,6 +82,7 @@ func (g *PanoramaPluginsGenerator) InitResources() error {
 	}
 	if !slices.ContainsFunc(packages.Answer, func(p plugin.PackageInfo) bool { return p.Name == "gcp" && p.Installed == "yes" }) {
 		log.Printf("panos: skipping %s: the GCP plugin is not installed", g.Name)
+		g.CountUnread(importreport.ReasonUnavailable, "")
 		return nil
 	}
 

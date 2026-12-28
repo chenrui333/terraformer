@@ -18,8 +18,6 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/mitchellh/go-homedir"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -28,7 +26,7 @@ type Session struct {
 	Config *rest.Config
 	Env    []string
 
-	client core.CoreV1Interface
+	client *Client
 	scope  string
 }
 
@@ -170,7 +168,7 @@ func resolve(path string, overrides clientcmd.ConfigOverrides, loadInCluster fun
 
 // Verify uses a stable object from the API, not a local context name or a
 // credential fingerprint. Recreating a cluster at the same URL changes its UID.
-func (s *Session) Verify(ctx context.Context, client core.CoreV1Interface, provider, storage string) error {
+func (s *Session) Verify(ctx context.Context, client *Client, provider, storage string) error {
 	s.client = client
 	scope, err := s.identity(ctx, provider, storage)
 	if err != nil {
@@ -183,7 +181,7 @@ func (s *Session) Verify(ctx context.Context, client core.CoreV1Interface, provi
 func (s *Session) identity(ctx context.Context, provider, storage string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	ns, err := s.client.Namespaces().Get(ctx, "kube-system", metav1.GetOptions{})
+	ns, err := s.client.namespace(ctx, "kube-system")
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

@@ -68,6 +68,7 @@ func (g *IPAMGenerator) loadIPAMs(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, ipam := range page.Ipams {
+			g.countUnready(ipamImportable(ipam), ipamResourceType, StringValue(ipam.IpamId), awsStateReason(string(ipam.State)))
 			if resource, ok := newIPAMResource(ipam); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -86,6 +87,7 @@ func (g *IPAMGenerator) loadIPAMScopes(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, scope := range page.IpamScopes {
+			g.countUnready(aws.ToBool(scope.IsDefault) || ipamScopeImportable(scope), ipamScopeResourceType, StringValue(scope.IpamScopeId), awsStateReason(string(scope.State)))
 			if resource, ok := newIPAMScopeResource(scope); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -104,6 +106,7 @@ func (g *IPAMGenerator) loadIPAMPools(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, pool := range page.IpamPools {
+			g.countUnready(ipamPoolImportable(pool), ipamPoolResourceType, StringValue(pool.IpamPoolId), awsStateReason(string(pool.State)))
 			if resource, ok := newIPAMPoolResource(pool); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -146,6 +149,7 @@ func (g *IPAMGenerator) loadIPAMPoolCIDRsForPool(svc *ec2SDKReader, poolID strin
 			return err
 		}
 		for _, poolCIDR := range page.IpamPoolCidrs {
+			g.countUnready(ipamPoolCIDRImportable(poolID, poolCIDR), ipamPoolCIDRResourceType, ipamPoolCIDRImportID(StringValue(poolCIDR.Cidr), poolID), awsStateReason(string(poolCIDR.State)))
 			if resource, ok := newIPAMPoolCIDRResource(poolID, poolCIDR); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -164,6 +168,7 @@ func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2SDKReader) error {
 			return err
 		}
 		for _, discovery := range page.IpamResourceDiscoveries {
+			g.countUnready(aws.ToBool(discovery.IsDefault) || ipamResourceDiscoveryImportable(discovery), ipamResourceDiscoveryResourceType, StringValue(discovery.IpamResourceDiscoveryId), awsStateReason(string(discovery.State)))
 			if resource, ok := newIPAMResourceDiscoveryResource(discovery); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -182,6 +187,7 @@ func (g *IPAMGenerator) loadIPAMResourceDiscoveryAssociations(svc *ec2SDKReader)
 			return err
 		}
 		for _, association := range page.IpamResourceDiscoveryAssociations {
+			g.countUnready(aws.ToBool(association.IsDefault) || ipamResourceDiscoveryAssociationImportable(association), ipamResourceDiscoveryAssociationResourceType, StringValue(association.IpamResourceDiscoveryAssociationId), awsStateReason(string(association.State)))
 			if resource, ok := newIPAMResourceDiscoveryAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)
 			}

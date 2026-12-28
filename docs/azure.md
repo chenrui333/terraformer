@@ -163,6 +163,7 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
 *   `network_watcher`
     * `azurerm_network_watcher`
     * `azurerm_network_watcher_flow_log`
+        * Azure [deletes flow logs of network security groups](https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview) on September 30, 2027. Move them to virtual network flow logs, which use the same type.
     * `azurerm_virtual_machine_packet_capture`
     * `azurerm_virtual_machine_scale_set_packet_capture`
 *   `postgresql_flexible`
@@ -188,6 +189,7 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_purview_account`
 *   `redis`
     * `azurerm_redis_cache`
+        * [Azure Cache for Redis ends](https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq) on September 30, 2028. Import works until then. Terraformer does not import its replacement, Azure Managed Redis (`azurerm_managed_redis`).
 *   `resource_group`
     * `azurerm_resource_group`
 *   `role_assignment`

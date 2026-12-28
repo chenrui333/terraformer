@@ -8,6 +8,7 @@ import (
 	"log"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/directconnect"
@@ -51,6 +52,7 @@ func (g *DirectConnectGenerator) getDirectConnectGateways(svc *directconnect.Cli
 		}
 
 		for _, dx := range output.DirectConnectGateways {
+			g.countUnready(directConnectGatewayImportable(dx), directConnectGatewayResourceType, StringValue(dx.DirectConnectGatewayId), awsStateReason(string(dx.DirectConnectGatewayState)))
 			if resource, ok := newDirectConnectGatewayResource(dx); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -78,6 +80,7 @@ func (g *DirectConnectGenerator) getDirectConnectConnections(svc *directconnect.
 		}
 
 		for _, dx := range output.Connections {
+			g.countUnready(StringValue(dx.LagId) != "" || directConnectConnectionImportable(dx), directConnectConnectionResourceType, StringValue(dx.ConnectionId), awsStateReason(string(dx.ConnectionState)))
 			if resource, ok := newDirectConnectConnectionResource(dx); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -107,9 +110,11 @@ func (g *DirectConnectGenerator) getDirectConnectVirtualInterfaces(svc directCon
 			resourceType, ok := directConnectVirtualInterfaceResourceType(vif)
 			if !ok {
 				log.Printf("Unknown Virtual Interface Type: %s for ID: %s", StringValue(vif.VirtualInterfaceType), StringValue(vif.VirtualInterfaceId))
+				g.CountSkipped(importreport.ReasonUnsupported, "", StringValue(vif.VirtualInterfaceId))
 				continue
 			}
 
+			g.countUnready(directConnectHostedVirtualInterface(vif, currentAccountID) || directConnectVirtualInterfaceImportable(vif, currentAccountID), resourceType, StringValue(vif.VirtualInterfaceId), awsStateReason(string(vif.VirtualInterfaceState)))
 			if resource, ok := newDirectConnectVirtualInterfaceResource(vif, resourceType, currentAccountID); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -148,6 +153,7 @@ func (g *DirectConnectGenerator) getDirectConnectLags(svc *directconnect.Client)
 			return err
 		}
 		for _, lag := range output.Lags {
+			g.countUnready(directConnectLagImportable(lag), directConnectLagResourceType, StringValue(lag.LagId), awsStateReason(string(lag.LagState)))
 			if resource, ok := newDirectConnectLagResource(lag); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -202,6 +208,9 @@ func (g *DirectConnectGenerator) getDirectConnectGatewayAssociationsForGateway(s
 		for _, association := range output.DirectConnectGatewayAssociations {
 			if !directConnectGatewayAssociationRegionMatches(association, region) {
 				continue
+			}
+			if gateway := association.AssociatedGateway; gateway != nil {
+				g.countUnready(directConnectGatewayAssociationRequiresProposal(association) || directConnectGatewayAssociationImportable(association), directConnectGatewayAssociationResourceType, directConnectGatewayAssociationStateID(StringValue(association.DirectConnectGatewayId), StringValue(gateway.Id)), awsStateReason(string(association.AssociationState)))
 			}
 			if resource, ok := newDirectConnectGatewayAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)
@@ -454,22 +463,5 @@ func (g *DirectConnectGenerator) InitResources() error {
 		return err
 	}
 
-	return nil
-}
-
-// PostConvertHook leaves out the BGP keys, which AWS returns in plain text and
-// the provider does not mark sensitive. The field is computed, so a plan does
-// not replace the interface when the configuration omits it.
-func (g *DirectConnectGenerator) PostConvertHook() error {
-	for i := range g.Resources {
-		r := &g.Resources[i]
-		switch r.InstanceInfo.Type {
-		case directConnectPrivateVirtualInterfaceResourceType, directConnectPublicVirtualInterfaceResourceType,
-			directConnectTransitVirtualInterfaceResourceType:
-			if err := r.RemoveAttribute("bgp_auth_key"); err != nil {
-				return err
-			}
-		}
-	}
 	return nil
 }

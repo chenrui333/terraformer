@@ -3,6 +3,8 @@
 package opal
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +27,7 @@ func TestOpalCreateResourcesFallsBackToIDName(t *testing.T) {
 		{
 			name: "group",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&GroupGenerator{}).createResources([]opalsdk.Group{{GroupId: "group-id"}}, map[string]int{})
+				return (&GroupGenerator{}).createResources([]opalsdk.Group{{GroupId: "group-id"}})
 			},
 			wantID:   "group-id",
 			wantName: "group_id",
@@ -52,7 +54,7 @@ func TestOpalCreateResourcesFallsBackToIDName(t *testing.T) {
 		{
 			name: "owner",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{OwnerId: "owner-id"}}, map[string]int{})
+				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{OwnerId: "owner-id"}})
 			},
 			wantID:   "owner-id",
 			wantName: "owner_id",
@@ -97,7 +99,7 @@ func TestOpalCreateResourcesIncludesDisplayNameWhenAvailable(t *testing.T) {
 	resources, err := (&GroupGenerator{}).createResources([]opalsdk.Group{{
 		GroupId: "group-id",
 		Name:    opalStringPtr("Engineering Team"),
-	}}, map[string]int{})
+	}})
 	if err != nil {
 		t.Fatalf("expected no error: %v", err)
 	}
@@ -119,7 +121,7 @@ func TestOpalCreateResourcesRequiresIDs(t *testing.T) {
 		{
 			name: "group id",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&GroupGenerator{}).createResources([]opalsdk.Group{{}}, map[string]int{})
+				return (&GroupGenerator{}).createResources([]opalsdk.Group{{}})
 			},
 			wantErr: "missing group_id",
 		},
@@ -140,7 +142,7 @@ func TestOpalCreateResourcesRequiresIDs(t *testing.T) {
 		{
 			name: "owner id",
 			create: func() ([]terraformutils.Resource, error) {
-				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{}}, map[string]int{})
+				return (&OwnerGenerator{}).createResources([]opalsdk.Owner{{}})
 			},
 			wantErr: "missing owner_id",
 		},
@@ -184,42 +186,31 @@ func TestOpalCreateResourcesRequiresIDs(t *testing.T) {
 	}
 }
 
-func TestOpalUniqueResourceNameDeduplicatesFallbackNames(t *testing.T) {
-	resources, err := (&GroupGenerator{}).createResources([]opalsdk.Group{
+func TestOpalNamesDoNotDependOnOrder(t *testing.T) {
+	groups := []opalsdk.Group{
 		{GroupId: "first-group", Name: opalStringPtr("Engineering")},
 		{GroupId: "second-group", Name: opalStringPtr("Engineering")},
-	}, map[string]int{})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
+		{GroupId: "third-group", Name: opalStringPtr("Engineering 2")},
 	}
-	if len(resources) != 2 {
-		t.Fatalf("resources len = %d, want 2", len(resources))
+	names := func() map[string]string {
+		resources, err := (&GroupGenerator{}).createResources(groups)
+		if err != nil {
+			t.Fatal(err)
+		}
+		terraformutils.SeparateAddresses(resources)
+		names := map[string]string{}
+		for _, r := range resources {
+			names[r.InstanceState.ID] = r.ResourceName
+		}
+		return names
 	}
-	wantFirstName := terraformutils.TfSanitize("engineering")
-	if resources[0].ResourceName != wantFirstName {
-		t.Fatalf("first resource name = %q, want %q", resources[0].ResourceName, wantFirstName)
+	want := names()
+	if want["first-group"] == want["second-group"] || want["third-group"] != terraformutils.TfSanitize("engineering_2") {
+		t.Fatalf("got %v", want)
 	}
-	wantSecondName := terraformutils.TfSanitize("engineering_2")
-	if resources[1].ResourceName != wantSecondName {
-		t.Fatalf("second resource name = %q, want %q", resources[1].ResourceName, wantSecondName)
-	}
-}
-
-func TestOpalUniqueResourceNameAvoidsGeneratedNameCollision(t *testing.T) {
-	resources, err := (&GroupGenerator{}).createResources([]opalsdk.Group{
-		{GroupId: "first-group", Name: opalStringPtr("Engineering")},
-		{GroupId: "second-group", Name: opalStringPtr("Engineering 2")},
-		{GroupId: "third-group", Name: opalStringPtr("Engineering")},
-	}, map[string]int{})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-	if len(resources) != 3 {
-		t.Fatalf("resources len = %d, want 3", len(resources))
-	}
-	wantName := terraformutils.TfSanitize("engineering_3")
-	if resources[2].ResourceName != wantName {
-		t.Fatalf("third resource name = %q, want %q", resources[2].ResourceName, wantName)
+	slices.Reverse(groups)
+	if got := names(); !maps.Equal(got, want) {
+		t.Errorf("got %v in another order, want %v", got, want)
 	}
 }
 
@@ -243,39 +234,5 @@ func TestOpalResourcePermissionSetUsesParentFallbackName(t *testing.T) {
 	wantName := terraformutils.TfSanitize("account_id_admin_access")
 	if resources[1].ResourceName != wantName {
 		t.Fatalf("permission set name = %q, want %q", resources[1].ResourceName, wantName)
-	}
-}
-
-func TestOpalResourceDeduplicatesAfterNormalization(t *testing.T) {
-	resources, err := (&ResourceGenerator{}).createResources([]*opalsdk.Resource{
-		{ResourceId: "abc", Name: opalStringPtr("Shared Name")},
-		{ResourceId: "def", Name: opalStringPtr("Shared-Name")},
-	})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-	if len(resources) != 2 {
-		t.Fatalf("resources len = %d, want 2", len(resources))
-	}
-	wantName := terraformutils.TfSanitize("shared_name_def")
-	if resources[1].ResourceName != wantName {
-		t.Fatalf("second resource name = %q, want %q", resources[1].ResourceName, wantName)
-	}
-}
-
-func TestOpalResourceDuplicateNameUsesShortIDSuffix(t *testing.T) {
-	resources, err := (&ResourceGenerator{}).createResources([]*opalsdk.Resource{
-		{ResourceId: "abc", Name: opalStringPtr("Shared")},
-		{ResourceId: "def", Name: opalStringPtr("Shared")},
-	})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-	if len(resources) != 2 {
-		t.Fatalf("resources len = %d, want 2", len(resources))
-	}
-	wantName := terraformutils.TfSanitize("shared_def")
-	if resources[1].ResourceName != wantName {
-		t.Fatalf("second resource name = %q, want %q", resources[1].ResourceName, wantName)
 	}
 }

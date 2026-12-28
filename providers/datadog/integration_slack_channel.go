@@ -74,6 +74,7 @@ func (g *IntegrationSlackChannelGenerator) InitResources() error {
 
 	if len(resources) == 0 {
 		log.Print("Filter(account_name or resource id) is required to import datadog_integration_slack_channel resource")
+		g.CountUnselected("datadog_integration_slack_channel")
 		return nil
 	}
 	g.Resources = resources

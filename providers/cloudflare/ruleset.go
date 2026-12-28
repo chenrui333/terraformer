@@ -11,6 +11,7 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type RulesetGenerator struct {
@@ -24,6 +25,7 @@ func (g *RulesetGenerator) appendRulesetResources(ctx context.Context, api *cf.A
 	}
 	for _, ruleset := range rulesets {
 		if ruleset.Kind == string(cf.RulesetKindManaged) {
+			g.CountSkipped(importreport.ReasonProviderManaged, "cloudflare_ruleset", ruleset.ID)
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -51,7 +53,7 @@ func listRulesets(ctx context.Context, api *cf.API, rc *cf.ResourceContainer) ([
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageRulesets []cf.Ruleset
 		if err := json.Unmarshal(response.Result, &pageRulesets); err != nil {

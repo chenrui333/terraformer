@@ -297,7 +297,7 @@ func schemaVersion(meta map[string]interface{}) uint64 {
 	}
 }
 
-func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderWrapper, slowProcessingResources [][]*Resource, panickedIDs *sync.Map, authAbort *atomic.Bool) ([]*Resource, error) {
+func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderWrapper, slowProcessingResources [][]*Resource, panicked *sync.Map, authAbort *atomic.Bool) ([]*Resource, error) {
 	// A slow group is a serial lane, not an extra worker. Dispatch it as a
 	// single job to keep related reads ordered under the same global budget.
 	const maxWorkers = 15
@@ -321,7 +321,7 @@ func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderW
 					if interrupted() != nil {
 						break
 					}
-					refreshOne(r, provider, panickedIDs, authAbort)
+					refreshOne(r, provider, panicked, authAbort)
 				}
 			}
 		})
@@ -391,11 +391,11 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 		totalResources += len(sp)
 	}
 
-	var panickedIDs sync.Map
+	var panicked sync.Map
 	var authAbort atomic.Bool
 	// Discovery can expire the session after earlier services queued work.
 	authAbort.Store(sessionKey != "" && report.IsAuthFailed(sessionKey))
-	refreshedResources, err := RefreshResources(regularResources, providerWrapper, spResourcesList, &panickedIDs, &authAbort)
+	refreshedResources, err := RefreshResources(regularResources, providerWrapper, spResourcesList, &panicked, &authAbort)
 	if err != nil {
 		return err
 	}
@@ -418,16 +418,20 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 		}
 		status := importreport.StatusFailed
 		category := importreport.CategoryAPI
+		reason := importreport.ReasonProviderError
 		errMsg := ""
-		if _, wasPanic := panickedIDs.Load(r.InstanceInfo.Id); wasPanic {
+		if _, wasPanic := panicked.Load(r); wasPanic {
 			status = importreport.StatusPanic
 			category = importreport.CategoryPanic
+			reason = importreport.ReasonInternal
 		} else if errors.Is(r.RefreshError, errAuthAborted) {
 			status = importreport.StatusSkipped
 			category = importreport.CategoryAuth
+			reason = importreport.ReasonAuthentication
 			errMsg = r.RefreshError.Error()
 		} else if r.RefreshError != nil {
 			category = importreport.ClassifyError(r.RefreshError)
+			reason = importreport.ReasonFor(r.RefreshError, importreport.ReasonProviderError)
 			errMsg = r.RefreshError.Error()
 			if category == importreport.CategoryAuth && sessionKey != "" {
 				report.SetAuthFailed(sessionKey)
@@ -437,9 +441,11 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 			Service:      service,
 			ResourceType: r.InstanceInfo.Type,
 			ResourceID:   r.InstanceInfo.Id,
+			Object:       r.InstanceInfo,
 			Status:       status,
 			Category:     category,
 			Error:        errMsg,
+			Reason:       reason,
 		})
 	}
 
@@ -453,16 +459,16 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 	return nil
 }
 
-func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panickedIDs *sync.Map, authAbort *atomic.Bool) {
+func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panicked *sync.Map, authAbort *atomic.Bool) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			id := "<unknown>"
 			if r != nil && r.InstanceInfo != nil {
 				id = r.InstanceInfo.Id
-				panickedIDs.Store(id, true)
 			}
 			log.Printf("PANIC: Refresh failed for resource %s (provider details withheld)", id)
 			if r != nil {
+				panicked.Store(r, true)
 				r.InstanceState = nil
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type GCPFacade struct { //nolint
@@ -19,6 +20,8 @@ func (s *GCPFacade) SetVerbose(verbose bool) {
 	s.service.SetVerbose(verbose)
 }
 
+func (s *GCPFacade) GetFilters() []terraformutils.ResourceFilter { return s.service.GetFilters() }
+
 func (s *GCPFacade) ParseFilters(rawFilters []string) error {
 	return s.service.ParseFilters(rawFilters)
 }
@@ -32,6 +35,10 @@ func (s *GCPFacade) SetName(name string) {
 }
 func (s *GCPFacade) GetName() string {
 	return s.service.GetName()
+}
+
+func (s *GCPFacade) CollectSkips(skips *importreport.Skips) {
+	s.service.CollectSkips(skips)
 }
 
 func (s *GCPFacade) InitialCleanup() {
@@ -62,6 +69,10 @@ func (s *GCPFacade) InitResources() error {
 		return nil
 	}
 	return err
+}
+
+func (s *GCPFacade) ApplyCredentialRules() error {
+	return s.service.ApplyCredentialRules()
 }
 
 func (s *GCPFacade) PostConvertHook() error {

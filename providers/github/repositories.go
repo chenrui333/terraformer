@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	githubAPI "github.com/google/go-github/v94/github"
 )
 
@@ -111,6 +112,7 @@ func (g *RepositoriesGenerator) createRepositoryWebhookResources(ctx context.Con
 		}
 		for _, hook := range hooks {
 			if !importableWebhook(repo.GetName(), hook) {
+				g.CountSkipped(importreport.ReasonCredential, "github_repository_webhook", strconv.FormatInt(hook.GetID(), 10))
 				continue
 			}
 			resources = append(resources, terraformutils.NewResource(

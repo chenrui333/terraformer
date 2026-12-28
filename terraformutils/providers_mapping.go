@@ -4,7 +4,10 @@ package terraformutils
 
 import (
 	"context"
+	"log"
 	"maps"
+	"runtime"
+	"runtime/debug"
 	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -17,6 +20,18 @@ import (
 type ProvidersMapping struct {
 	baseProvider ProviderGenerator
 	services     map[string]ServiceGenerator
+	checks       map[string]*FilterCheck
+}
+
+// CheckFilters remembers which filters to compare with refreshed resources.
+func (p *ProvidersMapping) CheckFilters(name string, check *FilterCheck) {
+	if check == nil {
+		return
+	}
+	if p.checks == nil {
+		p.checks = make(map[string]*FilterCheck)
+	}
+	p.checks[name] = check
 }
 
 func NewProvidersMapping(base ProviderGenerator) *ProvidersMapping {
@@ -90,6 +105,21 @@ func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
 	return result
 }
 
+// CheckLosses remembers the resources of every service. The returned function
+// counts those that the provider dropped without a reason.
+func (p *ProvidersMapping) CheckLosses(report *importreport.Report) func(map[string][]Resource) {
+	checks := make(map[string]*LossCheck, len(p.services))
+	for name, service := range p.services {
+		checks[name] = NewLossCheck(service, nil, report.ServiceSkips(name)).remember(p.checks[name])
+	}
+	return func(remaining map[string][]Resource) {
+		groups := slices.Collect(maps.Values(remaining))
+		for name, check := range checks {
+			check.Finish(remaining[name], groups...)
+		}
+	}
+}
+
 func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report, typed bool) {
 	var pass *conversion
 	for _, name := range p.GetServices() {
@@ -110,8 +140,9 @@ func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, rep
 			}
 			if err != nil {
 				report.Add(importreport.ResourceEvent{
-					Service: name, ResourceType: r.InstanceInfo.Type, ResourceID: r.InstanceInfo.Id,
+					Service: name, ResourceType: r.InstanceInfo.Type, ResourceID: r.InstanceInfo.Id, Object: r.InstanceInfo,
 					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
+					Reason: importreport.ReasonConversion,
 				})
 			}
 		}
@@ -129,12 +160,33 @@ func (p *ProvidersMapping) ConvertTypedStates(wrapper *providerwrapper.ProviderW
 // PostConvert lets services that need a final API read use the import context.
 // Facades must forward the same context to the wrapped service.
 func PostConvert(ctx context.Context, service ServiceGenerator) error {
-	if hook, ok := service.(interface {
-		PostConvertHookContext(context.Context) error
-	}); ok {
-		return hook.PostConvertHookContext(ctx)
-	}
-	return service.PostConvertHook()
+	return CatchPanic(func() error {
+		if hook, ok := service.(interface {
+			PostConvertHookContext(context.Context) error
+		}); ok {
+			return hook.PostConvertHookContext(ctx)
+		}
+		return service.PostConvertHook()
+	})
+}
+
+// CatchPanic turns a panic in the code of a provider into an error, so that
+// one service cannot end the whole command.
+func CatchPanic(hook func() error) (err error) {
+	defer func() {
+		cause := recover()
+		if cause == nil {
+			return
+		}
+		log.Printf("[ERROR] a hook crashed:\n%s", debug.Stack())
+		text := "it crashed"
+		// Another panic value could quote a value of the user.
+		if fault, ok := cause.(runtime.Error); ok {
+			text += ": " + fault.Error()
+		}
+		err = importreport.WithReason(importreport.ReasonInternal, importreport.Guidance(text+"; report a bug with the redacted log"))
+	}()
+	return hook()
 }
 
 func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importreport.Report, eventStart int) {
@@ -148,13 +200,26 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 			return
 		}
 		service := p.services[name]
-		service.PostRefreshCleanup()
-		if err := PostConvert(ctx, service); err != nil {
+		report.AttributeFilters(p.checks[name].Attributes(service))
+		skips := report.ServiceSkips(name)
+		losses := NewLossCheck(service, service.GetFilters(), skips).remember(p.checks[name])
+		err := CatchPanic(func() error {
+			service.PostRefreshCleanup()
+			losses.Finish(service.GetResources())
+			losses = NewLossCheck(service, nil, skips).remember(p.checks[name])
+			return service.ApplyCredentialRules()
+		})
+		if err == nil {
+			SeparateAddresses(service.GetResources())
+			err = PostConvert(ctx, service)
+		}
+		if err != nil {
 			report.Add(importreport.ResourceEvent{
 				Service: name, Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
-				Error: "post-convert hook: " + err.Error(),
+				Error: "post-convert hook: " + err.Error(), Reason: importreport.ReasonFor(err, importreport.ReasonConversion),
 			})
 			return
 		}
+		losses.Finish(service.GetResources())
 	}
 }

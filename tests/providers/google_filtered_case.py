@@ -33,4 +33,5 @@ def case(key):
         '--filter=pubsub_subscription=archive:unrelated',
         '--filter=Type=google_pubsub_subscription;Name=name;Value=archive',
     ])
+    fixture['strict_exempt'] = {'not-found': 'the filters on other fields exclude the unrelated IDs before any request'}
     return fixture

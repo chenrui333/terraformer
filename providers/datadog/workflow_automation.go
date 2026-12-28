@@ -101,5 +101,6 @@ func (g *WorkflowAutomationGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(resource id) is required to import datadog_workflow_automation resources because the Datadog API does not provide a workflow list endpoint")
+	g.CountUnselected("datadog_workflow_automation")
 	return nil
 }

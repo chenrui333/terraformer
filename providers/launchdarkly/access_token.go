@@ -21,6 +21,7 @@ type AccessTokenGenerator struct {
 // token sees its own member's tokens, which is enough when all of the IDs
 // selected are among them.
 func getAccessTokens(ctx context.Context, client *ldapi.APIClient, selected []string) ([]ldapi.Token, error) {
+	//listcheck:allow error a refusal comes back as forbidden and is handled below
 	tokens, forbidden, err := listAccessTokens(ctx, client, true)
 	if !forbidden {
 		return tokens, err

@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var AlbAllowEmptyValues = []string{"tags.", "^condition."}
@@ -28,6 +29,15 @@ type AlbGenerator struct {
 
 func kubernetesELBTag(tag types.Tag) bool {
 	return inventory.KubernetesTag(StringValue(tag.Key), StringValue(tag.Value))
+}
+
+// countKubernetesELB counts what another controller owns.
+func (g *AlbGenerator) countKubernetesELB(resourceType string, managed map[string]bool) {
+	for id, skipped := range managed {
+		if skipped {
+			g.CountSkipped(importreport.ReasonOwnership, resourceType, id)
+		}
+	}
 }
 
 // ELB accepts at most 20 ARNs per DescribeTags request. Missing tag
@@ -78,6 +88,7 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 		if err != nil {
 			return err
 		}
+		g.countKubernetesELB("aws_lb", managed)
 		for _, lb := range page.LoadBalancers {
 			if StringValue(lb.LoadBalancerArn) == "" || managed[*lb.LoadBalancerArn] {
 				continue
@@ -90,6 +101,7 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 			// the resources to scale.
 			if state != types.LoadBalancerStateEnumActive && state != types.LoadBalancerStateEnumActiveImpaired {
 				log.Printf("Skipping load balancer %s and its listeners: its state is %q, not active", *lb.LoadBalancerArn, state)
+				g.CountSkipped(importreport.ReasonNotReady, "aws_lb", *lb.LoadBalancerArn)
 				continue
 			}
 			resourceName := StringValue(lb.LoadBalancerName)
@@ -166,11 +178,12 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 		if err != nil {
 			return err
 		}
+		g.countKubernetesELB("aws_lb_listener_rule", managed)
 		for _, lsr := range lsrs.Rules {
 			if lsr.IsDefault != nil && !*lsr.IsDefault && StringValue(lsr.RuleArn) != "" && !managed[*lsr.RuleArn] {
 				// ELB never returns the OIDC client secret required by Terraform.
 				if slices.ContainsFunc(lsr.Actions, func(a types.Action) bool { return a.Type == types.ActionTypeEnumAuthenticateOidc }) {
-					if err := g.skipResource("lb_listener_rule", *lsr.RuleArn, "AWS does not return the required OIDC client secret"); err != nil {
+					if err := g.skipResource(importreport.ReasonCredential, "lb_listener_rule", *lsr.RuleArn, "AWS does not return the required OIDC client secret"); err != nil {
 						return err
 					}
 					continue
@@ -272,6 +285,7 @@ func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) (
 		if err != nil {
 			return nil, err
 		}
+		g.countKubernetesELB("aws_lb_target_group", managed)
 		for _, tg := range page.TargetGroups {
 			if StringValue(tg.TargetGroupArn) == "" || managed[*tg.TargetGroupArn] {
 				continue
@@ -323,21 +337,28 @@ func (g *AlbGenerator) addTargetAttachments(config aws.Config, groups []albGroup
 			return fmt.Errorf("identify Auto Scaling-managed targets: %w", err)
 		}
 	}
+	// A group can be on two pages of the list.
+	type target struct {
+		group, id string
+		port      int32
+	}
+	skipped := map[target]bool{}
 	for _, group := range groups {
 		managed := 0
-		for _, target := range group.targets {
-			if target.Target == nil {
+		for _, description := range group.targets {
+			if description.Target == nil {
 				continue
 			}
 			// The provider treats a deregistering target as already gone.
-			if target.TargetHealth != nil && target.TargetHealth.Reason == types.TargetHealthReasonEnumDeregistrationInProgress {
+			if description.TargetHealth != nil && description.TargetHealth.Reason == types.TargetHealthReasonEnumDeregistrationInProgress {
 				continue
 			}
-			if ecsGroups[group.arn] || scalingInstances[group.arn][StringValue(target.Target.Id)] {
+			if ecsGroups[group.arn] || scalingInstances[group.arn][StringValue(description.Target.Id)] {
 				managed++
+				skipped[target{group.arn, StringValue(description.Target.Id), aws.ToInt32(description.Target.Port)}] = true
 				continue
 			}
-			if resource, ok := newALBTargetGroupAttachmentResource(group.arn, target.Target); ok {
+			if resource, ok := newALBTargetGroupAttachmentResource(group.arn, description.Target); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
@@ -345,6 +366,7 @@ func (g *AlbGenerator) addTargetAttachments(config aws.Config, groups []albGroup
 			log.Printf("Skipping %d targets of %s registered by Amazon ECS or EC2 Auto Scaling", managed, group.arn)
 		}
 	}
+	g.CountObjects(importreport.ReasonProviderManaged, "aws_lb_target_group_attachment", len(skipped))
 	return nil
 }
 

@@ -37,37 +37,46 @@ type intent struct {
 	Remote *remoteState `json:"gcs,omitempty"`
 }
 
-// Resolve the existing prefix before MkdirAll: a symlink can lead into
+// ResolveDestination returns one name for a destination, whichever path leads to
+// it. Resolve the existing prefix before MkdirAll: a symlink can lead into
 // another generation's data or private journal even when the leaf is new.
+func ResolveDestination(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	prefix := absolute
+	for {
+		resolved, err := filepath.EvalSymlinks(prefix)
+		if err == nil {
+			suffix, err := filepath.Rel(prefix, absolute)
+			if err != nil {
+				return "", err
+			}
+			absolute = filepath.Join(resolved, suffix)
+			break
+		}
+		parent := filepath.Dir(prefix)
+		if !errors.Is(err, fs.ErrNotExist) || parent == prefix {
+			return "", err
+		}
+		prefix = parent
+	}
+	if err := checkDestination(absolute); err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		absolute = strings.ToLower(absolute)
+	}
+	return absolute, nil
+}
+
 func checkDestinations(paths []string) error {
 	destinations := make(map[string]string, len(paths))
 	for _, path := range paths {
-		absolute, err := filepath.Abs(path)
+		absolute, err := ResolveDestination(path)
 		if err != nil {
 			return err
-		}
-		prefix := absolute
-		for {
-			resolved, err := filepath.EvalSymlinks(prefix)
-			if err == nil {
-				suffix, err := filepath.Rel(prefix, absolute)
-				if err != nil {
-					return err
-				}
-				absolute = filepath.Join(resolved, suffix)
-				break
-			}
-			parent := filepath.Dir(prefix)
-			if !errors.Is(err, fs.ErrNotExist) || parent == prefix {
-				return err
-			}
-			prefix = parent
-		}
-		if err := checkDestination(absolute); err != nil {
-			return err
-		}
-		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-			absolute = strings.ToLower(absolute)
 		}
 		if other, ok := destinations[absolute]; ok {
 			return fmt.Errorf("duplicate output destinations %q and %q", path, other)
@@ -103,12 +112,7 @@ func begin(path string) (*transaction, error) {
 	if err := tx.load(); err != nil {
 		return nil, errors.Join(fmt.Errorf("checking publication journal at %s: %w", path, err), tx.close())
 	}
-	if tx.phase != "" {
-		if tx.phase == committedFile {
-			err = fmt.Errorf("output at %s is committed and live; run terraformer recover with %q for cleanup only", path, tx.Paths)
-		} else {
-			err = fmt.Errorf("journal at %s belongs to a batch led by %s; run terraformer recover with the original output paths", path, tx.Leader)
-		}
+	if err := tx.checkIdle(path); err != nil {
 		return nil, errors.Join(err, tx.close())
 	}
 	if err := tx.root.Mkdir(journal, 0o700); err != nil {
@@ -118,6 +122,17 @@ func begin(path string) (*transaction, error) {
 		return nil, errors.Join(err, tx.close())
 	}
 	return tx, nil
+}
+
+// checkIdle refuses a destination with an unfinished publication.
+func (tx *transaction) checkIdle(path string) error {
+	switch tx.phase {
+	case "":
+		return nil
+	case committedFile:
+		return fmt.Errorf("output at %s is committed and live; run terraformer recover with %q for cleanup only", path, tx.Paths)
+	}
+	return fmt.Errorf("journal at %s belongs to a batch led by %s; run terraformer recover with the original output paths", path, tx.Leader)
 }
 
 // MkdirAll creates private directories. Syncing the contents of a new directory
@@ -182,6 +197,18 @@ func checkDestination(path string) error {
 // Keep the lock inode outside the removable journal. Unlinking a lock file can
 // let a second writer lock a different inode while the first is still active.
 func reserve(path string, create bool) (*transaction, error) {
+	tx, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.tryLock(create); err != nil {
+		return nil, errors.Join(fmt.Errorf("cannot reserve %s: %w", path, err), tx.close())
+	}
+	return tx, nil
+}
+
+// open pins an existing destination without a reservation.
+func open(path string) (*transaction, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return nil, err
@@ -201,15 +228,11 @@ func reserve(path string, create bool) (*transaction, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx := &transaction{
+	return &transaction{
 		root: root,
 		lock: flock.New(filepath.Join(path, lockFile), flock.SetFlag(os.O_RDWR)),
 		dirs: make(map[string]os.FileInfo),
-	}
-	if err := tx.tryLock(create); err != nil {
-		return nil, errors.Join(fmt.Errorf("cannot reserve %s: %w", path, err), tx.close())
-	}
-	return tx, nil
+	}, nil
 }
 
 func (tx *transaction) tryLock(create bool) error {

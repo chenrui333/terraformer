@@ -15,6 +15,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/google/uuid"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
@@ -150,6 +151,7 @@ func (g *DBaaSMongoClusterGenerator) addCluster(cluster mongoCluster) error {
 	}
 	if cluster.Metadata.State != "AVAILABLE" {
 		log.Printf("ionoscloud: skipping MongoDB cluster %s in state %s", cluster.ID, cluster.Metadata.State)
+		g.CountSkipped(importreport.ReasonNotReady, "ionoscloud_mongo_cluster", cluster.ID)
 		return nil
 	}
 	props := cluster.Properties

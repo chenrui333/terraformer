@@ -61,19 +61,7 @@ func (g *ClientGenerator) InitResources() error {
 	return nil
 }
 
-// Auth0 returns add-on credentials in plain text. An update without one would
-// replace the add-on settings and remove it.
 func (g *ClientGenerator) PostConvertHook() error {
 	g.OmitZero("auth0_client", "token_quota.client_credentials.per_day", "token_quota.client_credentials.per_hour")
-	return g.SkipRefreshed("auth0_client", "an add-on credential would be written to configuration and state", terraformutils.HoldsAny(
-		"addons.azure_blob.storage_access_key",
-		"addons.azure_sb.sas_key",
-		"addons.firebase.private_key",
-		"addons.firebase.private_key_id",
-		"addons.firebase.secret",
-		"addons.layer.key_id",
-		"addons.layer.private_key",
-		"addons.sap_api.service_password",
-		"addons.wams.master_key",
-	))
+	return nil
 }

@@ -9,12 +9,16 @@ import importlib
 import json
 import os
 from pathlib import Path
+import shutil
 import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, unquote, urlsplit
+
+from qualify import PINS, version_for_case
 
 
 BIN = Path('/tools')
@@ -23,13 +27,13 @@ DENIED = 'fixture-denied-body-not-for-logs'
 
 
 def select(selectors):
-    """List the cases for a publisher type, a type_family case or all of them."""
+    """List the cases for a publisher type, a type_family case, an exact =case or all."""
     available = {path.stem.removesuffix('_case') for path in Path(__file__).parent.glob('*_case.py')}
     available.update({'google-beta', 'kubernetes'})  # Kubernetes runs together with Helm.
     selected = []
     for selector in selectors:
         name = 'kubernetes' if selector == 'helm' else selector
-        matched = sorted(case for case in available if name in ('all', case, case.split('_')[0]))
+        matched = sorted(case for case in available if name in ('all', case, case.split('_')[0], '=' + case))
         if not matched:
             raise SystemExit(f'No functional fixture for {selector}')
         selected += matched
@@ -92,7 +96,7 @@ def serve(case):
             pass
 
         def send_error(self, code, message=None, explain=None):
-            # Reached for methods without a handler, such as DELETE and PATCH.
+            # Reached for methods without a handler, such as DELETE.
             self.server.unhandled.append(self.requestline)
             super().send_error(code, message, explain)
 
@@ -135,7 +139,7 @@ def serve(case):
             if self.command != 'HEAD':
                 self.wfile.write(data)
 
-        do_GET = do_HEAD = do_POST = do_LIST = do_PUT = do_OPTIONS = respond
+        do_GET = do_HEAD = do_POST = do_LIST = do_PUT = do_PATCH = do_OPTIONS = respond
 
     # Non-HTTP fixtures can speak their own protocol on the same TLS socket.
     with FixtureServer(case.get('handler', Handler), case['discovery']) as server:
@@ -180,6 +184,77 @@ def individual_denials(case):
     return [operation for operation in single if operation is not True and operation not in exempt]
 
 
+def mirror_for(key):
+    """An opt-in case needs another version of its plugin, from a mirror of its own."""
+    pin = json.loads(PINS.read_text()).get(key.split('_')[0])
+    return BIN / ('mirror-opt-in' if pin and version_for_case(pin, key) != pin['version'] else 'mirror')
+
+
+ACCEPTABLE = {'credential', 'not-ready', 'operator-input', 'unsupported'}
+
+
+def check_strict(case, root, run, check, args, observed, server):
+    """--strict publishes the default output or nothing, and says why."""
+    want = published(root / 'generated')
+    exempt = documented(case, 'strict_exempt')
+
+    def attempt(name, *extra):
+        fresh, report = root / name, root / f'{name}.json'
+        server.requests.clear()  # some fixtures refuse to serve a page twice
+        code = run(root, *args, *extra, '--strict', '--report-format=outcome', f'--report={report}',
+                   f'--path-output={fresh}', allow=(0, 8))
+        check(report.read_bytes(), 'outcome')
+        outcome = json.loads(report.read_text())
+        rows = [row for scope in outcome['scopes'] for part in [scope, *scope['services']] for row in part['reasons']]
+        blocking = {row['code'] for row in rows if not row['expected'] and not row['accepted']}
+        output = published(fresh) if fresh.exists() else {}
+        if (code == 0) != (not blocking) or outcome['published'] != (code == 0):
+            raise RuntimeError(f'{name}: exit {code} with {sorted(blocking)}')
+        if code == 8 and fresh.exists() and files_under(fresh):
+            raise RuntimeError(f'{name}: a refused import published files')
+        if code == 0 and not extra_filters(extra) and output != want:
+            changed = sorted(p for p in output.keys() | want.keys() if output.get(p) != want.get(p))
+            raise RuntimeError(f'{name}: strict output differs: {changed}')
+        text = json.dumps(outcome)
+        if shown := [i for values in observed.values() for i in values if len(str(i)) > 8 and str(i) in text]:
+            raise RuntimeError(f'{name}: the outcome names {shown[:3]}')
+        return outcome, rows, blocking
+
+    outcome, rows, blocking = attempt('strict')
+    imported = sum(scope['counts']['imported'] for scope in outcome['scopes'])
+    if not blocking and imported != sum(map(len, observed.values())):
+        raise RuntimeError(f'the outcome counts {imported} imported resources')
+    if unknown := blocking - ACCEPTABLE - set(exempt):
+        raise RuntimeError(f'strict import is blocked by {sorted(unknown)}: '
+                           + json.dumps([row for row in rows if row['code'] in unknown]))
+    if unused := set(exempt) - blocking:
+        raise RuntimeError(f'strict_exempt is stale: {sorted(unused)}')
+    if blocking and not exempt:
+        _, _, left = attempt('accepted', '--strict-accept=' + ','.join(sorted(blocking)))
+        # Nobody knows what an unread list contains, unless it needs a filter.
+        unread = {row['code'] for row in rows if row['unread_lists'] and row['code'] != 'operator-input'}
+        if left != blocking & unread:
+            raise RuntimeError(f'did not accept {sorted(left ^ blocking & unread)}')
+    if 'outcome' in case:
+        got = {(row['code'], row.get('type', '')): row['objects'] + row['unread_lists'] for row in rows}
+        if got != case['outcome']:
+            raise RuntimeError(f'wrong outcome: {got}')
+    if 'missing_filter' in case:
+        outcome, rows, blocking = attempt('missing', '--filter=' + case['missing_filter'])
+        if outcome['not_found'] != 1 or 'not-found' not in blocking:
+            raise RuntimeError(f'a missing ID was not reported: {rows}')
+    print('STRICT', json.dumps(sorted({(row['code'], row.get('type', '')) for row in rows})), flush=True)
+
+
+def extra_filters(extra):
+    return any(arg.startswith('--filter') for arg in extra)
+
+
+def published(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob('*'))
+            if p.is_file() and p.suffix in ('.tf', '.tfstate') and '.terraform' not in p.parts}
+
+
 def qualify(key, case, root, server):
     probes = documented(case, 'optional_probes')
     single_denials = individual_denials(case)
@@ -188,7 +263,7 @@ def qualify(key, case, root, server):
     for name, text in case.get('files', {}).items():
         (root / name).write_text(text)
     env.update({k: v.replace('{work}', str(root)) for k, v in case['env'].items()})
-    mirror = BIN / 'mirror'
+    mirror = mirror_for(key)
     config = root / 'terraform.rc'
     config.write_text(f'provider_installation {{\n  filesystem_mirror {{ path = "{mirror}" }}\n}}\n')
     env['TF_CLI_CONFIG_FILE'] = str(config)
@@ -200,15 +275,15 @@ def qualify(key, case, root, server):
         if any(secret in data for secret in protected):
             raise RuntimeError(f'credential or remote response leaked into {stage}')
 
-    def run(directory, *args, expect_failure=False):
+    def run(directory, *args, expect_failure=False, allow=()):
         proc = subprocess.run(args, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=120)
         check(proc.stdout, args[0])
         # A crash or signal is also nonzero, but it is not a handled denial.
-        if proc.returncode != int(expect_failure):
+        if proc.returncode != int(expect_failure) and proc.returncode not in allow:
             print(proc.stdout.decode(errors='replace')[-2800:])
             raise RuntimeError(f'{args[0]} {args[1]} exited {proc.returncode}')
-        return proc.stdout
+        return proc.returncode if allow else proc.stdout
 
     def require(paths):
         missing = set(paths).difference(server.requests)
@@ -283,6 +358,9 @@ def qualify(key, case, root, server):
     if after != before:
         changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
         raise RuntimeError(f'rediscovery changed output: {changed}')
+    check_strict(case, root, run, check, args, observed, server)
+    if files_under(generated) != before:
+        raise RuntimeError('strict imports changed the default output')
     if 'other_account' in case:
         original = case['route']
         case['route'] = case['other_account']()
@@ -301,6 +379,12 @@ def qualify(key, case, root, server):
             run(state.parent, cli, 'init', '-input=false', '-no-color', '-backend=false')
             run(state.parent, cli, 'validate', '-no-color')
             run(state.parent, cli, 'plan', '-input=false', '-no-color', '-detailed-exitcode')
+            for name, (edit, text) in case.get('old_states', {}).items():
+                older = root / f'{name}-{cli}' / state.parent.name
+                shutil.copytree(state.parent, older, symlinks=True)
+                edit(older)
+                if text not in (plan := run(older, cli, 'plan', '-input=false', '-no-color').decode()):
+                    raise RuntimeError(f'{name}: {cli} does not plan {text!r}: {plan[-1500:]}')
         require(case['reads'])
         # Terraformer's refresh uses seeded state. Independently exercise the
         # pinned provider's importer against each fixture in a fresh local state.
@@ -317,6 +401,8 @@ def qualify(key, case, root, server):
                        for instance in resource['instances']]
             if len(matches) != 1 or case['identity'](kind, matches[0]) != state_id:
                 raise RuntimeError(f'{cli} imported the wrong {kind} identity')
+        if 'check_changes' in case:
+            case['check_changes'](cli, run, root, args)
     # A client can treat an unexpected 404 as an absent optional feature, so
     # every such request from any stage must be modelled or explained.
     if unexpected := sorted(set(server.unhandled).difference(probes)):
@@ -324,6 +410,10 @@ def qualify(key, case, root, server):
     if problems:
         raise RuntimeError('; '.join(problems))
     print('PASS', key, json.dumps(observed, sort_keys=True), flush=True)
+
+
+def report_seconds(key, elapsed):
+    print('SECONDS', key, f'{elapsed:.1f}', flush=True)
 
 
 def main():
@@ -342,6 +432,7 @@ def main():
         raise SystemExit('Run in a network-isolated container; refusing external interfaces')
     failures = []
     for key in args.providers:
+        started = time.monotonic()
         case = fixture(key)
         with tempfile.TemporaryDirectory() as work, serve(case) as server:
             try:
@@ -350,6 +441,7 @@ def main():
                 print('FAIL', key, exc, 'requests:', server.requests[:25],
                       'unhandled:', sorted(set(server.unhandled)), flush=True)
                 failures.append(key)
+        report_seconds(key, time.monotonic() - started)
     if failures:
         raise SystemExit('Failed providers: ' + ', '.join(failures))
 

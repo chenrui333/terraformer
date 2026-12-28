@@ -108,6 +108,7 @@ func (g *ServiceAccountApplicationKeyGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(service_account_id or composite service_account_id:key_id) is required for importing datadog_service_account_application_key resource")
+	g.CountUnselected("datadog_service_account_application_key")
 	return nil
 }
 

@@ -99,7 +99,11 @@ func (row *capability) probeComparison(kind string, spec inventory.Capability) e
 	if err := check(baseline, baseline, 1, comparison.Parity{Equal: len(spec.Fields)}, "observations_aligned", "", ""); err != nil {
 		return err
 	}
-	if err := check(baseline, empty, 0, comparison.Parity{}, "review_changes", "drift", "presence"); err != nil {
+	readiness, signal := "review_changes", "drift"
+	if spec.Counted {
+		readiness, signal = "incomplete", "unknown"
+	}
+	if err := check(baseline, empty, 0, comparison.Parity{}, readiness, signal, "presence"); err != nil {
 		return err
 	}
 	row.Comparable = true

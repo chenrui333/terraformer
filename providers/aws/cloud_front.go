@@ -14,8 +14,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -99,6 +101,12 @@ func (g *CloudFrontGenerator) optionalUnavailable(resourceType string, err error
 	var denied *types.AccessDenied
 	if errors.As(err, &unsupported) || errors.As(err, &missing) || errors.As(err, &denied) && !awsIAMDenied(err) {
 		log.Printf("Skipping unavailable optional CloudFront resource type %s", resourceType)
+		switch {
+		case unsupported != nil:
+			g.countUnread(importreport.ReasonUnavailable, resourceType)
+		case denied != nil:
+			g.countUnread(importreport.ReasonPermission, resourceType)
+		}
 		return true
 	}
 	return false
@@ -132,12 +140,17 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 		}
 		for _, distribution := range page.DistributionList.Items {
 			distributionID := StringValue(distribution.Id)
-			if distributionID == "" || distribution.ConnectionMode == types.ConnectionModeTenantOnly {
+			if distributionID == "" {
+				continue
+			}
+			if distribution.ConnectionMode == types.ConnectionModeTenantOnly {
+				g.CountSkipped(importreport.ReasonUnsupported, "aws_cloudfront_distribution", distributionID)
 				continue
 			}
 			if status := StringValue(distribution.Status); status != "Deployed" {
 				if subscriptions || awsIDFilterAllows(awsTypedIDFilterValues(g.Filter, "cloudfront_distribution"), distributionID) {
 					log.Printf("Skipping CloudFront distribution %s and its monitoring subscription: its status is %s, not Deployed. Rerun after the deployment completes", distributionID, status)
+					g.CountSkipped(importreport.ReasonNotReady, "aws_cloudfront_distribution", distributionID)
 				}
 				continue
 			}
@@ -150,7 +163,7 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 				continue
 			}
 			if cloudFrontSendsHeaders(distribution.Origins) {
-				if err := g.skipResource("cloudfront_distribution", distributionID, cloudFrontHeaderReason); err != nil {
+				if err := g.skipResource(importreport.ReasonCredential, "cloudfront_distribution", distributionID, credentials.For("aws_cloudfront_distribution").Reason()); err != nil {
 					return err
 				}
 				continue
@@ -173,8 +186,6 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 	}
 	return nil
 }
-
-const cloudFrontHeaderReason = "an origin custom header value can be a shared secret, and would be written to configuration and state"
 
 // Origins often authenticate CloudFront by the value of a custom header. AWS
 // returns it in plain text, the provider does not mark it sensitive, and a
@@ -677,6 +688,7 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 		}
 		for _, origin := range out.VpcOriginList.Items {
 			id := StringValue(origin.Id)
+			g.countUnready(StringValue(origin.Status) == "Deployed", "aws_cloudfront_vpc_origin", id, awsStateReason(StringValue(origin.Status)))
 			if id == "" || StringValue(origin.Status) != "Deployed" {
 				continue
 			}
@@ -738,6 +750,7 @@ func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error
 
 func (g *CloudFrontGenerator) addKeyValueStore(store types.KeyValueStore) {
 	name := StringValue(store.Name)
+	g.countUnready(StringValue(store.Status) == "READY", "aws_cloudfront_key_value_store", name, awsStateReason(StringValue(store.Status)))
 	if name == "" || StringValue(store.Status) != "READY" {
 		return
 	}
@@ -793,6 +806,7 @@ func (g *CloudFrontGenerator) loadAnycastIPLists(svc *cloudfrontSDKReader) error
 
 func (g *CloudFrontGenerator) addAnycastIPList(list types.AnycastIpListSummary) {
 	id, count := StringValue(list.Id), aws.ToInt32(list.IpCount)
+	g.countUnready(StringValue(list.Status) == "Deployed", "aws_cloudfront_anycast_ip_list", id, awsStateReason(StringValue(list.Status)))
 	// The Terraform resource models only standard IPv4 allocations of 3 or 21 IPs.
 	if id == "" || StringValue(list.Status) != "Deployed" || !cloudFrontAnycastName.MatchString(StringValue(list.Name)) ||
 		(count != 3 && count != 21) || list.IpamConfig != nil ||
@@ -842,6 +856,7 @@ func (g *CloudFrontGenerator) loadConnectionGroups(svc *cloudfrontSDKReader) err
 
 func (g *CloudFrontGenerator) addConnectionGroup(group types.ConnectionGroupSummary) {
 	id := StringValue(group.Id)
+	g.countUnready(aws.ToBool(group.IsDefault) || StringValue(group.Status) == "Deployed", "aws_cloudfront_connection_group", id, awsStateReason(StringValue(group.Status)))
 	// CloudFront owns the default group. Terraform cannot model viewer fallback.
 	if id == "" || StringValue(group.Name) == "" || StringValue(group.Status) != "Deployed" ||
 		group.IsDefault == nil || *group.IsDefault || group.ViewerFallback != nil {

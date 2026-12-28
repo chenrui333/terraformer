@@ -14,7 +14,25 @@ heroku apps:info --json --app=<NAME>
 
 #### App Config Vars
 
-When importing apps, their settable config vars (those not from add-ons) are added to the Terraform configuration as `config_vars`. These may contain secrets, and can manually be split into `sensitive_config_vars` before the plan/apply.
+Terraformer does not read or write config vars, because Heroku does not say which ones are secrets. An import plans no change for them, and they stay in the live app.
+
+**Before you add `config_vars` to a configuration, check whether your state already lists config vars.** Terraformer 0.21.0 and earlier wrote `config_vars` to the configuration. If you applied that configuration, they are in your state, and Terraform treats your list as complete:
+
+| State of the app | `config_vars` in the configuration | Result |
+|---|---|---|
+| Lists config vars | None | Nothing changes. State keeps its list. |
+| Lists config vars | Only some of them, or `{}` | **Terraform removes the others from the live app.** |
+| Lists none, for example after a new import | Any | Terraform adds or updates only the ones that you list. |
+
+To manage one config var safely:
+
+1. If state lists config vars, or if you are not sure, remove the app from state with `terraform state rm ADDRESS`, then run `terraform import ADDRESS APP_ID`. This changes nothing in Heroku. If you keep the state instead, list every config var that it has.
+2. Add the config var to `config_vars`, or to `sensitive_config_vars` if it is a secret.
+3. Read the plan. A line such as `- "NAME" = "value" -> null` removes a config var that you did not list. The plan shows values of `config_vars`, so keep it private.
+
+After you list a config var, Terraform manages it. If you delete it from a list that stays in the configuration, Terraform removes it from the app.
+
+To move a config var from `config_vars` to `sensitive_config_vars`, delete it from the first and add it to the second in the same change. If state still has it in `config_vars` and the configuration does not set `config_vars`, the apply stops with `Detected duplicate config vars`.
 
 #### Builds
 

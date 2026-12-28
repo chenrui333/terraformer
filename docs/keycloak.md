@@ -25,7 +25,11 @@ them by exact ID: the `account`, `account-console`, `admin-cli`, `broker`,
 `realm-management` and `security-admin-console` clients (and `*-realm` clients
 in `master`), the default client scopes, the `offline_access`,
 `uma_authorization` and `default-roles-*` roles, and built-in authentication
-flows. For example, use `--filter=openid_client=CLIENT_UUID`. Select objects
+flows. For example, use `--filter=openid_client=CLIENT_UUID`. Only some Keycloak
+versions create the `basic`, `organization` and `service_account` client scopes.
+If one of them does not have the description that Keycloak gives it, it can be
+yours. It is skipped too, but counted as `operator-input`, so `--strict` refuses
+the import until you select it by ID or accept the code. Select objects
 that an existing state already manages before replacing that state. Default
 groups are imported only when the realm has some.
 
@@ -36,6 +40,11 @@ Terraformer skips legacy script-based OIDC mappers: `keycloak/keycloak` 5.11.0
 has no `keycloak_openid_script_protocol_mapper` resource. Regenerate old plans
 without this mapper or its filters. Reconcile existing state with the original
 provider before switching; do not rename the type to a generic mapper.
+
+LDAP mappers of a type that is not listed below, such as
+`certificate-ldap-mapper`, are skipped and counted as `unsupported`
+`keycloak_ldap_custom_mapper` objects in the
+[import outcome](import-outcome.md). Write them by hand.
 
 Client OIDC mappers use `realm/client/client_uuid/mapper_uuid` for Terraform
 import, and LDAP mappers use `realm/federation_uuid/mapper_uuid`. Refresh uses
@@ -62,6 +71,7 @@ Resource types emitted by `realms` with `keycloak/keycloak` 5.11.0:
   - `keycloak_group_roles`
   - `keycloak_ldap_full_name_mapper`
   - `keycloak_ldap_group_mapper`
+  - `keycloak_ldap_hardcoded_attribute_mapper`
   - `keycloak_ldap_hardcoded_group_mapper`
   - `keycloak_ldap_hardcoded_role_mapper`
   - `keycloak_ldap_msad_lds_user_account_control_mapper`
@@ -80,6 +90,7 @@ Resource types emitted by `realms` with `keycloak/keycloak` 5.11.0:
   - `keycloak_openid_group_membership_protocol_mapper`
   - `keycloak_openid_hardcoded_claim_protocol_mapper`
   - `keycloak_openid_hardcoded_role_protocol_mapper`
+  - `keycloak_openid_sub_protocol_mapper`
   - `keycloak_openid_user_attribute_protocol_mapper`
   - `keycloak_openid_user_client_role_protocol_mapper`
   - `keycloak_openid_user_property_protocol_mapper`

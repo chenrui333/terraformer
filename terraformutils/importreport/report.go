@@ -45,6 +45,15 @@ type ResourceEvent struct {
 	Error        string        `json:"error,omitempty"`
 	Category     ErrorCategory `json:"category,omitempty"`
 	DurationMs   int64         `json:"duration_ms,omitempty"`
+
+	// Only the outcome uses the reason. If it is empty, the outcome derives
+	// one from the category.
+	Reason Reason `json:"-"`
+	// Object identifies the resource in this process. Until names are final,
+	// several objects can have the same ResourceID.
+	Object any `json:"-"`
+	// FailScope recorded the event. It does not belong to a service.
+	wholeScope bool
 }
 
 type Summary struct {
@@ -66,6 +75,10 @@ type Report struct {
 	Events     []ResourceEvent `json:"events"`
 	imported   int
 	authFailed map[string]bool
+	scopes     []*scope
+	stopped    bool
+	requests   map[string]*Request // by key
+	attributes map[string]bool     // whether a filter matched, by key
 }
 
 func New() *Report {
@@ -163,13 +176,20 @@ func (r *Report) WriteJSON(w io.Writer) error {
 	})
 }
 
+func (e *ResourceEvent) object() any {
+	if e.Object != nil {
+		return e.Object
+	}
+	return e.ResourceID
+}
+
 func (r *Report) summaryLocked() Summary {
 	s := Summary{
 		DurationMs:      time.Since(r.StartTime).Milliseconds(),
 		ResourcesImport: r.imported,
 	}
-	seenFailed := make(map[string]bool)
-	seenPanic := make(map[string]bool)
+	seenFailed := make(map[any]bool)
+	seenPanic := make(map[any]bool)
 	for _, e := range r.Events {
 		switch e.Status {
 		case StatusSuccess:
@@ -180,9 +200,9 @@ func (r *Report) summaryLocked() Summary {
 			}
 		case StatusFailed:
 			if e.ResourceID != "" {
-				if !seenFailed[e.ResourceID] {
+				if !seenFailed[e.object()] {
 					s.ResourcesFailed++
-					seenFailed[e.ResourceID] = true
+					seenFailed[e.object()] = true
 				}
 				s.Failures = append(s.Failures, e)
 			} else {
@@ -190,9 +210,9 @@ func (r *Report) summaryLocked() Summary {
 				s.Failures = append(s.Failures, e)
 			}
 		case StatusPanic:
-			if !seenPanic[e.ResourceID] {
+			if !seenPanic[e.object()] {
 				s.ResourcesPanic++
-				seenPanic[e.ResourceID] = true
+				seenPanic[e.object()] = true
 			}
 			s.Failures = append(s.Failures, e)
 		case StatusSkipped:
@@ -258,14 +278,24 @@ func (r *Report) Print() {
 	}
 }
 
+// WriteJSONFile writes the events to a new file. They name resources.
 func (r *Report) WriteJSONFile(path string) error {
+	return writeFile(path, r.WriteJSON)
+}
+
+// WriteFile writes the outcome to a new file.
+func (o Outcome) WriteFile(path string) error {
+	return writeFile(path, o.Write)
+}
+
+func writeFile(path string, write func(io.Writer) error) error {
 	// Never truncate a state file or follow a symlink supplied as --report.
 	f, err := os.CreateTemp(filepath.Dir(path), ".terraformer-report-*")
 	if err != nil {
 		return fmt.Errorf("creating report file: %w", err)
 	}
 	defer os.Remove(f.Name())
-	if err := errors.Join(r.WriteJSON(f), f.Sync(), f.Close()); err != nil {
+	if err := errors.Join(write(f), f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("writing report file: %w", err)
 	}
 	return os.Link(f.Name(), path)

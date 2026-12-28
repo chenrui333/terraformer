@@ -4,10 +4,16 @@ package ibm
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/IBM/continuous-delivery-go-sdk/v2/cdtektonpipelinev2"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestPolicyOwnershipAcrossSelectors(t *testing.T) {
@@ -27,6 +33,10 @@ func TestPolicyOwnershipAcrossSelectors(t *testing.T) {
 			"ibm_iam":          iam.Resources,
 			"ibm_cd_toolchain": {tools.loadToolchain("example-id", "example"), tools.loadAuthPolicies("shared", ref)},
 		})
+		want := []importreport.Skip{{Reason: importreport.ReasonDuplicate, Type: "ibm_iam_authorization_policy", Objects: 1}}
+		if dropped := provider.DroppedDuplicates(); len(dropped) != 1 || !slices.Equal(dropped["ibm_iam"], want) {
+			t.Errorf("reported %v, want %v", dropped, want)
+		}
 		if policies, ok := got["ibm_iam"]; !ok || !other && len(policies) != 0 || other && (len(policies) != 1 || policies[0].InstanceState.ID != "unrelated") {
 			t.Fatalf("duplicate policy ownership: IAM retained %v", resourceIDs(policies))
 		}
@@ -59,6 +69,10 @@ func TestFilteredToolchainPolicyOwnership(t *testing.T) {
 		}
 		got := provider.PostProcessImportResources(services)
 		requireResources(t, got["ibm_cd_toolchain"], "ibm_cd_toolchain A")
+		// The filter excludes the policy with its toolchain. It is not lost.
+		if filtered := provider.DroppedByFilters(); filtered["ibm_cd_toolchain"]["ibm_iam_authorization_policy"] != 1 || len(filtered) != 1 {
+			t.Errorf("filtered %v", filtered)
+		}
 		if includeIAM {
 			requireResources(t, got["ibm_iam"], "ibm_iam_authorization_policy shared")
 			if _, linked := got["ibm_iam"][0].AdditionalFields["source_resource_instance_id"]; linked {
@@ -121,5 +135,36 @@ func TestCatalogLogicalGroupCount(t *testing.T) {
 	got, err := serviceInstances(newIAMSession(t, nil), "cloud-object-storage")
 	if err != nil || len(got) != 2 || got[0].ID != "legacy" || got[1].ID != "modern" {
 		t.Fatalf("logical group lost child services: %v, %v", got, err)
+	}
+}
+
+// A definition can only be created after the tool that connects its repository.
+func TestPipelineDefinitionDependsOnItsRepository(t *testing.T) {
+	const repository = "https://github.com/example/service"
+	var g ToolchainGenerator
+	for _, toolchain := range []string{"other", "toolchain"} {
+		tool := g.loadTool("ibm_cd_toolchain_tool_githubconsolidated", toolchain+"/repo", "github_"+toolchain, "")
+		tool.InstanceState.Attributes["toolchain_id"] = toolchain
+		tool.Item = map[string]interface{}{"parameters": []interface{}{map[string]interface{}{"repo_url": repository}}}
+		g.Resources = append(g.Resources, tool)
+	}
+	ref := toolRef{id: "toolchain/pipeline"}
+	definitions := g.loadDefinitions(ref, "${ibm_cd_toolchain_tool_pipeline.x.tool_id}", []cdtektonpipelinev2.Definition{{ID: core.StringPtr("a")}, {ID: core.StringPtr("b")}})
+	for i, url := range []string{repository, "https://github.com/example/unknown"} {
+		definitions[i].Item = maps.Clone(definitions[i].AdditionalFields)
+		definitions[i].Item["source"] = []interface{}{map[string]interface{}{"properties": []interface{}{map[string]interface{}{"url": url}}}}
+	}
+	g.Resources = append(g.Resources, definitions...)
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []any{[]string{"ibm_cd_toolchain_tool_githubconsolidated.tfer--github_toolchain"}, nil} {
+		definition := g.Resources[2+i]
+		if got := definition.Item["depends_on"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("definition %d depends on %v, want %v", i, got, want)
+		}
+		if _, leaked := definition.Item["toolchain_id_actual"]; leaked || definition.InstanceState.ID != []string{"pipeline/a", "pipeline/b"}[i] {
+			t.Errorf("unexpected definition %+v", definition)
+		}
 	}
 }

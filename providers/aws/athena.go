@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/athena"
 	athenatypes "github.com/aws/aws-sdk-go-v2/service/athena/types"
 	"github.com/aws/smithy-go"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -127,6 +128,7 @@ func (g *AthenaGenerator) loadDataCatalogs(svc *athenaSDKReader) error {
 		}
 		for _, summary := range page.DataCatalogsSummary {
 			catalogName := StringValue(summary.CatalogName)
+			g.countUnready(catalogName == athenaDefaultDataCatalogName || athenaDataCatalogSummaryImportable(summary), "aws_athena_data_catalog", catalogName, awsStateReason(string(summary.Status)))
 			if catalogName == "" || !athenaDataCatalogSummaryImportable(summary) {
 				continue
 			}
@@ -231,6 +233,7 @@ func (g *AthenaGenerator) loadCapacityReservations(svc *athenaSDKReader) error {
 			return err
 		}
 		for _, reservation := range page.CapacityReservations {
+			g.countUnready(reservation.Status == athenatypes.CapacityReservationStatusActive, athenaCapacityReservationResourceType, StringValue(reservation.Name), awsStateReason(string(reservation.Status)))
 			if resource, ok := newAthenaCapacityReservationResource(reservation); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -342,7 +345,7 @@ func athenaDataCatalogParametersSafe(parameters map[string]string) bool {
 		return false
 	}
 	for key, value := range parameters {
-		if containsSensitiveToken(key) || containsSensitiveToken(value) {
+		if credentials.Property(key, value) {
 			return false
 		}
 	}
@@ -387,16 +390,6 @@ func athenaChunkStrings(values []string, size int) [][]string {
 		chunks = append(chunks, values[start:end])
 	}
 	return chunks
-}
-
-func containsSensitiveToken(value string) bool {
-	normalized := strings.ToLower(value)
-	for _, token := range []string{"password", "secret", "token", "private_key", "credential", "access_key"} {
-		if strings.Contains(normalized, token) {
-			return true
-		}
-	}
-	return false
 }
 
 func setAwsFrameworkResourcePreserveIDAfterRefresh(resource *terraformutils.Resource) {

@@ -250,7 +250,7 @@ func TestCloudflareCertificateImportPolicies(t *testing.T) {
 
 func TestRunCloudflareCertificateDiscoveriesContinuesAfterOptionalError(t *testing.T) {
 	resources := []cloudflareCertificateRawResource{}
-	err := runCloudflareCertificateDiscoveries([]cloudflareCertificateDiscovery{
+	err := new(CloudflareService).runCloudflareCertificateDiscoveries([]cloudflareCertificateDiscovery{
 		{
 			name:  "plan gated",
 			scope: "zone-123",
@@ -275,7 +275,7 @@ func TestRunCloudflareCertificateDiscoveriesContinuesAfterOptionalError(t *testi
 		t.Fatalf("resource count = %d, want 1", len(resources))
 	}
 
-	err = runCloudflareCertificateDiscoveries([]cloudflareCertificateDiscovery{
+	err = new(CloudflareService).runCloudflareCertificateDiscoveries([]cloudflareCertificateDiscovery{
 		{
 			name:  "fails",
 			scope: "zone-123",

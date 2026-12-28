@@ -11,7 +11,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var ssmAllowEmptyValues = []string{"tags."}
@@ -96,7 +98,7 @@ func (g *SsmGenerator) addParameters(svc *ssmSDKReader) error {
 				continue
 			}
 			if !ssmPlaintextType(string(parameter.Type)) {
-				if err := g.skipResource("ssm_parameter", name, ssmDecryptedReason); err != nil {
+				if err := g.skipResource(importreport.ReasonCredential, "ssm_parameter", name, credentials.For("aws_ssm_parameter").Reason()); err != nil {
 					return err
 				}
 				continue
@@ -112,8 +114,6 @@ func (g *SsmGenerator) addParameters(svc *ssmSDKReader) error {
 	}
 	return nil
 }
-
-const ssmDecryptedReason = "the provider decrypts SecureString values, which would be written to configuration and state"
 
 // Only these types are stored unencrypted. The provider asks AWS to decrypt
 // any other value, and its schema requires a value in the configuration.

@@ -7,6 +7,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
@@ -23,6 +24,8 @@ func (s *AwsFacade) SetVerbose(verbose bool) {
 	s.service.SetVerbose(verbose)
 }
 
+func (s *AwsFacade) GetFilters() []terraformutils.ResourceFilter { return s.service.GetFilters() }
+
 func (s *AwsFacade) ParseFilters(rawFilters []string) error {
 	return s.service.ParseFilters(rawFilters)
 }
@@ -36,6 +39,11 @@ func (s *AwsFacade) SetName(name string) {
 }
 func (s *AwsFacade) GetName() string {
 	return s.service.GetName()
+}
+
+func (s *AwsFacade) CollectSkips(skips *importreport.Skips) {
+	s.Service.CollectSkips(skips)
+	s.service.CollectSkips(skips)
 }
 
 func (s *AwsFacade) InitialCleanup() {
@@ -61,6 +69,13 @@ func (s *AwsFacade) SetResources(resources []terraformutils.Resource) {
 }
 
 func (s *AwsFacade) InitResources() error {
+	if service, ok := s.service.(interface{ settleSkips(func() error) error }); ok {
+		return service.settleSkips(s.discover)
+	}
+	return s.discover()
+}
+
+func (s *AwsFacade) discover() error {
 	err := s.service.InitResources()
 	// Core inventory is not an optional regional add-on. Later pages and
 	// attribute reads can fail even after successful initial enumeration.
@@ -72,9 +87,14 @@ func (s *AwsFacade) InitResources() error {
 	// timeout and TLS errors can equally indicate a failed discovery request.
 	var apiErr smithy.APIError
 	if errors.As(err, &apiErr) && apiErr.ErrorMessage() == "Unavailable Operation" {
+		s.CountUnread(importreport.ReasonUnavailable, "")
 		return nil
 	}
 	return err
+}
+
+func (s *AwsFacade) ApplyCredentialRules() error {
+	return s.service.ApplyCredentialRules()
 }
 
 func (s *AwsFacade) PostConvertHook() error {

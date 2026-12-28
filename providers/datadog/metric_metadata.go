@@ -50,6 +50,7 @@ func (g *MetricMetadataGenerator) InitResources() error {
 	// Hence, only allow collections of metrics passed via filter
 	if len(resources) == 0 {
 		log.Print("Filter(metric names as IDs) is required for importing datadog_metric_metadata resource")
+		g.CountUnselected("datadog_metric_metadata")
 		return nil
 	}
 	g.Resources = resources

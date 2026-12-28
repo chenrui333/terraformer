@@ -69,8 +69,8 @@ func (p *AWSProvider) PrepareImport(ctx context.Context, services []string) erro
 		p.session.selectors = "sqs:" + os.Getenv("SQS_PREFIX")
 	}
 	if slices.Contains(services, "sg") {
-		if _, split := os.LookupEnv("SPLIT_SG_RULES"); split {
-			p.session.selectors += "\x00sg:split"
+		if mode := groupRuleMode(); mode != groupRulesInline {
+			p.session.selectors += "\x00sg:" + mode
 		}
 	}
 	return nil
