@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chenrui333/terraformer/providers/azure/migration"
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -32,7 +32,7 @@ func azureFilters(raw []string) ([]terraformutils.ResourceFilter, error) {
 	}
 	for i := range filters {
 		f := &filters[i]
-		if err := migration.CheckResource(f.ServiceName); err != nil {
+		if err := retired.Azure(f.ServiceName); err != nil {
 			return nil, err
 		}
 		if f.ServiceName == "azurerm_" {

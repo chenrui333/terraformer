@@ -10,10 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	azuremigration "github.com/chenrui333/terraformer/providers/azure/migration"
-	"github.com/chenrui333/terraformer/providers/datadog/migration"
-	gcpmigration "github.com/chenrui333/terraformer/providers/gcp/migration"
-	ionosmigration "github.com/chenrui333/terraformer/providers/ionoscloud/migration"
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -53,41 +50,29 @@ func (plan *ImportPlan) checkSelectors() error {
 			return nil
 		}
 	case "aws":
-		service, resource = checkAWSPlanService, checkAWSPlanResource
+		service, resource = retired.AWSService, retired.AWSResource
 	case "azurerm":
-		resource = azuremigration.CheckResource
+		resource = retired.Azure
 	case "google", "google-beta":
-		service, resource = gcpmigration.CheckSelector, gcpmigration.CheckSelector
+		service, resource = retired.Google, retired.Google
 	case "cloudflare", "github", "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
-		service, resource = plan.checkRetiredName, plan.checkRetiredName
+		resource = func(name string) error { return retired.Name(plan.Provider, name) }
+		service = resource
 	case "datadog":
-		service, resource = migration.CheckService, migration.CheckService
+		service, resource = retired.Datadog, retired.Datadog
 	case "octopusdeploy":
-		service, resource = checkOctopusService, checkOctopusService
+		service, resource = retired.OctopusDeploy, retired.OctopusDeploy
 	case "ionoscloud":
-		service, resource = ionosmigration.CheckService, ionosmigration.CheckService
-	case "honeycombio", "logzio":
+		service, resource = retired.IonosCloud, retired.IonosCloud
+	case "honeycombio":
 		// Legacy names still select the new resources in discovery filters.
 		// Only a stored resource of the retired type needs migration.
-		filterAlias = "honeycombio_board"
-		replacement := "honeycombio_flexible_board"
-		if plan.Provider == "logzio" {
-			filterAlias, replacement = "logzio_alert", "logzio_alert_v2"
-		}
-		resource = func(name string) error {
-			if name == filterAlias {
-				return fmt.Errorf("%s was retired; regenerate the plan in a new directory for %s and reconcile state instead of renaming the old type", name, replacement)
-			}
-			return nil
-		}
+		filterAlias, resource = "honeycombio_board", retired.Honeycombio
+	case "logzio":
+		filterAlias, resource = "logzio_alert", retired.Logzio
 	case "fastly":
 		// service_v1 is still a valid CLI group, but not a resource type.
-		resource = func(name string) error {
-			if strings.HasSuffix(name, "_v1") {
-				return fmt.Errorf("obsolete Fastly resource %q; regenerate the plan with the current Fastly provider", name)
-			}
-			return nil
-		}
+		resource = retired.Fastly
 	default:
 		return nil
 	}
@@ -152,46 +137,6 @@ func (plan *ImportPlan) checkSelectors() error {
 				}
 			}
 		}
-	}
-	return nil
-}
-
-func checkOctopusService(name string) error {
-	switch strings.TrimPrefix(name, "octopusdeploy_") {
-	case "accounts", "certificates", "feeds", "account", "certificate", "feed":
-		return fmt.Errorf("the Octopus Deploy provider no longer supports %q; regenerate the plan without it", name)
-	}
-	return nil
-}
-
-func checkAWSPlanResource(name string) error {
-	name = strings.TrimPrefix(name, "aws_")
-	family, _, _ := strings.Cut(name, "_")
-	switch {
-	case name == "chimesdkvoice_voice_profile_domain", name == "sagemaker_device_fleet":
-		return checkAWSPlanService(name)
-	case name == "connect_bot_association":
-		return errors.New("aws_connect_bot_association used retired Lex V1 bots; regenerate the Connect plan without that association in a new output directory")
-	case name == "main_route_table_association":
-		return errors.New("aws_main_route_table_association cannot recover the original main route table; back up state, stop managing the association without destroying it, then regenerate the plan in a new output directory")
-	case name == "appsync_api_key":
-		return errors.New("the ID of aws_appsync_api_key is the key itself; secure old files, rotate the key and regenerate the plan in a new output directory")
-	case strings.HasPrefix(name, "media_store_"):
-		family = "media_store"
-	case family == "wafregional":
-		family = "waf_regional"
-	}
-	return checkAWSPlanService(family)
-}
-
-func checkAWSPlanService(service string) error {
-	switch service {
-	case "aws_chimesdkvoice_voice_profile_domain", "chimesdkvoice_voice_profile_domain":
-		return errors.New("AWS shut down Chime SDK Voice Analytics; regenerate the plan without aws_chimesdkvoice_voice_profile_domain in a new output directory")
-	case "aws_sagemaker_device_fleet", "sagemaker_device_fleet":
-		return errors.New("AWS shut down SageMaker Edge Manager; regenerate the plan without aws_sagemaker_device_fleet in a new output directory")
-	case "appmesh", "lex", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional":
-		return fmt.Errorf("AWS shut down %q; regenerate the plan without that service in a new output directory or use the original Terraformer build for offline recovery", service)
 	}
 	return nil
 }

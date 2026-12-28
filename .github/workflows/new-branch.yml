@@ -1,0 +1,26 @@
+name: new branch
+# Called when a push creates a development branch. Without a result from here,
+# the caller runs its checks.
+on:
+  workflow_call:
+    outputs:
+      same:
+        description: '"true" when the branch has exactly the files of main'
+        value: ${{ jobs.compare.outputs.same }}
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: compare with main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      same: ${{ steps.compare.outputs.same }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - id: compare
+      run: bash .github/scripts/same-as-main.sh

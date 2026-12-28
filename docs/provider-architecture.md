@@ -38,7 +38,7 @@ provider-specific investigation or tests.
 - Provider command under `cmd/provider_cmd_<name>.go`.
 - In the command file, use `//go:build !tfm_select || tfm_<name>` and
   register the command and generator together with `registerProvider`.
-- Provider source mapping in `terraformutils/internal/provideraddr/source.go`.
+- Provider source mapping in `internal/provideraddr/source.go`.
 - Provider source tests in `terraformutils/provider_source_test.go`.
 - Provider and service registration tests.
 - Docs page under `docs/<name>.md`.
@@ -518,6 +518,21 @@ why nothing can be done in `tests/providers/state.json` as
 `"<check> <path>": "<reason>"`. The type `*` holds a limit that many types of a
 provider share. A decision without a finding also fails. The check does not know
 what an API returns, so it proves neither discovery nor a refresh.
+
+The `upgrade` job checks [`upgrade-review`](upgrade-review.md) on real files.
+It imports the same synthetic objects with released binaries and with
+this source. Then it reviews both outputs, also after an object was deleted and
+another one changed, and with plans made as the guide says. Every report must be
+as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases
+with 0.21.0. The monthly run has all of them, also with 0.22.0. To run all by hand:
+
+```sh
+bash tests/providers/functional.sh --upgrade all
+```
+
+If an import changes on purpose, a failed case prints the new reports. Check that
+each line is true before you record it. To compare with a newer release, change
+the version in `functional.sh` and the digests in `upgrade.sha256`.
 
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
-	"github.com/chenrui333/terraformer/providers/ionoscloud/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	certificateManager "github.com/ionos-cloud/sdk-go-cert-manager"
@@ -35,7 +35,7 @@ func (s *Service) ParseFilters(raw []string) error {
 	}
 	for i := range filters {
 		name := filters[i].ServiceName
-		if err := migration.CheckService(name); err != nil {
+		if err := retired.IonosCloud(name); err != nil {
 			return err
 		}
 		// ResourceFilter compares against the unprefixed Terraform type.
