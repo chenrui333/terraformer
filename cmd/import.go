@@ -619,10 +619,7 @@ const interruptGrace = time.Second
 // process exits.
 func interruptible(ctx context.Context, discover func() error) error {
 	done := make(chan error, 1)
-	go func() {
-		defer close(done)
-		done <- discover()
-	}()
+	go func() { done <- terraformutils.CatchPanic(discover) }()
 	select {
 	case err := <-done:
 		return err

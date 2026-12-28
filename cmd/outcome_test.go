@@ -653,6 +653,24 @@ func TestCancelledImportOutcome(t *testing.T) {
 	}
 }
 
+// Discovery has its own goroutine, where a crash would end the process without
+// a report and leave the plugin running.
+func TestDiscoveryCrashIsReported(t *testing.T) {
+	quietLog(t)
+	run, dir := &importRun{ctx: t.Context()}, t.TempDir()
+	err := importSample(t, run, dir, "one", map[string]*outcomeService{
+		"a": {discover: func(*terraformutils.Service) error { panic("canary") }},
+		"b": disks("b"),
+	})
+	o, err := readOutcome(t, run, err)
+	if code, _ := ExitStatus(err); code != 1 || strings.Contains(err.Error(), "canary") {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	if service := o.Scopes[0].Services[0]; files(t, dir) != 0 || o.Published || len(service.Reasons) != 1 || service.Reasons[0].Code != importreport.ReasonInternal {
+		t.Errorf("%+v", o)
+	}
+}
+
 // Most services and some SDKs take no context, so an interrupt must not wait
 // until their current list ends.
 func TestInterruptStopsBlockedDiscovery(t *testing.T) {
