@@ -47,6 +47,22 @@ func (p *instancePages) DescribeInstanceAttribute(_ context.Context, in *ec2.Des
 	return &ec2.DescribeInstanceAttributeOutput{}, p.err
 }
 
+func TestEC2UnreadInterfaces(t *testing.T) {
+	kind := func(name string) types.InstanceNetworkInterface {
+		return types.InstanceNetworkInterface{InterfaceType: &name}
+	}
+	for want, interfaces := range map[string][]types.InstanceNetworkInterface{
+		"": {kind("interface")},
+		"the configuration does not show an Elastic Fabric Adapter; a replacement would not have them":                                     {kind("efa")},
+		"the configuration does not show 2 additional network interfaces; a replacement would not have them":                               {kind("interface"), kind("interface"), kind("trunk")},
+		"the configuration does not show an Elastic Fabric Adapter and 1 additional network interfaces; a replacement would not have them": {kind("interface"), kind("efa-only")},
+	} {
+		if got := unreadInterfaces(&types.Instance{NetworkInterfaces: interfaces}); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestEC2InstanceEnrichment(t *testing.T) {
 	var g Ec2Generator
 	if err := g.ParseFilters([]string{"aws_instance=i-1:i-2", "Name=id;Value=i-2", "vpc=vpc-1"}); err != nil {
