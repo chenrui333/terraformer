@@ -68,7 +68,7 @@ func (g *RepositorySettingsGenerator) InitResources() error {
 				owner := g.Args["owner"].(string)
 				if ids == nil {
 					log.Printf("[WARN] github: skipping %s; use --filter=%s=<owner> to import the effective policy", name, name)
-					g.CountUnread(importreport.ReasonOperatorInput, "github_"+name)
+					g.CountUnselected("github_" + name)
 					continue
 				}
 				if !selected.includes(name, owner) {

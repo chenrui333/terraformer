@@ -120,14 +120,14 @@ type importRun struct {
 	command string
 	strict  bool
 	accept  []string
-	// A strict command publishes nothing until every scope is complete. Until
-	// then it holds the plans on disk.
+	// A strict command publishes nothing until every scope is complete, or
+	// lacks only what the user accepts. Until then it holds the plans on disk.
 	pending []pendingScope
 	held    heldPlans
 	outputs map[string]bool // folders of the pending scopes
 }
 
-// pendingScope is a complete scope of a strict command.
+// pendingScope is a scope that a strict command can publish.
 type pendingScope struct{ check, publish func() error }
 
 const (
@@ -156,8 +156,8 @@ func (run *importRun) finish() error {
 
 // outcomeFlags are persistent, so every provider command accepts them.
 func (run *importRun) outcomeFlags(cmd *cobra.Command) {
-	cmd.PersistentFlags().BoolVar(&run.strict, "strict", false, "publish nothing and exit 8 if the import is incomplete")
-	cmd.PersistentFlags().StringSliceVar(&run.accept, "strict-accept", nil, "reasons to skip objects that --strict accepts: "+strings.Join(acceptable(), ", "))
+	cmd.PersistentFlags().BoolVar(&run.strict, "strict", false, "publish nothing and exit 8 if the import is incomplete, except for skips that --strict-accept accepts")
+	cmd.PersistentFlags().StringSliceVar(&run.accept, "strict-accept", nil, "reasons of known skips that --strict accepts; the import stays incomplete: "+strings.Join(acceptable(), ", "))
 	cmd.PersistentFlags().StringVar(&run.format, "report-format", reportEvents, "content of the --report file: events (names resources) or outcome (counts and reason codes only)")
 }
 

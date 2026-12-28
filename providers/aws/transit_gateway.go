@@ -271,7 +271,6 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 		assocPages := ec2.NewGetTransitGatewayRouteTableAssociationsPaginator(svc, &ec2.GetTransitGatewayRouteTableAssociationsInput{
 			TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
 		})
-		unready := map[string]importreport.Reason{}
 		for assocPages.HasMorePages() {
 			assocPage, err := assocPages.NextPage(context.TODO())
 			if err != nil {
@@ -286,7 +285,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 				}
 				id := tableID + "_" + StringValue(assoc.TransitGatewayAttachmentId)
 				if assoc.State != types.TransitGatewayAssociationStateAssociated {
-					unready[id] = awsStateReason(string(assoc.State))
+					g.countUnready(false, transitGatewayRouteTableAssociationResourceType, id, awsStateReason(string(assoc.State)))
 					continue
 				}
 				g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -303,7 +302,6 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 				))
 			}
 		}
-		g.countStillUnready(transitGatewayRouteTableAssociationResourceType, unready)
 	}
 
 	if !isDefaultPropagation && g.selectsRoutingChild(transitGatewayRouteTablePropagationResourceType, tableID) {
@@ -311,7 +309,6 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 		propPages := ec2.NewGetTransitGatewayRouteTablePropagationsPaginator(svc, &ec2.GetTransitGatewayRouteTablePropagationsInput{
 			TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
 		})
-		unready := map[string]importreport.Reason{}
 		for propPages.HasMorePages() {
 			propPage, err := propPages.NextPage(context.TODO())
 			if err != nil {
@@ -328,10 +325,10 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 				switch prop.State {
 				case types.TransitGatewayPropagationStateEnabled:
 				case types.TransitGatewayPropagationStateDisabling, types.TransitGatewayPropagationStateDisabled:
-					unready[id] = importreport.ReasonDeleted
+					g.countUnready(false, transitGatewayRouteTablePropagationResourceType, id, importreport.ReasonDeleted)
 					continue
 				default:
-					unready[id] = importreport.ReasonNotReady
+					g.countUnready(false, transitGatewayRouteTablePropagationResourceType, id, importreport.ReasonNotReady)
 					continue
 				}
 				g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -348,7 +345,6 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SD
 				))
 			}
 		}
-		g.countStillUnready(transitGatewayRouteTablePropagationResourceType, unready)
 	}
 	if g.selectsRoutingChild(transitGatewayPrefixListReferenceResourceType, tableID) {
 		if err := g.getTransitGatewayPrefixListReferences(svc, tableID); err != nil {

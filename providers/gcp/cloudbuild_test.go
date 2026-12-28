@@ -91,19 +91,21 @@ func TestCloudBuildTriggersOfEachLocation(t *testing.T) {
 
 func TestGlobalCloudBuildTriggersAreReported(t *testing.T) {
 	client := triggerClient(t)
-	unread := []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloudbuild_trigger", Lists: 1}}
+	unselected := []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloudbuild_trigger", Unselected: 1}}
+	denied := []importreport.Skip{{Reason: importreport.ReasonPermission, Type: "google_cloudbuild_trigger", Lists: 1}}
 	for _, tc := range []struct {
 		name, project, region string
 		regions               []string
 		filter                string
 		want                  []importreport.Skip
 	}{
-		{"regions without global", "demo", "us-central1", []string{"us-central1", "us-east1"}, "", unread},
+		{"regions without global", "demo", "us-central1", []string{"us-central1", "us-east1"}, "", unselected},
 		{"with global", "demo", "us-central1", []string{"us-central1", "global"}, "", nil},
 		{"not the first region", "demo", "us-central1", []string{"us-east1", "us-central1"}, "", nil},
 		{"unknown regions", "demo", "us-central1", nil, "", nil},
 		{"no global triggers", "empty", "us-central1", []string{"us-central1"}, "", nil},
-		{"global list denied", "regional", "us-central1", []string{"us-central1"}, "", nil},
+		{"global list denied", "regional", "us-central1", []string{"us-central1"}, "", denied},
+		{"global list denied, with global", "regional", "us-central1", []string{"us-central1", "global"}, "", nil},
 		{"selected by ID", "demo", "us-central1", []string{"us-central1"}, "cloudbuild_trigger=projects/demo/locations/us-central1/triggers/r1", nil},
 	} {
 		var skips importreport.Skips

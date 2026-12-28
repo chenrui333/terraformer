@@ -226,7 +226,9 @@ terraformer import google --projects=demo --regions=global,us-central1 --resourc
 triggers and `--regions=us-central1` those of that region. Earlier releases
 imported the global triggers in every pass and never a regional one. If you
 select only regions and the project has global triggers, the import reports them
-as not read.
+as not read. If it cannot check for global triggers, for example because access
+is denied, it reports that too, and `--strict` refuses the import. In both cases,
+you can select the triggers of the region by ID instead.
 
 Earlier releases listed only the `global` key rings, whichever regions were
 selected. Key ring IDs are now
