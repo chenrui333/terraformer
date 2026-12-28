@@ -82,7 +82,7 @@ func Tools(t testing.TB, names ...string) (tools []string) {
 // Command runs an interpreter from Tools with an empty home and these variables.
 func Command(t testing.TB, directory, tool string, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), tool, args...) //nolint:gosec // the harness installed this tool
+	cmd := exec.CommandContext(t.Context(), tool, args...)
 	cmd.Dir = directory
 	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin", "CHECKPOINT_DISABLE=1", "TF_IN_AUTOMATION=1"}
 	return cmd

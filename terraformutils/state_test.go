@@ -341,7 +341,7 @@ resource "random_pet" "tfer--example" {
 
 	config := filepath.Join(t.TempDir(), "terraform.rc")
 	mirror := fmt.Sprintf("provider_installation {\n  filesystem_mirror { path = %q }\n}\n", os.Getenv("TFM_PROVIDER_MIRROR"))
-	if err := os.WriteFile(config, []byte(mirror), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte(mirror), 0o600); err != nil { //nolint:gosec // in a folder of this test
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
