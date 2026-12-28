@@ -159,7 +159,7 @@ sensitive value without a decision.
 
 | Decision | Meaning |
 |---|---|
-| `cleared` | An import removes the value, and the next plan is still empty. For providers of the old plugin SDK, a removed list or map stays in state as an empty one: they would compute a missing one again. |
+| `cleared` | An import removes the value from configuration and state. A plan without a refresh (`-refresh=false`) is still empty; for providers of the old plugin SDK, a removed list or map stays in state as an empty one for this. A normal plan refreshes first and reads the value again. It is empty only if the argument is computed or not read back. For example, `app_settings` of an Azure web app is optional: the plan shows its removal until you add it to the configuration. |
 | `skipped` | An import skips a resource that has this value. |
 | `checked` | An import skips a resource if the value is recognized as a credential. Other values are written with a warning. |
 | `state` | State still has the value, and an import warns about it. |
@@ -340,7 +340,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 21 | Keep |
 | `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
 | `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 17 | Keep |
-| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 8 | Keep |
+| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 9 | Keep |
 | `fastly` | [10.6.0, 2026-12-16](https://registry.terraform.io/providers/fastly/fastly/latest) | 10.5.0 | 1 | Keep |
 | `github` | [6.13.0, 2026-07-08](https://registry.terraform.io/providers/integrations/github/latest) | 6.13.0 | 22 | Keep |
 | `gitlab` | [19.7.0, 2026-12-18](https://registry.terraform.io/providers/gitlabhq/gitlab/latest) | 19.6.0 | 6 | Keep |
@@ -558,12 +558,12 @@ Tools and release notes use these words. Do not compare two different ones:
 | Unique type | A resource type of one provider. `google` and `google-beta` are two providers, so a type of both counts twice. |
 | Provider version | One pinned version of one provider. `openstack` and `panos` have two. |
 | Matrix row | A type with one provider version. A type that is tested with two versions has two rows. |
-| Functional claim | A matrix row with **P** in `pins.json`: a functional case reads the type from a synthetic API and plans no change. The table of [reviewed releases](#reviewed-releases) leaves out the claims for `opt_in` versions. |
+| Functional claim | A matrix row with **P** in `pins.json`: a functional case reads the type from a synthetic API and plans no change. The table of [reviewed releases](#reviewed-releases) leaves out the claims in `opt_in` entries of `pins.json`. It counts `panos_address`, which is among the other types but belongs to the `opt_in` version 2.0.15. |
 | Executable case | One run of the functional harness. A case can prove several claims, and several cases can test one type. |
 
 On 2026-12-28, before the last changes for 0.23.0, there were 2,033 unique types
 (1,949 different names), 46 provider versions, 2,055 matrix rows, 642 functional
-claims (612 without `opt_in` versions) and 247 executable cases. To count again:
+claims (611 without the 31 of `opt_in` versions) and 247 executable cases. To count again:
 
 ```sh
 # Unique types, matrix rows and provider versions. "refreshed" counts the claims.
