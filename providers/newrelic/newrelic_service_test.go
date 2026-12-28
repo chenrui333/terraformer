@@ -22,7 +22,7 @@ var testResponses = map[string]string{
 	"/v2/alerts_conditions.json":      `{"conditions":[{"id":3,"name":"condition"}]}`,
 	"/v2/alerts_nrql_conditions.json": `{"nrql_conditions":[{"id":4,"name":"nrql"}]}`,
 	"/v2/alerts/conditions":           `{"data":[{"id":5,"name":"infra","type":"infra_metric"}]}`,
-	"/synthetics/api/v4/monitors":     `{"monitors":[{"id":"monitor-id","name":"monitor"}]}`,
+	"/synthetics/api/v4/monitors":     `{"monitors":[{"id":"monitor-id","name":"monitor","type":"SIMPLE"}]}`,
 	"/graphql":                        testTags,
 }
 
@@ -142,6 +142,43 @@ func TestDiscoveryUsesSelectedRegion(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// newrelic_synthetics_monitor accepts only the types SIMPLE and BROWSER.
+func TestMonitorTypes(t *testing.T) {
+	useTransport(t, &recordingTransport{fail: func(w http.ResponseWriter, _ *http.Request) bool {
+		_, _ = io.WriteString(w, `{"monitors":[{"id":"1","name":"ping","type":"SIMPLE"},{"id":"2","name":"page","type":"BROWSER"},
+			{"id":"3","name":"journey","type":"SCRIPT_BROWSER"},{"id":"4","name":"api","type":"SCRIPT_API"},{"id":"5","name":"new","type":"QUANTUM"}]}`)
+		return true
+	}})
+	var provider NewRelicProvider
+	if err := provider.Init([]string{"api-key", "123", "US"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.InitService("synthetics", false); err != nil {
+		t.Fatal(err)
+	}
+	var skips importreport.Skips
+	g := provider.GetService()
+	g.CollectSkips(&skips)
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range g.GetResources() {
+		got = append(got, r.InstanceInfo.Type+" "+r.InstanceState.ID)
+	}
+	want := []string{
+		"newrelic_synthetics_monitor 1", "newrelic_synthetics_monitor 2",
+		"newrelic_synthetics_script_monitor MTIzfFNZTlRIfE1PTklUT1J8Mw", // 123|SYNTH|MONITOR|3
+		"newrelic_synthetics_script_monitor MTIzfFNZTlRIfE1PTklUT1J8NA", // 123|SYNTH|MONITOR|4
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if rows := skips.All(); len(rows) != 1 || rows[0].Reason != importreport.ReasonUnsupported || rows[0].Objects != 1 {
+		t.Errorf("got skips %v, want the unknown type", rows)
 	}
 }
 

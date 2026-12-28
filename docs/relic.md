@@ -69,6 +69,8 @@ List of supported New Relic resources:
     * `newrelic_infra_alert_condition`
 *   `synthetics`
     * `newrelic_synthetics_monitor`
+    * `newrelic_synthetics_script_monitor`
+    * Scripted browser and API monitors use the second type. Filters take the entity GUID for it, and the monitor ID for the first. The script is written to configuration and state, so keep credentials in New Relic secure credentials.
 *   `tags`
     * `newrelic_entity_tags`
     * One resource holds all tags of a synthetic monitor or alert condition. Filters take the entity GUID. `NEW_RELIC_ACCOUNT_ID` must be the account that owns them.
