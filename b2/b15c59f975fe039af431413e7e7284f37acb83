@@ -1,0 +1,98 @@
+.github/scripts/check-aws-readers.sh
+  h_9df9c32c3f321d 7-16,23
+.github/scripts/check-provider-size.sh
+  h_9df9c32c3f321d 5-6
+.github/workflows/compare-builds.yml
+  h_9df9c32c3f321d 66,69-72,74
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 244-245,263-268,273,287-294
+.goreleaser.yaml
+  h_9df9c32c3f321d 25-33
+build/internal/selection/linked_test.go
+  h_9df9c32c3f321d 18-24
+build/internal/selection/release-flags
+  h_9df9c32c3f321d 1
+build/internal/selection/release_tags_test.go
+  h_9df9c32c3f321d 8,11,69-143
+build/internal/selection/selection.go
+  h_9df9c32c3f321d 7,27-40,78,87-88,91,102
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 302-350,707-709
+go.mod
+  h_9df9c32c3f321d 448
+go.sum
+  h_9df9c32c3f321d 970-971
+internal/lazyregexp/lazyregexp.go
+  h_9df9c32c3f321d 37-38,46-49
+providers/azure/blob_list.go
+  h_9df9c32c3f321d 16,33
+providers/datadog/integration_aws_account.go
+  h_9df9c32c3f321d 14,24
+providers/datadog/synthetics_private_location.go
+  h_9df9c32c3f321d 12,19
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 15,29
+providers/gitlab/gitlab_service.go
+  h_9df9c32c3f321d 6,19
+providers/grafana/grafana_service.go
+  h_9df9c32c3f321d 19,71
+providers/ibm/cos.go
+  h_9df9c32c3f321d 17,36-38
+providers/ibm/ibm_provider.go
+  h_9df9c32c3f321d 9,20
+providers/logzio/logzio_provider.go
+  h_9df9c32c3f321d 8,21
+providers/panos/service_v2.go
+  h_9df9c32c3f321d 7-8,42
+providers/vault/vault_service_generator.go
+  h_9df9c32c3f321d 13,65,251
+providers/yandex/yandex_provider.go
+  h_9df9c32c3f321d 9,26
+snap/snapcraft.yaml
+  h_9df9c32c3f321d 45
+terraformutils/addresses.go
+  h_9df9c32c3f321d 9-10,13
+terraformutils/hcl.go
+  h_9df9c32c3f321d 18,25-26,173,644
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 13,208
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 13,203
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 15,322
+terraformutils/resource_literals.go
+  h_9df9c32c3f321d 10-11,56
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 337-339,341
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5.pb.go
+  h_9df9c32c3f321d 7-8
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5.proto
+  h_9df9c32c3f321d 7-8
+terraformutils/tfcompat/internal/tfplugin5/tfplugin5_grpc.pb.go
+  h_9df9c32c3f321d 7-8
+terraformutils/tfcompat/providerproto/client.go
+  h_9df9c32c3f321d 16,19-23,26-28,30-36,39-40,43,60,62,64,67,70,76,80,97,100,133-134,138,150,158,165,170,185,193,196,202,206,214,218,221,226-264,269,273,277,287,292,297,306,323,338
+terraformutils/tfcompat/providerproto/identity.go
+  h_9df9c32c3f321d 10,23-25,59,73
+terraformutils/tfcompat/providerproto/optional_test.go
+  h_9df9c32c3f321d 27,29
+terraformutils/tfcompat/providerproto/protocol5_test.go
+  h_9df9c32c3f321d 1-158
+terraformutils/tfcompat/providerproto/provider.go
+  h_9df9c32c3f321d 17,46,49-52,56,60-61,64-73,305,317-320
+terraformutils/tfcompat/providerproto/provider_test.go
+  h_9df9c32c3f321d 114,118,149,161,250
+tests/providers/functional.sh
+  h_9df9c32c3f321d 39-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2b15c59f975fe039af431413e7e7284f37acb83",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
