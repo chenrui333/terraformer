@@ -246,6 +246,10 @@ Keep old plans and regenerate in a new output directory using current types. The
 
 `ARM_ENVIRONMENT=german` is no longer accepted. Microsoft [closed this cloud on October 29, 2021](https://learn.microsoft.com/en-us/previous-versions/azure/germany/germany-welcome), and AzureRM has no such environment. The regions Germany West Central and Germany North belong to the public cloud, which is the default.
 
+### Synapse managed private endpoints
+
+Only the workspace itself lists `azurerm_synapse_managed_private_endpoint`, at `https://WORKSPACE.dev.azuresynapse.net`. Allow Terraformer through the workspace firewall and grant a Synapse role that can read managed private endpoints. Without access the import stops. To leave them out, filter another type, for example `--filter="Type=synapse_workspace;Name=id;Value=ID"`. Endpoints that Azure creates with the workspace are not imported.
+
 ### Access keys and passwords
 
 AzureRM reads account keys, connection strings and the container registry admin password together with a resource. Terraformer removes these computed values from its state. Terraform fetches them again on its next refresh, so protect your own state as usual. This covers Container Registry, Cosmos DB, Event Hubs, Log Analytics, Purview, Redis, Storage and self-hosted integration runtimes.

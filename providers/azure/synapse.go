@@ -4,18 +4,24 @@ package azure
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type SynapseGenerator struct {
 	AzureService
 }
+
+var synapseKinds = []string{"synapse_workspace", "synapse_sql_pool", "synapse_spark_pool", "synapse_firewall_rule", synapsePrivateEndpoint}
 
 func (az *SynapseGenerator) listWorkspaces() ([]*armsynapse.Workspace, error) {
 	subscriptionID, resourceGroup, credential, clientOptions := az.getClientArgs()
@@ -44,7 +50,7 @@ func (az *SynapseGenerator) listWorkspaces() ([]*armsynapse.Workspace, error) {
 			resources = append(resources, page.Value...)
 		}
 	}
-	return unmanaged(&az.AzureService, resources, func(r *armsynapse.Workspace) *string { return r.ID }, "synapse_workspace", "synapse_sql_pool", "synapse_spark_pool", "synapse_firewall_rule", "synapse_managed_private_endpoint")
+	return unmanaged(&az.AzureService, resources, func(r *armsynapse.Workspace) *string { return r.ID }, synapseKinds...)
 }
 
 func (az *SynapseGenerator) appendWorkspace(workspace *armsynapse.Workspace) {
@@ -111,70 +117,98 @@ func (az *SynapseGenerator) appendFirewallRule(workspace *armsynapse.Workspace, 
 	return nil
 }
 
-func (az *SynapseGenerator) appendManagedPrivateEndpoint(workspace *armsynapse.Workspace) error {
-	if workspace.Properties == nil || workspace.Properties.ManagedVirtualNetwork == nil {
-		return nil
-	}
-	vnetName := *workspace.Properties.ManagedVirtualNetwork
-	if vnetName == "" {
-		return nil
-	}
+const synapsePrivateEndpoint = "synapse_managed_private_endpoint"
 
-	_, _, credential, clientOptions := az.getClientArgs()
-	ctx := context.Background()
-
-	armEndpoint := "https://management.azure.com"
-	armAudience := armEndpoint
-	if ep, ok := clientOptions.Cloud.Services[cloud.ResourceManager]; ok {
-		armEndpoint = ep.Endpoint
-		if ep.Audience != "" {
-			armAudience = ep.Audience
+// synapseEndpoint returns the workspace's own API and the scope of its tokens.
+func synapseEndpoint(workspace *armsynapse.Workspace) (endpoint, scope string, err error) {
+	if dev := workspace.Properties.ConnectivityEndpoints["dev"]; dev != nil {
+		u, err := url.Parse(*dev)
+		if err == nil && u.Scheme == "https" && u.User == nil && u.Port() == "" {
+			name, domain, _ := strings.Cut(u.Host, ".")
+			if strings.EqualFold(name, *workspace.Name) && strings.HasPrefix(domain, "dev.azuresynapse.") {
+				return "https://" + u.Host, "https://" + domain + "/.default", nil
+			}
 		}
 	}
+	return "", "", fmt.Errorf("synapse workspace %q has no usable development endpoint", *workspace.Name)
+}
 
-	token, err := credential.GetToken(ctx, policy.TokenRequestOptions{
-		Scopes: []string{armAudience + "/.default"},
-	})
+type managedPrivateEndpointPage struct {
+	Value []struct {
+		Name       string `json:"name"`
+		Properties struct {
+			IsReserved bool `json:"isReserved"`
+		} `json:"properties"`
+	} `json:"value"`
+	NextLink string `json:"nextLink"`
+}
+
+func readManagedPrivateEndpoints(client *azcore.Client, link string) (*managedPrivateEndpointPage, error) {
+	req, err := runtime.NewRequest(context.Background(), http.MethodGet, link)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Pipeline().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if !runtime.HasStatusCode(resp, http.StatusOK) {
+		return nil, runtime.NewResponseError(resp)
+	}
+	var page managedPrivateEndpointPage
+	if err := runtime.UnmarshalAsJSON(resp, &page); err != nil {
+		return nil, err
+	}
+	if page.Value == nil {
+		return nil, errors.New("the response has no list")
+	}
+	return &page, nil
+}
+
+// appendManagedPrivateEndpoint asks the workspace, because Resource Manager
+// does not list these endpoints.
+func (az *SynapseGenerator) appendManagedPrivateEndpoint(workspace *armsynapse.Workspace) error {
+	if workspace.Properties == nil || workspace.Properties.ManagedVirtualNetwork == nil || *workspace.Properties.ManagedVirtualNetwork == "" ||
+		!az.selectedType(synapsePrivateEndpoint, synapseKinds...) {
+		return nil
+	}
+	endpoint, scope, err := synapseEndpoint(workspace)
 	if err != nil {
 		return err
 	}
-
-	nextURL := fmt.Sprintf("%s%s/managedVirtualNetworks/%s/managedPrivateEndpoints?api-version=2021-06-01",
-		armEndpoint, *workspace.ID, vnetName)
-	for nextURL != "" {
-		req, err := http.NewRequestWithContext(ctx, "GET", nextURL, nil)
+	_, _, credential, clientOptions := az.getClientArgs()
+	client, err := azcore.NewClient("github.com/chenrui333/terraformer/providers/azure", "v1.0.0", runtime.PipelineOptions{
+		PerRetry: []policy.Policy{runtime.NewBearerTokenPolicy(credential, []string{scope}, nil)},
+	}, &clientOptions.ClientOptions)
+	if err != nil {
+		return err
+	}
+	collection := "/managedVirtualNetworks/" + *workspace.Properties.ManagedVirtualNetwork + "/managedPrivateEndpoints"
+	seen := make(map[string]bool)
+	for next := endpoint + collection + "?api-version=2020-12-01"; next != ""; {
+		if !strings.HasPrefix(next, endpoint+"/") || seen[next] {
+			return errors.New("invalid or repeated continuation of managed private endpoints")
+		}
+		seen[next] = true
+		page, err := readManagedPrivateEndpoints(client, next)
 		if err != nil {
-			return err
+			return fmt.Errorf("listing managed private endpoints of %q: %w", *workspace.Name, err)
 		}
-		req.Header.Set("Authorization", "Bearer "+token.Token)
-
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return err
-		}
-
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			return fmt.Errorf("listing managed private endpoints: HTTP %d", resp.StatusCode)
-		}
-
-		var page struct {
-			Value []struct {
-				ID   *string `json:"id"`
-				Name *string `json:"name"`
-			} `json:"value"`
-			NextLink string `json:"nextLink"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&page)
-		resp.Body.Close()
-		if err != nil {
-			return err
-		}
-
 		for _, item := range page.Value {
-			az.AppendSimpleResource(*item.ID, *item.Name, "azurerm_synapse_managed_private_endpoint")
+			if !armSegment(item.Name) {
+				return errors.New("managed private endpoint without a name")
+			}
+			id := *workspace.ID + collection + "/" + item.Name
+			if item.Properties.IsReserved {
+				if err := az.SkipResource(importreport.ReasonProviderManaged, "azurerm_"+synapsePrivateEndpoint, id, "Azure creates it with the workspace"); err != nil {
+					return err
+				}
+				continue
+			}
+			az.AppendSimpleResource(id, item.Name, "azurerm_"+synapsePrivateEndpoint)
 		}
-		nextURL = page.NextLink
+		next = page.NextLink
 	}
 	return nil
 }
