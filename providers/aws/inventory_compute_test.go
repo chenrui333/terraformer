@@ -37,8 +37,8 @@ func computeFixtureWithEnrichment(t *testing.T, kind string, enrich inventoryRea
 	}
 	c := snapshot.Collections[0]
 	spec, ok := inventory.Lookup(kind)
-	if !ok || spec.ImportByID && kind != "aws_eks_pod_identity_association" {
-		t.Fatal("unsafe compute capability")
+	if !ok {
+		t.Fatal("unknown compute type")
 	}
 	for _, r := range c.Resources {
 		if spec.StateID != nil && !spec.StateID.MatchString(r.ID) {

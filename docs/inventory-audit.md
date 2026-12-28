@@ -1,7 +1,9 @@
 # AWS audit metadata inventory
 
 Select these types in a regional [inventory scan](inventory.md). They support
-state comparison, not import proposals. A link describes a reference, not
+state comparison. Flow logs of a whole VPC, and backup vaults scanned with
+[`--inspect-tags`](inventory.md#reading-tags-for-adoption), can also get [import
+proposals](adoption.md). A link describes a reference, not
 ownership of the target.
 
 | Type | Read permission | State ID | What the scan records |
@@ -38,3 +40,15 @@ No events, streams, log contents, policies, credentials or recovery points
 are requested. Snapshots omit object prefixes, log formats, delivery error
 messages and request identifiers. An interrupted or repeated page cursor
 makes the collection incomplete; it cannot establish absence.
+
+## Alarms, trails and streams
+
+| Type | Read permission | State ID | What the scan records |
+| --- | --- | --- | --- |
+| `aws_cloudwatch_metric_alarm` | `cloudwatch:DescribeAlarms` | Alarm name | Metric, statistic, period, threshold, evaluation settings and the number of actions. Links to SNS topics in actions. Alarms of target tracking policies are external. |
+| `aws_cloudwatch_composite_alarm` | `cloudwatch:DescribeAlarms` | Alarm name | Whether actions are enabled, their number and the suppressor periods, not the rule |
+| `aws_cloudtrail` | `cloudtrail:DescribeTrails` | Trail ARN | Scope, global events, log file validation and whether the trail writes to CloudWatch Logs. A trail appears only in its home region. The trail of an organization is external in member accounts. |
+| `aws_kinesis_stream` | `kinesis:ListStreams`, `kinesis:DescribeStreamSummary` | Stream ARN | Shards, retention, encryption, mode and record size. The shards of an on-demand stream are `(not set)`. |
+| `aws_sfn_state_machine` | `states:ListStateMachines` | State machine ARN | Type only. Reading the logging settings would also return the definition. |
+
+Alarm descriptions, composite rules, bucket names and definitions are not recorded.

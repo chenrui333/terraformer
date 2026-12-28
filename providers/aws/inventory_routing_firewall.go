@@ -123,6 +123,7 @@ func routingFirewallDetails(ctx context.Context, client *networkfirewallSDKReade
 		return nil
 	}
 	item.Config["state"] = string(p.FirewallStatus.Status)
+	item.VetControllers(firewallTagMap(f.Tags))
 	flags.set(item.Config, "delete_protection", schemas.Firewall_DeleteProtection, 1, f.DeleteProtection)
 	flags.set(item.Config, "firewall_policy_change_protection", schemas.Firewall_FirewallPolicyChangeProtection, 1, f.FirewallPolicyChangeProtection)
 	flags.set(item.Config, "subnet_change_protection", schemas.Firewall_SubnetChangeProtection, 1, f.SubnetChangeProtection)
@@ -154,6 +155,7 @@ func routingPolicyDetails(ctx context.Context, client *networkfirewallSDKReader,
 		return nil
 	}
 	item.Config["state"] = string(meta.FirewallPolicyStatus)
+	item.VetControllers(firewallTagMap(meta.Tags))
 	// The service evaluates by action unless a policy selects another order.
 	order := types.RuleOrderDefaultActionOrder
 	if engine := p.FirewallPolicy.StatefulEngineOptions; engine != nil && engine.RuleOrder != "" {
@@ -171,6 +173,10 @@ func routingPolicyDetails(ctx context.Context, client *networkfirewallSDKReader,
 		routingFirewallReference(c, item, scope, "stateless", nfwGroup, aws.ToString(group.ResourceArn))
 	}
 	return nil
+}
+
+func firewallTagMap(list []types.Tag) map[string]string {
+	return tagMap(list, func(t *types.Tag) (*string, *string) { return t.Key, t.Value })
 }
 
 // Custom actions have user-defined names. Report only that one is present.

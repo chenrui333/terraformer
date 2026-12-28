@@ -336,27 +336,25 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 	}
 }
 
-// The tag maps preserve nil: an omitted list does not prove a lack of tags.
-func ec2TagMap(list []ec2types.Tag) map[string]string {
+// tagMap preserves nil: an omitted list does not prove a lack of tags.
+func tagMap[T any](list []T, pair func(*T) (key, value *string)) map[string]string {
 	if list == nil {
 		return nil
 	}
 	tags := make(map[string]string, len(list))
-	for _, tag := range list {
-		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+	for i := range list {
+		key, value := pair(&list[i])
+		tags[aws.ToString(key)] = aws.ToString(value)
 	}
 	return tags
 }
 
+func ec2TagMap(list []ec2types.Tag) map[string]string {
+	return tagMap(list, func(t *ec2types.Tag) (*string, *string) { return t.Key, t.Value })
+}
+
 func rdsTagMap(list []rdstypes.Tag) map[string]string {
-	if list == nil {
-		return nil
-	}
-	tags := make(map[string]string, len(list))
-	for _, tag := range list {
-		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
-	}
-	return tags
+	return tagMap(list, func(t *rdstypes.Tag) (*string, *string) { return t.Key, t.Value })
 }
 
 func checkInventoryDB(item *inventory.Resource, status *string) {

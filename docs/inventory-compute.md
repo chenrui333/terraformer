@@ -31,7 +31,7 @@ Inventory avoids `DescribeAddon` because it returns the full add-on configuratio
 
 ## Auto Scaling and EC2
 
-- `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, health check type and grace period, maximum instance lifetime, the On-Demand percentage of a mixed instances policy, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management. Other groups being deleted have unknown ownership.
+- `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, health check type and grace period, maximum instance lifetime, the On-Demand percentage of a mixed instances policy, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups, groups that CodeDeploy creates, and tags of EKS, ECS, Batch, CloudFormation or another manager flag external management. Other groups being deleted have unknown ownership.
 - `aws_autoscaling_schedule` uses `autoscaling:DescribeScheduledActions` directly, including managed resources. The full action ARN distinguishes schedules with the same name on different groups. Observations link the group and report configured capacity targets (including zero), UTC start and end times, recurrence and time zone when present. Ownership is unknown. Adoption checks the state ARN against the group and action name.
 - `aws_launch_template` uses the template ID and `ec2:DescribeLaunchTemplates`. It reports default and latest version numbers, not version bodies or user data. The creator alone does not prove ownership. EC2 operator management, an EKS node group service-role creator, or EKS, Karpenter or CloudFormation tag markers flag external management.
 - `aws_ec2_fleet` uses the fleet ID and `ec2:DescribeFleets`. It records fleet type, state and launch template links, not specific template versions. If EC2 returns only a template name, inventory retains the fleet and any other verified links, marks the collection incomplete and continues without looking up the template. Deleted fleet history is excluded. EC2 [lists an `instant` fleet only if the request names its ID](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeFleets.html), so this scan never shows one that you do not already know. A complete scan covers every `maintain` and `request` fleet and can establish that one is gone. It says nothing about `instant` fleets.
@@ -59,6 +59,19 @@ terraformer inventory aws --region us-east-1 --types aws_ecs_service,aws_ecs_tas
 ```
 
 After a successful nonempty list, this option uses `config:SelectResourceConfig` for that type only. It requests the service ARN, cluster and task definition ARN, or the task definition ARN and its task and execution role ARNs. Only listed identities receive inferred links; Config records cannot add resources. **Collections that use Config are incomplete**, even on success: recording can lag or omit relationships. The command writes the snapshot and exits nonzero. A denied Config query retains the listed identities without falling back to a broader API.
+
+## Instances, volumes and network interfaces
+
+EC2 names the owner account of each object here except for launch configurations and placement groups, whose ARNs do. An object whose tags name another manager, or that an AWS service operates, is external.
+
+| Type | Permission | State ID | What the scan records |
+| --- | --- | --- | --- |
+| `aws_instance` | `ec2:DescribeInstances` | Instance ID | Type, purchase lifecycle, tenancy, EBS optimization, monitoring, source/destination check, hibernation, CPU options and metadata service options. Links to its network, volumes, interfaces and placement group. Terminated instances are left out. Instances of an Auto Scaling group are external. User data is not requested. |
+| `aws_ebs_volume` | `ec2:DescribeVolumes` | Volume ID | Type, size, IOPS, throughput, encryption, multi-attach and zone. IOPS of a `gp2` volume follow from its size and are `(not set)`. A volume can also be a block of its instance. |
+| `aws_ebs_snapshot` | `ec2:DescribeSnapshots` | Snapshot ID | Volume size, encryption and storage tier of the snapshots that this account owns. Large accounts can have many. |
+| `aws_network_interface` | `ec2:DescribeNetworkInterfaces` | Interface ID | Interface type, source/destination check and the number of addresses, not the addresses. Interfaces that a service requested are external. |
+| `aws_placement_group` | `ec2:DescribePlacementGroups` | Group name | Strategy, partition count and spread level |
+| `aws_launch_configuration` | `autoscaling:DescribeLaunchConfigurations` | Name | Type, EBS optimization, public address, monitoring, tenancy, spot price and metadata service options. The response can contain user data, which inventory discards. |
 
 ## Private ECR
 

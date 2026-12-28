@@ -14,19 +14,19 @@ import (
 )
 
 type inventoryReader func(context.Context, string, string, []string) (inventory.Snapshot, error)
-type ecsConfigReader func(context.Context, string, string, []string, int) (inventory.Snapshot, error)
+type enrichedReader func(context.Context, string, string, []string, int) (inventory.Snapshot, error)
 
 var inventorySource, inventorySourceV2 inventoryReader
-var inventoryECSConfigSource ecsConfigReader
+var inventoryECSConfigSource, inventoryTagSource enrichedReader
 var awsInventoryTypes []string
 var kubernetesInventory func(io.Writer, string) error
 
 var kubernetesGraph review.KubernetesGraph
 
-func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader) *cobra.Command {
+func newInventoryCmd(read, readV2 inventoryReader, readECSLinks, readTags enrichedReader) *cobra.Command {
 	var version int
 	var region, profile, file string
-	var detailed, ecsLinks bool
+	var detailed, ecsLinks, inspectTags bool
 	var kinds, sources []string
 	cmd := &cobra.Command{
 		Short: "Read inventory as JSON without generating configuration or state",
@@ -36,7 +36,7 @@ func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader)
 				return errors.New("inventory writes JSON only to stdout; --report is not supported")
 			}
 			if args[0] == "kubernetes" && kubernetesInventory != nil {
-				if cmd.Flags().Changed("profile") || cmd.Flags().Changed("region") || cmd.Flags().Changed("types") || cmd.Flags().Changed("snapshot-version") || cmd.Flags().Changed("ecs-config-links") {
+				if cmd.Flags().Changed("profile") || cmd.Flags().Changed("region") || cmd.Flags().Changed("types") || cmd.Flags().Changed("snapshot-version") || cmd.Flags().Changed("ecs-config-links") || cmd.Flags().Changed("inspect-tags") {
 					return errors.New("AWS flags are not supported for Kubernetes inventory")
 				}
 				if file == "" {
@@ -59,9 +59,12 @@ func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader)
 			}
 			var snapshot inventory.Snapshot
 			var err error
-			if ecsLinks {
+			switch {
+			case ecsLinks:
 				snapshot, err = readECSLinks(cmd.Context(), profile, region, kinds, version)
-			} else {
+			case inspectTags:
+				snapshot, err = readTags(cmd.Context(), profile, region, kinds, version)
+			default:
 				snapshot, err = source(cmd.Context(), profile, region, kinds)
 			}
 			if err != nil {
@@ -101,6 +104,12 @@ func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader)
 		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: "+strings.Join(awsInventoryTypes, ", "))
 		if readECSLinks != nil {
 			cmd.Flags().BoolVar(&ecsLinks, "ecs-config-links", false, "enrich selected aws_ecs_service or aws_ecs_task_definition lists using AWS Config (incomplete results)")
+		}
+		if readTags != nil {
+			cmd.Flags().BoolVar(&inspectTags, "inspect-tags", false, "also read the tags of each S3 bucket, SNS topic and other type whose list has none, to look for another manager (one more request per object)")
+			if readECSLinks != nil {
+				cmd.MarkFlagsMutuallyExclusive("ecs-config-links", "inspect-tags")
+			}
 		}
 	}
 	if kubernetesInventory != nil {

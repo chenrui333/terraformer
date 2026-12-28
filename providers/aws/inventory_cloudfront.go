@@ -192,7 +192,7 @@ func inventoryOriginAccess(ctx context.Context, cfg aws.Config, _ string, c *inv
 			edgeFields(config, "signing_behavior", string(control.SigningBehavior))
 			edgeFields(config, "signing_protocol", string(control.SigningProtocol))
 			// The response has no ARN or owner.
-			c.Resources = append(c.Resources, inventory.Resource{ID: id, Name: aws.ToString(control.Name), Ownership: "unknown", Evidence: []string{"owner-unverified"}, Config: config})
+			c.Resources = append(c.Resources, inventory.Resource{ID: id, Name: aws.ToString(control.Name), Ownership: "unknown", Evidence: []string{inventory.OwnerUnverified}, Config: config})
 		}
 		return identityMarker(list.NextMarker, *list.IsTruncated)
 	})

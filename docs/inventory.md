@@ -13,7 +13,7 @@ These examples cover the original six types. For the types available in your bui
 * [Load balancers and targets](inventory-lb.md)
 * [Databases and storage](inventory-data.md)
 * [EFS file systems and replication](inventory-efs.md)
-* [Log groups, flow logs and backup vaults](inventory-audit.md)
+* [Log groups, flow logs, backup vaults, alarms, trails and streams](inventory-audit.md)
 * [Messaging, event rules and MSK](inventory-messaging.md)
 * [IAM, encryption and certificates](inventory-identity.md)
 * [CloudFront](inventory-cloudfront.md)
@@ -29,6 +29,31 @@ A failed later page makes a collection `incomplete` even if earlier pages were e
 An optional setting that a successful read shows to be unused has the value [`(not set)`](comparison.md#settings-without-a-value). A missing field was not established or not recorded, and is not evidence that the setting is unused.
 
 Account ownership is not proof that a resource is unmanaged. Default network resources, service-linked roles, foreign-owned resources and cluster-managed database members are not independent adoption candidates. Network resources without enough evidence to rule out a default are marked `unknown` unless already known to be external. Neither a snapshot nor a comparison authorizes applying changes.
+
+## Reading tags for adoption
+
+Some list responses have no tags, so a plain scan cannot show whether CloudFormation or another tool manages the object. Add `--inspect-tags` to read them:
+
+```sh
+terraformer inventory aws --profile audit --region us-west-2 --types aws_s3_bucket,aws_sns_topic --inspect-tags > review.json
+```
+
+The option is off by default, because it needs more permissions and one more request for each account-owned object. A snapshot without it stays valid. It then gives no [adoption suggestion](adoption.md) for these types:
+
+| Type | Additional permission |
+| --- | --- |
+| `aws_s3_bucket` | `s3:GetBucketTagging` |
+| `aws_sns_topic` | `sns:ListTagsForResource` |
+| `aws_ecs_cluster` | `ecs:DescribeClusters` |
+| `aws_ecs_capacity_provider` | `ecs:DescribeCapacityProviders` |
+| `aws_backup_vault`, `aws_backup_plan` | `backup:ListTags` |
+| `aws_db_parameter_group`, `aws_rds_cluster_parameter_group` | `rds:ListTagsForResource` |
+| `aws_cloudwatch_event_bus`, `aws_cloudwatch_event_rule` | `events:ListTagsForResource` |
+| `aws_scheduler_schedule_group` | `scheduler:ListTagsForResource` |
+
+The snapshot records that tags were read and which kind of manager they name. It never contains a tag key or value. If one read is denied or throttled, or a page is missing, the whole collection is `incomplete` and the command exits nonzero. No object in it is proposed. The option cannot be combined with `--ecs-config-links`, and it needs at least one of these types.
+
+Other types stay out for a reason. CloudFormation does not put its system tags on SQS queues, KMS keys, CloudFront distributions, ElastiCache groups, RAM shares, IAM OIDC providers and Route 53 health checks, so their tags cannot rule it out. [Its type schemas](https://docs.aws.amazon.com/cloudformation-cli/latest/userguide/resource-type-schema.html) report this in `cloudFormationSystemTags`. [The adoption guide](adoption.md#why-other-types-are-withheld) lists the evidence for each type.
 
 ## Snapshot versions and provenance
 

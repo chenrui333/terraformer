@@ -12,12 +12,16 @@ import (
 // observed, including in snapshots written before it was introduced.
 const TagsInspected = "tags-inspected"
 
+// OwnerUnverified is evidence that the response names no owner account.
+const OwnerUnverified = "owner-unverified"
+
 // VetControllers records which other managers the tags name, never the tags
 // themselves. Pass nil if the response did not report tags. Only resources
-// otherwise owned by the caller are reclassified. A tag that suggests another
-// manager without naming one we recognize leaves the resource uninspected.
+// that the caller owns, or whose owner the response leaves out, are
+// reclassified. A tag that suggests another manager without naming one we
+// recognize leaves the resource uninspected.
 func (r *Resource) VetControllers(tags map[string]string) {
-	if r == nil || tags == nil || r.Ownership != "account" {
+	if r == nil || tags == nil || r.Ownership != "account" && !slices.Equal(r.Evidence, []string{OwnerUnverified}) {
 		return
 	}
 	var controllers []string
@@ -60,7 +64,7 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return "eks-nodegroup-tag", false
 	case "AmazonECSManaged":
 		return "ecs-managed-tag", false
-	case "ManagedByAmazonSageMakerResource":
+	case "ManagedByAmazonSageMakerResource", "AWSNetworkFirewallManaged", "AWSBatchServiceTag", "FMManaged":
 		return "aws-service-tag", false
 	case "aws:elasticfilesystem:default-backup":
 		return "", true // Records the backup setting, not a manager.
@@ -73,7 +77,7 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return "cloudformation-stack-tag", false
 	case prefixed("aws:servicecatalog:"):
 		return "service-catalog-tag", false
-	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB"):
+	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB", "application-autoscaling:"):
 		return "aws-service-tag", false
 	case prefixed("aws:"):
 		// Only AWS writes this namespace, but some of its tags record an
@@ -83,7 +87,8 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		// Terraform modules also mark their own resources as owned.
 		return "", value != "owned"
 	case KubernetesTag(key, value),
-		prefixed("eks:", "services.k8s.aws/", "crossplane-"),
+		// The EFS CSI driver marks the access points that it provisions.
+		prefixed("eks:", "services.k8s.aws/", "crossplane-", "efs.csi.aws.com/"),
 		prefixed("sigs.k8s.io/cluster-api-provider-aws/cluster/") && value == "owned":
 		return "kubernetes-controller-tag", false
 	}

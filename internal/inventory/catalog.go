@@ -13,7 +13,8 @@ import (
 // Capability describes the public projection, not the raw API response.
 // StateID recognizes inventory keys comparable to state, including keys
 // projected from multiple state fields. Nil means no safe projection.
-// ImportByID additionally requires that the inventory key works for import.
+// ImportByID additionally requires that the inventory key works for import, or
+// that adoption derives the import ID from it alone.
 type Capability struct {
 	Service string
 	Global  bool
