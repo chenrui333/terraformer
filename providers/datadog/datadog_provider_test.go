@@ -3,8 +3,12 @@
 package datadog
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 )
 
 func TestDatadogProviderInitHandlesShortArgs(t *testing.T) {
@@ -72,6 +76,31 @@ func TestDatadogRefreshMatchesDiscovery(t *testing.T) {
 				t.Fatalf("refresh site = %q, want discovery site %q", got, site)
 			}
 		})
+	}
+}
+
+func TestDatadogDiscoveryWaitsForItsRateLimit(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if requests++; requests == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":1,"name":"cpu","type":"metric alert","query":"q"}]`))
+	}))
+	t.Cleanup(server.Close)
+	var p DatadogProvider
+	if err := p.Init([]string{"fixture-api", "fixture-app", server.URL, "false"}); err != nil {
+		t.Fatal(err)
+	}
+	p.datadogClient.Cfg.RetryConfiguration.BackOffBase = 0 // The response names no time to wait.
+	monitors, resp, err := datadogV1.NewMonitorsApi(p.datadogClient).ListMonitors(p.auth)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err != nil || len(monitors) != 1 || requests != 2 {
+		t.Errorf("got %d monitors in %d requests, %v", len(monitors), requests, err)
 	}
 }
 
