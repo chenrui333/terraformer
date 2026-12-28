@@ -1,0 +1,30 @@
+docs/inventory.md
+  h_9df9c32c3f321d 46,52,56-58,60,62,68,85,102,105-106,109-110,113
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 584,586-588,605-608
+internal/adoption/report.go
+  h_9df9c32c3f321d 264-266
+internal/adoption/unsafe_test.go
+  h_9df9c32c3f321d 56-57,62,135-137,146-148,166-177,179-184,186-188,190,193,196,199,203,208-209,212,216,220,224-228,237-249,256-275
+providers/aws/inventory_managers_test.go
+  h_9df9c32c3f321d 151-152,167,177,211,236-302,304,306-351,353-356
+providers/aws/inventory_stacks.go
+  h_9df9c32c3f321d 11,123-163,169,172,175,179-183,185,188,206-226,228,246-247,249,260-262
+providers/aws/inventory_tags.go
+  h_9df9c32c3f321d 72-74,79-115
+providers/aws/inventory_tags_test.go
+  h_9df9c32c3f321d 63-64,124
+tests/providers/aws_eventbridge_case.py
+  h_9df9c32c3f321d 98-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7e8d1349a2b9de14725bea17bb540973527081d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
