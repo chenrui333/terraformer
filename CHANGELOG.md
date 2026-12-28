@@ -11,21 +11,24 @@ more resource types.
 
 * [`upgrade-review`](docs/upgrade-review.md) compares the output of two versions
   offline. It lists objects that are missing now, new and changed addresses,
-  objects with several owners, retired types, and arguments that the provider
-  rejects or that can replace a healthy resource.
+  objects with several owners and retired types. For five AWS types it also lists
+  arguments that the provider rejects or that can replace a healthy resource.
 * Add one plan per folder with `--plan`. The report separates what a plan shows
   from what the files only suggest, and says when they do not cover everything.
   It has no addresses, IDs or values, and never approves an apply.
-* It is tested with real output of 0.21.0 and 0.22.0. `terraformer-review` has
-  the command, too.
+* It is tested with output that the released 0.21.0 and 0.22.0 wrote for some
+  services of AWS, Cloudflare, Heroku, Kubernetes, Opal and Vultr.
+  `terraformer-review` has the command, too.
 
 ### Imports say what they published
 
-* If a command fails, it lists each region or project as published, withheld,
-  failed or needs-recovery. The import outcome has the same `output.status`.
+* If an import of several regions or projects fails, the error lists each one that
+  it reached as published, withheld, failed or needs-recovery. The import outcome
+  has the same `output.status`.
 * Terraformer finds interrupted output, folders that it cannot write to and an
   existing report file before discovery starts. It does not replace output that
-  another import wrote in the meantime.
+  another import wrote in the meantime. `terraformer import plan` does not check
+  this.
 * After an interruption, the error has the complete `recover` command. [What each
   backend can and cannot guarantee](docs/publication.md) is documented.
 * Ctrl-C stops discovery within about a second. If a provider plugin crashes, the
@@ -37,11 +40,12 @@ more resource types.
   for example the comment of a Route 53 zone. Before, the next plan changed or
   replaced such objects. This applies to provider versions that were tested.
 * A saved plan remembers its provider version. `terraformer import plan` stops if
-  the version is damaged, or if it cannot tell which plugin Terraform would use.
+  another minor version or an earlier patch of the provider is installed or
+  locked, or if it cannot tell which plugin Terraform would use.
 * Azure virtual machines, Keycloak LDAP federations and Glue jobs no longer get
   values that their provider refuses. Athena queries and several AWS policies
   keep their exact text.
-* An offline check now plans 1,322 of 2,055 resource types with the real provider
+* An offline check now plans 1,322 of 2,033 resource types with the real provider
   plugins, up from about 180. The tests with synthetic services come on top. A
   [matrix](tests/providers/matrix.json) gives a reason for every type that the
   check does not plan.
@@ -69,21 +73,27 @@ more resource types.
 ### Other providers
 
 * **Cloudflare:** zone settings no longer use the endpoint that Cloudflare ends on
-  March 31, 2027.
-* **Google:** with `--regions=global`, regional services are reported as not read
-  instead of empty.
+  March 31, 2027. The import now sends 33 requests for each zone, so many zones
+  take longer.
+* **Google:** without a region in `--regions`, whose default is `global`, regional
+  services are reported as not read. Before, they looked empty or stopped the
+  import.
 * **New Relic:** scripted monitors are imported with the right type. A monitor
-  whose script holds a recognized credential is skipped.
-* **Azure:** Synapse managed private endpoints can be imported. AzureAD discovery
-  follows `ARM_ENVIRONMENT`.
+  that uses a private location or whose script holds a recognized credential is
+  skipped.
+* **Azure:** Synapse managed private endpoints can be imported. Workspaces with a
+  managed network need firewall access and a Synapse role that can read these
+  endpoints. AzureAD discovery follows `ARM_ENVIRONMENT`.
+* **Datadog:** imports wait and retry when Datadog limits the request rate.
 * **IBM Cloud, Auth0:** public IBM images and the global Auth0 application are
   left out. `ibm_kp` reads the selected region only.
 * ID filters accept import IDs, such as `ACCOUNT/ID`, and more full type names.
 
 ### Smaller binaries
 
-* The Linux binary with all providers shrinks from 174.5 to about 164 MiB, AWS by
-  about 4 MiB and the offline review binary by about 1 MiB.
+* The Linux binary with all providers shrinks from 175 to 165 MiB and AWS from 84
+  to 81 MiB. The offline review binary is about 0.35 MiB smaller, although it has a
+  new command.
 
 ### Removed
 
@@ -93,19 +103,28 @@ more resource types.
 ### Upgrading from 0.22.0
 
 1. Run `terraformer upgrade-review` on your old and new output first.
-2. Regenerated files can differ, because values that equal a provider default are
-   handled differently now.
-3. Remove `partition_index` from Glue tables in older output.
-4. **New Relic:** scripted monitors have a new type and ID. Import into a new
+2. **Do not apply a plan that destroys objects missing from a new import.** Now
+   left out: New Relic monitors with a private location or a recognized credential
+   in the script, the global Auth0 application, and public IBM images. Remove them
+   from state, or manage them by hand. Import Auth0 applications and IBM images
+   into a new directory.
+3. Regenerated files can differ. They now have empty values, such as
+   `comment = ""`, where the provider would otherwise set its own default.
+4. Regenerate saved plans.
+5. Remove `partition_index` from Glue tables in older output.
+6. **New Relic:** scripted monitors have a new type and ID. Import into a new
    directory and read [the guide](docs/relic.md).
-5. With `--regions=global --strict`, name a region too, or accept
-   `operator-input`.
-6. `adopt` needs a scan with `--inspect-managers` for `aws_secretsmanager_secret`,
+7. Google imports with `--strict` need a region, for example
+   `--regions=global,us-central1`, or `--strict-accept=operator-input`.
+8. `adopt` needs a scan with `--inspect-managers` for `aws_secretsmanager_secret`,
    `aws_internet_gateway` and `aws_efs_file_system`. It no longer proposes imports
    of `aws_rds_cluster`, because the first plan can change the cluster.
-7. An existing `--report` file stops the command before it starts.
-8. AzureAD refuses `ARM_METADATA_HOSTNAME`. Select the cloud with
-   `ARM_ENVIRONMENT`.
+9. `assess` can give other results: a resource that one new workspace took over in
+   the same account needs no pair, and a finished database snapshot no longer
+   needs its database.
+10. An existing `--report` file stops the command before it starts.
+11. AzureAD refuses `ARM_METADATA_HOSTNAME`. Select the cloud with
+    `ARM_ENVIRONMENT`.
 
 ### Known limits
 
@@ -115,8 +134,9 @@ more resource types.
   an `import` block. A plan can.
 * `--inspect-managers` checks tags and the CloudFormation stacks of one region. It
   cannot see tools that leave neither.
-* If a review of a series lists a state without a lineage, the series cannot
-  settle who owns what.
+* If `previous`, `history` or the current review lists a state without a lineage,
+  `assess` cannot settle who owns what, and the gates about owners cannot pass.
+  Give the state a lineage and start a new history.
 
 **Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.22.0...main
 
