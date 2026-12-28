@@ -22,7 +22,7 @@ var testResponses = map[string]string{
 	"/v2/alerts_conditions.json":      `{"conditions":[{"id":3,"name":"condition"}]}`,
 	"/v2/alerts_nrql_conditions.json": `{"nrql_conditions":[{"id":4,"name":"nrql"}]}`,
 	"/v2/alerts/conditions":           `{"data":[{"id":5,"name":"infra","type":"infra_metric"}]}`,
-	"/synthetics/api/v4/monitors":     `{"monitors":[{"id":"monitor-id","name":"monitor"}]}`,
+	"/synthetics/api/v4/monitors":     `{"monitors":[{"id":"monitor-id","name":"monitor","type":"SIMPLE","locations":["AWS_US_EAST_1"]}]}`,
 	"/graphql":                        testTags,
 }
 
@@ -141,6 +141,102 @@ func TestDiscoveryUsesSelectedRegion(t *testing.T) {
 					t.Errorf("found %d resources, want %d", len(resources), tc.resources)
 				}
 			})
+		}
+	}
+}
+
+func discoverMonitors(t *testing.T, filters ...string) ([]string, []importreport.Skip, error) {
+	t.Helper()
+	useTransport(t, &recordingTransport{fail: func(w http.ResponseWriter, _ *http.Request) bool {
+		_, _ = io.WriteString(w, `{"monitors":[
+			{"id":"1","name":"ping","type":"SIMPLE","locations":["AWS_US_EAST_1"]},
+			{"id":"2","name":"page","type":"BROWSER","locations":["AWS_US_EAST_1","AWS_EU_WEST_1"]},
+			{"id":"3","name":"journey","type":"SCRIPT_BROWSER","locations":["AWS_US_EAST_1"]},
+			{"id":"4","name":"api","type":"SCRIPT_API","locations":["AWS_US_EAST_1"]},
+			{"id":"5","name":"new","type":"QUANTUM","locations":["AWS_US_EAST_1"]},
+			{"id":"6","name":"private","type":"SCRIPT_API","locations":["1234-office-A1B"]},
+			{"id":"7","name":"mixed","type":"SCRIPT_BROWSER","locations":["AWS_US_EAST_1","1234-office-A1B"]},
+			{"id":"8","name":"nowhere","type":"SIMPLE","locations":[]}]}`)
+		return true
+	}})
+	var provider NewRelicProvider
+	if err := provider.Init([]string{"api-key", "123", "US"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.InitService("synthetics", false); err != nil {
+		t.Fatal(err)
+	}
+	var skips importreport.Skips
+	g := provider.GetService()
+	g.CollectSkips(&skips)
+	if err := g.ParseFilters(filters); err != nil {
+		t.Fatal(err)
+	}
+	err := g.InitResources()
+	g.InitialCleanup()
+	var ids []string
+	for _, r := range g.GetResources() {
+		ids = append(ids, r.InstanceInfo.Type+" "+r.InstanceState.ID)
+	}
+	return ids, skips.All(), err
+}
+
+// newrelic_synthetics_monitor accepts only the types SIMPLE and BROWSER. The
+// provider reads no private location, and requires at least one location.
+func TestMonitorTypes(t *testing.T) {
+	got, skips, err := discoverMonitors(t)
+	want := []string{
+		"newrelic_synthetics_monitor 1", "newrelic_synthetics_monitor 2",
+		"newrelic_synthetics_script_monitor MTIzfFNZTlRIfE1PTklUT1J8Mw", // 123|SYNTH|MONITOR|3
+		"newrelic_synthetics_script_monitor MTIzfFNZTlRIfE1PTklUT1J8NA", // 123|SYNTH|MONITOR|4
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q and %v, want %q", got, err, want)
+	}
+	if want := []importreport.Skip{
+		{Reason: importreport.ReasonUnsupported, Type: "newrelic_synthetics_monitor", Objects: 2},
+		{Reason: importreport.ReasonUnsupported, Type: "newrelic_synthetics_script_monitor", Objects: 2},
+	}; !slices.Equal(skips, want) {
+		t.Errorf("got skips %v, want %v", skips, want)
+	}
+}
+
+// A filter for one type of monitor must not import the scripts of the other.
+func TestMonitorFilters(t *testing.T) {
+	const script = "MTIzfFNZTlRIfE1PTklUT1J8Mw" // 123|SYNTH|MONITOR|3
+	for filter, want := range map[string]string{
+		"synthetics_monitor=1":                "newrelic_synthetics_monitor 1",
+		"synthetics_script_monitor=" + script: "newrelic_synthetics_script_monitor " + script,
+		// Full type names, too, must reach the cleanup and the credential rules.
+		"newrelic_synthetics_monitor=1":                                   "newrelic_synthetics_monitor 1",
+		"newrelic_synthetics_script_monitor=" + script:                    "newrelic_synthetics_script_monitor " + script,
+		"Type=newrelic_synthetics_script_monitor;Name=id;Value=" + script: "newrelic_synthetics_script_monitor " + script,
+	} {
+		if got, skips, err := discoverMonitors(t, filter); err != nil || !slices.Equal(got, []string{want}) || len(skips) != 0 {
+			t.Errorf("%s: got %q, %v and %v, want %s", filter, got, skips, err, want)
+		}
+	}
+	private := "MTIzfFNZTlRIfE1PTklUT1J8Ng" // 123|SYNTH|MONITOR|6
+	for _, prefix := range []string{"", "newrelic_"} {
+		if _, _, err := discoverMonitors(t, prefix+"synthetics_script_monitor="+private); err == nil || !strings.Contains(err.Error(), "private locations") {
+			t.Errorf("%q: selected a monitor with a private location: got %v", prefix, err)
+		}
+	}
+}
+
+// An exact request for a script with a credential fails instead of skipping it.
+func TestSelectedScriptWithCredentialIsRefused(t *testing.T) {
+	for _, filter := range []string{"synthetics_script_monitor=guid", "newrelic_synthetics_script_monitor=guid"} {
+		g := &SyntheticsGenerator{}
+		g.SetProviderName("newrelic")
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		r := terraformutils.NewSimpleResource("guid", "shop", "newrelic_synthetics_script_monitor", "newrelic", nil)
+		r.Item = map[string]any{"script": "$http.get('https://probe:hunter2@shop.example.test/');"}
+		g.SetResources([]terraformutils.Resource{r})
+		if err := g.ApplyCredentialRules(); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v and %d resources", filter, err, len(g.GetResources()))
 		}
 	}
 }

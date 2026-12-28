@@ -249,6 +249,11 @@ func (p *ProviderWrapper) CancelRefresh() {
 	}
 }
 
+// Crashed reports that the plugin ended before the batch did.
+func (p *ProviderWrapper) Crashed() bool {
+	return p != nil && p.ctx != nil && p.ctx.Err() != nil && errors.Is(context.Cause(p.ctx), providerproto.ErrPluginStopped)
+}
+
 // Wait paces slow reads and retries until the refresh batch is canceled.
 func (p *ProviderWrapper) Wait(delay time.Duration) error {
 	if p == nil || p.ctx == nil {

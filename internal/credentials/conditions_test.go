@@ -148,6 +148,8 @@ func TestRequiredRules(t *testing.T) {
 		{"launchdarkly_project", "environments.production.api_key", secret, true},
 		{"logzio_endpoint", "slack.url", secret, false},
 		{"mackerel_monitor", "external.headers.Authorization", secret, false},
+		{"newrelic_synthetics_script_monitor", "script", "$http.get('https://probe:" + secret + "@example.com/');", false},
+		{"newrelic_synthetics_script_monitor", "script", "const key = `" + key + "`;", false},
 		{"okta_event_hook", "headers.Authorization", secret, false},
 		{"okta_event_hook", "auth.value", secret, false},
 		{"panos_general_settings", "ntp_primary_auth_key", secret, true},

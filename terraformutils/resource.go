@@ -56,7 +56,8 @@ func (rf *ResourceFilter) Filter(resource Resource) bool {
 	var vals []interface{}
 	switch {
 	case rf.FieldPath == "id":
-		vals = []interface{}{resource.InstanceState.ID}
+		importID, _ := resource.InstanceState.Meta["import_id"].(string)
+		return slices.Contains(rf.AcceptableValues, resource.InstanceState.ID) || importID != "" && slices.Contains(rf.AcceptableValues, importID)
 	case rf.AcceptableValues == nil:
 		var hasField = WalkAndCheckField(rf.FieldPath, resource.InstanceState.Attributes)
 		if hasField {

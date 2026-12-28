@@ -25,6 +25,13 @@ for zones listed under that account. Zones owned by other accounts or with
 no account ID are skipped before any zone-specific requests. Without the
 variable, zone discovery includes every zone the token can see.
 
+The `settings` service sends 33 requests for each zone, 14 of them for
+`cloudflare_zone_setting`. Cloudflare allows
+[1,200 requests in five minutes](https://developers.cloudflare.com/fundamentals/api/reference/limits/),
+which about 36 zones use up. Terraformer then waits, so an import of many zones
+takes longer. An ID filter for a zone setting, such as
+`--filter=zone_setting=min_tls_version`, reads only that setting.
+
 List of supported Cloudflare services:
 
 * `access`
