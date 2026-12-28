@@ -59,6 +59,19 @@ func checkUnlinked(t *testing.T, platform ...string) {
 	}
 }
 
+// The HCL module has the same scanner, and every full binary links it anyway.
+func TestReleaseTagsLeaveOutTheScannerCopy(t *testing.T) {
+	list := exec.Command("go", "list", "-tags="+ReleaseTags, "-f", "{{.GoFiles}}", "./internal/hcltoken")
+	list.Dir = filepath.Join("..", "..", "..")
+	out, err := list.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files := string(out); strings.Contains(files, "scan_tokens.go") || !strings.Contains(files, "module.go") {
+		t.Errorf("a release links %s", files)
+	}
+}
+
 // within reports a package, or one in a directory below it.
 func within(name, tree string) bool { return name == tree || strings.HasPrefix(name, tree+"/") }
 

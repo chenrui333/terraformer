@@ -1,10 +1,8 @@
 // Copyright IBM Corp. 2014, 2026
 // SPDX-License-Identifier: MPL-2.0
 
-// Package hcltoken splits HCL into tokens. Its scanner is a copy of the one in
-// github.com/hashicorp/hcl/v2/hclsyntax, without source positions. That package
-// also initializes the whole expression language and its functions, which would
-// be a tenth of the review binary. A test compares both.
+//go:build !disable_grpc_modules
+
 package hcltoken
 
 import (

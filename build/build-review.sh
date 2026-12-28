@@ -7,7 +7,7 @@ export CGO_ENABLED=0 GOWORK=off
 output=${1:?usage: bash build/build-review.sh OUTPUT_FILE}
 packages=$(go list -mod=readonly -deps ./cmd/review)
 # Reject discovery, plugin clients, cloud SDKs, HTTP and publication before linking.
-if grep -E '^(github\.com/chenrui333/terraformer/(cmd$|providers/|terraformutils(/|$))|github\.com/(aws/|awsdocs/|Azure/|GoogleCloudPlatform/|hashicorp/(terraform|go-plugin|go-getter)|opentofu/)|cloud\.google\.com/|google\.golang\.org/(api|grpc)/|k8s\.io/|net/http(/|$)|os/exec$)' <<< "$packages"; then
+if grep -E '^(github\.com/chenrui333/terraformer/(cmd$|providers/|terraformutils(/|$))|github\.com/(aws/|awsdocs/|Azure/|GoogleCloudPlatform/|hashicorp/(hcl|terraform|go-plugin|go-getter)|opentofu/)|cloud\.google\.com/|google\.golang\.org/(api|grpc)/|k8s\.io/|net/http(/|$)|os/exec$)' <<< "$packages"; then
   echo 'unexpected review dependency' >&2
   exit 1
 fi
