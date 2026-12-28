@@ -91,11 +91,11 @@ func Run(ctx context.Context, in Input) (*Report, error) {
 		}
 	}
 	news := index(r.new.objects)
-	r.inspect(r.old)
 	r.inspect(r.new)
 	if len(in.New)+len(in.NewStates) != 0 {
 		r.compare(news)
 	}
+	r.inspect(r.old)
 	if err := r.readPlans(ctx, in, news); err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (r *review) addOutcome(path string) error {
 		r.new.gaps["unreadable-outcome"]++
 		return nil
 	}
-	if !*o.Complete || o.Published != nil && !*o.Published {
+	if o.incomplete() {
 		r.new.gaps["incomplete-import"]++
 	}
 	r.version("new", "terraformer", o.Terraformer)
@@ -176,12 +176,13 @@ func (r *review) inspect(s *side) {
 	x := index(s.objects)
 	for i := range s.objects {
 		o := &s.objects[i]
+		rule := ""
 		found := func(code, effect string) {
 			before, after := o.address, ""
 			if s == r.new {
 				before, after = after, before
 			}
-			r.find(group{code: code, side: s.name, effect: effect, typ: o.typ}, before, after, s.folder(o), s.dependents(o))
+			r.find(group{code: code, side: s.name, effect: effect, typ: o.typ, rule: rule}, before, after, s.folder(o), s.dependents(o))
 		}
 		switch {
 		case o.deposed && s == r.old:
@@ -189,26 +190,37 @@ func (r *review) inspect(s *side) {
 		case o.tainted && s == r.old:
 			found("tainted", Replace)
 		}
-		if o.deposed {
+		if o.deposed || o.forgotten {
 			continue
 		}
 		if o.foreign && s == r.new {
 			found("wrong-service", Destroy)
 		}
 		proven, possible := false, false
+		right, wrong := 0, 0 // others that have the right type, or not
 		for _, j := range x.all(o.key) {
 			other := &s.objects[j]
-			if int(j) == i || !o.compatible(&other.identity) {
+			if int(j) == i || other.forgotten || !o.compatible(&other.identity) {
 				continue
 			}
 			if o.same(other) {
 				proven = true
+				if other.foreign {
+					wrong++
+				} else {
+					right++
+				}
 			} else if o.typ == other.typ && (o.opaque || o.root == other.root || o.attributes == other.attributes) {
 				possible = true
 			}
 		}
 		switch {
 		case proven:
+			if o.foreign {
+				rule = "wrong-service"
+			} else if right == 0 && wrong != 0 {
+				rule = "keep"
+			}
 			found("duplicate-owner", Destroy)
 		case possible:
 			found("repeated-identity", Unknown)
@@ -294,6 +306,16 @@ func (r *review) match(news objectIndex) []int32 {
 	return matched
 }
 
+// deleted reports a removed block that does not keep the object.
+func (r *review) deleted(o *object, pair int32) bool {
+	at := r.new.configuration(pair)
+	if at < 0 {
+		return false
+	}
+	keep, ok := r.new.removed[place{at, o.base}]
+	return ok && !keep
+}
+
 // sharesName reports a name that several objects have, or that name with the
 // number that 0.21.0 and earlier added.
 func sharesName(name, shared string) bool {
@@ -365,16 +387,24 @@ func (r *review) compare(news objectIndex) {
 	owner := make(map[int32]int32)
 	reported := make(map[int32]bool) // new objects that a finding or a gap covers
 	taken := make(map[place]bool)    // new blocks that an old resource has by address
-	for _, exact := range []bool{true, false} {
+	for i := range r.old.objects {
+		o := &r.old.objects[i]
+		if at := r.new.configuration(pairs[o.root]); at >= 0 {
+			o.forgotten = r.new.removed[place{at, o.base}]
+		}
+	}
+	for pass := range 4 {
 		for i, j := range matched {
 			if j < 0 {
 				continue
 			}
 			o, n := &r.old.objects[i], &r.new.objects[j]
 			reported[j] = true
-			if _, taken := owner[j]; !taken && (!exact || o.typ == n.typ && o.address == n.address) {
-				owner[j] = int32(i)
+			if _, taken := owner[j]; taken || pass < 3 && o.forgotten || pass < 2 && o.foreign ||
+				pass == 0 && (o.typ != n.typ || o.address != n.address) {
+				continue
 			}
+			owner[j] = int32(i)
 		}
 	}
 	for i, j := range matched {
@@ -398,6 +428,16 @@ func (r *review) compare(news objectIndex) {
 		case j < 0 && (!collision || o.credential || o.foreign):
 			r.compareAlone(o, j, pair, taken)
 		case j < 0:
+		case r.deleted(o, pair):
+			r.single(o, nil, group{code: "removed-block", effect: Destroy})
+			if owner[j] == int32(i) {
+				delete(reported, j)
+			}
+		case o.forgotten && owner[j] != int32(i):
+			r.accepted++
+		case o.forgotten && o.foreign:
+			r.accepted++
+			delete(reported, j) // no old resource manages the real one yet
 		case owner[j] == int32(i):
 			r.comparePair(o, &r.new.objects[j], pair, homes, tied)
 		case o.foreign:
@@ -405,6 +445,12 @@ func (r *review) compare(news objectIndex) {
 		}
 	}
 	r.compareAddresses(pairs, taken)
+	missing := make(map[string]bool) // types whose old state is missing
+	for _, key := range slices.Concat(r.old.stateless, r.old.unclear) {
+		if r.old.roots[key.root].unsure {
+			missing[r.old.resources[r.old.blocks[key]].typ] = true
+		}
+	}
 	for i, j := range matched {
 		if j != ambiguous {
 			continue
@@ -413,24 +459,24 @@ func (r *review) compare(news objectIndex) {
 			reported[n] = true // counted as ambiguous-identity
 		}
 	}
-	r.reportNew(reported, taken)
+	r.reportNew(reported, taken, homes, missing)
 }
 
 // reportNew reports what no old resource stands for. An older release may have
 // missed it, and Terraform would create it again.
-func (r *review) reportNew(reported map[int32]bool, taken map[place]bool) {
-	g := group{code: "new-object", side: "new", effect: Create}
-	for _, gap := range []string{"state-missing", "unreadable-state", "no-identity", "empty-folder", "ambiguous-address"} {
-		if r.old.gaps[gap] != 0 {
-			g.code, g.effect = "new-address", Unknown // it can have had another address
-		}
-	}
-	report := func(typ string, at place, address, folder string, dependents int) {
+func (r *review) reportNew(reported map[int32]bool, taken map[place]bool, homes []int32, missing map[string]bool) {
+	unread := r.old.gaps["empty-folder"]+r.old.gaps["unreadable-folder"] != 0
+	unsure := slices.ContainsFunc(r.old.roots, func(from root) bool { return from.unsure })
+	report := func(typ string, from int32, at place, address, folder string, dependents int) {
 		if r.new.imports[place{at.root, address}] {
 			r.accepted++
 			return
 		}
-		g.typ = typ
+		g := group{code: "new-object", side: "new", effect: Create, typ: typ}
+		home := homes[from]
+		if unread || missing[typ] || home < 0 && unsure || home >= 0 && r.old.roots[home].unsure {
+			g.code, g.effect = "new-address", Unknown // it can have had another address
+		}
 		r.find(g, "", address, folder, dependents)
 	}
 	for j := range r.new.objects {
@@ -443,12 +489,12 @@ func (r *review) reportNew(reported map[int32]bool, taken map[place]bool) {
 			at.root = block.root
 		}
 		if !taken[at] {
-			report(n.typ, at, n.address, r.new.folder(n), r.new.dependents(n))
+			report(n.typ, n.root, at, n.address, r.new.folder(n), r.new.dependents(n))
 		}
 	}
 	for _, at := range r.new.stateless {
 		if !taken[at] {
-			report(r.new.resources[r.new.blocks[at]].typ, at, at.address, r.new.roots[at.root].name, 0)
+			report(r.new.resources[r.new.blocks[at]].typ, at.root, at, at.address, r.new.roots[at.root].name, 0)
 		}
 	}
 }

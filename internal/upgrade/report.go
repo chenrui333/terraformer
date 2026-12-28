@@ -142,7 +142,7 @@ func (r *review) report() *Report {
 			cmp.Compare(a.typ, b.typ), cmp.Compare(a.newType, b.newType), cmp.Compare(a.argument, b.argument), cmp.Compare(a.rule, b.rule), cmp.Compare(a.possible, b.possible), cmp.Compare(a.detail, b.detail))
 	})
 	for i, g := range groups {
-		c, about := r.groups[g], codes[g.code]
+		c, about := r.groups[g], explain(&g)
 		f := Finding{Number: i + 1, Code: g.code, Side: g.side, Effect: g.effect, Type: g.typ, NewType: g.newType, Argument: g.argument,
 			Rule: g.rule, Possible: g.possible, Detail: g.detail, Resources: c.count, References: c.dependents, Meaning: about.text, Action: about.action}
 		if g.planned {
@@ -286,7 +286,7 @@ func (s *Section) write(d *document.Document, none string) {
 		return
 	}
 	rows := make([][]string, 0, min(len(s.Findings), d.Items))
-	var used []string
+	var advice []string
 	for _, f := range s.Findings[:cap(rows)] {
 		about := cmp.Or(document.Token(f.Type), "unlisted type")
 		if f.NewType != "" {
@@ -310,8 +310,12 @@ func (s *Section) write(d *document.Document, none string) {
 			code += " (new)"
 		}
 		rows = append(rows, []string{strconv.Itoa(f.Number), code, document.Token(f.Effect), about, strconv.Itoa(f.Resources), strconv.Itoa(f.References), why})
-		if !slices.Contains(used, f.Code) {
-			used = append(used, f.Code)
+		name := f.Code
+		if f.Meaning != codes[f.Code].text && f.Rule != "" {
+			name += " (" + document.Token(f.Rule) + ")"
+		}
+		if text := name + ". " + f.Meaning + " " + f.Action; !slices.Contains(advice, text) {
+			advice = append(advice, text)
 		}
 	}
 	d.Table("Findings", []string{"Number", "Finding", "Effect", "Type", "Resources", "References", "Reason"}, rows)
@@ -324,5 +328,5 @@ func (s *Section) write(d *document.Document, none string) {
 		d.Note("What to do:")
 		fmt.Fprintln(d)
 	}
-	d.Bullets(len(used), func(i int) string { return used[i] + ". " + codes[used[i]].text + " " + codes[used[i]].action })
+	d.Bullets(len(advice), func(i int) string { return advice[i] })
 }

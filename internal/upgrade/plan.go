@@ -4,6 +4,7 @@ package upgrade
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -86,7 +87,7 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 	var format, terraform string
 	complete, finished, planned, state := true, true, false, false
 	d := jsontext.NewDecoder(bufio.NewReaderSize(src, 64<<10))
-	unknown := 0
+	unknown, missed := 0, 0
 	p := &plan{current: make(map[string]bool), prior: make(map[string]*prior), acts: make(map[string]bool)}
 	// Findings of a damaged plan would look complete. Keep none of them.
 	groups := r.groups
@@ -133,7 +134,12 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 				}
 				if name == "resource_drift" {
 					p.record(&c, true)
-					if slices.Equal(c.Change.Actions, []string{"delete"}) && c.Deposed == "" {
+					if !slices.Equal(c.Change.Actions, []string{"delete"}) || c.Deposed != "" {
+						continue
+					}
+					if r.imported(&c, news) {
+						missed++
+					} else {
 						r.find(group{planned: true, code: "already-gone", effect: None, typ: c.Type}, c.before(), "", "", 0)
 					}
 					continue
@@ -175,7 +181,18 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 		r.new.gaps["incomplete-plan"]++
 	}
 	r.new.count("unknown-plan-action", unknown)
+	r.new.count("plan-misses-object", missed)
 	return nil
+}
+
+// imported reports that the new output has the object of a change. A small ID
+// can repeat, so it counts only at the same address.
+func (r *review) imported(c *planChange, news *objectIndex) bool {
+	id := c.identity()
+	return slices.ContainsFunc(news.all(id.key), func(j int32) bool {
+		n := &r.new.objects[j]
+		return id.compatible(&n.identity) && (id.opaque || id.sameARN(&n.identity) || n.address == c.Address || n.address == c.Previous)
+	})
 }
 
 // before returns the address in the state that the plan started from.
@@ -391,6 +408,11 @@ func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 			found(g, c.Address)
 		}
 	case "update":
+		if onlyTimeouts(c.Change.Before, c.Change.After, c.Change.Unknown) {
+			g.code, g.effect, g.rule = "planned-update", None, "timeouts-only"
+			found(g, c.Address)
+			break
+		}
 		g.code, g.effect = "planned-update", Update
 		found(g, c.Address)
 		cleared, reduced, ok := lost(c.Change.Before, c.Change.After, c.Change.Unknown)
@@ -420,6 +442,36 @@ func firstNames(paths []jsontext.Value) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// onlyTimeouts reports that nothing but the timeouts of Terraform itself
+// changes. State of older releases has them as an empty object.
+func onlyTimeouts(before, after, unknown jsontext.Value) bool {
+	var b, a, u map[string]jsontext.Value
+	if json.Unmarshal(before, &b) != nil || json.Unmarshal(after, &a) != nil || a == nil || len(b) == 0 ||
+		len(unknown) != 0 && json.Unmarshal(unknown, &u) != nil {
+		return false
+	}
+	const timeouts = "timeouts"
+	if bytes.Equal(b[timeouts], a[timeouts]) {
+		return false
+	}
+	for name, value := range u {
+		if name != timeouts && bytes.Contains(value, []byte("true")) {
+			return false // known after the apply
+		}
+	}
+	for name, value := range b {
+		if now, ok := a[name]; name != timeouts && (!ok || !bytes.Equal(value, now)) {
+			return false
+		}
+	}
+	for name := range a {
+		if _, ok := b[name]; name != timeouts && !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // lost compares the top level of a change: arguments that end up empty, and

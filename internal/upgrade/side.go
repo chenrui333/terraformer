@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/chenrui333/terraformer/internal/openpath"
 )
 
 const (
@@ -42,6 +44,7 @@ type root struct {
 	shared map[string]string // address to the name before a suffix
 	file   bool
 	stated bool // it has a state of its own
+	unsure bool // its state is missing or not clear, so it can have more objects
 }
 
 // A side is one version of the output.
@@ -88,7 +91,7 @@ func (s *side) intern(name string) string {
 
 // addFolder reads every folder below the given one. Links are not followed.
 func (s *side) addFolder(ctx context.Context, path string) error {
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := openpath.Resolve(path)
 	if err != nil {
 		return InputError{"--" + s.name, err}
 	}
@@ -210,6 +213,7 @@ func (s *side) addState(ctx context.Context, path string, at int32) error {
 	if err != nil {
 		// The part before the error is real, but absence proves nothing.
 		s.gaps["unreadable-state"]++
+		s.roots[at].unsure = true
 	}
 	for i := first; i < len(s.objects); i++ {
 		o := &s.objects[i]
@@ -368,14 +372,23 @@ func (s *side) finish() {
 		}
 		owned[at] = true
 	}
+	separate := make(map[int32]bool) // folders whose state is a separate file
 	for key := range s.blocks {
+		if !s.roots[key.root].stated && stated[key.address] == 1 {
+			separate[key.root] = true
+		}
+	}
+	for key := range s.blocks {
+		root := &s.roots[key.root]
 		switch files := stated[key.address]; {
 		case owned[key]:
-		case s.roots[key.root].stated || files == 0:
+		case root.stated || files == 0:
 			s.gaps["state-missing"]++
+			root.unsure = root.unsure || !root.stated && !separate[key.root]
 			s.stateless = append(s.stateless, key)
 		case files > 1:
 			s.gaps["ambiguous-address"]++
+			root.unsure = true
 			s.unclear = append(s.unclear, key)
 		}
 	}
@@ -391,9 +404,11 @@ func (s *side) finish() {
 		}
 		if o.key == (digest{}) {
 			s.gaps["no-identity"]++
+			s.roots[o.root].unsure = true
 		}
 		if r, unclear := s.block(o.root, o.base); unclear {
 			s.gaps["ambiguous-address"]++
+			s.roots[o.root].unsure = true
 		} else if r == nil {
 			s.gaps["configuration-missing"]++
 		}
@@ -402,22 +417,70 @@ func (s *side) finish() {
 
 // An outcome is what "import --report-format outcome" writes.
 type outcome struct {
+	Limits []struct {
+		Code string `json:"code"`
+	} `json:"limits"`
 	Version     int    `json:"version"`
 	Terraformer string `json:"terraformer"`
 	Complete    *bool  `json:"complete"`
 	Published   *bool  `json:"published"`
 	Scopes      []struct {
+		Complete bool            `json:"complete"`
 		Reasons  []outcomeReason `json:"reasons"`
 		Services []struct {
-			Reasons []outcomeReason `json:"reasons"`
+			Status   string          `json:"status"`
+			Complete bool            `json:"complete"`
+			Reasons  []outcomeReason `json:"reasons"`
 		} `json:"services"`
 	} `json:"scopes"`
 }
 
+// incomplete reports that something is missing that nobody expects. The skips
+// of --strict-accept do not make an import complete, but the user knows them.
+func (o *outcome) incomplete() bool {
+	if o.Published != nil && !*o.Published {
+		return true
+	}
+	if *o.Complete {
+		return false
+	}
+	for _, limit := range o.Limits {
+		if limit.Code == "stopped-early" {
+			return true
+		}
+	}
+	accepted := false // by any part, or the outcome does not say what is missing
+	known := func(complete bool, reasons []outcomeReason) bool {
+		for _, reason := range reasons {
+			if !reason.Expected && !reason.Accepted {
+				return false
+			}
+			complete = complete || reason.Accepted
+			accepted = accepted || reason.Accepted
+		}
+		return complete
+	}
+	for _, scope := range o.Scopes {
+		whole := scope.Complete
+		for _, service := range scope.Services {
+			if service.Status != "published" || !known(service.Complete, service.Reasons) {
+				return true
+			}
+			whole = whole || !service.Complete
+		}
+		if !known(whole, scope.Reasons) {
+			return true
+		}
+	}
+	return !accepted
+}
+
 type outcomeReason struct {
-	Code   string `json:"code"`
-	Effect string `json:"effect"`
-	Type   string `json:"type"`
+	Expected bool   `json:"expected"`
+	Accepted bool   `json:"accepted"`
+	Code     string `json:"code"`
+	Effect   string `json:"effect"`
+	Type     string `json:"type"`
 }
 
 func readOutcome(path string) (outcome, error) {

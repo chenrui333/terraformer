@@ -22,6 +22,14 @@ type item struct {
 	leftover string // ID of a deposed object
 }
 
+// key names the live object. Every database service lists the same clusters.
+func (i item) key() string {
+	if strings.HasSuffix(i.typ, "_cluster") {
+		return i.id
+	}
+	return i.typ + " " + i.id
+}
+
 // proven reports an ID that only one object can have.
 func (i item) proven() bool { return len(i.id) != 1 }
 
@@ -279,7 +287,7 @@ func planFor(folder string, state, config map[string]item, live map[string]item,
 		if was.leftover != "" {
 			add(map[string]any{"id": was.leftover}, nil, "delete")["deposed"] = "01234567"
 		}
-		now, exists := live[was.typ+" "+was.id]
+		now, exists := live[was.key()]
 		if had && !exists {
 			p.drift = append(p.drift, entry(was.attributes(folder), nil, "delete"))
 			had = false
@@ -309,7 +317,7 @@ func planFor(folder string, state, config map[string]item, live map[string]item,
 func TestPlansCoverTheOldState(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // repeatable input
 	quiet, accepted := 0, 0
-	for i := range 1000 {
+	for i := range 1200 {
 		dir := t.TempDir()
 		old := randomWorld(r)
 		next := old.change(r, r.IntN(4))
@@ -323,15 +331,19 @@ func TestPlansCoverTheOldState(t *testing.T) {
 			for _, folder := range testFolders {
 				for _, address := range testAddresses {
 					if o, ok := w[folder][address]; ok {
-						if _, ok := live[o.typ+" "+o.id]; !ok && (next.has(o) || r.IntN(2) == 0) {
-							live[o.typ+" "+o.id] = item{typ: o.typ, id: o.id, tag: o.tag}
+						if _, ok := live[o.key()]; !ok && (next.has(o) || r.IntN(2) == 0) {
+							live[o.key()] = item{typ: o.typ, id: o.id, tag: o.tag}
 						}
 					}
 				}
 			}
 		}
+		wrong := r.IntN(9)
+		if wrong == 8 {
+			clear(live) // planned with another account
+		}
 		imports := map[string]map[string]bool{}
-		right, plans, wrong := true, []testPlan{}, r.IntN(8)
+		right, plans := true, []testPlan{}
 		complete := true // each old folder has a new one that can be planned
 		for _, folder := range testFolders {
 			state, config := old[folder], next[folder]
@@ -399,7 +411,17 @@ func TestPlansCoverTheOldState(t *testing.T) {
 			t.Fatalf("no planned findings: %s", about())
 		}
 		acts := slices.ContainsFunc(report.Planned.Findings, func(f Finding) bool { return f.Effect != None })
-		if always == nil && complete {
+		if wrong == 8 {
+			missed := slices.ContainsFunc(report.Evidence, func(g Gap) bool { return g.Code == "plan-misses-object" })
+			for _, objects := range old {
+				for _, o := range objects {
+					if o.proven() && next.has(o) && !missed {
+						t.Fatalf("nothing says that the plan did not find the objects: %s", about())
+					}
+				}
+			}
+		}
+		if always == nil && complete && wrong != 8 {
 			accepted++
 			for _, gap := range report.Evidence {
 				if strings.Contains(gap.Code, "plan") {
@@ -427,7 +449,7 @@ func TestPlansCoverTheOldState(t *testing.T) {
 func (w world) has(o item) bool {
 	for _, objects := range w {
 		for _, i := range objects {
-			if i.typ == o.typ && i.id == o.id {
+			if i.key() == o.key() {
 				return true
 			}
 		}

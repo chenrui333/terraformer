@@ -134,7 +134,8 @@
               "ignored-state",
               "address-only",
               "not-planned",
-              "plan-other-state"
+              "plan-other-state",
+              "plan-misses-object"
             ]
           },
           "count": {
@@ -315,7 +316,10 @@
             "still-imported",
             "unknown",
             "rejected",
-            "changes-outside"
+            "changes-outside",
+            "keep",
+            "wrong-service",
+            "timeouts-only"
           ],
           "description": "Why, if it is known for these resources."
         },

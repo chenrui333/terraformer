@@ -83,6 +83,32 @@ var effectOrder = []string{Destroy, Replace, Update, Create, Unknown, None}
 
 type meaning struct{ text, action string }
 
+// explain returns what a finding means and what to do. The advice for one rule
+// of a code can be wrong for another.
+func explain(g *group) meaning {
+	if m, ok := ruled[[2]string{g.code, g.rule}]; ok && (g.code != "argument-removed" || g.detail == "") {
+		return m
+	}
+	m := codes[g.code]
+	if g.code == "argument-removed" && g.detail != "" {
+		m.action = "Leave it out, or read " + g.detail + " first. If you add only some entries, the provider removes the others."
+	}
+	return m
+}
+
+const leaveOut = "Leave it out. If you keep the old configuration, remove the argument there too."
+
+// ruled replaces the text of codes for one rule.
+var ruled = map[[2]string]meaning{
+	{"argument-removed", "rejected"}:        {"The provider does not accept the argument next to another one of the old configuration.", leaveOut},
+	{"argument-removed", "changes-outside"}: {"Imports leave the argument out, because its value can change outside of Terraform. The old configuration can then replace or move the object.", leaveOut},
+	{"argument-removed", "credential"}:      {"Imports leave the argument out, because it can hold a credential.", "Check a plan. If Terraform must set it, use a variable from a secret store."},
+	{"duplicate-owner", "keep"}:             {"Several resources manage the same object. This one has the right type.", "Keep this one. Run terraform state rm for the copies with the rule wrong-service, then remove their configuration."},
+	{"duplicate-owner", "wrong-service"}:    {"Several resources manage the same object. This one belongs to another service.", "Do not keep this one. Run terraform state rm for its address, then remove its configuration. Never destroy it: it is the real object."},
+	{"planned-destroy", "still-imported"}:   {"Terraform plans to delete an object that the new output still has, so it is in use.", "Stop. If only its address changed, add a moved block. If it belongs to another folder or type, import it there and run terraform state rm for the old address."},
+	{"planned-update", "timeouts-only"}:     {"Terraform plans to change only the timeouts in state. All other values stay the same.", "Nothing to do. The live object does not change."},
+}
+
 const leaveState = "Do not apply the new configuration to the old state. Run terraform state rm for the address, or keep its old configuration."
 
 // Finding codes. docs/upgrade-review.md explains each.
@@ -139,12 +165,13 @@ var gapCodes = map[string]meaning{
 	"no-identity":              {"State has objects without an ID.", "Refresh the state."},
 	"ambiguous-identity":       {"Several objects have the same ID, and nothing shows which is which.", "Compare them by hand."},
 	"unreadable-outcome":       {"An import outcome is damaged or of another version.", "Use the file that import --report-format outcome wrote."},
-	"incomplete-import":        {"The new import left something out or was not published.", "Read its outcome file, then import again."},
+	"incomplete-import":        {"The new import left something out or was not published.", "Read its outcome file and fix what you can. For skips that you expect, import again with --strict and --strict-accept."},
 	"unreadable-plan":          {"The file is not a plan as JSON. Without the name of a plan file, terraform show -json writes the state.", "Use the output of terraform show -json PLANFILE."},
 	"incomplete-plan":          {"Terraform could not finish the plan or deferred a part of it.", "Fix the cause and plan again."},
 	"unknown-plan-action":      {"The plan has an action that this version does not know.", "Read the plan itself."},
 	"not-planned":              {"No plan has the resources of a new folder.", "Make one plan for each new folder and supply all of them."},
 	"plan-other-state":         {"No plan started from this old state, or a plan has other resources in its state.", "Plan the new configuration with a copy of the old state, not with the new state."},
+	"plan-misses-object":       {"The refresh of a plan did not find an object that the new output still has.", "Check the account, region and credentials of the plan. If someone deleted the object since, import again."},
 	"plan-mismatch":            {"A plan does not have exactly the resources of one new folder.", "Make one complete plan for each new folder, without -target."},
 }
 

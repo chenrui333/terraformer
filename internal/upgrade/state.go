@@ -53,6 +53,7 @@ type object struct {
 	keys       map[string][]string // of watched maps with values
 	credential bool                // current rules would leave it out
 	foreign    bool                // it belongs to another service
+	forgotten  bool                // the new configuration has a removed block that keeps the object
 	tainted    bool
 	deposed    bool
 	leftover   string // key of a deposed object

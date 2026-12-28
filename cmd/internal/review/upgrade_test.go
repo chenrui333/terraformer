@@ -240,7 +240,7 @@ func TestUpgradeDatabases(t *testing.T) {
 		"imported three times": {
 			(&output{}).add("aws_rds_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_db", cluster).
 				add("aws_neptune_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", docs),
-			[]string{"duplicate-owner destroy aws_docdb_cluster x1", "duplicate-owner destroy aws_neptune_cluster x1", "duplicate-owner destroy aws_rds_cluster x1",
+			[]string{"duplicate-owner destroy aws_docdb_cluster wrong-service x1", "duplicate-owner destroy aws_neptune_cluster wrong-service x1", "duplicate-owner destroy aws_rds_cluster keep x1",
 				"wrong-service destroy aws_docdb_cluster aws_rds_cluster x1", "wrong-service destroy aws_neptune_cluster aws_rds_cluster x1"},
 		},
 		"only by the wrong service": {
