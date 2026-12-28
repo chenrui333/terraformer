@@ -1,0 +1,58 @@
+docs/adoption.md
+  h_9df9c32c3f321d 76,137-138,295
+docs/comparison.md
+  h_9df9c32c3f321d 57,63
+docs/inventory-audit.md
+  h_9df9c32c3f321d 15-16,28-29,42-44
+docs/inventory-capabilities.md
+  h_9df9c32c3f321d 14-16,50,54,176
+docs/inventory-cloudfront.md
+  h_9df9c32c3f321d 35
+docs/inventory-compute.md
+  h_9df9c32c3f321d 102-103
+docs/inventory-data.md
+  h_9df9c32c3f321d 25,74,92
+docs/inventory-identity.md
+  h_9df9c32c3f321d 15
+docs/inventory-network.md
+  h_9df9c32c3f321d 58-59
+internal/adoption/composite.go
+  h_9df9c32c3f321d 55-62,145,147-148,179,181-195
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 485-488,491-495,497,500-513
+internal/adoption/provider_identity_test.go
+  h_9df9c32c3f321d 389-391
+internal/adoption/state.go
+  h_9df9c32c3f321d 163-167
+internal/adoption/state_form_test.go
+  h_9df9c32c3f321d 88-140
+internal/inventory/catalog_settings.go
+  h_9df9c32c3f321d 57
+internal/inventory/optional.go
+  h_9df9c32c3f321d 5-9,20-22,25-26
+internal/inventory/optional_test.go
+  h_9df9c32c3f321d 1-21
+providers/aws/inventory_settings_edge.go
+  h_9df9c32c3f321d 94-97,123-125,159-163,194,198-206,220-221,224-226,228-240,243-248,251-261,263,265-268,294-296
+providers/aws/inventory_settings_resolver.go
+  h_9df9c32c3f321d 92-94
+providers/aws/inventory_settings_runtime.go
+  h_9df9c32c3f321d 12,60,68-73,81-139
+providers/aws/inventory_settings_storage.go
+  h_9df9c32c3f321d 35-36,44-45,49,67-75,115-119,121,223,225
+providers/aws/inventory_settings_test.go
+  h_9df9c32c3f321d 46,96-97,100,102,123,232,236-453
+tests/providers/inventory_capabilities.py
+  h_9df9c32c3f321d 107-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f624b91b55d1343e00b2bf57940afc9024b0f8cb",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
