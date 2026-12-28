@@ -23,23 +23,47 @@ func TestOutcomeContract(t *testing.T) {
 	if !slices.Equal(known, outcomeReasons) {
 		t.Errorf("reasons %v, imports know %v", outcomeReasons, known)
 	}
-	report := importreport.New()
-	report.BeginScope("heroku", 0, importreport.Output{Kind: "configuration", State: "local"})
-	report.RecognizeService("app").Add(importreport.Skip{Reason: importreport.ReasonPermission, Type: "heroku_app", Objects: 1})
-	path := filepath.Join(t.TempDir(), "outcome.json")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
+	read := func(report *importreport.Report, accept ...importreport.Reason) *review {
+		path := filepath.Join(t.TempDir(), "outcome.json")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := report.Outcome(importreport.Options{Command: importreport.CommandImport, Strict: len(accept) != 0, Accept: accept}).Write(f); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		r := &review{old: newSide("old"), new: newSide("new"), reasons: make(map[string][]string), versions: make(map[Version]bool)}
+		if err := r.addOutcome(path); err != nil {
+			t.Fatal(err)
+		}
+		return r
 	}
-	if err := report.Outcome(importreport.Options{Command: importreport.CommandImport}).Write(f); err != nil {
-		t.Fatal(err)
+	skipped := func(reason importreport.Reason, typ string) *importreport.Report {
+		report := importreport.New()
+		report.BeginScope("kubernetes", 0, importreport.Output{Kind: "configuration", State: "local"})
+		report.RecognizeService("secrets").Add(importreport.Skip{Reason: reason, Type: typ, Objects: 1})
+		return report
 	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
+	report := skipped(importreport.ReasonPermission, "heroku_app")
+	r := read(report)
+	if !slices.Equal(r.reasons["heroku_app"], []string{"permission"}) || r.new.gaps["incomplete-import"] != 1 || len(r.new.gaps) != 1 || len(r.versions) != 1 {
+		t.Errorf("%v, %v, %v", r.reasons, r.new.gaps, r.versions)
 	}
-	r := &review{old: newSide("old"), new: newSide("new"), reasons: make(map[string][]string), versions: make(map[Version]bool)}
-	if err := r.addOutcome(path); err != nil || !slices.Equal(r.reasons["heroku_app"], []string{"permission"}) || r.new.gaps["incomplete-import"] != 1 || len(r.new.gaps) != 1 || len(r.versions) != 1 {
-		t.Errorf("%v, %v, %v, %v", err, r.reasons, r.new.gaps, r.versions)
+	// Only a finished import can have accepted skips.
+	report = skipped(importreport.ReasonCredential, "kubernetes_secret_v1")
+	if r := read(report, importreport.ReasonCredential); r.new.gaps["incomplete-import"] != 1 {
+		t.Error("accepted an import that did not finish")
+	}
+	report.ServiceDiscovered("secrets", 0, 1)
+	report.ScopePublished(report.CurrentScope(), map[string]int{"secrets": 1})
+	if r := read(report); r.new.gaps["incomplete-import"] != 1 {
+		t.Error("a skip that nobody accepted is not counted")
+	}
+	if r := read(report, importreport.ReasonCredential); len(r.new.gaps) != 0 || !slices.Equal(r.reasons["kubernetes_secret_v1"], []string{"credential"}) {
+		t.Errorf("%v, %v", r.new.gaps, r.reasons)
 	}
 }
 

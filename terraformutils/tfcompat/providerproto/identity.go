@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/internal/tfplugin6"
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"github.com/zclconf/go-cty/cty/msgpack"
@@ -19,15 +20,9 @@ type identitySchema struct {
 	typ     cty.Type
 }
 
-// Protocols 5 and 6 expose the same identity contract with distinct protobuf
-// types. Load it once with the resource schemas; older plugins omit this RPC.
-func setIdentitySchemas[A interface {
-	GetName() string
-	GetType() []byte
-}, S interface {
-	GetVersion() int64
-	GetIdentityAttributes() []A
-}](resp *GetProviderSchemaResponse, schemas map[string]S, diags Diagnostics, err error) bool {
+// Load the identity contract once with the resource schemas; older plugins omit
+// this RPC.
+func setIdentitySchemas(resp *GetProviderSchemaResponse, schemas map[string]*tfplugin6.ResourceIdentitySchema, diags Diagnostics, err error) bool {
 	if status.Code(err) == codes.Unimplemented {
 		return true
 	}
@@ -61,13 +56,7 @@ func setIdentitySchemas[A interface {
 	return true
 }
 
-func decodeIdentity[T any, D interface {
-	GetMsgpack() []byte
-	GetJson() []byte
-}, I interface {
-	*T
-	GetIdentityData() D
-}](schema GetProviderSchemaResponse, name string, identity I, decode func(D, cty.Type) (cty.Value, error)) (*tfcompat.ResourceIdentity, error) {
+func decodeIdentity(schema GetProviderSchemaResponse, name string, identity *tfplugin6.ResourceIdentityData) (*tfcompat.ResourceIdentity, error) {
 	// Only an omitted envelope means no identity. The protobuf getters alone
 	// cannot distinguish it from an envelope with no encoded value.
 	if identity == nil {
@@ -81,7 +70,7 @@ func decodeIdentity[T any, D interface {
 	if !ok {
 		return nil, fmt.Errorf("missing identity schema for %q", name)
 	}
-	value, err := decode(data, id.typ)
+	value, err := decodeDynamicValue(data, id.typ)
 	if err != nil || !value.IsWhollyKnown() {
 		// A decoder error can quote the provider's payload.
 		return nil, errors.New("invalid resource identity")

@@ -3,6 +3,7 @@
 package terraformoutput
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,12 +18,15 @@ func unmanagedFile(name string) error {
 	return fmt.Errorf("refusing to overwrite unmanaged file %s; use a separate destination", name)
 }
 
+var errNoFolder = errors.New("the destination is not a directory")
+
 // Preflight reports what Publish would refuse about the destinations, and
 // writes nothing. It uses only the path, owner and counts of each generation.
-// It cannot see files that only rendering names, objects in a bucket, a full
-// disk, or what changes until Publish runs. Publish repeats every check.
-func Preflight(generations []Generation, remote bool) error {
-	if remote && !bucketEnabled {
+// It cannot see files that only rendering names, a missing permission to write
+// to a bucket, a full disk, or what changes until Publish runs. Publish repeats
+// every check.
+func Preflight(ctx context.Context, generations []Generation, bucket *BucketState) error {
+	if bucket != nil && !bucketEnabled {
 		return errLocalOnly
 	}
 	paths := make([]string, len(generations))
@@ -33,49 +37,53 @@ func Preflight(generations []Generation, remote bool) error {
 		return err
 	}
 	scratch := make([]byte, 32<<10)
-	for _, g := range generations {
-		if err := preflight(g, remote, scratch); err != nil {
-			return fmt.Errorf("checking %s: %w", g.Path, err)
+	states := make([]string, len(generations))
+	for i, g := range generations {
+		old, err := preflight(g, bucket != nil, scratch)
+		if err != nil {
+			return fmt.Errorf("checking %s: %w", g.Path, locate(err, paths, bucket))
 		}
+		states[i] = old.Remote
 	}
-	return nil
+	if bucket == nil {
+		return nil
+	}
+	return bucket.check(ctx, paths, states)
 }
 
-func preflight(g Generation, remote bool, scratch []byte) (err error) {
+// preflight returns the manifest of the earlier output, if there is one.
+func preflight(g Generation, remote bool, scratch []byte) (old manifest, err error) {
 	info, err := os.Stat(g.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil // Publish creates it.
+		return old, nil // Publish creates it.
 	}
 	if err != nil {
-		return err
+		return old, err
 	}
 	if !info.IsDir() {
-		return errors.New("the destination is not a directory")
+		return old, errNoFolder
 	}
 	tx, err := open(g.Path)
 	if err != nil {
-		return err
+		return old, err
 	}
 	defer func() { err = errors.Join(err, tx.close()) }()
 	// Without a lock file, nobody has ever published here.
 	if _, err := tx.root.Lstat(lockFile); !errors.Is(err, fs.ErrNotExist) {
 		if err := tx.tryLock(false); err != nil {
-			return err
+			return old, err
 		}
 	}
-	if err := tx.load(); err != nil {
-		return err
-	}
-	if err := tx.checkIdle(g.Path); err != nil {
-		return err
+	if err := tx.idle(); err != nil {
+		return old, err
 	}
 	if err := tx.readOld(g, remote); err != nil {
-		return err
+		return old, err
 	}
 	tx.scratch = scratch
 	for _, name := range slices.Sorted(maps.Keys(tx.Old.Files)) {
 		if err := tx.verify(name, tx.Old.Files[name]); err != nil {
-			return err
+			return old, err
 		}
 	}
 	for _, name := range []string{stateName, manifestName} {
@@ -86,9 +94,9 @@ func preflight(g Generation, remote bool, scratch []byte) (err error) {
 			continue
 		}
 		if name == stateName && remote {
-			return errLocalState
+			return old, errLocalState
 		}
-		return unmanagedFile(name)
+		return old, unmanagedFile(name)
 	}
-	return nil
+	return tx.Old, nil
 }

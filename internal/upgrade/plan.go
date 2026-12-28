@@ -4,6 +4,7 @@ package upgrade
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -27,24 +28,27 @@ type planChange struct {
 	Name     string `json:"name"`
 	Deposed  string `json:"deposed"`
 	Change   struct {
-		Actions []string         `json:"actions"`
-		Before  jsontext.Value   `json:"before"`
-		After   jsontext.Value   `json:"after"`
-		Unknown jsontext.Value   `json:"after_unknown"`
-		Paths   []jsontext.Value `json:"replace_paths"`
+		Importing jsontext.Value   `json:"importing"`
+		Actions   []string         `json:"actions"`
+		Before    jsontext.Value   `json:"before"`
+		After     jsontext.Value   `json:"after"`
+		Unknown   jsontext.Value   `json:"after_unknown"`
+		Paths     []jsontext.Value `json:"replace_paths"`
 	} `json:"change"`
 }
 
 // A plan has what is needed to check which inputs it covers.
 type plan struct {
 	current map[string]bool   // addresses of the configuration, without index
-	prior   map[string]*prior // state before the plan, by address
+	prior   map[string]*prior // state before the plan, by address and deposed key
+	acts    map[string]bool   // addresses that the plan replaces, deletes or forgets
 	used    bool              // it belongs to a new folder
 }
 
 type prior struct {
 	identity
 	blank   string // names of attributes without a value, joined by spaces
+	drift   bool   // from before the refresh
 	claimed bool
 }
 
@@ -83,8 +87,8 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 	var format, terraform string
 	complete, finished, planned, state := true, true, false, false
 	d := jsontext.NewDecoder(bufio.NewReaderSize(src, 64<<10))
-	unknown := 0
-	p := &plan{current: make(map[string]bool), prior: make(map[string]*prior)}
+	unknown, missed := 0, 0
+	p := &plan{current: make(map[string]bool), prior: make(map[string]*prior), acts: make(map[string]bool)}
 	// Findings of a damaged plan would look complete. Keep none of them.
 	groups := r.groups
 	r.groups = make(map[group]*collected)
@@ -110,7 +114,7 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 			planned = true
 		case "values":
 			state = true // state as JSON has the same versions, but no changes
-		case "resource_changes":
+		case "resource_changes", "resource_drift":
 			if t, err := d.ReadToken(); err != nil || t.Kind() != jsontext.KindBeginArray {
 				return errPlan
 			}
@@ -126,6 +130,18 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 					return errPlan
 				}
 				if c.Mode == "data" {
+					continue
+				}
+				if name == "resource_drift" {
+					p.record(&c, true)
+					if !slices.Equal(c.Change.Actions, []string{"delete"}) || c.Deposed != "" {
+						continue
+					}
+					if r.imported(&c, news) {
+						missed++
+					} else {
+						r.find(group{planned: true, code: "already-gone", effect: None, typ: c.Type}, c.before(), "", "", 0)
+					}
 					continue
 				}
 				if !r.planned(&c, p, news) {
@@ -165,21 +181,54 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 		r.new.gaps["incomplete-plan"]++
 	}
 	r.new.count("unknown-plan-action", unknown)
+	r.new.count("plan-misses-object", missed)
 	return nil
 }
 
-// record keeps what the coverage checks need.
-func (p *plan) record(c *planChange, before string, id identity) {
-	if c.Deposed != "" {
-		return
+// imported reports that the new output has the object of a change. A small ID
+// can repeat, so it counts only at the same address.
+func (r *review) imported(c *planChange, news *objectIndex) bool {
+	id := c.identity()
+	return slices.ContainsFunc(news.all(id.key), func(j int32) bool {
+		n := &r.new.objects[j]
+		return id.compatible(&n.identity) && (id.opaque || id.sameARN(&n.identity) || n.address == c.Address || n.address == c.Previous)
+	})
+}
+
+// before returns the address in the state that the plan started from.
+func (c *planChange) before() string {
+	if c.Previous != "" {
+		return c.Previous
 	}
-	actions := c.Change.Actions
-	if !slices.Equal(actions, []string{"delete"}) && !slices.Equal(actions, []string{"forget"}) {
-		base := c.Type + "." + c.Name
-		if c.Module != "" {
-			base = c.Module + "." + base
+	return c.Address
+}
+
+func instance(address, deposed string) string {
+	if deposed != "" {
+		address += " " + deposed
+	}
+	return address
+}
+
+// record keeps what the coverage checks need. The plan refreshes its state
+// first, and drift has what the state said before.
+func (p *plan) record(c *planChange, drift bool) {
+	key := instance(c.before(), c.Deposed)
+	if !drift && c.Deposed == "" {
+		actions := c.Change.Actions
+		if !slices.Equal(actions, []string{"delete"}) && !slices.Equal(actions, []string{"forget"}) {
+			base := c.Type + "." + c.Name
+			if c.Module != "" {
+				base = c.Module + "." + base
+			}
+			p.current[base] = true
 		}
-		p.current[base] = true
+	}
+	if slices.ContainsFunc(c.Change.Actions, func(action string) bool { return action == "delete" || action == "forget" }) {
+		p.acts[key] = true
+	}
+	if known := p.prior[key]; known != nil && known.drift && !drift || len(c.Change.Importing) != 0 && c.Change.Importing.Kind() != jsontext.KindNull {
+		return // an imported object was not in the state
 	}
 	var values map[string]jsontext.Value
 	if json.Unmarshal(c.Change.Before, &values) != nil || values == nil {
@@ -192,7 +241,22 @@ func (p *plan) record(c *planChange, before string, id identity) {
 		}
 	}
 	slices.Sort(blank)
-	p.prior[before] = &prior{identity: id, blank: strings.Join(blank, " ")}
+	p.prior[key] = &prior{identity: c.identity(), blank: strings.Join(blank, " "), drift: drift}
+}
+
+func (c *planChange) identity() (id identity) {
+	raw := c.Change.Before
+	var values struct{ ID, ARN, Region jsontext.Value }
+	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject || json.Unmarshal(raw, &values, json.MatchCaseInsensitiveNames(true)) != nil {
+		return id
+	}
+	text := func(raw jsontext.Value) (s string) {
+		if raw.Kind() == jsontext.KindString {
+			_ = json.Unmarshal(raw, &s)
+		}
+		return s
+	}
+	return identify(c.Type, text(values.ID), text(values.ARN), text(values.Region))
 }
 
 // coverFolders checks that each new folder has a plan with exactly its
@@ -234,14 +298,19 @@ func (r *review) coverStates() {
 	}
 	states := make([][]*object, len(r.old.roots))
 	for i := range r.old.objects {
-		if o := &r.old.objects[i]; !o.deposed {
-			states[o.root] = append(states[o.root], o)
-		}
+		o := &r.old.objects[i]
+		states[o.root] = append(states[o.root], o)
 	}
 	covers := func(p *plan, o *object) *prior {
-		was := p.prior[o.address]
+		key := instance(o.address, o.leftover)
+		was := p.prior[key]
 		none := digest{}
 		if was == nil || was.claimed || o.key != none && was.key != none && !o.compatible(&was.identity) {
+			return nil
+		}
+		// No plan of the old state leaves such an object as it is. A deposed
+		// object has its own change, which can only remove it.
+		if o.tainted && !p.acts[key] {
 			return nil
 		}
 		// If only the old state has a value, a plan without it did not see
@@ -296,28 +365,12 @@ func (r *review) coverStates() {
 
 func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 	g := group{planned: true, typ: c.Type}
-	before := c.Previous
-	if before == "" {
-		before = c.Address
+	before, rule := c.before(), ""
+	id := c.identity()
+	if slices.ContainsFunc(news.all(id.key), func(j int32) bool { return id.compatible(&r.new.objects[j].identity) }) {
+		rule = "still-imported"
 	}
-	rule := ""
-	var id identity
-	if raw := c.Change.Before; len(raw) != 0 && raw.Kind() == jsontext.KindBeginObject {
-		var values struct{ ID, ARN, Region jsontext.Value }
-		if json.Unmarshal(raw, &values, json.MatchCaseInsensitiveNames(true)) == nil {
-			text := func(raw jsontext.Value) (s string) {
-				if raw.Kind() == jsontext.KindString {
-					_ = json.Unmarshal(raw, &s)
-				}
-				return s
-			}
-			id = identify(c.Type, text(values.ID), text(values.ARN), text(values.Region))
-			if slices.ContainsFunc(news.all(id.key), func(j int32) bool { return id.compatible(&r.new.objects[j].identity) }) {
-				rule = "still-imported"
-			}
-		}
-	}
-	p.record(c, before, id)
+	p.record(c, false)
 	found := func(g group, after string) { r.find(g, before, after, "", 0) }
 	if c.Previous != "" && c.Previous != c.Address {
 		move := g
@@ -355,6 +408,11 @@ func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 			found(g, c.Address)
 		}
 	case "update":
+		if stateOnly(c.Type, c.Change.Before, c.Change.After, c.Change.Unknown) {
+			g.code, g.effect, g.rule = "planned-update", None, "state-only"
+			found(g, c.Address)
+			break
+		}
 		g.code, g.effect = "planned-update", Update
 		found(g, c.Address)
 		cleared, reduced, ok := lost(c.Change.Before, c.Change.After, c.Change.Unknown)
@@ -384,6 +442,40 @@ func firstNames(paths []jsontext.Value) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// stateOnly reports that a change stays in state. State of older releases has
+// an empty object as timeouts, and no value for some settings of the provider.
+func stateOnly(typ string, before, after, unknown jsontext.Value) bool {
+	var b, a, u map[string]jsontext.Value
+	if json.Unmarshal(before, &b) != nil || json.Unmarshal(after, &a) != nil || a == nil || len(b) == 0 ||
+		len(unknown) != 0 && json.Unmarshal(unknown, &u) != nil {
+		return false
+	}
+	changed := false
+	same := func(name string) bool {
+		if bytes.Equal(b[name], a[name]) {
+			return true
+		}
+		changed = true
+		return name == "timeouts" || slices.Contains(providerSettings[typ], name) && empty(b[name]) && string(a[name]) == "false"
+	}
+	for name, value := range u {
+		if name != "timeouts" && bytes.Contains(value, []byte("true")) {
+			return false // known after the apply
+		}
+	}
+	for name := range b {
+		if !same(name) {
+			return false
+		}
+	}
+	for name := range a {
+		if !same(name) {
+			return false
+		}
+	}
+	return changed
 }
 
 // lost compares the top level of a change: arguments that end up empty, and

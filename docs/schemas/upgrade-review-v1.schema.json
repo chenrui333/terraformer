@@ -134,7 +134,8 @@
               "ignored-state",
               "address-only",
               "not-planned",
-              "plan-other-state"
+              "plan-other-state",
+              "plan-misses-object"
             ]
           },
           "count": {
@@ -274,7 +275,9 @@
             "deposed",
             "new-object",
             "possible-move",
-            "removed-block"
+            "removed-block",
+            "new-address",
+            "already-gone"
           ]
         },
         "side": {
@@ -311,7 +314,12 @@
             "deposed",
             "shared-name",
             "still-imported",
-            "unknown"
+            "unknown",
+            "rejected",
+            "changes-outside",
+            "keep",
+            "wrong-service",
+            "state-only"
           ],
           "description": "Why, if it is known for these resources."
         },

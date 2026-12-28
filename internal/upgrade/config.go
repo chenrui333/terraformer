@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/hcltoken"
@@ -33,6 +34,7 @@ type fragment struct {
 	resources  []resourceBlock
 	moved      [][2]string
 	removed    []removal
+	imports    []string // addresses with a literal ID
 	references []string
 	providers  [][2]string // source or name, version constraint
 	modules    int
@@ -183,7 +185,7 @@ func (p *tokens) header() (kind string, labels []string, ok bool, err error) {
 	}
 }
 
-// literal reads a quoted text without templates and escapes, after its quote.
+// literal reads a quoted text without templates, after its quote.
 func (p *tokens) literal() (string, bool) {
 	var text []byte
 	for {
@@ -191,7 +193,15 @@ func (p *tokens) literal() (string, bool) {
 		case hcltoken.TokenQuotedLit:
 			text = append(text, t.Bytes...)
 		case hcltoken.TokenCQuote:
-			return string(text), !bytes.ContainsAny(text, `\`) && !bytes.Contains(text, []byte("$${")) && !bytes.Contains(text, []byte("%%{"))
+			if bytes.Contains(text, []byte("$${")) || bytes.Contains(text, []byte("%%{")) {
+				return "", false
+			}
+			if !bytes.ContainsRune(text, '\\') {
+				return string(text), true
+			}
+			// Generated files have ">" as an escape. Go knows all escapes of HCL.
+			plain, err := strconv.Unquote(`"` + string(text) + `"`)
+			return plain, err == nil
 		default:
 			return "", false
 		}
@@ -268,7 +278,29 @@ func (p *tokens) topLevel() error {
 		})
 	case "module":
 		p.f.modules++
-	case "provider", "data", "output", "variable", "locals", "import", "check", "ephemeral":
+	case "import":
+		// Terraform adopts the object instead of creating it.
+		var to string
+		literal := false
+		err := p.body(func(name string, _ []string, block bool) error {
+			if block {
+				return p.skipBody()
+			}
+			quoted := p.peek() == hcltoken.TokenOQuote
+			e, err := p.expression(false)
+			switch name {
+			case "to":
+				to = e.address
+			case "id":
+				literal = quoted && !e.open
+			}
+			return err
+		})
+		if literal && to != "" {
+			p.f.imports = append(p.f.imports, to)
+		}
+		return err
+	case "provider", "data", "output", "variable", "locals", "check", "ephemeral":
 	default:
 		p.f.unknown++
 	}
