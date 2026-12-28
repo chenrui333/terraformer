@@ -1,0 +1,194 @@
+.gitattributes
+  h_9df9c32c3f321d 1-3
+.github/actions/setup-preflight-go/action.yml
+  h_9df9c32c3f321d 5,46,53
+.github/scripts/build-full.sh
+  h_9df9c32c3f321d 4-5,8-9,12-20,23-25
+.github/scripts/check-provider-size.sh
+  h_9df9c32c3f321d 3-8,14
+.github/scripts/release-evidence.py
+  h_9df9c32c3f321d 1-97
+.github/scripts/same-as-main.sh
+  h_9df9c32c3f321d 1-15
+.github/scripts/test-build-full.sh
+  h_9df9c32c3f321d 1-28
+.github/scripts/test-release-evidence.py
+  h_9df9c32c3f321d 1-101
+.github/scripts/test-same-as-main.sh
+  h_9df9c32c3f321d 1-34
+.github/scripts/test-trim-go-cache.sh
+  h_9df9c32c3f321d 1-21
+.github/scripts/trim-go-cache.sh
+  h_9df9c32c3f321d 1-15
+.github/workflows/linter.yml
+  h_9df9c32c3f321d 19
+.github/workflows/new-branch.yml
+  h_9df9c32c3f321d 1-26
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 10,30-34,44-45,85-88,90-91,95-96,112-116,120-121,207-238,241-242
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 55-57,76-84
+.github/workflows/test.yml
+  h_9df9c32c3f321d 10-14,22-25,29-31,181,183-186,252,259-262,265-266,270-273,281-282,379,384-389,391,404,406,411,417,421
+AGENTS.md
+  h_9df9c32c3f321d 45-53,59
+README.md
+  h_9df9c32c3f321d 19-21
+RELEASE.md
+  h_9df9c32c3f321d 45-58,71-72,83-86,90,96-120,133-136
+build/check-review.sh
+  h_9df9c32c3f321d 31,136-156
+cmd/internal/review/assess.go
+  h_9df9c32c3f321d 19,74,87,146,246,256-263
+cmd/internal/review/assess_history_test.go
+  h_9df9c32c3f321d 11,904,909-922,930,932-933,949-954
+cmd/internal/review/assess_manifest.go
+  h_9df9c32c3f321d 15,21,67,69,73,76-86
+cmd/internal/review/commands.go
+  h_9df9c32c3f321d 17
+cmd/internal/review/upgrade.go
+  h_9df9c32c3f321d 1-118
+cmd/internal/review/upgrade_coverage_test.go
+  h_9df9c32c3f321d 1-811
+cmd/internal/review/upgrade_test.go
+  h_9df9c32c3f321d 1-641
+cmd/output_permissions_test.go
+  h_9df9c32c3f321d 8,28-29
+cmd/plan_migration.go
+  h_9df9c32c3f321d 13,53,55,57,59-60,62,64,66-67,70-72,75
+cmd/publication_test.go
+  h_9df9c32c3f321d 14,112,114-115,125-127
+cmd/upgrade_review_test.go
+  h_9df9c32c3f321d 1-39
+docs/assurance.md
+  h_9df9c32c3f321d 77-79
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 34-36,49-86,124,157,168-185,192,200,211-212,563-604
+docs/getting-started.md
+  h_9df9c32c3f321d 119-120
+docs/import-outcome.md
+  h_9df9c32c3f321d 280-281
+docs/migration-review.md
+  h_9df9c32c3f321d 123
+docs/provider-architecture.md
+  h_9df9c32c3f321d 41,580-594
+docs/review-binary.md
+  h_9df9c32c3f321d 4-5,7-8,90
+docs/schemas/upgrade-review-v1.schema.json
+  h_9df9c32c3f321d 1-376
+docs/upgrade-review.md
+  h_9df9c32c3f321d 1-204
+internal/adoption/state.go
+  h_9df9c32c3f321d 136-138
+internal/assurance/page.go
+  h_9df9c32c3f321d 15,19,27-28,35-37,40,44,47
+internal/assurance/render.go
+  h_9df9c32c3f321d 17,29,50,54,64,67,69,73-76,79,82,107,138,161,189,194,197,202-203,207,214,216,220-221,224,242,251-252,257,281,288,290,292,296,298-299,301-303,305-306,308,312-313,320-321,323-324,326,341-342,348-349,351-352,354-355,357-358,360-361,366,370,375-376,382,384,386,388,394,405,409,414,419-420,423
+internal/document/document.go
+  h_9df9c32c3f321d 3-4,8,13-14,16-17,21-23,31-32,36,38,42-43,50-52,58-61,67-69,76,78,84,86,94-96,100-101,106,109,112,117,119-120,123-149
+internal/document/page.go
+  h_9df9c32c3f321d 1-63
+internal/document/page.html
+  h_9df9c32c3f321d 1-61
+internal/openpath/openpath.go
+  h_9df9c32c3f321d 1-22
+internal/openpath/openpath_test.go
+  h_9df9c32c3f321d 1-40
+internal/provideraddr/source.go
+  h_9df9c32c3f321d 56-67
+internal/retired/aws.go
+  h_9df9c32c3f321d 1-43
+internal/retired/azure.go
+  h_9df9c32c3f321d 3,10-11
+internal/retired/datadog.go
+  h_9df9c32c3f321d 3,11-12
+internal/retired/datadog_test.go
+  h_9df9c32c3f321d 3,10,22
+internal/retired/google.go
+  h_9df9c32c3f321d 3,7-8
+internal/retired/ionoscloud.go
+  h_9df9c32c3f321d 3,11-12
+internal/retired/octopusdeploy.go
+  h_9df9c32c3f321d 1-17
+internal/retired/retired.go
+  h_9df9c32c3f321d 1-122
+internal/statefile/walk.go
+  h_9df9c32c3f321d 1-123
+internal/statefile/walk_test.go
+  h_9df9c32c3f321d 1-40
+internal/upgrade/compare.go
+  h_9df9c32c3f321d 1-759
+internal/upgrade/config.go
+  h_9df9c32c3f321d 1-913
+internal/upgrade/config_test.go
+  h_9df9c32c3f321d 1-313
+internal/upgrade/contract_test.go
+  h_9df9c32c3f321d 1-122
+internal/upgrade/coverage_test.go
+  h_9df9c32c3f321d 1-458
+internal/upgrade/plan.go
+  h_9df9c32c3f321d 1-530
+internal/upgrade/report.go
+  h_9df9c32c3f321d 1-332
+internal/upgrade/rules.go
+  h_9df9c32c3f321d 1-266
+internal/upgrade/side.go
+  h_9df9c32c3f321d 1-501
+internal/upgrade/state.go
+  h_9df9c32c3f321d 1-301
+providers/azure/filters.go
+  h_9df9c32c3f321d 10,35
+providers/datadog/datadog_provider.go
+  h_9df9c32c3f321d 20,213
+providers/gcp/gcp_provider.go
+  h_9df9c32c3f321d 14,135,153,162
+providers/gcp/gcs_iam.go
+  h_9df9c32c3f321d 12,243,250
+providers/ionoscloud/ionoscloud_provider.go
+  h_9df9c32c3f321d 9,154,164
+providers/ionoscloud/ionoscloud_service.go
+  h_9df9c32c3f321d 15,38
+terraformutils/provider_source.go
+  h_9df9c32c3f321d 8
+terraformutils/providerwrapper/resolution.go
+  h_9df9c32c3f321d 15
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 26,381,419,515
+terraformutils/terraformoutput/upgrade_test.go
+  h_9df9c32c3f321d 1-77
+terraformutils/terraformoutput/validation.go
+  h_9df9c32c3f321d 26,31-32,38-39,69,112,115,138-139
+tests/providers/affected.py
+  h_9df9c32c3f321d 10
+tests/providers/case_seconds.json
+  h_9df9c32c3f321d 13-14,21,25,44,52,75-76,188,217
+tests/providers/functional.py
+  h_9df9c32c3f321d 258-259,271-277
+tests/providers/functional.sh
+  h_9df9c32c3f321d 12-14,22,43-45,47-59,89,108-116
+tests/providers/parallel.py
+  h_9df9c32c3f321d 1-39
+tests/providers/shards.py
+  h_9df9c32c3f321d 6,8,18-23,77-78,80-82
+tests/providers/test_parallel.py
+  h_9df9c32c3f321d 1-59
+tests/providers/test_shards.py
+  h_9df9c32c3f321d 84-85
+tests/providers/upgrade.py
+  h_9df9c32c3f321d 1-389
+tests/providers/upgrade.sha256
+  h_9df9c32c3f321d 1-12
+tests/providers/upgrade_expected.json
+  h_9df9c32c3f321d 1-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f8396c1fa59279bcaa000728c2cc54f6732568f8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
