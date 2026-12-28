@@ -23,120 +23,20 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 
+	"github.com/chenrui333/terraformer/internal/statefile"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 type stateIndex struct {
-	expected  int // A size hint. validate checks the actual counts.
-	version   int
-	outputs   map[string]struct{}
-	addresses map[tfcompat.ResourceAddress]bool
-}
-
-// Stream the resources array for both staged validation and prior-state
-// metadata checks. A Decoder.Decode of the outer object buffers all of it.
-func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource func(*json.Decoder) error) error {
-	dec := json.NewDecoder(src)
-	invalid := errors.New("invalid generated Terraform state")
-	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
-		return invalid
-	}
-	var seenResources, seenOutputs, seenVersion bool
-	for dec.More() {
-		token, err := dec.Token()
-		key, ok := token.(string)
-		if err != nil || !ok {
-			return invalid
-		}
-		switch {
-		case strings.EqualFold(key, "resources"):
-			if seenResources {
-				return invalid
-			}
-			seenResources = true
-			if token, err := dec.Token(); err != nil || token != json.Delim('[') {
-				return invalid
-			}
-			for dec.More() {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				if err := resource(dec); err != nil {
-					return err
-				}
-			}
-			if token, err := dec.Token(); err != nil || token != json.Delim(']') {
-				return invalid
-			}
-		case strings.EqualFold(key, "outputs"):
-			if seenOutputs {
-				return invalid
-			}
-			seenOutputs = true
-			if walkOutputs(dec, index) != nil {
-				return invalid
-			}
-		case strings.EqualFold(key, "version"):
-			var version int
-			if seenVersion || dec.Decode(&version) != nil {
-				return invalid
-			}
-			seenVersion = true
-			if index != nil {
-				index.version = version
-			}
-		default:
-			var skip json.RawMessage
-			if dec.Decode(&skip) != nil {
-				return invalid
-			}
-		}
-	}
-	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
-		return invalid
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return invalid
-	}
-	return ctx.Err()
-}
-
-// Read outputs one by one too. There is about one for each resource, and the
-// decoder would keep a buffer for all of them until the end of the file.
-func walkOutputs(dec *json.Decoder, index *stateIndex) error {
-	token, err := dec.Token()
-	if err != nil || token == nil { // null
-		return err
-	}
-	if token != json.Delim('{') {
-		return errors.New("expected an object")
-	}
-	var value any = new(json.RawMessage) // Not inspected in a prior state.
-	if index != nil {
-		index.outputs = make(map[string]struct{}, index.expected)
-		value = new(struct{})
-	}
-	for dec.More() {
-		token, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		if err := dec.Decode(value); err != nil {
-			return err
-		}
-		if index != nil {
-			index.outputs[token.(string)] = struct{}{} // Object keys are always strings.
-		}
-	}
-	_, err = dec.Token() // }
-	return err
+	statefile.Index // validate checks the actual counts.
+	addresses       map[tfcompat.ResourceAddress]bool
 }
 
 // Decode only the identity fields. Provider state values can be very large
 // and must never be included in validation diagnostics.
 func (index *stateIndex) read(ctx context.Context, src io.Reader) error {
-	index.addresses = make(map[tfcompat.ResourceAddress]bool, index.expected)
-	return walkState(ctx, src, index, func(dec *json.Decoder) error {
+	index.addresses = make(map[tfcompat.ResourceAddress]bool, index.Expected)
+	return statefile.Walk(ctx, src, &index.Index, func(dec *json.Decoder) error {
 		var address tfcompat.ResourceAddress
 		if dec.Decode(&address) != nil {
 			return errors.New("invalid generated Terraform state")
@@ -166,7 +66,7 @@ func (index *stateIndex) readStream(ctx context.Context, files fs.FS, expected s
 }
 
 func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex) error {
-	if index.version != 4 {
+	if index.Version != 4 {
 		return errors.New("invalid generated Terraform state")
 	}
 	count := 0
@@ -209,10 +109,10 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 				delete(index.addresses, address)
 			case "output":
 				key := block.Labels[0]
-				if _, ok := index.outputs[key]; !ok {
+				if _, ok := index.Outputs[key]; !ok {
 					return fmt.Errorf("duplicate or missing state for output %s", key)
 				}
-				delete(index.outputs, key)
+				delete(index.Outputs, key)
 			}
 			return nil
 		}
@@ -235,8 +135,8 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 	if err != nil {
 		return err
 	}
-	if len(index.addresses) != 0 || len(index.outputs) != 0 {
-		return fmt.Errorf("configuration missing %d state resources and %d outputs", len(index.addresses), len(index.outputs))
+	if len(index.addresses) != 0 || len(index.Outputs) != 0 {
+		return fmt.Errorf("configuration missing %d state resources and %d outputs", len(index.addresses), len(index.Outputs))
 	}
 	return nil
 }

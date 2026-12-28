@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/chenrui333/terraformer/providers/gcp/migration"
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"google.golang.org/api/storage/v1"
 )
@@ -240,14 +240,14 @@ func (GCPProvider) ValidateImportPlan(services map[string][]terraformutils.Resou
 	ids := make(map[string]bool)
 	labels := make(map[string]bool)
 	for service, resources := range services {
-		if err := migration.CheckSelector(service); err != nil {
+		if err := retired.Google(service); err != nil {
 			return err
 		}
 		for _, r := range resources {
 			if r.InstanceInfo == nil {
 				return errors.New("google: missing resource information in plan")
 			}
-			if err := migration.CheckSelector(r.InstanceInfo.Type); err != nil {
+			if err := retired.Google(r.InstanceInfo.Type); err != nil {
 				return err
 			}
 			if retiredGCSResource(r.InstanceInfo.Type) {

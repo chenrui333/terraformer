@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chenrui333/terraformer/providers/gcp/migration"
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/zclconf/go-cty/cty"
@@ -132,7 +132,7 @@ func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
 	create, ok := serviceFactories[serviceName]
 	if !ok {
 		p.Service = nil
-		if err := migration.CheckSelector(serviceName); err != nil {
+		if err := retired.Google(serviceName); err != nil {
 			return err
 		}
 		return errors.New("gcp: " + serviceName + " not supported service")
@@ -150,7 +150,7 @@ func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
 // ValidateFilters checks the effective selection before region or provider lookup.
 func (GCPProvider) ValidateFilters(raw, services []string) error {
 	for _, service := range services {
-		if err := migration.CheckSelector(service); err != nil {
+		if err := retired.Google(service); err != nil {
 			return err
 		}
 	}
@@ -159,7 +159,7 @@ func (GCPProvider) ValidateFilters(raw, services []string) error {
 		return err
 	}
 	for _, filter := range filters {
-		if err := migration.CheckSelector(filter.ServiceName); err != nil {
+		if err := retired.Google(filter.ServiceName); err != nil {
 			return err
 		}
 	}

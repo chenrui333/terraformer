@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package migration keeps plan validation independent of the Datadog SDK.
-package migration
+package retired
 
 import (
 	"errors"
@@ -9,8 +8,8 @@ import (
 	"strings"
 )
 
-// CheckService accepts Terraformer service names and Terraform resource types.
-func CheckService(name string) error {
+// Datadog accepts Terraformer service names and Terraform resource types.
+func Datadog(name string) error {
 	service := strings.TrimPrefix(name, "datadog_")
 	switch service {
 	case "application_key":
