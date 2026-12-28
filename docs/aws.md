@@ -422,6 +422,8 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_volume_attachment`
 *   `ec2`
     * `aws_ec2_capacity_reservation`
+    * `aws_ec2_fleet`
+      * EC2 does not list `instant` fleets, so they are not imported. Fleets with an image or placement override cannot be read by the provider. Fleets with a capacity-optimized Spot strategy would be replaced by it. Both count as unsupported.
     * `aws_ec2_host`
     * `aws_ec2_instance_connect_endpoint`
     * `aws_ec2_network_insights_path`
@@ -1155,6 +1157,7 @@ Terraformer leaves these arguments out. The plan after an import stays empty, an
 | `aws_db_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
 | `aws_dms_replication_instance` | `availability_zone` | A Multi-AZ failover | A zone that AWS selects |
 | `aws_redshift_cluster` | `availability_zone` | A failover or relocation. Terraform would move the cluster back or refuse the plan. | A zone that AWS selects |
+| `aws_glue_catalog_table` | `partition_index`, which `aws_glue_partition_index` owns | An index that is added or removed | No indexes |
 | `aws_emr_cluster` | `step` | Every new step | No steps, and it keeps running. Set `keep_job_flow_alive_when_no_steps = false` if it should end by itself. |
 | `aws_instance` | `associate_public_ip_address` | A stop, a start or an Elastic IP | The default of its subnet |
 | `aws_instance` | `host_id` | A start on another dedicated host, or a host that AWS recovers or maintains | A host that AWS selects. The import log names the instances with host affinity. |

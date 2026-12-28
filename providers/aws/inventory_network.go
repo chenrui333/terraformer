@@ -61,7 +61,7 @@ func networkItem(c *inventory.Collection, account, id, owner string, managed boo
 		item.Evidence = []string{"provider-managed"}
 	case owner == "":
 		item.Ownership = "unknown"
-		item.Evidence = []string{"owner-unverified"}
+		item.Evidence = []string{inventory.OwnerUnverified}
 	case owner == account:
 		item.Ownership = "account"
 		item.Evidence = []string{"caller-account"}
@@ -177,6 +177,7 @@ func networkTable(c *inventory.Collection, account string, t *types.RouteTable) 
 	if c.Type == "aws_route_table" {
 		item := networkItem(c, account, id, owner, main, map[string]string{"main": strconv.FormatBool(main), "route_count": strconv.Itoa(len(t.Routes))})
 		if item != nil {
+			item.VetControllers(ec2TagMap(t.Tags))
 			networkRoutes(item, t, owner)
 		}
 	}
@@ -224,6 +225,7 @@ func readNetworkEgressOnlyInternetGateways(ctx context.Context, cfg aws.Config, 
 			v := &p.EgressOnlyInternetGateways[i]
 			item := networkItem(c, account, aws.ToString(v.EgressOnlyInternetGatewayId), "", false, networkAttached(v.Attachments))
 			if item != nil {
+				item.VetControllers(ec2TagMap(v.Tags))
 				for _, a := range v.Attachments {
 					networkLink(item, "vpc", "aws_vpc", aws.ToString(a.VpcId), "")
 				}
@@ -292,6 +294,7 @@ func readNetworkNatGateways(ctx context.Context, cfg aws.Config, account string,
 			v := &p.NatGateways[i]
 			item := networkItem(c, account, aws.ToString(v.NatGatewayId), "", false, map[string]string{"state": string(v.State), "connectivity_type": string(v.ConnectivityType)})
 			if item != nil {
+				item.VetControllers(ec2TagMap(v.Tags))
 				networkLink(item, "vpc", "aws_vpc", aws.ToString(v.VpcId), "")
 				networkLink(item, "subnet", "aws_subnet", aws.ToString(v.SubnetId), "")
 				networkLink(item, "table", "aws_route_table", aws.ToString(v.RouteTableId), "")
@@ -330,6 +333,7 @@ func readNetworkACLs(ctx context.Context, cfg aws.Config, account string, c *inv
 			}
 			item := networkItem(c, account, aws.ToString(v.NetworkAclId), owner, *v.IsDefault, map[string]string{"default": strconv.FormatBool(*v.IsDefault), "entry_count": strconv.Itoa(len(v.Entries))})
 			if item != nil {
+				item.VetControllers(ec2TagMap(v.Tags))
 				networkLink(item, "vpc", "aws_vpc", aws.ToString(v.VpcId), owner)
 				for _, a := range v.Associations {
 					networkLink(item, "subnet", "aws_subnet", aws.ToString(a.SubnetId), owner)
@@ -421,6 +425,7 @@ func readNetworkManagedPrefixLists(ctx context.Context, cfg aws.Config, account 
 				fields["max_entries"] = strconv.Itoa(int(*v.MaxEntries))
 			}
 			item := networkItem(c, account, aws.ToString(v.PrefixListId), aws.ToString(v.OwnerId), v.IpamPrefixListResolverTargetId != nil || aws.ToBool(v.IpamPrefixListResolverSyncEnabled), fields)
+			item.VetControllers(ec2TagMap(v.Tags))
 			networkActive(item, v.State == types.PrefixListStateCreateComplete || v.State == types.PrefixListStateModifyComplete || v.State == types.PrefixListStateRestoreComplete)
 		}
 		return p.NextToken, nil
@@ -444,6 +449,7 @@ func readNetworkVpcEndpoints(ctx context.Context, cfg aws.Config, account string
 				owner = ""
 			}
 			item := networkItem(c, account, aws.ToString(v.VpcEndpointId), owner, aws.ToBool(v.RequesterManaged), map[string]string{"state": string(v.State), "endpoint_type": string(v.VpcEndpointType)})
+			item.VetControllers(ec2TagMap(v.Tags))
 			networkActive(item, strings.EqualFold(string(v.State), string(types.StateAvailable)))
 			if item != nil {
 				networkLink(item, "vpc", "aws_vpc", aws.ToString(v.VpcId), "")
@@ -522,6 +528,7 @@ func readNetworkVpcEndpointServiceConfigurations(ctx context.Context, cfg aws.Co
 			if item == nil {
 				continue
 			}
+			item.VetControllers(ec2TagMap(v.Tags))
 			networkActive(item, strings.EqualFold(string(v.ServiceState), string(types.ServiceStateAvailable)))
 			for _, group := range []struct {
 				prefix string
@@ -562,6 +569,7 @@ func readNetworkVpcPeeringConnections(ctx context.Context, cfg aws.Config, accou
 			if item == nil {
 				continue
 			}
+			item.VetControllers(ec2TagMap(v.Tags))
 			networkActive(item, v.Status.Code == types.VpcPeeringConnectionStateReasonCodeActive)
 			if item.Ownership == "account" && aws.ToString(requester.Region) != cfg.Region {
 				item.Ownership = "unknown"
@@ -610,6 +618,7 @@ func readNetworkTransitGateways(ctx context.Context, cfg aws.Config, account str
 				}
 			}
 			item := networkItem(c, account, aws.ToString(v.TransitGatewayId), aws.ToString(v.OwnerId), false, fields)
+			item.VetControllers(ec2TagMap(v.Tags))
 			networkActive(item, v.State == types.TransitGatewayStateAvailable)
 			if item != nil && v.Options != nil {
 				networkLink(item, "default-association", transitGatewayRouteTableResourceType, aws.ToString(v.Options.AssociationDefaultRouteTableId), aws.ToString(v.OwnerId))
@@ -639,6 +648,7 @@ func readNetworkTransitGatewayAttachments(ctx context.Context, cfg aws.Config, a
 				continue
 			}
 			item := networkItem(c, account, aws.ToString(v.TransitGatewayAttachmentId), *v.ResourceOwnerId, false, map[string]string{"state": string(v.State)})
+			item.VetControllers(ec2TagMap(v.Tags))
 			networkActive(item, v.State == types.TransitGatewayAttachmentStateAvailable)
 			if item != nil {
 				networkLink(item, "gateway", "aws_ec2_transit_gateway", *v.TransitGatewayId, *v.TransitGatewayOwnerId)

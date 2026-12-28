@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	scalingtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	"github.com/aws/aws-sdk-go-v2/service/configservice"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
@@ -122,7 +123,7 @@ func computeChild(resource, prefix string) bool {
 }
 
 func computeStatus(r *inventory.Resource, status string) {
-	if status != "ACTIVE" {
+	if status != "ACTIVE" && r.Ownership == "account" {
 		r.Ownership = "unknown"
 		r.Evidence = []string{"not-active"}
 	}
@@ -186,6 +187,7 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 			}
 			computeClusterFields(config, v, &flags)
 			r := addObservation(c, account, cluster, cluster, account, false, config)
+			r.VetControllers(v.Tags)
 			r.Links = links
 			computeStatus(r, string(v.Status))
 			if v.AccessConfig != nil {
@@ -232,6 +234,7 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				dataInt(config, "disk_size", v.DiskSize, v.LaunchTemplate != nil)
 				inventory.SetOptional(config, "instance_types", strings.Join(v.InstanceTypes, ","), v.LaunchTemplate != nil)
 				r := addObservation(c, account, cluster+":"+name, name, account, false, config)
+				r.VetControllers(v.Tags)
 				computeStatus(r, string(v.Status))
 				computeLinks(r, "cluster", "aws_eks_cluster", cluster)
 				computeLinks(r, "subnet", "aws_subnet", v.Subnets...)
@@ -504,25 +507,22 @@ func inventoryASG(ctx context.Context, cfg aws.Config, account string, c *invent
 			if v.ServiceLinkedRoleARN != nil {
 				r.Links = append(r.Links, serviceRole)
 			}
+			r.VetControllers(tagMap(v.Tags, func(t *scalingtypes.TagDescription) (*string, *string) { return t.Key, t.Value }))
 			var controllers []string
 			if v.Operator != nil {
 				controllers = append(controllers, "autoscaling-operator-managed")
 			}
-			if managedNodeGroup(v.Tags) {
-				controllers = append(controllers, "eks-nodegroup-tag")
-			}
-			for _, tag := range v.Tags {
-				switch aws.ToString(tag.Key) {
-				case "AmazonECSManaged":
-					controllers = append(controllers, "ecs-managed-tag")
-				case "aws:cloudformation:stack-id":
-					controllers = append(controllers, "cloudformation-stack-tag")
-				}
+			// Blue/green deployments copy a group, including its tags.
+			if strings.HasPrefix(name, "CodeDeploy_") {
+				controllers = append(controllers, "codedeploy-copy")
 			}
 			if len(controllers) != 0 {
+				if r.Ownership == "account" {
+					r.Evidence = nil
+				}
 				r.Ownership = "external"
-				r.Evidence = controllers
-			} else if aws.ToString(v.Status) != "" {
+				r.Evidence = append(r.Evidence, controllers...)
+			} else if r.Ownership == "account" && aws.ToString(v.Status) != "" {
 				r.Ownership = "unknown"
 				r.Evidence = []string{"autoscaling-delete-in-progress"}
 			}

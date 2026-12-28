@@ -18,7 +18,10 @@ import (
 
 type Report struct {
 	// Matches contains only observed, explicitly paired migration endpoints.
-	Matches   []Match   `json:"-"`
+	Matches []Match `json:"-"`
+	// What the two scans of a migration within one account and region do not
+	// show alike about the same object.
+	objects   []object
 	Migration []Review  `json:"migration"`
 	Compared  int       `json:"compared"`
 	Findings  []Finding `json:"findings"`
@@ -48,6 +51,12 @@ type Finding struct {
 // finding. It contains identifiers and must never be printed. It is empty for
 // findings that the exported fields already identify.
 func (f Finding) Detail() string { return f.detail }
+
+// Endpoints is the detail of a mapped pair that is not fully observed. An owner
+// is empty unless it is another account.
+func Endpoints(left, leftOwner, right, rightOwner string) string {
+	return fmt.Sprintf("%q", []string{left, leftOwner, right, rightOwner})
+}
 
 type comparison struct {
 	migration bool
@@ -81,7 +90,88 @@ func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, 
 // CompareMigration requires evidence for a distinct destination. Unlike
 // ordinary drift detection, a second sighting of the source is not a move.
 func CompareMigration(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
-	return compareSnapshots(left, right, rules, true)
+	report, err := compareSnapshots(left, right, rules, true)
+	if err == nil && left.Account == right.Account && left.Region == right.Region {
+		report.objects, err = compareObjects(left, right)
+	}
+	return report, err
+}
+
+// An object is one resource in both scans.
+type object struct {
+	Match
+	id         string
+	findings   []Finding
+	unobserved []string // fields that neither scan has
+}
+
+// WithObjects adds the evidence for the selected objects, and also what is
+// missing from it, as if each were mapped to itself.
+func (report Report) WithObjects(selected func(Match) bool) Report {
+	report.Findings, report.Migration = slices.Clone(report.Findings), slices.Clone(report.Migration)
+	types := make(map[string]*Review, len(report.Migration))
+	for i := range report.Migration {
+		types[report.Migration[i].Type] = &report.Migration[i]
+	}
+	for _, o := range report.objects {
+		review := types[o.Type]
+		if review == nil || !selected(o.Match) {
+			continue
+		}
+		review.Compared++
+		review.Configuration.Unobserved += len(o.unobserved)
+		for _, field := range o.unobserved {
+			review.omit(o.id, o.id, field)
+		}
+		report.Findings = append(report.Findings, o.findings...)
+	}
+	return report
+}
+
+// compareObjects ignores references that both scans show alike, even if they
+// lead to something that neither shows.
+func compareObjects(left, right inventory.Snapshot) ([]object, error) {
+	report, err := compareSnapshots(left, right, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	findings := make(map[Match][]Finding)
+	for _, f := range report.Findings {
+		m := Match{f.Type, f.Left, f.Right}
+		findings[m] = append(findings[m], f)
+	}
+	var objects []object
+	for _, a := range left.Collections {
+		spec, _ := inventory.Lookup(a.Type)
+		for _, b := range right.Collections {
+			if a.Type != b.Type {
+				continue
+			}
+			index := positions(b.Resources)
+			for i := range a.Resources {
+				x, j := &a.Resources[i], index[a.Resources[i].ID]
+				if j == 0 {
+					continue
+				}
+				y := &b.Resources[j-1]
+				o := object{Match: Match{a.Type, i + 1, j}, id: x.ID}
+				for _, f := range findings[o.Match] {
+					reference := f.Field == "dependencies" || f.Field == "trusted_principals"
+					if !reference || !slices.Equal(x.Links, y.Links) || !slices.Equal(x.Dependencies, y.Dependencies) {
+						o.findings = append(o.findings, f)
+					}
+				}
+				for _, field := range spec.Fields {
+					_, before := x.Config[field]
+					if _, after := y.Config[field]; !before && !after {
+						o.unobserved = append(o.unobserved, field)
+					}
+				}
+				objects = append(objects, o)
+			}
+		}
+	}
+	return objects, nil
 }
 
 func compareSnapshots(left, right inventory.Snapshot, rules io.Reader, migration bool) (Report, error) {
@@ -212,14 +302,14 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 		f := Finding{Type: typ, LogicalID: p.LogicalID, Left: i, Right: j}
 		if i == 0 && j == 0 {
 			if report.migration {
-				f.detail = fmt.Sprintf("%q", []string{p.Left, p.LeftOwner, p.Right, p.RightOwner})
+				f.detail = Endpoints(p.Left, p.LeftOwner, p.Right, p.RightOwner)
 			}
 			report.add(f, "unknown", "presence", "neither mapped endpoint observed")
 			continue
 		}
 		if i == 0 || j == 0 {
 			if report.migration {
-				f.detail = fmt.Sprintf("%q", []string{p.Left, p.LeftOwner, p.Right, p.RightOwner})
+				f.detail = Endpoints(p.Left, p.LeftOwner, p.Right, p.RightOwner)
 			}
 			report.addAbsence(f, "mapped endpoint absent")
 			continue
@@ -262,7 +352,7 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 
 // addAbsence reports a row that one complete scan does not have.
 func (report *comparison) addAbsence(f Finding, reason string) {
-	if spec, _ := inventory.Lookup(f.Type); spec.Counted {
+	if spec, _ := inventory.Lookup(f.Type); spec.Partial {
 		report.add(f, "unknown", "presence", "a complete scan cannot prove absence")
 		return
 	}
@@ -311,15 +401,16 @@ func (report *comparison) comparePair(f Finding, a, b inventory.Resource, expect
 	report.compareDependencies(f, a, b)
 }
 
-// IAM principals are literals, not inventory resources.
-func principals(ids []string, labels map[identity]string) (map[identity]bool, bool) {
+// IAM principals are literals, not inventory resources. One that both roles
+// trust stands for itself, even if the mapping gives it another counterpart.
+func principals(ids, other []string, labels map[identity]string) (map[identity]bool, bool) {
 	result := make(map[identity]bool, len(ids))
 	for _, id := range ids {
 		if strings.TrimSpace(id) == "" {
 			return nil, false
 		}
 		k := identity{"principal", id}
-		if label := labels[k]; label != "" {
+		if label := labels[k]; label != "" && !slices.Contains(other, id) {
 			k = identity{"logical", label}
 		}
 		result[k] = true

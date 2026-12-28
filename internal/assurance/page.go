@@ -9,6 +9,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,7 +34,7 @@ func (r *Report) page(w *bufio.Writer) error {
 		fmt.Fprint(w, text)
 	}
 	d := &document.Document{Writer: w, HTML: true, Items: pageItems}
-	document.Page{Title: "Migration assessment", Skip: "<a class=\"skip\" href=\"#resources\">Skip to the resource table</a>\n", Script: script,
+	document.Page{Title: "Migration assessment", Skip: "<a class=\"skip\" href=\"#all-findings\">Skip to the findings</a> <a class=\"skip\" href=\"#resources\">Skip to the resources</a>\n", Script: script,
 		Lead: []string{r.verdict(), notice}}.Begin(d)
 	until("overview")
 	if len(r.Gates) > 0 {
@@ -181,19 +182,49 @@ func (r *Report) data(w *bufio.Writer) error {
 		fmt.Fprint(w, "]}")
 	}
 	codes := make([][3]string, len(planCodes))
-	for i, e := range explainPlan(r.lost) {
+	for i, e := range explainPlan(r.current, r.lost) {
 		codes[i] = [3]string{e.Code, e.Meaning, e.Action}
+	}
+	fmt.Fprint(w, `],"tracks":[`)
+	first = true
+	single := index{numbers: map[string]int{}}
+	reviews := 1
+	for i := range r.tracks {
+		t := &r.tracks[i]
+		side, kind, gone := 0, -1, 0
+		if t.Side == "destination" {
+			side = 1
+		}
+		if t.Type != "" {
+			if kind = types.of(t.Type); kind == len(services) {
+				services = append(services, t.Service)
+			}
+		}
+		if t.SourceGone {
+			gone = 1
+		}
+		reviews = max(reviews, t.Last)
+		for _, value := range [...]int{side, t.Node, kind, single.of(t.Reason), slices.Index(findingStates, t.State), t.First, t.Last, t.Since, t.Changed, gone} {
+			number(value)
+		}
+		flush()
+	}
+	if r.Progress != nil {
+		reviews = len(r.Progress.Reviews)
 	}
 	fmt.Fprint(w, `],"words":`)
 	if err := jsonv2.MarshalWrite(w, struct {
 		Types    []string    `json:"types"`
 		Services []string    `json:"services"`
 		Reasons  []string    `json:"reasons"`
+		Single   []string    `json:"single"`
+		States   []string    `json:"states"`
+		Reviews  int         `json:"reviews"`
 		Owners   []string    `json:"owners"`
 		Statuses []string    `json:"statuses"`
 		Codes    [][3]string `json:"codes"`
 		Compared bool        `json:"compared"`
-	}{types.list, services, reasons.list, owners, statuses, codes, r.New != nil}, jsontext.EscapeForHTML(true)); err != nil {
+	}{types.list, services, reasons.list, append([]string{}, single.list...), findingStates, reviews, owners, statuses, codes, r.New != nil}, jsontext.EscapeForHTML(true)); err != nil {
 		return err
 	}
 	return w.WriteByte('}')

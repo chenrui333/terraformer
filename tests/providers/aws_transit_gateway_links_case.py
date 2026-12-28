@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Requester peering, policy-table associations and prefix routes on an owned transit gateway."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -96,4 +96,4 @@ def case(key):
         discovery=["DescribeTransitGateways", "DescribeTransitGatewayRouteTables", *reads], reads=reads,
     )
     result["check_hcl"] = check_hcl
-    return result
+    return adoptable(result, {"aws_ec2_transit_gateway_peering_attachment": [peer]})

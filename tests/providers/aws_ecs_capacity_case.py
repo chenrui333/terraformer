@@ -2,7 +2,7 @@
 """Auto Scaling group and cluster-scoped managed instance capacity providers."""
 import re
 
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 from aws_json import json_case
 
 
@@ -90,4 +90,4 @@ def case(key):
     fixture["identity"] = identity
     fixture["check_hcl"] = check_hcl
     fixture["imports"] = {("aws_ecs_capacity_provider", identifier): identifier for identifier in owned}
-    return fixture
+    return adoptable(fixture, {"aws_ecs_capacity_provider": sorted(owned)})

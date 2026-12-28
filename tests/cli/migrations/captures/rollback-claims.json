@@ -64,8 +64,8 @@
       "blocked": {"source.carts": "duplicate_ownership manual_migration missing_destination",
                   "source.notices": "missing_destination"},
       "report": ["duplicate_ownership"],
-      "events": ["source.orders:ownership_changed", "source.carts:recurring_blocker"],
-      "absent_events": ["source.orders:blocker_resolved", "source.carts:blocker_resolved"],
+      "events": ["source.orders:ownership_changed", "source.carts:recurring_blocker", "source.orders:blocker_resolved"],
+      "absent_events": ["source.carts:blocker_resolved"],
       "plan": {
         "waves": ["carts notices"],
         "destination_owned": "net orders",

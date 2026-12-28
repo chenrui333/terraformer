@@ -106,6 +106,19 @@ func TestInferredDependencyNeverDecidesAnOrder(t *testing.T) {
 	}
 }
 
+// 1 and 2 are independent, but both need 3, which moves together with 4.
+func TestConsumersOfASetNeedCoordination(t *testing.T) {
+	s := sequence(t, sketch(4, [2]int{1, 3}, [2]int{2, 3}, [2]int{3, 4}, [2]int{4, 3}))
+	if !s.Steps[2].Shared || s.Steps[2].Coordinate&MovesTogether == 0 {
+		t.Fatalf("%+v", s.Steps)
+	}
+	for _, step := range s.Steps {
+		if step.Inherited != NeedsContact {
+			t.Errorf("%+v", step)
+		}
+	}
+}
+
 func TestSequenceSkipsWhatDoesNotMove(t *testing.T) {
 	r := sketch(6, [2]int{2, 1}, [2]int{3, 2}, [2]int{4, 3}, [2]int{5, 4}, [2]int{6, 5})
 	r.replace(1, 1)
@@ -473,4 +486,32 @@ func wave(s Sequence, needs [][]bool, v int) int {
 		}
 	}
 	return last + 1
+}
+
+// A backup that a decision keeps still needs its key. Asking to retire the
+// backup first, or to replace it, would contradict the decision.
+func TestDecisionKeepsWhatItNeeds(t *testing.T) {
+	// 4 needs 3, which needs 2, which needs 1. 5 needs 1 too.
+	r := sketch(5, [2]int{4, 3}, [2]int{3, 2}, [2]int{2, 1}, [2]int{5, 1})
+	r.Decisions = []Decision{{Side: "source", Node: 3, Classification: "retained", Status: "active"}}
+	s := sequence(t, r)
+	for i, want := range []Codes{NoReplacement | NeededByKept | NeededBySource, NoReplacement | NeededByKept, RecordedDecision | NeededBySource, NoReplacement, NoReplacement} {
+		if got := s.Steps[i].Retirement; got != want {
+			t.Errorf("%d: %018b, want %018b", i+1, got, want)
+		}
+	}
+	// It is moved by now, but the decision still covers the old one.
+	r.replace(3, 1)
+	if s = sequence(t, r); s.Steps[1].Retirement&NeededByKept == 0 || s.Steps[2].Status != DestinationOwned {
+		t.Errorf("%+v", s.Steps)
+	}
+	for name, d := range map[string]Decision{
+		"expired":      {Side: "source", Node: 3, Classification: "retained", Status: "expired"},
+		"dual running": {Side: "source", Node: 3, Classification: "dual_running", Status: "active"},
+	} {
+		r.Decisions = []Decision{d}
+		if s = sequence(t, r); s.Steps[0].Retirement&NeededByKept != 0 || s.Steps[1].Retirement&NeededBySource == 0 {
+			t.Errorf("%s: %+v", name, s.Steps)
+		}
+	}
 }

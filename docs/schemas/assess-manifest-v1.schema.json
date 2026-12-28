@@ -5,13 +5,19 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "source", "destination"],
+  "if": {"required": ["history"], "properties": {"history": {"minItems": 1}}},
+  "then": {"required": ["previous"], "properties": {"previous": {"minLength": 1}}},
   "properties": {
     "version": {"const": 1},
     "source": {"$ref": "#/$defs/side", "description": "The side that you move from."},
     "destination": {"$ref": "#/$defs/side", "description": "The side that you move to."},
     "mapping": {"type": "string", "description": "Reviewed pairs of source and destination resources."},
     "policy": {"type": "string", "description": "Reviewed decisions, such as dual running."},
-    "previous": {"type": "string", "description": "A file that an earlier assess wrote with --private-report."}
+    "previous": {"type": "string", "description": "A file that an earlier assess wrote with --private-report."},
+    "history": {
+      "type": "array", "items": {"type": "string", "minLength": 1},
+      "description": "The private reports before previous, from the oldest to the newest."
+    }
   },
   "$defs": {
     "side": {

@@ -3,7 +3,7 @@
 
 import re
 
-from aws_api import ACCOUNT, query_case
+from aws_api import ACCOUNT, adoptable, query_case
 
 
 def case(key):
@@ -45,4 +45,4 @@ def case(key):
         discovery=["DescribeSecurityGroups"], reads=["DescribeSecurityGroups"],
     )
     result["check_hcl"] = check_hcl
-    return result
+    return adoptable(result, {"aws_security_group": [group]})

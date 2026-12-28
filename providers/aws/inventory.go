@@ -336,27 +336,34 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 	}
 }
 
-// The tag maps preserve nil: an omitted list does not prove a lack of tags.
-func ec2TagMap(list []ec2types.Tag) map[string]string {
+// tagMap preserves nil: an omitted list does not prove a lack of tags.
+func tagMap[T any](list []T, pair func(*T) (key, value *string)) map[string]string {
 	if list == nil {
 		return nil
 	}
 	tags := make(map[string]string, len(list))
-	for _, tag := range list {
-		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+	for i := range list {
+		key, value := pair(&list[i])
+		addTag(tags, aws.ToString(key), aws.ToString(value))
 	}
 	return tags
 }
 
+// addTag marks a repeated key with an empty one. AWS allows neither, and an
+// empty key shows that the tags cannot rule out a manager.
+func addTag(tags map[string]string, key, value string) {
+	if _, repeated := tags[key]; repeated {
+		key, value = "", ""
+	}
+	tags[key] = value
+}
+
+func ec2TagMap(list []ec2types.Tag) map[string]string {
+	return tagMap(list, func(t *ec2types.Tag) (*string, *string) { return t.Key, t.Value })
+}
+
 func rdsTagMap(list []rdstypes.Tag) map[string]string {
-	if list == nil {
-		return nil
-	}
-	tags := make(map[string]string, len(list))
-	for _, tag := range list {
-		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
-	}
-	return tags
+	return tagMap(list, func(t *rdstypes.Tag) (*string, *string) { return t.Key, t.Value })
 }
 
 func checkInventoryDB(item *inventory.Resource, status *string) {

@@ -479,12 +479,16 @@ func (g *CloudFrontGenerator) loadFunctions(svc *cloudfrontSDKReader) error {
 				continue
 			}
 			seen[name] = struct{}{}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			// The provider never reads publish. Without its default in state, the
+			// first apply would publish the development stage.
+			g.Resources = append(g.Resources, terraformutils.NewResource(
 				name,
 				name,
 				"aws_cloudfront_function",
 				"aws",
+				map[string]string{"publish": "true"},
 				cloudFrontAllowEmptyValues,
+				map[string]interface{}{},
 			))
 		}
 		marker = out.FunctionList.NextMarker

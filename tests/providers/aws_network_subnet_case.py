@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Dual-stack and IPv4 subnets, excluding a subnet shared by another account."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -57,4 +57,4 @@ def case(key):
 
     result["identity"] = identity
     result["check_hcl"] = check_hcl
-    return result
+    return adoptable(result, {"aws_subnet": [public, dual]})

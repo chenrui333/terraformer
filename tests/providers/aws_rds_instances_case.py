@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Standalone instances, replicas, option groups and event subscriptions."""
 
-from aws_api import ACCOUNT, REGION, query_case, unchanged_after
+from aws_api import ACCOUNT, REGION, adoptable, query_case, unchanged_after
 from aws_xml import items, xml
 
 
@@ -38,7 +38,7 @@ def case(key):
     orders = f"fixture-orders-{suffix}"
     role = f"arn:aws:iam::{ACCOUNT}:role/data/orders,import"
     owned = [
-        instance(orders, "db-ORDERS0000000000000000001",
+        instance(orders, "db-ORDERS00000000000000000011",
                  AssociatedRoles=items("DBInstanceRole",
                                        {"RoleArn": role, "FeatureName": "s3Import", "Status": "ACTIVE"},
                                        {"RoleArn": role + "-pending", "FeatureName": "s3Export", "Status": "PENDING"}),
@@ -49,9 +49,9 @@ def case(key):
                                    "SecretStatus": "active",
                                    "KmsKeyId": f"arn:aws:kms:{REGION}:{ACCOUNT}:key/11111111-2222-3333-4444-555555555555"}),
         # AWS reports the inherited database and user names on replicas too.
-        instance("fixture-orders-replica", "db-REPLICA000000000000000001", BackupRetentionPeriod=0,
+        instance("fixture-orders-replica", "db-REPLICA0000000000000000011", BackupRetentionPeriod=0,
                  ReadReplicaSourceDBInstanceIdentifier=orders),
-        instance("fixture-reports", "db-REPORTS000000000000000001", MultiAZ=True, ReadReplicaSourceDBClusterIdentifier="fixture-multi-az"),
+        instance("fixture-reports", "db-REPORTS0000000000000000011", MultiAZ=True, ReadReplicaSourceDBClusterIdentifier="fixture-multi-az"),
         instance("fixture-directory", "db-DIRECTORY00000000000000001", "sqlserver-se", EngineVersion="16.00.4165.4.v1",
                  DBName=None, LicenseModel="license-included", CharacterSetName="SQL_Latin1_General_CP1_CI_AS",
                  Timezone="UTC", EngineLifecycleSupport=None, IAMDatabaseAuthenticationEnabled=False,
@@ -61,8 +61,8 @@ def case(key):
     ]
     foreign = [
         instance("fixture-old", "db-OLD00000000000000000000001", DBInstanceStatus="deleting"),
-        instance("fixture-multi-az-instance-1", "db-MEMBER0000000000000000001", DBClusterIdentifier="fixture-multi-az"),
-        instance("fixture-graph-1", "db-GRAPH00000000000000000001", "neptune", DBClusterIdentifier="fixture-graph"),
+        instance("fixture-multi-az-instance-1", "db-MEMBER00000000000000000011", DBClusterIdentifier="fixture-multi-az"),
+        instance("fixture-graph-1", "db-GRAPH000000000000000000011", "neptune", DBClusterIdentifier="fixture-graph"),
     ]
 
     group = f"fixture-oracle-{suffix}"
@@ -166,9 +166,9 @@ def case(key):
         expected={
             "aws_db_instance": [
                 "fixture-directory|db-DIRECTORY00000000000000001||None|None|False|None|d-1234567890",
-                f"{orders}|db-ORDERS0000000000000000001||None|True|False|None|",
-                f"fixture-orders-replica|db-REPLICA000000000000000001|{arn}:db:{orders}|None|None|False|None|",
-                "fixture-reports|db-REPORTS000000000000000001||fixture-multi-az|None|False|None|",
+                f"{orders}|db-ORDERS00000000000000000011||None|True|False|None|",
+                f"fixture-orders-replica|db-REPLICA0000000000000000011|{arn}:db:{orders}|None|None|False|None|",
+                "fixture-reports|db-REPORTS0000000000000000011||fixture-multi-az|None|False|None|",
             ],
             "aws_db_instance_role_association": [f"{orders},{role}"],
             "aws_db_option_group": [f"{group}|OEM_AGENT:3872:13.5.0.0.v1:2|Timezone:0::1"],
@@ -191,4 +191,9 @@ def case(key):
     })
     result["identity"] = identity
     result["sensitive"].append(pending_password)
-    return result
+
+    def scan(action, params):
+        return xml(DBInstances=items("DBInstance", *owned)) if action == "DescribeDBInstances" else None
+
+    return adoptable(result, {"aws_db_instance": [db["DbiResourceId"] for db in owned]}, moves_only=["aws_db_instance"],
+                     scan=query_case(key, "", "rds", scan, expected={}, discovery=[], reads=[]))

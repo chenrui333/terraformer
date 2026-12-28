@@ -12,12 +12,20 @@ import (
 // observed, including in snapshots written before it was introduced.
 const TagsInspected = "tags-inspected"
 
+// StacksInspected is evidence that no CloudFormation stack in the region has the
+// resource. Tags cannot show that: CloudFormation did not always write them.
+const StacksInspected = "stacks-inspected"
+
+// OwnerUnverified is evidence that the response names no owner account.
+const OwnerUnverified = "owner-unverified"
+
 // VetControllers records which other managers the tags name, never the tags
 // themselves. Pass nil if the response did not report tags. Only resources
-// otherwise owned by the caller are reclassified. A tag that suggests another
-// manager without naming one we recognize leaves the resource uninspected.
+// that the caller owns, or whose owner the response leaves out, are
+// reclassified. A tag that suggests another manager without naming one we
+// recognize leaves the resource uninspected.
 func (r *Resource) VetControllers(tags map[string]string) {
-	if r == nil || tags == nil || r.Ownership != "account" {
+	if r == nil || tags == nil || r.Ownership != "account" && !slices.Equal(r.Evidence, []string{OwnerUnverified}) {
 		return
 	}
 	var controllers []string
@@ -35,6 +43,32 @@ func (r *Resource) VetControllers(tags map[string]string) {
 		r.Evidence = slices.Compact(controllers)
 	} else if inspected {
 		r.Evidence = append(r.Evidence, TagsInspected)
+	}
+}
+
+// VetControllersAgain adds what a later response says about the tags. It can
+// only add doubt: it never proves what an earlier response left open, and an
+// omitted tag list withdraws the proof.
+func (r *Resource) VetControllersAgain(tags map[string]string) {
+	proven := slices.Contains(r.Evidence, TagsInspected)
+	inspected := func(code string) bool { return code == TagsInspected }
+	r.Evidence = slices.DeleteFunc(r.Evidence, inspected)
+	r.VetControllers(tags)
+	if !proven {
+		r.Evidence = slices.DeleteFunc(r.Evidence, inspected)
+	}
+}
+
+// VetStacks records whether a complete list of all stack resources in the region
+// names the resource. Only VetControllers can show that no other tool does.
+func (r *Resource) VetStacks(member bool) {
+	if r.Ownership != "account" && !slices.Contains(r.Evidence, OwnerUnverified) {
+		return
+	}
+	if member {
+		r.Ownership, r.Evidence = "external", []string{"cloudformation-stack-member"}
+	} else {
+		r.Evidence = append(r.Evidence, StacksInspected)
 	}
 }
 
@@ -56,11 +90,13 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(key, p) })
 	}
 	switch key {
+	case "":
+		return "", false // Not a valid tag, so the list is damaged.
 	case "eks:nodegroup-name":
 		return "eks-nodegroup-tag", false
 	case "AmazonECSManaged":
 		return "ecs-managed-tag", false
-	case "ManagedByAmazonSageMakerResource":
+	case "ManagedByAmazonSageMakerResource", "AWSNetworkFirewallManaged", "AWSBatchServiceTag", "FMManaged":
 		return "aws-service-tag", false
 	case "aws:elasticfilesystem:default-backup":
 		return "", true // Records the backup setting, not a manager.
@@ -73,17 +109,20 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return "cloudformation-stack-tag", false
 	case prefixed("aws:servicecatalog:"):
 		return "service-catalog-tag", false
-	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB"):
+	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB", "aws:dlm:", "application-autoscaling:"):
 		return "aws-service-tag", false
 	case prefixed("aws:"):
 		// Only AWS writes this namespace, but some of its tags record an
 		// origin, such as a restored backup, rather than a manager.
 		return "", false
+	case prefixed("k8s.io/cluster-autoscaler/"):
+		return "", false // The autoscaler can change the size and end instances.
 	case prefixed("kubernetes.io/cluster/"):
 		// Terraform modules also mark their own resources as owned.
 		return "", value != "owned"
 	case KubernetesTag(key, value),
-		prefixed("eks:", "services.k8s.aws/", "crossplane-"),
+		// The EFS CSI driver marks the access points that it provisions.
+		prefixed("eks:", "services.k8s.aws/", "crossplane-", "efs.csi.aws.com/"),
 		prefixed("sigs.k8s.io/cluster-api-provider-aws/cluster/") && value == "owned":
 		return "kubernetes-controller-tag", false
 	}

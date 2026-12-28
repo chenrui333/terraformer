@@ -13,7 +13,8 @@ import (
 // Capability describes the public projection, not the raw API response.
 // StateID recognizes inventory keys comparable to state, including keys
 // projected from multiple state fields. Nil means no safe projection.
-// ImportByID additionally requires that the inventory key works for import.
+// ImportByID additionally requires that the inventory key works for import, or
+// that adoption derives the import ID from it alone.
 type Capability struct {
 	Service string
 	Global  bool
@@ -22,9 +23,10 @@ type Capability struct {
 	fields     string
 	StateID    *lazyregexp.Regexp
 	ImportByID bool
-	// Counted means that a complete scan rests on a count that the service
-	// reports. It proves what exists, but not that an unobserved object is gone.
-	Counted bool
+	// Partial means that a complete scan proves what exists, but not that an
+	// unobserved object is gone: the service hides some objects, or the scan
+	// rests on a count that the service reports.
+	Partial bool
 }
 
 var catalog = map[string]Capability{}
@@ -67,6 +69,27 @@ type Link struct {
 	Account  string `json:"account,omitempty"`
 	Region   string `json:"region,omitempty"`
 	Inferred bool   `json:"inferred,omitempty"`
+}
+
+// TrustLink names the resource behind a principal that a role trusts. Only an
+// exact role or OpenID Connect provider is one. A service, an account root and
+// a wildcard are not.
+func TrustLink(principal string) (Link, bool) {
+	parts := strings.SplitN(principal, ":", 6)
+	if len(parts) != 6 || parts[0] != "arn" || parts[1] == "" || parts[2] != "iam" || parts[3] != "" || len(parts[4]) != 12 || strings.Trim(parts[4], "0123456789") != "" {
+		return Link{}, false
+	}
+	link := Link{Relation: "trust_principal", Account: parts[4], Region: "global"}
+	switch {
+	case strings.HasPrefix(parts[5], "role/"):
+		link.Type, link.ID = "aws_iam_role", parts[5][strings.LastIndexByte(parts[5], '/')+1:]
+	case strings.HasPrefix(parts[5], "oidc-provider/"):
+		link.Type, link.ID = "aws_iam_openid_connect_provider", principal
+	default:
+		return Link{}, false
+	}
+	spec, _ := Lookup(link.Type)
+	return link, spec.StateID.MatchString(link.ID)
 }
 
 func compareLink(a, b Link) int {

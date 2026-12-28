@@ -69,11 +69,11 @@
     },
     {
       "name": "missing-lineage", "review": 0, "diff": 3,
-      "assess": {"readiness": "review", "change": "changed", "fail": "unreviewed-changes",
-                 "not_evaluable": "new-blockers"},
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "incomplete-evidence unreviewed-changes",
+                 "not_evaluable": "new-blockers blockers ownership-conflicts stale-evidence drift"},
       "source": {"bind": true, "lineage": {"application": 0}},
-      "events": ["source.ledger:lineage_unverified", "source.audit:lineage_unverified", "destination.ledger:blocker_resolved"],
-      "absent_events": ["source.ledger:blocker_resolved", "source.audit:blocker_resolved"]
+      "events": ["source.ledger:lineage_unverified", "source.audit:lineage_unverified"],
+      "absent_events": ["source.ledger:blocker_resolved", "source.audit:blocker_resolved", "destination.ledger:blocker_resolved"]
     }
   ]
 }

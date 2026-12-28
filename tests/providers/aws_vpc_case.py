@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from aws_api import ACCOUNT, query_case
+from aws_api import ACCOUNT, adoptable, query_case
 
 
 def case(key):
@@ -43,7 +43,7 @@ def case(key):
                         f"<{id_key}>{prefix}-{vpc[4:]}</{id_key}></item></{collection}>")
         return None
 
-    return query_case(
+    return adoptable(query_case(
         key, "vpc", "ec2", respond, expected={"aws_vpc": ids},
         discovery=["DescribeVpcs"], reads=["DescribeVpcs", "DescribeVpcAttribute", *defaults],
-    )
+    ), {"aws_vpc": ids})

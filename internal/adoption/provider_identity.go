@@ -25,20 +25,101 @@ func (s scope) arn(service string) string {
 // directKey rejects the ARN of a sibling object, which scope checks accept.
 func (i *instance) directKey(typ string, s scope) (string, error) {
 	id := i.Attributes.ID
-	var prefix string
+	service, kind := "ec2", ""
 	switch typ {
 	case "aws_internet_gateway":
-		prefix = s.arn("ec2") + "internet-gateway/"
+		kind = "internet-gateway/"
+	case "aws_vpc_endpoint":
+		kind = "vpc-endpoint/"
+	case "aws_network_acl":
+		kind = "network-acl/"
+	case "aws_route_table":
+		kind = "route-table/"
+	case "aws_vpc_dhcp_options":
+		kind = "dhcp-options/"
+	case "aws_ec2_managed_prefix_list":
+		kind = "prefix-list/"
+	case "aws_ec2_transit_gateway":
+		kind = "transit-gateway/"
+	case "aws_ec2_transit_gateway_route_table":
+		kind = "transit-gateway-route-table/"
+	case "aws_flow_log":
+		kind = "vpc-flow-log/"
+	case "aws_vpc_endpoint_service":
+		kind = "vpc-endpoint-service/"
+	case "aws_ec2_transit_gateway_vpc_attachment", "aws_ec2_transit_gateway_peering_attachment":
+		kind = "transit-gateway-attachment/"
 	case "aws_efs_file_system":
-		prefix = s.arn("elasticfilesystem") + "file-system/"
+		service, kind = "elasticfilesystem", "file-system/"
+	case "aws_efs_access_point":
+		service, kind = "elasticfilesystem", "access-point/"
+	case "aws_eks_cluster":
+		service, kind = "eks", "cluster/"
+	case "aws_backup_vault":
+		service, kind = "backup", "backup-vault:"
+	case "aws_backup_plan":
+		service, kind = "backup", "backup-plan:"
+	case "aws_db_parameter_group":
+		service, kind = "rds", "pg:"
+	case "aws_rds_cluster_parameter_group":
+		service, kind = "rds", "cluster-pg:"
+	case "aws_cloudwatch_event_bus":
+		service, kind = "events", "event-bus/"
+	case "aws_scheduler_schedule_group":
+		service, kind = "scheduler", "schedule-group/"
+	case "aws_s3_bucket":
+		// Bucket ARNs name neither an account nor a region.
+		return id, i.unscopedKey(typ, "arn:"+inventory.AWSPartition(s.Region)+":s3:::"+id)
+	case "aws_api_gateway_rest_api":
+		return id, i.unscopedKey(typ, "arn:"+inventory.AWSPartition(s.Region)+":apigateway:"+s.Region+"::/restapis/"+id)
+	case "aws_apigatewayv2_api":
+		return id, i.unscopedKey(typ, "arn:"+inventory.AWSPartition(s.Region)+":apigateway:"+s.Region+"::/apis/"+id)
+	case "aws_cloudtrail", "aws_kinesis_stream":
+		// An import by name leaves the name as the state ID.
+		if !validID(typ, id) && validID(typ, i.Attributes.ARN) && strings.HasSuffix(i.Attributes.ARN, "/"+id) {
+			return i.Attributes.ARN, nil
+		}
+		return id, nil
 	case "aws_kms_key":
 		// The importer accepts a key ARN and leaves it as the state ID.
-		prefix = s.arn("kms") + "key/"
-		id = strings.TrimPrefix(id, prefix)
+		service, kind = "kms", "key/"
+		id = strings.TrimPrefix(id, s.arn(service)+kind)
+	case "aws_eks_node_group", "aws_eks_fargate_profile", "aws_autoscaling_group":
+		return i.generatedKey(typ, s)
 	default:
 		return id, nil
 	}
-	if validID(typ, id) && conflicts(i.Attributes.ARN, prefix+id) {
+	if validID(typ, id) && conflicts(i.Attributes.ARN, s.arn(service)+kind+id) {
+		return "", conflict
+	}
+	return id, nil
+}
+
+// unscopedKey checks an ARN that names no account.
+func (i *instance) unscopedKey(typ, want string) error {
+	if validID(typ, i.Attributes.ID) && conflicts(i.Attributes.ARN, want) {
+		return conflict
+	}
+	return nil
+}
+
+// These ARNs contain a generated part, which the state ID does not record.
+func (i *instance) generatedKey(typ string, s scope) (string, error) {
+	id := i.Attributes.ID
+	if i.Attributes.ARN == "" || !validID(typ, id) {
+		return id, nil
+	}
+	prefix, suffix := s.arn("autoscaling")+"autoScalingGroup:", ":autoScalingGroupName/"+id
+	if typ != "aws_autoscaling_group" {
+		kind := "nodegroup/"
+		if typ == "aws_eks_fargate_profile" {
+			kind = "fargateprofile/"
+		}
+		prefix, suffix = s.arn("eks")+kind+strings.Replace(id, ":", "/", 1)+"/", ""
+	}
+	generated, ok := strings.CutPrefix(i.Attributes.ARN, prefix)
+	generated, scoped := strings.CutSuffix(generated, suffix)
+	if !ok || !scoped || generated == "" || strings.ContainsAny(generated, "/:") {
 		return "", conflict
 	}
 	return id, nil
