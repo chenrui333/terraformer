@@ -1,0 +1,26 @@
+cmd/plan.go
+  h_9df9c32c3f321d 22,28-33,248,380
+cmd/plan_replay_test.go
+  h_9df9c32c3f321d 524-526,534-537
+go.mod
+  h_9df9c32c3f321d 393
+terraformutils/providerwrapper/resolution.go
+  h_9df9c32c3f321d 83,85,87
+terraformutils/providerwrapper/resolution_test.go
+  h_9df9c32c3f321d 120-139
+tests/providers/qualify.py
+  h_9df9c32c3f321d 322-326
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 141-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "155229716f5362fcd580d6685aa9243cfde113fa",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
