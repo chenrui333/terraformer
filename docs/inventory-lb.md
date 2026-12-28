@@ -18,3 +18,7 @@ Only `active` and `active_impaired` load balancers can be classified as account-
 Controller stack, resource, service, ingress, EKS cluster or owned Kubernetes cluster tags mark objects and their children external. Registrations inherit `kubernetes-target-group` evidence. A shared cluster tag or a `k8s-` name does not prove management. Untagged TargetGroupBindings, ECS services and Auto Scaling groups can replace targets; other registrations remain unknown. A caller-account ARN identifies an AWS account, not the tool managing a resource.
 
 Only routing relationships and selected metadata are compared. OIDC, Cognito and JWT actions contribute `authentication-action` evidence, never settings or credentials. AWS does not return the OIDC secret needed to reconstruct configuration. Condition values, query strings, redirects, response bodies, transforms, health check paths, raw tags and certificate contents are not exported. A complete list does not establish routing equivalence or safe adoption.
+
+## Classic Load Balancers
+
+`aws_elb` requires `elasticloadbalancing:DescribeLoadBalancers` and uses the load balancer name. It records whether the balancer is internal, the number of listeners and the health check timing, and links its subnets and security groups. The health check target, DNS name and instances are not recorded. The response has no tags, so inventory cannot show whether a Kubernetes service created the balancer.

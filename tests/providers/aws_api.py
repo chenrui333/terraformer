@@ -45,8 +45,8 @@ def api_case(key, resource, service, handle, *, expected, discovery, reads, extr
     }
 
 
-def query_case(key, resource, service, respond, **options):
-    version = {
+def query_case(key, resource, service, respond, version=None, **options):
+    version = version or {
         "autoscaling": "2011-01-01",
         "ec2": "2016-11-15",
         "elasticache": "2015-02-02",
@@ -77,6 +77,50 @@ def query_case(key, resource, service, respond, **options):
         return 200, f'<{action}Response xmlns="{namespace}">{result}</{action}Response>', XML
 
     return api_case(key, resource, service, handle, **options)
+
+
+def with_stacks(route, region):
+    """Answer the scan for stacks: there is one, and it has none of the objects."""
+    host = f"cloudformation.{region}.amazonaws.com"
+    answers = {
+        "ListStacks": "<StackSummaries><member><StackId>fixture</StackId><StackStatus>CREATE_COMPLETE</StackStatus></member></StackSummaries>",
+        "ListStackResources": "<StackResourceSummaries><member><PhysicalResourceId>fixture-of-the-stack</PhysicalResourceId>"
+                              "<ResourceStatus>CREATE_COMPLETE</ResourceStatus></member></StackResourceSummaries>",
+    }
+
+    def handle(method, requested, path, query, headers, body):
+        if requested != host:
+            return route(method, requested, path, query, headers, body)
+        action = parse_qs(body.decode()).get("Action", [""])[0]
+        if method != "POST" or action not in answers or f"/{region}/cloudformation/aws4_request" not in headers.get("Authorization", ""):
+            return None
+        return 200, (f'<{action}Response xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><{action}Result>{answers[action]}'
+                     f"</{action}Result></{action}Response>"), XML
+
+    return host, handle
+
+
+def adoptable(result, targets, *, parents=(), moves_only=(), scan=None, state_only=None):
+    """Qualify the blocks that adopt proposes for some of the expected objects.
+
+    targets lists the state IDs of each type, or maps them to inventory keys.
+    scan is a case whose route answers discovery where an import asks differently.
+    state_only names the settings of a type that AWS does not store. The first
+    plan after any import records them, and must change nothing else.
+    """
+    result["adopt"] = {(kind, state): ids[state] if isinstance(ids, dict) else state
+                       for kind, ids in targets.items() for state in ids}
+    result["adopt_parents"] = list(parents)
+    result["adopt_moves_only"] = list(moves_only)
+    result["adopt_state_only"] = {kind: set(names) for kind, names in (state_only or {}).items()}
+    result["inventory_route"] = (scan or result)["route"]
+    region = next((arg.removeprefix("--regions=") for arg in result["args"] if arg.startswith("--regions=")), None)
+    if region:
+        # Global types never need a scan for stacks, which are regional.
+        host, result["inventory_route"] = with_stacks(result["inventory_route"], region)
+        result["hosts"] = [*result["hosts"], host]
+        result["adopt_flags"] = ["--inspect-managers"]
+    return result
 
 
 def unchanged_after(changes):

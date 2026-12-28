@@ -3,7 +3,7 @@
 import json
 from urllib.parse import quote, unquote
 
-from aws_api import ACCOUNT, XML, query_case
+from aws_api import ACCOUNT, XML, adoptable, query_case
 
 
 def case(key):
@@ -156,4 +156,9 @@ def case(key):
     )
     result["identity"] = identity
     result["imports"] = {("aws_iam_policy", local): local}
-    return result
+
+    def scan(action, params):
+        return respond(action, {"Scope": "Local"} if action == "ListPolicies" else params)
+
+    return adoptable(result, {"aws_iam_role": [role], "aws_iam_policy": [local]},
+                     scan=query_case(key, "", "iam", scan, expected={}, discovery=[], reads=[]))

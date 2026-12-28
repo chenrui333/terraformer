@@ -53,6 +53,7 @@ func readNetworkTransitTables(ctx context.Context, cfg aws.Config, _ string, c *
 					fields["default_propagation"] = strconv.FormatBool(*t.DefaultPropagationRouteTable)
 				}
 				item := networkItem(c, "", id, "", false, fields)
+				item.VetControllers(ec2TagMap(t.Tags))
 				networkVisibleTarget(item, "gateway", "aws_ec2_transit_gateway", gateway)
 				continue
 			}

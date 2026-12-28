@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Internet and NAT gateways with the Elastic IPs that are not run by a service."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -124,4 +124,14 @@ def case(key):
 
     result["identity"] = identity
     result["check_hcl"] = check_hcl
-    return result
+
+    def scan(action, params):
+        if action == "DescribeVpcs":
+            return f"""<vpcSet><item><vpcId>vpc-0123456789abcdef0</vpcId><ownerId>{ACCOUNT}</ownerId>
+              <isDefault>false</isDefault><state>available</state></item></vpcSet>"""
+        if action == "DescribeNatGateways":
+            return f"<natGatewaySet>{natgw(failed)}{natgw(public)}{natgw(private)}{natgw(regional)}</natGatewaySet>"
+        return respond(action, params)
+
+    return adoptable(result, {"aws_internet_gateway": gateways[1:], "aws_nat_gateway": [public, private]},
+                     parents=["aws_vpc"], scan=query_case(key, "", "ec2", scan, expected={}, discovery=[], reads=[]))

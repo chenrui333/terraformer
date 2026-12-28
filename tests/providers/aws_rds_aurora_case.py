@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Aurora and Multi-AZ clusters, with members owned at the right level."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 from aws_xml import items, xml
 
 
@@ -205,4 +205,12 @@ def case(key):
     result["check_hcl"] = check_hcl
     result["identity"] = identity
     result["sensitive"].append(pending_password)
-    return result
+
+    def scan(action, params):
+        if action == "DescribeDBInstances" and params.pop("Filters.Filter.1.Name", None) == "engine":
+            return xml(DBInstances=items("DBInstance", *members.values()))
+        return respond(action, params)
+
+    return adoptable(result, {"aws_rds_cluster": [aurora, multi_az, primary], "aws_rds_cluster_instance": list(members)},
+                     moves_only=["aws_rds_cluster"],
+                     scan=query_case(key, "", "rds", scan, expected={}, discovery=[], reads=[]))

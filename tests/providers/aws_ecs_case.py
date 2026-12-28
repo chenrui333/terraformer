@@ -3,7 +3,7 @@
 import json
 
 import aws_case
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 
 
 TARGET = "AmazonEC2ContainerServiceV20141113."
@@ -143,7 +143,7 @@ def case(key):
             raise RuntimeError("daemon revision settings did not survive refresh")
         return attrs["arn"]
 
-    return {
+    return adoptable({
         "args": [key, "--resources=ecs", f"--regions={REGION}", "--profile="],
         "env": env, "sensitive": base["sensitive"], "hosts": [sts, ecs], "route": route, "identity": identity,
         "expected": {"aws_ecs_cluster": [cluster], "aws_ecs_cluster_capacity_providers": [name],
@@ -157,4 +157,4 @@ def case(key):
         "reads": [TARGET + op for op in ("DescribeClusters", "DescribeServices", "DescribeDaemon",
                                          "DescribeDaemonRevisions", "ListTagsForResource", "DescribeTaskDefinition",
                                          "DescribeTaskSets")],
-    }
+    }, {"aws_ecs_cluster": [cluster]})

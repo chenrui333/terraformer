@@ -148,6 +148,11 @@ func canonical(typ string) string {
 		return "aws_security_group"
 	case "aws_default_vpc_dhcp_options":
 		return "aws_vpc_dhcp_options"
+	// The VPC can have replaced its first route table as the main one.
+	case "aws_default_route_table":
+		return "aws_route_table"
+	case "aws_default_network_acl":
+		return "aws_network_acl"
 	// The AWS provider registers the same ELBv2 resource factories for
 	// both names. Keep the original type in the reported owner address.
 	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate", "aws_alb_target_group_attachment":
@@ -362,6 +367,48 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{slot: resourceSlot(owner.State, owner.Address), variants: variants})
 }
 
+// claimMember finds the cluster member that a standalone instance can be. A
+// member scan has only names, and the name in state is wrong after a rename. A
+// scan of aws_db_instance shows the current name for the resource ID.
+func (c *comparison) claimMember(raw []byte, s scope, resourceID string, owner Owner) {
+	const kind = "aws_rds_cluster_instance"
+	var state struct {
+		Attributes struct {
+			Engine     string `json:"engine"`
+			Identifier string `json:"identifier"`
+		} `json:"attributes"`
+	}
+	if decodeStrict(raw, &state) != nil {
+		state.Attributes.Engine = "" // Any instance.
+	}
+	name, engine := state.Attributes.Identifier, state.Attributes.Engine
+	current, verified := s == snapshotScope(&c.snapshot), false
+	for n := range c.snapshot.Collections {
+		col := &c.snapshot.Collections[n]
+		if !current || col.Type != "aws_db_instance" {
+			continue
+		}
+		j := slices.IndexFunc(col.Resources, func(r inventory.Resource) bool { return r.ID == resourceID })
+		if j < 0 && col.Status == inventory.Complete {
+			return // The instance no longer exists.
+		}
+		if j >= 0 && col.Resources[j].Name != "" {
+			name, engine, verified = col.Resources[j].Name, col.Resources[j].Config["engine"], true
+		}
+	}
+	if engine != "" && !strings.HasPrefix(strings.ToLower(engine), "aurora") {
+		return
+	}
+	member := identity(kind, name)
+	claimed := name != "" && (!current || c.observes(member))
+	if claimed {
+		c.recordOwner(s, member, owner)
+	}
+	if !claimed || !verified {
+		c.unresolve(resourceSlot(owner.State, owner.Address), partial{s, kind, ""})
+	}
+}
+
 // aggregate records which instances raised a count since the last call. The
 // key and ID suffice: other attributes change without affecting the count.
 func (c *comparison) aggregate(counted *Report, state int, module, typ, name string, instances []json.RawMessage) {
@@ -574,6 +621,9 @@ func (c *comparison) addState(data []byte, n int) error {
 			// Count the instance once, even when it claims two observations.
 			if typ == "aws_rds_cluster_instance" && scanDB {
 				c.recordOwner(s, identity("aws_db_instance", i.Attributes.DBIResourceID), owner)
+			}
+			if typ == "aws_db_instance" && r.Type == typ && scanMembers {
+				c.claimMember(raw, s, stateID, owner)
 			}
 			if i.variants != nil {
 				if s == current {

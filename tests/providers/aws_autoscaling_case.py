@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Group-local IDs, paged scaling actions and policies, and managed exclusions."""
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 from aws_xml import items, xml
 
 
@@ -134,4 +134,12 @@ def case(key):
     )
     fixture["identity"] = identity
     fixture["check_hcl"] = check_hcl
-    return fixture
+
+    def scan(action, params):
+        if action == "DescribeAutoScalingGroups" and params == {"IncludeInstances": "false", "IncludeManagedResources": "true"}:
+            return xml(AutoScalingGroups=items("member", {**blue, "Tags": ""}))
+        return None
+
+    return adoptable(fixture, {"aws_autoscaling_group": ["blue"]},
+                     moves_only=["aws_autoscaling_group"],
+                     scan=query_case(key, "", "autoscaling", scan, expected={}, discovery=[], reads=[]))

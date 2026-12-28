@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Owned VPC attachments, flow log configuration, and inline prefix-list entries."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -90,4 +90,13 @@ def case(key):
                                   "aws_egress_only_internet_gateway": [gateway], "aws_flow_log": [flow],
                                   "aws_ec2_managed_prefix_list": [prefix]})
     result.update(identity=identity, check_hcl=check_hcl)
-    return result
+
+    def scan(action, params):
+        if action == "DescribeVpcs":
+            return f"<vpcSet>{network(vpc, ACCOUNT, dhcp).replace('</item>', '<isDefault>false</isDefault></item>')}</vpcSet>"
+        name, _, valid, _ = pages[action]
+        return f"<{name}>{valid}</{name}>"
+
+    return adoptable(result, {"aws_vpc_dhcp_options": [dhcp], "aws_egress_only_internet_gateway": [gateway], "aws_flow_log": [flow],
+                              "aws_ec2_managed_prefix_list": [prefix]}, parents=["aws_vpc"],
+                     scan=query_case(key, "", "ec2", scan, expected={}, discovery=[], reads=[]))

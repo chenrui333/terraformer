@@ -100,7 +100,7 @@ func (row *capability) probeComparison(kind string, spec inventory.Capability) e
 		return err
 	}
 	readiness, signal := "review_changes", "drift"
-	if spec.Counted {
+	if spec.Partial {
 		readiness, signal = "incomplete", "unknown"
 	}
 	if err := check(baseline, empty, 0, comparison.Parity{}, readiness, signal, "presence"); err != nil {

@@ -1,6 +1,6 @@
 # Amazon EFS inventory
 
-Select these regional AWS types to match identifiers against existing state. Only a file system can qualify for an [adoption suggestion](adoption.md), if its tags name no other manager. The state keys follow [hashicorp/aws 6.75.0](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service/efs).
+Select these regional AWS types to match identifiers against existing state. A file system or an access point can qualify for an [adoption suggestion](adoption.md), if a scan with [`--inspect-managers`](inventory.md#looking-for-other-managers) finds no other manager in its tags or in a CloudFormation stack. The state keys follow [hashicorp/aws 6.75.0](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service/efs).
 
 | Type | State key | Required EFS actions (`elasticfilesystem:`) | Settings | Relationships |
 | --- | --- | --- | --- | --- |

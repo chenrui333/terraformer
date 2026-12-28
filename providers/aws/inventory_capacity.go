@@ -70,6 +70,7 @@ func inventoryFargateProfiles(ctx context.Context, cfg aws.Config, account strin
 			config := map[string]string{}
 			inventory.SetOptional(config, "namespaces", dataSet(namespaces), false)
 			r := addObservation(c, account, id, name, account, false, config)
+			r.VetControllers(v.Tags)
 			computeStatus(r, string(v.Status))
 			r.Links = append(r.Links, role)
 			computeLinks(r, "cluster", "aws_eks_cluster", cluster)

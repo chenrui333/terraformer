@@ -2,7 +2,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 from aws_json import json_case
 
 
@@ -104,4 +104,4 @@ def case(key):
                        reads=["DescribeKey", "ListAliases", "GetKeyPolicy", "GetKeyRotationStatus", "ListResourceTags"])
     result["identity"] = identity
     result["imports"] = {("aws_kms_alias", alias): alias}
-    return result
+    return adoptable(result, {"aws_kms_alias": [alias, detached_alias]})
