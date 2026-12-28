@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/IBM-Cloud/bluemix-go"
+	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	kp "github.com/IBM/keyprotect-go-client"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -95,7 +96,19 @@ func (g *KPGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	for _, kpInstance := range kpInstances {
+	return g.addInstances(client, region, kpInstances)
+}
+
+func (g *KPGenerator) addInstances(client *kp.Client, region string, instances []models.ServiceInstanceV2) error {
+	for _, kpInstance := range instances {
+		if kpInstance.RegionID == "" {
+			return fmt.Errorf("key protect instance %q has no region", kpInstance.ID)
+		}
+		// The list has every region of the account, but the endpoint of one
+		// region does not know the instances of another.
+		if kpInstance.RegionID != region {
+			continue
+		}
 		g.Resources = append(g.Resources, g.loadKP(kpInstance.ID, kpInstance.Name))
 		resourceName := parentID("ibm_resource_instance", kpInstance.ID)
 		client.Config.InstanceID = kpInstance.Guid

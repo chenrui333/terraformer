@@ -4,9 +4,11 @@ package auth0
 
 import (
 	"context"
+	"slices"
 
 	"github.com/auth0/go-auth0/v3/management"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -52,6 +54,15 @@ func (g *ClientGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+
+	// Auth0 creates one application for the tenant itself.
+	list = slices.DeleteFunc(list, func(client *management.Client) bool {
+		if client == nil || !client.GetGlobal() {
+			return false
+		}
+		g.CountSkipped(importreport.ReasonProviderManaged, "auth0_client", client.GetClientID())
+		return true
+	})
 
 	resources, err := g.createResources(list)
 	if err != nil {

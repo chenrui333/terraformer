@@ -4,10 +4,12 @@ package cloudflare
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -90,6 +92,10 @@ func TestSettingsReportFeaturesOutsidePlan(t *testing.T) {
 			if strings.HasSuffix(r.URL.Path, "/argo/smart_routing") {
 				w.WriteHeader(tc.status)
 				_, _ = fmt.Fprintf(w, `{"success":false,"errors":[{"code":1,"message":%q}]}`, tc.message)
+				return
+			}
+			if id := path.Base(r.URL.Path); strings.HasSuffix(r.URL.Path, "/settings/"+id) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"id": id, "value": "on"}}) // Every zone has these.
 				return
 			}
 			w.WriteHeader(http.StatusNotFound)

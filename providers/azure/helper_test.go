@@ -157,16 +157,14 @@ func TestSetEnvConfigRejectsUnknownEnvironmentWithoutMetadataHost(t *testing.T) 
 	}
 }
 
-func TestSetEnvConfigAcceptsGermanEnvironment(t *testing.T) {
+// Microsoft closed this cloud on October 29, 2021, and AzureRM rejects its name.
+func TestSetEnvConfigRejectsAzureGermany(t *testing.T) {
 	t.Setenv("ARM_SUBSCRIPTION_ID", "subscription-id")
-	t.Setenv("ARM_ENVIRONMENT", "AzureGermanCloud")
-
-	p := &AzureProvider{}
-	if err := p.setEnvConfig(); err != nil {
-		t.Fatalf("setEnvConfig() error = %v", err)
-	}
-	if p.config.Environment != "german" {
-		t.Fatalf("Environment = %q, want german", p.config.Environment)
+	for _, name := range []string{"german", "AzureGermanCloud"} {
+		t.Setenv("ARM_ENVIRONMENT", name)
+		if err := new(AzureProvider).setEnvConfig(); err == nil || !strings.Contains(err.Error(), "closed Azure Germany") {
+			t.Errorf("%s: got %v", name, err)
+		}
 	}
 }
 
@@ -178,28 +176,6 @@ func TestGetClientOptionsDisablesRPRegistration(t *testing.T) {
 	}
 	if !opts.DisableRPRegistration {
 		t.Fatal("DisableRPRegistration = false, want true")
-	}
-}
-
-func TestGetClientOptionsGermanCloud(t *testing.T) {
-	p := &AzureProvider{
-		config: providerConfig{
-			Environment: "german",
-		},
-	}
-	opts, err := p.getClientOptions()
-	if err != nil {
-		t.Fatalf("getClientOptions() error = %v", err)
-	}
-	if opts.Cloud.ActiveDirectoryAuthorityHost != "https://login.microsoftonline.de/" {
-		t.Fatalf("ActiveDirectoryAuthorityHost = %q, want German cloud login endpoint", opts.Cloud.ActiveDirectoryAuthorityHost)
-	}
-	resourceManager := opts.Cloud.Services[cloud.ResourceManager]
-	if resourceManager.Endpoint != "https://management.microsoftazure.de" {
-		t.Fatalf("ResourceManager endpoint = %q, want German cloud endpoint", resourceManager.Endpoint)
-	}
-	if resourceManager.Audience != "https://management.microsoftazure.de/" {
-		t.Fatalf("ResourceManager audience = %q, want German cloud audience", resourceManager.Audience)
 	}
 }
 

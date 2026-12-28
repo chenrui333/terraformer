@@ -15,6 +15,7 @@ List of supported Auth0 services:
 * `auth0_branding`
 * `auth0_client`
   * Applications with an add-on credential are skipped, or rejected if selected by exact ID. Auth0 returns it in plain text.
+  * The global application, which Auth0 creates for the tenant, is not imported. If older output has it, import into a new directory.
 * `auth0_client_grant`
 * `auth0_custom_domain`
 * `auth0_hook`

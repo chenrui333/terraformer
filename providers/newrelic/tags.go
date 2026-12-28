@@ -3,7 +3,6 @@
 package newrelic
 
 import (
-	"encoding/base64"
 	"fmt"
 	"slices"
 	"strconv"
@@ -26,7 +25,7 @@ const entityTagsQuery = `query($guid: EntityGuid!) { actor { entity(guid: $guid)
 // by a GUID, which the older list APIs do not return. The SDK's own tag query
 // does not tell a missing entity from one without tags.
 func (g *TagsGenerator) addTags(client *apiClient, kind, id, name string) error {
-	guid := base64.RawStdEncoding.EncodeToString(fmt.Appendf(nil, "%d|%s|%s", g.Args["accountID"], kind, id))
+	guid := g.entityGUID(kind, id)
 	var response struct {
 		Actor struct {
 			Entity *struct {
