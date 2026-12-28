@@ -1,0 +1,168 @@
+cmd/import.go
+  h_9df9c32c3f321d 20,452-462,637-667,684-687,689,691
+cmd/outcome_test.go
+  h_9df9c32c3f321d 653-739
+docs/auth0.md
+  h_9df9c32c3f321d 18
+docs/azure.md
+  h_9df9c32c3f321d 166,245-252
+docs/azuread.md
+  h_9df9c32c3f321d 24-25
+docs/cloudflare.md
+  h_9df9c32c3f321d 28-34
+docs/credentials.md
+  h_9df9c32c3f321d 33
+docs/datadog.md
+  h_9df9c32c3f321d 85-86
+docs/gcp.md
+  h_9df9c32c3f321d 194-201
+docs/ibmcloud.md
+  h_9df9c32c3f321d 69-73
+docs/import-outcome.md
+  h_9df9c32c3f321d 171-173
+docs/provider-architecture.md
+  h_9df9c32c3f321d 335,339,353,364,367,425-431
+docs/relic.md
+  h_9df9c32c3f321d 72-76
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 75
+internal/credentials/conditions.go
+  h_9df9c32c3f321d 198-202
+internal/credentials/conditions_test.go
+  h_9df9c32c3f321d 151-152
+internal/credentials/sensitive.json
+  h_9df9c32c3f321d 731-733,1344-1348
+providers/auth0/auth0_discovery_test.go
+  h_9df9c32c3f321d 18,208-231
+providers/auth0/client.go
+  h_9df9c32c3f321d 7,11,58-66
+providers/azure/azure_provider.go
+  h_9df9c32c3f321d 290-292
+providers/azure/helper_test.go
+  h_9df9c32c3f321d 160-161,163-167
+providers/azure/synapse.go
+  h_9df9c32c3f321d 7,10-11,13,15,17,24-25,53,120-131,133-134,136-144,146-153,155-167,169-176,180-191,193-194,196,199-209,211
+providers/azure/synapse_test.go
+  h_9df9c32c3f321d 1-133
+providers/azuread/azuread_provider.go
+  h_9df9c32c3f321d 6,13,21,28,30-37,53,67-70,112
+providers/azuread/azuread_provider_test.go
+  h_9df9c32c3f321d 5-52
+providers/azuread/azuread_service.go
+  h_9df9c32c3f321d 26
+providers/azuread/graph_list_test.go
+  h_9df9c32c3f321d 18,54
+providers/cloudflare/cloudflare_service.go
+  h_9df9c32c3f321d 26-34
+providers/cloudflare/filters_test.go
+  h_9df9c32c3f321d 1-89
+providers/cloudflare/incomplete_test.go
+  h_9df9c32c3f321d 7,12,97-100
+providers/cloudflare/settings.go
+  h_9df9c32c3f321d 9,11,519-526,528-537,540-548
+providers/cloudflare/settings_test.go
+  h_9df9c32c3f321d 8-10,12,19,681-742
+providers/datadog/datadog_provider.go
+  h_9df9c32c3f321d 9,124-127
+providers/datadog/datadog_provider_test.go
+  h_9df9c32c3f321d 6-8,11-13,84-164
+providers/datadog/integration_pagerduty.go
+  h_9df9c32c3f321d 10-11,55,73-77,81-82,84,89-91
+providers/datadog/integration_pagerduty_service_object.go
+  h_9df9c32c3f321d 45
+providers/datadog/integration_pagerduty_test.go
+  h_9df9c32c3f321d 1-64
+providers/datadog/retry.go
+  h_9df9c32c3f321d 1-55
+providers/gcp/gcp_facade.go
+  h_9df9c32c3f321d 67,70
+providers/gcp/global_pass.go
+  h_9df9c32c3f321d 1-75
+providers/gcp/global_pass_test.go
+  h_9df9c32c3f321d 1-112
+providers/gcp/routers.go
+  h_9df9c32c3f321d 8,23-27,32-33
+providers/gitlab/discovery_test.go
+  h_9df9c32c3f321d 12,187-231
+providers/gitlab/group.go
+  h_9df9c32c3f321d 147
+providers/gitlab/project.go
+  h_9df9c32c3f321d 119,163,193
+providers/ibm/ibm_is_image.go
+  h_9df9c32c3f321d 54-55,57
+providers/ibm/ibm_is_image_test.go
+  h_9df9c32c3f321d 1-22
+providers/ibm/ibm_kp.go
+  h_9df9c32c3f321d 12,99-111
+providers/ibm/ibm_kp_region_test.go
+  h_9df9c32c3f321d 1-42
+providers/newrelic/credentials_test.go
+  h_9df9c32c3f321d 30-41
+providers/newrelic/newrelic_service.go
+  h_9df9c32c3f321d 6-8,20-28,51-55
+providers/newrelic/newrelic_service_test.go
+  h_9df9c32c3f321d 25,148-243
+providers/newrelic/synthetics.go
+  h_9df9c32c3f321d 7-8,11-17,24-44,52-73,75,77
+providers/newrelic/tags.go
+  h_9df9c32c3f321d 28
+providers/okta/idp_oidc.go
+  h_9df9c32c3f321d 44-46,48
+providers/okta/idp_saml.go
+  h_9df9c32c3f321d 45
+providers/okta/idp_social.go
+  h_9df9c32c3f321d 50
+providers/okta/okta_discovery_test.go
+  h_9df9c32c3f321d 14,315-347
+terraformutils/filter_check_test.go
+  h_9df9c32c3f321d 41-62
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 616,624-630
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 435-442
+terraformutils/providerwrapper/provider.go
+  h_9df9c32c3f321d 253-257
+terraformutils/resource.go
+  h_9df9c32c3f321d 59-60
+terraformutils/service.go
+  h_9df9c32c3f321d 244-253
+terraformutils/tfcompat/providerproto/provider.go
+  h_9df9c32c3f321d 208-211,215-217,219,226
+terraformutils/tfcompat/providerproto/refresh_test.go
+  h_9df9c32c3f321d 329-335,345,433-456,501,548-551
+terraformutils/utils.go
+  h_9df9c32c3f321d 308-310,463-466,486-490,496-499
+terraformutils/utils_test.go
+  h_9df9c32c3f321d 6,15-16,18-19,437-460
+tests/providers/auth0_extensibility_case.py
+  h_9df9c32c3f321d 1-51
+tests/providers/azurerm_synapse_case.py
+  h_9df9c32c3f321d 1-49
+tests/providers/case_seconds.json
+  h_9df9c32c3f321d 4,111,119,161,180,199,205
+tests/providers/cloudflare_settings_case.py
+  h_9df9c32c3f321d 1-33
+tests/providers/cloudflare_shared_ids_case.py
+  h_9df9c32c3f321d 32
+tests/providers/google_globalpass_case.py
+  h_9df9c32c3f321d 1-12
+tests/providers/ibm_image_case.py
+  h_9df9c32c3f321d 1-36
+tests/providers/newrelic_synthetics_case.py
+  h_9df9c32c3f321d 1-56
+tests/providers/okta_idp_case.py
+  h_9df9c32c3f321d 1-48
+tests/providers/pins.json
+  h_9df9c32c3f321d 8,10,14,362,606,741-743,773
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0222e51991d4eb949336fc33fb93de4850307f85",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
