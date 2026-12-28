@@ -7,7 +7,7 @@ on:
     branches: [main, 'development-*']
     paths:
       - 'providers/**/*.go'
-      - 'cmd/*.go'
+      - 'cmd/**'
       - 'main.go'
       - 'terraformutils/**/*.go'
       - 'internal/**/*.go'
@@ -26,7 +26,11 @@ on:
         required: false
         type: string
       functional:
-        description: Run isolated functional fixtures instead of the schema sweep; a blank provider or "all" uses four runners
+        description: Run isolated functional fixtures instead of the schema sweep; a blank provider or "all" runs every case
+        type: boolean
+        default: false
+      macos:
+        description: Also check publication on macOS. Runs on main always do
         type: boolean
         default: false
   schedule:
@@ -36,7 +40,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: provider-qualification-${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  # A newer run replaces one with the same branch and options, but not on main.
+  group: provider-qualification-${{ github.ref == 'refs/heads/main' && github.run_id || format('{0}-{1}-{2}-{3}-{4}-{5}', github.event_name, github.ref, inputs.provider, inputs.candidate, inputs.functional, inputs.macos) }}
   cancel-in-progress: true
 
 jobs:
@@ -76,13 +81,18 @@ jobs:
           fi
           echo "selected=$selected" >> "$GITHUB_OUTPUT"
 
+  new-branch:
+    if: ${{ github.event.created }}
+    uses: ./.github/workflows/new-branch.yml
+
   publication:
-    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider
+    needs: new-branch
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider }}
     strategy:
       fail-fast: false
       matrix:
-        # Merges to a development branch leave out the scarce macOS runners.
-        platform: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # Other branches leave out the scarce macOS runners unless asked.
+        platform: ${{ fromJSON((inputs.macos || github.ref == 'refs/heads/main') && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 30
     steps:
@@ -98,11 +108,16 @@ jobs:
       - name: Check shared state and publication races
         if: runner.os == 'Linux'
         run: go test -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
+      # The full suites run these on the other platforms. One provider is enough
+      # for the command code and avoids compiling every SDK here.
+      - name: Test the commands on Windows
+        if: runner.os == 'Windows'
+        run: go test -count=1 "-tags=tfm_select,tfm_github,tfm_local" ./cmd/...
 
   qualify:
     name: ${{ matrix.name }}
-    needs: targets
-    if: ${{ !cancelled() && (needs.targets.result == 'skipped' || needs.targets.outputs.selected != '') }}
+    needs: [targets, new-branch]
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (needs.targets.result == 'skipped' || needs.targets.outputs.selected != '') }}
     strategy:
       fail-fast: false
       matrix:
@@ -185,7 +200,8 @@ jobs:
 
   # Import with the last release and with this source, and review the upgrade.
   upgrade:
-    if: ${{ !inputs.provider }}
+    needs: new-branch
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && !inputs.provider }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -216,7 +232,8 @@ jobs:
 
   # A cancelled, skipped or missing runner must not look like a pass.
   functional:
-    name: functional result
+    # release-evidence.py reads the selection from this name.
+    name: functional result (${{ needs.targets.outputs.selected }})
     needs: [targets, qualify]
     if: ${{ always() && needs.targets.result != 'skipped' && (needs.targets.result != 'success' || needs.targets.outputs.selected != '') }}
     runs-on: ubuntu-latest

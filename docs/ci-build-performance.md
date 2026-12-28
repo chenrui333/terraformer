@@ -31,8 +31,9 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Fixture binaries, `go vet ./...`, `tfm_local` command tests | No: every all-provider link is slow | Full suite | `main` |
 | Provider schemas and `sensitive.json` | No: it downloads every provider | Yes | Monthly, dispatch |
 | Race tests, Windows publication and recovery | No: about three minutes for two jobs | Yes | Monthly, dispatch |
-| macOS full suite and publication | No: runners are scarce | No | `main`, monthly, dispatch |
-| Functional provider fixtures | No: over an hour of cases, on four runners | No: dispatch it before a release | `main` runs the affected ones |
+| Command tests on Windows, with one provider | No: a cold build on a slow runner | Yes | Monthly, dispatch |
+| macOS full suite and publication | No: runners are scarce | No | See [macOS](#macos) |
+| Functional provider fixtures | No: over an hour of cases, on two runners | No: dispatch the affected ones | `main` runs the affected ones |
 | Binary size budgets, native binaries | No: needs six release builds | No: dispatch a [native snapshot](../RELEASE.md) | Release |
 | Build comparison | No: builds two revisions from scratch | No | Dispatch on any branch |
 
@@ -44,6 +45,44 @@ report. A newer push to the same branch cancels them, so several merges in a
 row end in one complete result. It never cancels a dispatched run. These runs
 are not required checks. They do not repeat the cgo preflight, because pull
 requests already ran it, and they do not use macOS runners.
+
+When a push creates a development branch, a short job compares its files with
+`main`. If they are the same, as [RELEASE.md](../RELEASE.md#start-the-next-development-branch)
+describes, the full suite and the provider qualification do not run again. That
+saves about 42 runner minutes per release. Any other result runs them, but the
+qualification keeps its `paths` filter.
+No other run is skipped because the same files passed before: after a squash
+merge that would save only lint (4 to 12 minutes), which also saves the facts
+for the next pull requests.
+
+A newer dispatched run on the same branch with the same options replaces the
+older one. On `main`, nothing cancels a dispatched run.
+
+### Pull requests that break each other
+
+GitHub tests a pull request merged into the base of that moment. Two green pull
+requests (#1344 and #1345) broke the integration branch together. No tool
+prevents this. The [merge rules](../AGENTS.md#merging-and-hosted-runs) say when
+to update a branch and wait for its checks again.
+
+### macOS
+
+A macOS job can wait up to an hour, and GitHub drops it when no runner comes.
+
+| Event | macOS jobs |
+| --- | --- |
+| Pull request, push to `development-*` | None |
+| Dispatch on another branch | None, unless you set `-f macos=true` |
+| Push to `main` | Full suite, but not for a merge titled `chore(deps)` |
+| Weekly run on `main` | Full suite; it covers the dependency merges |
+| Monthly and dispatched qualification on `main` | Publication |
+| Native snapshot | Release binaries on Intel and ARM |
+| Tag | None. `release-evidence.py` requires all of the above for the exact commit |
+
+The macOS full suite builds every package, but it links only programs that we
+ship. The seven programs under `tests/` need a live account, and each contains
+the same commands as the main program. Linux links them, and `go vet`
+type-checks them on macOS.
 
 Lint is the longest pull request job without saved facts. A push to a
 development branch saves them. GitHub lets a pull request restore caches from
@@ -82,7 +121,7 @@ validation. It should stay small and only report their results.
 ### Native Go cache
 
 The Linux core, build, lint and provider test jobs use the native Go module and
-build caches from a successful `provider dependency preflight (full)` push on
+build caches from a successful `provider dependency preflight (full)` run on
 `main`. The key includes OS, architecture, the installed Go version, `go.mod`
 and `go.sum`. Only that full job opts into saving `native-preflight-` keys.
 The setup action defaults to restore-only, including for provider qualification
@@ -115,7 +154,7 @@ compiling `main`:
 
 The default CLI was byte-identical. A cold default build took 691 seconds.
 The compressed profile graph was 735 MiB and took 374 seconds to compile,
-once per module or toolchain change on `main`.
+from nothing.
 
 Lint facts are only about 5 MB, and both `main` and development branches save
 them. They stay keyed by `go.mod`. Restoring `main`'s facts after a dependency
@@ -126,13 +165,31 @@ The repository's cache limit is 10 GB. Do not let pull requests save caches:
 a 700 MB `setup-go` copy of the module cache for each one had evicted
 `full-go-` and the macOS entries within two hours of a push to `main`.
 
+One set of Linux caches had 6.8 GB, so two sets did not fit. On 27 December,
+every merge to `main` saved a new set. The lint facts were evicted with
+the old one, and 21 of 56 lint jobs for pull requests and development branches
+had none: 11 minutes, against 5 with facts. Two of three macOS jobs compiled
+everything again. Older caches are nearly as good as exact ones. With a
+fallback, the pull request jobs took the same time as with an exact hit, but
+about three times as long without a cache. So a merge titled `chore(deps)`
+saves nothing. Release merges, the weekly run and a dispatched run on `main`
+save a new set. Dispatch `tests` on `main` after an update of Go or of a large
+SDK, when pull request builds become slow.
+
+`trim-go-cache.sh` drops the packages that a job did not use before it saves.
+Without it, the pure-Go entry kept old SDK versions and grew with every save.
+In [run 52259506447](https://github.com/chenrui333/terraformer/actions/runs/52259506447),
+it shrank from 3,660 to 1,402 MiB after the complete full suite. Building
+`./cmd` again took 1 second and `go vet ./...` 14. Its readers needed about two
+minutes to restore the old entry.
+
 ## Full-suite build contract
 
 The Ubuntu/macOS full-suite matrix uses `CGO_ENABLED=0`, matching the published
 provider and all-in-one binaries. `go build -p=2 ./cmd` warms the provider
 graph without linking an executable. `.github/scripts/build-full.sh`
 builds the `./...` package set with serial links. macOS uses `-s -w`
-throughout. Linux builds every buildable non-root package with `-s -w`, then links
+throughout and leaves out the programs under [`tests/`](#macos). Linux builds every buildable non-root package with `-s -w`, then links
 the root CLI once with the release tags and `-w` so the reader check
 can inspect its symbols before cleanup. Linux Build metrics include this
 inspection. Keep
@@ -140,7 +197,7 @@ inspection. Keep
 can exhaust the runner. Tests retain their normal linker and debugging flags.
 Linux also tests the selected GitHub command and output package with `tfm_local`.
 
-Only successful full-suite jobs on main pushes save the `full-go-` build and
+Only successful full-suite jobs on `main` save the `full-go-` build and
 Linux `full-modules-` module caches, keyed by OS, architecture, Go version and
 module files. A dependency change can still restore the last graph built
 with the same toolchain. macOS downloads its modules: in
@@ -151,8 +208,8 @@ took 94.
 
 The scanners restore the Linux modules and save nothing.
 
-These settings retain the complete `go build ./...`, `go test ./...`, and
-`go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
+These settings retain the complete `go build ./...` (on Linux), `go test ./...`,
+and `go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
 binary through Apple's external linker, which rejected the large command test
 binary with `invalid r_symbolnum`. Go 1.27.5 can also panic with
 `machorelocsect: size mismatch` when it links all providers with cgo for
@@ -502,6 +559,48 @@ Affecting findings fail the scan unless their OSV ID is listed in
 findings that have no fixed version and are not reachable from Terraformer,
 and remove the entry when the affected dependency is upgraded to a fixed
 version.
+
+## Where runner time went
+
+All runs from 27 December 00:00 to 28 December 08:25 UTC, 2026, from the
+Actions API: 1,156 runs used 13,244 runner minutes, and their jobs waited
+23,941 minutes for a runner. macOS used 532 minutes, and ten macOS jobs never
+got a runner. "Calculated" values replace only the changed parts of a measured
+run. Waiting depends on the load of GitHub that day, so fewer jobs are the only
+part of it that we control.
+
+| Runner minutes | Before | After | After is |
+| --- | ---: | ---: | --- |
+| Every functional case, median of 14 runs on four runners | 86 | 39 | measured in [run 52259505179](https://github.com/chenrui333/terraformer/actions/runs/52259505179) |
+| Dependency merge on `main`, median of six complete ones | 106 | 37 | calculated |
+| of these, macOS | 32 to 88 | 0 | |
+| Release commit on `main`, v0.22.0 without optional runs | 415 | 264 | calculated |
+| Release commit on `main`, v0.21.0 without optional runs | 270 | 201 | calculated |
+| Tag, v0.21.0 and v0.22.0 | 91, 96 | same | builds its own binaries |
+| Creation of a development branch | 57 | 15 | calculated; for 0.23 these runs were cancelled by hand |
+| Complete push to a development branch, median | 56 | 60 | calculated, with the Windows command tests |
+| Final head of a pull request, median | 37 | 37 | about 6 less when lint finds its facts |
+
+| Waiting for a runner, minutes | Before |
+| --- | ---: |
+| Longest wait in the final head of a pull request, median of 47 | 15 |
+| Longest wait in a complete development push, median of 11 | 7 |
+| All jobs of a dependency merge, median | 77 |
+| All jobs of the release commit, v0.21.0 and v0.22.0 | 467, 386 |
+
+Other findings:
+
+- The release commit of v0.22.0 ran every functional case twice, once for the
+  push and once dispatched: 89 minutes. v0.21.0 did the same: 54 minutes.
+- Compare release builds and the CLI regression took 34 to 37 more minutes per
+  release. They are optional: pull requests already run the CLI regression.
+- Dispatched qualification runs with the same commit and jobs cost 227 minutes.
+- Temporary probe workflows used 2,747 minutes, a fifth of everything.
+- Renovate rebased its open pull requests after each merge to `main`. The
+  repeated runs used 730 of the 1,172 minutes of its pull requests.
+- Hosted runners differ by up to 40%, more than the four functional runners
+  differed in planned work. The cases mostly wait for their own steps: three at
+  a time took as long per case as one at a time.
 
 ## Timing Baseline
 

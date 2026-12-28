@@ -7,6 +7,11 @@ on:
     - development-*
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run the full suite on macOS. Runs on main always do
+        type: boolean
+        default: false
   schedule:
   - cron: "0 12 * * 1"
 
@@ -14,13 +19,16 @@ permissions:
   contents: read
 
 concurrency:
-  # A merge to a development branch replaces the run for the previous one, but
-  # never a dispatched run on the same branch.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
+  # A newer run replaces the same kind of run for the same pull request or
+  # branch, but never one on main.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.macos }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   GOWORK: off
+  # A merge that only updates dependencies reuses the last caches almost as
+  # fast as new ones. Saving 5 GB for each would evict every other cache.
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(deps)') }}
 
 jobs:
   test:
@@ -170,8 +178,12 @@ jobs:
         key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
         restore-keys: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
     - run: go mod verify
-    - name: Test disk cleanup, build metrics, replay comparison, lint gate, re-run helper and AWS linker checks
+    - name: Test the workflow scripts
       run: |
+        bash .github/scripts/test-build-full.sh
+        bash .github/scripts/test-trim-go-cache.sh
+        bash .github/scripts/test-same-as-main.sh
+        python3 .github/scripts/test-release-evidence.py
         bash .github/scripts/test-free-disk.sh
         bash .github/scripts/test-build-metrics.sh
         python3 .github/scripts/test-compare-replay.py
@@ -237,22 +249,28 @@ jobs:
     - name: Install Go
       uses: ./.github/actions/setup-preflight-go
       with:
-        save-cache: 'true'
+        save-cache: ${{ env.SAVE_CACHES }}
     - name: Run provider dependency preflight
       env:
         MODE: full
         BASE_REF: origin/main
       run: bash .github/scripts/provider-dependency-preflight.sh
 
+  new-branch:
+    if: ${{ github.event.created }}
+    uses: ./.github/workflows/new-branch.yml
+
   full:
     name: full test (${{ matrix.platform }})
-    if: github.event_name != 'pull_request'
+    needs: new-branch
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.new-branch.outputs.same != 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        # Merges to a development branch leave the scarce macOS runners to
-        # main, scheduled and dispatched runs.
-        platform: ${{ fromJSON(github.event_name == 'push' && github.ref != 'refs/heads/main' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
+        # macOS runners are scarce. Use them for main, but leave dependency
+        # updates to the weekly run. A release needs both platforms for its
+        # exact commit: see .github/scripts/release-evidence.py.
+        platform: ${{ fromJSON((inputs.macos || (github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(deps)'))) && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.platform }}
     env:
       # Exercise the shipped pure-Go binaries, not the macOS external linker.
@@ -260,6 +278,8 @@ jobs:
       # Never run two all-provider links together, including in go test.
       GOFLAGS: -p=1
     steps:
+    - id: start
+      run: echo "time=$(date +%s)" >> "$GITHUB_OUTPUT"
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
@@ -356,13 +376,19 @@ jobs:
       if: runner.os == 'Linux'
       run: python3 .github/scripts/build-metrics.py check-allocations
     - name: Save Go modules
-      if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.modules.outputs.cache-hit != 'true'
+      if: runner.os == 'Linux' && env.SAVE_CACHES == 'true' && steps.modules.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.go.outputs.GOMODCACHE }}
         key: ${{ steps.modules.outputs.cache-primary-key }}
+    - name: Drop unused packages from the build cache
+      if: env.SAVE_CACHES == 'true' && steps.graph.outputs.cache-hit != 'true'
+      env:
+        GOCACHE: ${{ steps.go.outputs.GOCACHE }}
+        STARTED: ${{ steps.start.outputs.time }}
+      run: bash .github/scripts/trim-go-cache.sh "$STARTED"
     - name: Save pure-Go build cache
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.graph.outputs.cache-hit != 'true'
+      if: env.SAVE_CACHES == 'true' && steps.graph.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.go.outputs.GOCACHE }}
@@ -375,22 +401,24 @@ jobs:
         key: ${{ steps.baseline.outputs.cache-primary-key }}
     # Pull requests that build local-state profiles restore these packages.
     # They were compiled with -trimpath, so the graph above cannot supply them.
-    - name: Look up the profile graph
+    - name: Restore the last profile graph
       id: profile-graph
-      if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: runner.os == 'Linux' && env.SAVE_CACHES == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/profile-go
         key: profile-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
-        lookup-only: true
+        restore-keys: profile-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
     - name: Compile the profile graph
       if: steps.profile-graph.outcome == 'success' && steps.profile-graph.outputs.cache-hit != 'true'
       env:
         GOCACHE: ${{ runner.temp }}/profile-go
         GOFLAGS: -p=2
+        STARTED: ${{ steps.start.outputs.time }}
       run: |
         go run ./build -profile infra -o "$RUNNER_TEMP/profile"
         go run ./build -profile cluster -with vault,okta -o "$RUNNER_TEMP/profile"
+        bash .github/scripts/trim-go-cache.sh "$STARTED"
     - name: Save the profile graph
       if: steps.profile-graph.outcome == 'success' && steps.profile-graph.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

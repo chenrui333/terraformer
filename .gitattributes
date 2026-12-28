@@ -1,0 +1,3 @@
+# Never convert line ends. Tests and embedded files need the same bytes on
+# Windows as elsewhere.
+* -text

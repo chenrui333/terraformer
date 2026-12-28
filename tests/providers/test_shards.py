@@ -81,6 +81,8 @@ class ResultTest(unittest.TestCase):
 
     def test_times(self):
         self.assertEqual(shards.times([f'{KUBE}\n', self.logs[1]]), {'kubernetes': 66, 'okta': 3})
+        slow, usual = 'SECONDS okta 90.0\n', 'SECONDS okta 4.0\n'
+        self.assertEqual(shards.times([usual, slow, self.logs[1]]), {'okta': 4})
         with contextlib.redirect_stdout(io.StringIO()) as out:
             functional.report_seconds('okta', 2.96)
         self.assertEqual(out.getvalue(), 'SECONDS okta 3.0\n')
