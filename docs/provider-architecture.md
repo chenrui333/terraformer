@@ -371,7 +371,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `pagerduty` | [3.38.0, 2026-12-18](https://registry.terraform.io/providers/pagerduty/pagerduty/latest) | 3.37.0 | 1 | Keep |
 | `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 3 | Keep; prefer `--panos-v2` (9 types with 2.0.15) |
 | `rabbitmq` | [1.10.1, 2025-09-05](https://registry.terraform.io/providers/cyrilgdn/rabbitmq/latest) | 1.10.1 | 1 | Keep; RabbitMQ 3.x only |
-| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 2 | Keep |
+| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 3 | Keep |
 | `vault` | [5.14.0, 2026-11-24](https://registry.terraform.io/providers/hashicorp/vault/latest) | 5.14.0 | 22 | Keep |
 | `vultr` | [2.34.1, 2026-12-16](https://registry.terraform.io/providers/vultr/vultr/latest) | 2.34.0 | 5 | Keep |
 | `xenorchestra` | [0.42.0, 2026-11-27](https://registry.terraform.io/providers/vatesfr/xenorchestra/latest) | 0.42.0 | 2 | Keep; replace the client |

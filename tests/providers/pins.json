@@ -955,6 +955,7 @@
     "version": "1.83.49",
     "protocol": "5.0",
     "families": {
+      "tencentcloud_gaap_realserver": "P",
       "tencentcloud_subnet": "P",
       "tencentcloud_vpc": "P"
     }
