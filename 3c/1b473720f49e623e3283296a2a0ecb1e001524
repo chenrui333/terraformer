@@ -1,0 +1,20 @@
+.github/workflows/probe-headroom.yml
+  h_9df9c32c3f321d 11,13,17,30-31,34
+probe/v/gcs.patch
+  h_9df9c32c3f321d 1-636
+probe/v/semconv.flags
+  h_9df9c32c3f321d 1
+probe/variants.sh
+  h_9df9c32c3f321d 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3c1b473720f49e623e3283296a2a0ecb1e001524",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
