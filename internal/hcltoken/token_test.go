@@ -30,7 +30,7 @@ func TestScannerIsACopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The first line tells the linters whose code this is.
-	want := "// Code generated from scan_tokens.rl of github.com/hashicorp/hcl/v2. DO NOT EDIT.\n\n" + regexp.MustCompile(`(?m)^//line .*\n`).ReplaceAllString(string(original), "")
+	want := "// Code generated from scan_tokens.rl of github.com/hashicorp/hcl/v2. DO NOT EDIT.\n\n//go:build !disable_grpc_modules\n\n" + regexp.MustCompile(`(?m)^//line .*\n`).ReplaceAllString(string(original), "")
 	for _, change := range [][2]string{
 		{"package hclsyntax", "package hcltoken"},
 		{"import (\n\t\"bytes\"\n\n\t\"github.com/hashicorp/hcl/v2\"\n)", "import \"bytes\""},
@@ -43,6 +43,7 @@ func TestScannerIsACopy(t *testing.T) {
 	}
 }
 
+// Both ways give these tokens. Run this with and without disable_grpc_modules.
 func compare(t *testing.T, src string) {
 	t.Helper()
 	want, diags := hclsyntax.LexConfig([]byte(src), "", hcl.InitialPos)
