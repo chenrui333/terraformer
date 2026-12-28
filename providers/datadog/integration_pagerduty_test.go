@@ -3,9 +3,12 @@
 package datadog
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // The client has no operation for this list, but its limits apply too.
@@ -35,5 +38,27 @@ func TestPagerDutyDiscoveryWaitsForItsRateLimit(t *testing.T) {
 		if err != nil || len(p.GetService().GetResources()) != 1 || requests != 2 {
 			t.Errorf("%s: got %d resources in %d requests, %v", service, len(p.GetService().GetResources()), requests, err)
 		}
+	}
+}
+
+// After an interrupt, the client returns the last response without an error.
+func TestInterruptedPagerDutyDiscoveryIsNotAFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-RateLimit-Reset", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+		time.AfterFunc(200*time.Millisecond, cancel) // while the client waits
+	}))
+	defer server.Close()
+	var p DatadogProvider
+	if err := p.Init([]string{"fixture-api", "fixture-app", server.URL, "false"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.InitService("integration_pagerduty", false); err != nil {
+		t.Fatal(err)
+	}
+	p.GetService().(interface{ UseContext(context.Context) }).UseContext(ctx)
+	if err := p.GetService().InitResources(); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want the interrupt", err)
 	}
 }

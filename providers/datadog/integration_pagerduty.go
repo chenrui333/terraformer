@@ -73,7 +73,8 @@ type pagerDutyServicePD struct {
 // The SDK has no operation for this list, but its client can wait and retry.
 func (s *DatadogService) pagerDutyIntegration() (*pagerDutyIntegration, error) {
 	url := s.Args["api-url"].(string) + "/api/v1/integration/pagerduty"
-	req, err := http.NewRequestWithContext(s.Args["auth"].(context.Context), http.MethodGet, url, nil)
+	ctx := s.Args["auth"].(context.Context)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +86,9 @@ func (s *DatadogService) pagerDutyIntegration() (*pagerDutyIntegration, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err // An interrupted wait returns the response before it.
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("datadog API returned %d for PagerDuty integration", resp.StatusCode)
