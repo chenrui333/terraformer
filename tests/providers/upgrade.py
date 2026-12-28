@@ -203,7 +203,7 @@ def cloudflare():
 
 
 def kubernetes_secrets():
-    """0.21.0 wrote Secrets with their data. Newer releases leave them out."""
+    """0.21.0 wrote Secrets with their data. Newer releases leave them out, which this user expects."""
     host, token = 'kubernetes.fixture.test', 'synthetic-kubernetes-token'
     secrets = {name: {'apiVersion': 'v1', 'kind': 'Secret', 'type': 'Opaque',
                       'metadata': {'namespace': 'sample', 'name': name, 'resourceVersion': '131', 'uid': name + '-1'}, **data}
@@ -230,7 +230,7 @@ def kubernetes_secrets():
               'users': [{'name': 'reader', 'user': {'token': token}}],
               'contexts': [{'name': 'local', 'context': {'cluster': 'local', 'user': 'reader'}}]}
     return {'args': ['kubernetes', '--resources=secrets'], 'hosts': [host], 'route': route, 'discovery': [], 'sensitive': [token],
-            'files': {'kubeconfig': json.dumps(config)}, 'env': {'KUBECONFIG': '{work}/kubeconfig', 'KUBE_CONFIG_PATH': '{work}/kubeconfig'}}
+            'accept': ['credential'], 'files': {'kubeconfig': json.dumps(config)}, 'env': {'KUBECONFIG': '{work}/kubeconfig', 'KUBE_CONFIG_PATH': '{work}/kubeconfig'}}
 
 
 # These plans take the longest. Each program makes half of them.
@@ -318,7 +318,8 @@ def compare(key, case, root):
     run(root, str(BIN / f"terraformer-{key.split('_')[0]}-linux-amd64"), 'import', *case['args'], '--path-output=old')
     for world in ('same', *(['later'] if case.get('later') else [])):
         case['changed'] = world == 'later'
-        run(root, 'terraformer', 'import', *case['args'], f'--path-output={world}', f'--report={world}.json', '--report-format=outcome')
+        run(root, 'terraformer', 'import', *case['args'], f'--path-output={world}', f'--report={world}.json', '--report-format=outcome',
+            *(['--strict', '--strict-accept=' + ','.join(case['accept'])] if 'accept' in case else []))
         both(world, 'old', world)
     if 'advice' in case:
         case['changed'] = False

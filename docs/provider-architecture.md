@@ -521,8 +521,8 @@ The `upgrade` job checks [`upgrade-review`](upgrade-review.md) on real files.
 It imports the same synthetic objects with the released 0.21.0 binaries and with
 this source. Then it reviews both outputs, also after an object was deleted and
 another one changed, and with plans made as the guide says. Every report must be
-as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases.
-To run all of them:
+as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases,
+and the monthly run all of them. To run all by hand:
 
 ```sh
 bash tests/providers/functional.sh --upgrade all

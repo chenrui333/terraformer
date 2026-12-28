@@ -1,9 +1,11 @@
 {
  "aws_databases": {
   "same": [
-   "inferred duplicate-owner destroy aws_docdb_cluster x4",
-   "inferred duplicate-owner destroy aws_neptune_cluster x4",
-   "inferred duplicate-owner destroy aws_rds_cluster x2",
+   "inferred duplicate-owner destroy aws_docdb_cluster keep x1",
+   "inferred duplicate-owner destroy aws_docdb_cluster wrong-service x3",
+   "inferred duplicate-owner destroy aws_neptune_cluster keep x1",
+   "inferred duplicate-owner destroy aws_neptune_cluster wrong-service x3",
+   "inferred duplicate-owner destroy aws_rds_cluster keep x2",
    "inferred wrong-service destroy aws_docdb_cluster aws_neptune_cluster x1",
    "inferred wrong-service destroy aws_docdb_cluster aws_rds_cluster x2",
    "inferred wrong-service destroy aws_neptune_cluster aws_docdb_cluster x1",
@@ -12,15 +14,15 @@
   "same, plans": [
    "planned planned-destroy destroy aws_docdb_cluster still-imported x3",
    "planned planned-destroy destroy aws_neptune_cluster still-imported x3",
-   "planned planned-argument update aws_docdb_cluster timeouts x1",
-   "planned planned-argument update aws_neptune_cluster timeouts x1",
-   "planned planned-update update aws_docdb_cluster x1",
-   "planned planned-update update aws_neptune_cluster x1"
+   "planned planned-update none aws_docdb_cluster timeouts-only x1",
+   "planned planned-update none aws_neptune_cluster timeouts-only x1"
   ],
   "later": [
-   "inferred duplicate-owner destroy aws_docdb_cluster x4",
-   "inferred duplicate-owner destroy aws_neptune_cluster x4",
-   "inferred duplicate-owner destroy aws_rds_cluster x2",
+   "inferred duplicate-owner destroy aws_docdb_cluster keep x1",
+   "inferred duplicate-owner destroy aws_docdb_cluster wrong-service x3",
+   "inferred duplicate-owner destroy aws_neptune_cluster keep x1",
+   "inferred duplicate-owner destroy aws_neptune_cluster wrong-service x3",
+   "inferred duplicate-owner destroy aws_rds_cluster keep x2",
    "inferred omitted destroy aws_rds_cluster unknown x1",
    "inferred wrong-service destroy aws_docdb_cluster x1",
    "inferred wrong-service destroy aws_docdb_cluster aws_neptune_cluster x1",
@@ -32,13 +34,11 @@
   "later, plans": [
    "planned planned-destroy destroy aws_docdb_cluster still-imported x2",
    "planned planned-destroy destroy aws_neptune_cluster still-imported x2",
-   "planned planned-argument update aws_docdb_cluster timeouts x1",
-   "planned planned-argument update aws_neptune_cluster timeouts x1",
-   "planned planned-update update aws_docdb_cluster x1",
-   "planned planned-update update aws_neptune_cluster x1",
    "planned already-gone none aws_docdb_cluster x1",
    "planned already-gone none aws_neptune_cluster x1",
-   "planned already-gone none aws_rds_cluster x1"
+   "planned already-gone none aws_rds_cluster x1",
+   "planned planned-update none aws_docdb_cluster timeouts-only x1",
+   "planned planned-update none aws_neptune_cluster timeouts-only x1"
   ]
  },
  "aws_dms": {
@@ -73,8 +73,7 @@
   ],
   "same, plans": [
    "planned planned-destroy destroy aws_instance x1",
-   "planned planned-argument update aws_instance timeouts x8",
-   "planned planned-update update aws_instance x8"
+   "planned planned-update none aws_instance timeouts-only x8"
   ]
  },
  "aws_network": {
@@ -99,8 +98,7 @@
    "inferred argument-removed none aws_redshift_cluster availability_zone changes-outside x1"
   ],
   "same, plans": [
-   "planned planned-argument update aws_redshift_cluster timeouts x1",
-   "planned planned-update update aws_redshift_cluster x1"
+   "planned planned-update none aws_redshift_cluster timeouts-only x1"
   ]
  },
  "aws_sqs": {
@@ -134,8 +132,7 @@
  },
  "kubernetes_secrets": {
   "same": [
-   "inferred omitted destroy kubernetes_secret_v1 credential x1",
-   "gap new incomplete-import x1"
+   "inferred omitted destroy kubernetes_secret_v1 credential x1"
   ],
   "same, plans": [
    "planned planned-destroy destroy kubernetes_secret_v1 x1"

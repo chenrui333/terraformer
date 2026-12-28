@@ -211,7 +211,8 @@ jobs:
           unzip -q tofu.zip tofu
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Compare the output of both versions
-        run: bash tests/providers/functional.sh --upgrade quick
+        # The monthly run also has the slow cases.
+        run: bash tests/providers/functional.sh --upgrade ${{ github.event_name == 'schedule' && 'all' || 'quick' }}
 
   # A cancelled, skipped or missing runner must not look like a pass.
   functional:
