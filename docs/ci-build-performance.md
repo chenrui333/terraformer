@@ -515,6 +515,49 @@ findings that have no fixed version and are not reachable from Terraformer,
 and remove the entry when the affected dependency is upgraded to a fixed
 version.
 
+## Where runner time went
+
+All runs from 27 December 00:00 to 28 December 08:25 UTC, 2026, from the
+Actions API: 1,156 runs used 13,244 runner minutes, and their jobs waited
+23,941 minutes for a runner. macOS used 532 minutes, and ten macOS jobs never
+got a runner. "Calculated" values replace only the changed parts of a measured
+run. Waiting depends on the load of GitHub that day, so fewer jobs are the only
+part of it that we control.
+
+| Runner minutes | Before | After | After is |
+| --- | ---: | ---: | --- |
+| Every functional case, median of 14 runs on four runners | 86 | 39 | measured in [run 52259505179](https://github.com/chenrui333/terraformer/actions/runs/52259505179) |
+| Dependency merge on `main`, median of six complete ones | 106 | 37 | calculated |
+| of these, macOS | 32 to 88 | 0 | |
+| Release commit on `main`, v0.22.0 without optional runs | 415 | 264 | calculated |
+| Release commit on `main`, v0.21.0 without optional runs | 270 | 201 | calculated |
+| Tag, v0.21.0 and v0.22.0 | 91, 96 | same | builds its own binaries |
+| Creation of a development branch | 57 | 0 | calculated; for 0.23 these runs were cancelled by hand |
+| Complete push to a development branch, median | 56 | 60 | calculated, with the Windows command tests |
+| Final head of a pull request, median | 37 | 37 | about 6 less when lint finds its facts |
+| Open pull requests tested together | — | 7 | measured in [run 52259510960](https://github.com/chenrui333/terraformer/actions/runs/52259510960) |
+
+| Waiting for a runner, minutes | Before |
+| --- | ---: |
+| Longest wait in the final head of a pull request, median of 47 | 15 |
+| Longest wait in a complete development push, median of 11 | 7 |
+| All jobs of a dependency merge, median | 77 |
+| All jobs of the release commit, v0.21.0 and v0.22.0 | 467, 386 |
+
+Other findings:
+
+- The release commit of v0.22.0 ran every functional case twice, once for the
+  push and once dispatched: 89 minutes. v0.21.0 did the same: 54 minutes.
+- Compare release builds and the CLI regression took 34 to 37 more minutes per
+  release. They are optional: pull requests already run the CLI regression.
+- Dispatched qualification runs with the same commit and jobs cost 227 minutes.
+- Temporary probe workflows used 2,747 minutes, a fifth of everything.
+- Renovate rebased its open pull requests after each merge to `main`. The
+  repeated runs used 730 of the 1,172 minutes of its pull requests.
+- Hosted runners differ by up to 40%, more than the four functional runners
+  differed in planned work. The cases mostly wait for their own steps: three at
+  a time took as long per case as one at a time.
+
 ## Timing Baseline
 
 The final heads of pull requests 1313 to 1332 took a median of 14.3 minutes

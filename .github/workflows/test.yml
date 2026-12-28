@@ -33,7 +33,7 @@ concurrency:
 env:
   GOWORK: off
   # A merge that only updates dependencies reuses the last caches almost as
-  # fast as new ones. Saving 7 GB for each would evict every other cache.
+  # fast as new ones. Saving 5 GB for each would evict every other cache.
   SAVE_CACHES: ${{ github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(deps)') }}
 
 jobs:
