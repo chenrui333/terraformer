@@ -486,7 +486,8 @@ bash tests/isolation/go-test.sh ./providers/aws
 ```
 
 It uses new namespaces on Linux, which needs `sudo`, and `sandbox-exec` on macOS.
-On other systems it refuses. All hosted Linux jobs use it. Do not use plain
+The sandbox denies the network and the files of your home. It cannot stop a child
+process that leaves the process group. On other systems the command refuses. All hosted Linux jobs use it. Do not use plain
 `go test` for packages with a cloud SDK.
 
 | Entry point | Starts | Isolation |
@@ -500,7 +501,7 @@ On other systems it refuses. All hosted Linux jobs use it. Do not use plain
 | `tests/providers/inventory_capabilities.py` | `tools/inventory-capabilities`, with the AWS SDK, and `tools/aws-gap-inventory` | Container |
 | `build/check-review.sh` in CLI regression | Terraformer review commands | `run.py --native` |
 | Hosted Go tests on Linux, also with the race detector | Test binaries. `cmd/canary_test.go` starts itself as CLI and as plugin | `go-test.sh` |
-| Hosted Go tests on macOS and Windows | The same tests. No interpreter, no plugin | None: Linux runs the same tests first |
+| Hosted Go tests on macOS and Windows | The same tests. No interpreter, no plugin | None. Pull requests run the same tests on Linux first |
 | `terraform-provider-compat.sh` | A test that reads public version lists from the registry | No variables, no home; needs a network |
 | `compare-replay.py`, `smoke-review.py`, `check-profiles.sh`, native snapshot | `version`, help, `import plan` without an installed plugin, review commands | No plugin and no discovery |
 

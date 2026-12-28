@@ -100,6 +100,10 @@ and failed, and jobs that a person or a newer run cancelled.
 
 Linux jobs run Go tests with `tests/isolation/go-test.sh`. Go compiles with a
 network, then each test binary runs [without one](provider-architecture.md#isolation).
+The cost is lost in the difference between runners: the tests of the full Linux
+suite took 262 seconds [with it](https://github.com/chenrui333/terraformer/actions/runs/52395563736)
+and 306 [without](https://github.com/chenrui333/terraformer/actions/runs/52357546553).
+The tests of the launcher itself add 33 seconds to `test (ubuntu-latest)`.
 
 ## Current PR Job Graph
 
