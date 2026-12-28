@@ -5,6 +5,7 @@ package terraformoutput
 import (
 	"bytes"
 	"crypto/rand"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -247,14 +248,15 @@ func TestPublicationCommittedCleanup(t *testing.T) {
 		}
 		return render(stage)
 	}
-	if err := Publish(t.Context(), []Generation{g, testGeneration(b, "live")}, nil); err != nil {
-		t.Fatalf("reported committed output as failed: %v", err)
+	live, err := PublishBatch(t.Context(), []Generation{g, testGeneration(b, "live")}, nil)
+	if e, ok := errors.AsType[*UnfinishedError](err); !live || !ok || !e.Live || e.Command() != recoverCommand(a, b) {
+		t.Fatalf("live %v, %v", live, err)
 	}
 	assertAbsent(t, b, journal)
 	for _, dir := range []string{a, b} {
 		defer captureFiles(t, dir, "live.tf", stateName, manifestName)()
 	}
-	if err := Publish(t.Context(), []Generation{testGeneration(a, "retry")}, nil); err == nil || !strings.Contains(err.Error(), "committed and live") {
+	if err := Publish(t.Context(), []Generation{testGeneration(a, "retry")}, nil); err == nil || !strings.Contains(err.Error(), "committed and live") || !strings.HasSuffix(err.Error(), recoverCommand(a, b)) {
 		t.Fatalf("wrong retry guidance: %v", err)
 	}
 	if err := os.Remove(filepath.Join(a, journal, "keep")); err != nil {
@@ -291,4 +293,11 @@ func TestRecoverRejectsSymlinks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func recoverCommand(paths ...string) string {
+	if runtime.GOOS == "windows" {
+		return "terraformer recover '" + strings.Join(paths, "' '") + "'"
+	}
+	return "terraformer recover " + strings.Join(paths, " ")
 }
