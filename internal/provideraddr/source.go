@@ -53,3 +53,15 @@ func Source(providerName string) string {
 	}
 	return "hashicorp/" + providerName
 }
+
+// Known reports whether a resource type belongs to a provider that Terraformer
+// supports.
+func Known(resourceType string) bool {
+	name, _, ok := strings.Cut(resourceType, "_")
+	switch name {
+	case "aws", "azuread", "azurerm", "google", "helm", "kubernetes", "vault":
+		return ok
+	}
+	_, known := providerSources[name]
+	return ok && known
+}

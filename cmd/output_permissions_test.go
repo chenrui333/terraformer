@@ -5,6 +5,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -24,7 +25,8 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != want {
+	// Windows has no POSIX modes. Go reports only the read-only attribute there.
+	if got := info.Mode().Perm(); got != want && runtime.GOOS != "windows" {
 		t.Fatalf("%s mode = %#o, want %#o", path, got, want)
 	}
 }

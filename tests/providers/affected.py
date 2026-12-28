@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 
-SHARED = {f'tests/providers/{name}' for name in ('functional.py', 'functional.sh', 'qualify.py')} | {
+SHARED = {f'tests/providers/{name}' for name in ('functional.py', 'functional.sh', 'parallel.py', 'qualify.py')} | {
     'internal/credentials/sensitive.json', 'terraformutils/argument_defaults.json'}
 
 

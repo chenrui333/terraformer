@@ -1,11 +1,11 @@
 # Review-only binary
 
 `terraformer-review` contains only the commands that read local files: `graph`,
-`compare`, `adopt`, `migration-review`, `migration-diff`, `assess` and `version`. It has no
-cloud SDKs, HTTP client, plugin launcher or credentials handling. Use it on a
+`compare`, `adopt`, `migration-review`, `migration-diff`, `assess`, [`upgrade-review`](upgrade-review.md)
+and `version`. It has no cloud SDKs, HTTP client, plugin launcher or credentials handling. Use it on a
 machine that receives inventories and state snapshots but must not reach a cloud.
-All of them write to standard output. Only `assess --private-report FILE` also
-creates a file, and it never replaces an existing one.
+All of them write to standard output. Only `--private-report FILE` of `assess` and
+`upgrade-review` also creates a file, and it never replaces an existing one.
 
 The build fails if the binary contains code that can open a connection, look up a
 host name or start another program. It ignores AWS, Google and Azure variables and
@@ -87,7 +87,7 @@ their local flags, JSON, diagnostics and exit codes. Expect only these differenc
 1 error, 2 drift, 3 incomplete, 4 invalid mapping, 5 unsupported state and 6
 ambiguous ownership or identity. [`assess`](assurance.md#fail-a-build) has no such
 flag. It exits 0 when the assessment completes, 1 on error and 7 if a gate in
-`--fail-on` does not pass.
+`--fail-on` does not pass. For [`upgrade-review`](upgrade-review.md#use-it-in-ci), 2 means findings.
 
 ## If `assess` is interrupted
 

@@ -42,9 +42,18 @@ Use the narrowest validation that matches the change, and broaden it when touchi
 - Tests: `go test ./...`
 - Static diff check: `git diff --check`
 
+## Merging and Hosted Runs
+
+- Merge only the exact head that was reviewed, after all its checks have succeeded. A review names the full SHA. Any later push, also a small fix, needs another look. Merge with `gh pr merge PR --squash --match-head-commit REVIEWED_SHA`, so that GitHub refuses any other head.
+- Green checks prove a pull request only with the base of that moment. If the base got other Go or workflow changes since the checks started, update the branch (`gh pr update-branch PR`) and wait for the checks. The reviewer then confirms that the new head only adds the base.
+- Merge one risky change at a time, and wait for the run of the integration branch before the next one. Risky means shared packages, the build, workflows, or many providers.
+- If a test needs a platform or build profile that pull requests do not run, run it there once and link the run in the pull request. [The check table](docs/ci-build-performance.md#where-each-check-runs) shows what runs where.
+- Hosted runners are scarce. Start a run only when the change is complete, name the affected providers, and never start a second run for the same commit and options. Ask for macOS only when the change can behave differently there. Functional cases accept a list (`-f functional=true -f provider=aws,okta`). The schema check accepts one provider (`-f provider=aws`), or all without one.
+- A temporary probe workflow needs a `concurrency` group with `cancel-in-progress`, the shared Go setup action, and Linux unless the question is about another system. Delete its branch afterwards.
+
 ## Workflow Notes
 
 - Prefer `bash` for non-trivial multi-line shell scripts and loops.
 - Use `rg` for repository searches.
 - Keep dependency automation changes separate from feature, bug, or cleanup changes.
-- Before opening a PR, confirm the branch is based on `main` and that the PR base is `main`.
+- Before opening a PR, confirm that the branch is based on its PR base: the open `development-*` branch for release work, or `main`.

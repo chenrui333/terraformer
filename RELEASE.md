@@ -42,8 +42,20 @@ Use this checklist when cutting a new Terraformer release.
   mode. Set `GOVULNCHECK_SCAN_LEVEL=symbol` when a deeper local symbol scan is
   needed and the runtime cost is acceptable. Set `RUN_GORELEASER_SNAPSHOT=1`
   only when a local monolithic snapshot is practical.
-4. Run the `release` workflow manually on `main` with an empty `release_tag`,
-   and with `native_smoke` and `review_binaries` enabled. Every `Execute
+4. Qualify the exact commit of `main` that you will tag. The merge starts the
+   full suites, the scans and the affected functional cases. Start only what is
+   missing:
+   ```sh
+   git fetch origin main
+   python3 .github/scripts/release-evidence.py "$(git rev-parse origin/main)"
+   ```
+   It names the run for each check, or the command that starts it. Wait for
+   runs that have not finished. A commit that changed shared code already runs
+   every functional case, so a second run adds nothing. Evidence of another
+   commit never counts, also not one with the same files. The tag workflow and
+   a recovery repeat this check and stop when something is missing.
+5. The `release` workflow with an empty `release_tag`, and with `native_smoke`
+   and `review_binaries` enabled, is one of these checks. Every `Execute
    snapshot` job must succeed on its hosted platform; a local run does not
    replace one.
    The native snapshot runs `MODE=release` on the hosted Linux runner, so
@@ -56,8 +68,8 @@ Use this checklist when cutting a new Terraformer release.
      verified artifacts: `bash .github/scripts/rerun-unstarted.sh <run>`.
    - A job with a failed step is an execution failure. Fix it, then repeat the
      whole snapshot on the new commit.
-5. Confirm the GitHub release body, tag, and artifact list are final.
-6. Create and push the release tag from the intended `main` commit:
+6. Confirm the GitHub release body, tag, and artifact list are final.
+7. Create and push the release tag from the intended `main` commit:
    ```sh
    VERSION=v0.11.0
    git fetch origin main --tags
@@ -68,16 +80,43 @@ Use this checklist when cutting a new Terraformer release.
    ```
    The tag push runs the release fanout/fanin workflow and creates a draft
    GitHub release from prebuilt assets. The workflow stops before it builds
-   unless the tag is `vMAJOR.MINOR.PATCH` and its commit is on `main`.
-7. Review the draft release, then publish it once the notes and assets are
+   unless the tag is `vMAJOR.MINOR.PATCH`, its commit is on `main` and the
+   evidence of step 4 is complete. If it stopped for missing evidence, finish
+   that run and re-run the tag run; do not move the tag.
+8. Review the draft release, then publish it once the notes and assets are
    final. It must list one file per provider command and target, four
    `terraformer-all`, six `terraformer-review` and one checksum manifest: 269
    files for v0.21.0.
-8. Verify the published release:
+9. Verify the published release:
    - the tag points at the intended `main` commit
    - the release notes match [CHANGELOG.md](CHANGELOG.md)
    - expected artifacts and checksums are attached
    - install snippets still match the published artifact names
+
+## Start the next development branch
+
+The squash merge into `main` hides the commits of the old development branch.
+Without a link, the next merge from `main` conflicts with changes that both
+sides already have. Create the new branch with a merge commit that has the
+files of `main` and both histories, as `fdca9b962` did for 0.23:
+
+```sh
+OLD=development-022 NEW=development-023 RELEASE=446cdbd8b  # the squash merge
+git fetch origin
+# Nothing on the old branch may be missing from the release. Stop if this fails.
+git diff --exit-code "origin/$OLD" "$RELEASE"
+git switch --detach "$RELEASE"
+git merge -s ours -m "chore: connect the history of $OLD" "origin/$OLD"
+git diff --exit-code "$RELEASE" HEAD
+git push origin "HEAD:refs/heads/$NEW"
+```
+
+Push the finished merge as the first commit of the branch, not `main` first.
+The full suite compares the files of a new branch with `main`. If they are the
+same, the runs of `main` count. Otherwise the suite runs. The provider
+qualification does the same, but like for any push, it starts only when files
+in its `paths` list changed. If a new branch differs from `main` elsewhere, for
+example only in `go.sum`, dispatch the qualification yourself.
 
 ## Recover a failed tag run
 
@@ -91,8 +130,10 @@ gh workflow run release.yaml -R chenrui333/terraformer --ref main \
 ```
 
 Leave `review_binaries` enabled, so that the draft has the same files as the
-tag run. The workflow rejects a recovery without them. All build and validation
-checkouts still use that tag. The run's workflow/head
+tag run. The workflow rejects a recovery without them, and without the
+evidence of step 4. Only tags on the commit of v0.22.0 or on an older commit
+of `main` are exempt, because that check did not exist yet.
+All build and validation checkouts still use that tag. The run's workflow/head
 revision may therefore differ from the artifact source commit: verify the tag
 target and binary `GitCommit`, not just the run's head SHA. Recovery repeats all
 release gates and may replace a draft, but must never replace a published

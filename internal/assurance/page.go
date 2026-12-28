@@ -4,9 +4,7 @@ package assurance
 
 import (
 	"bufio"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -14,11 +12,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/document"
 	"github.com/chenrui333/terraformer/internal/migration"
 )
 
-// One file without any reference to another. Its script reads only the data
-// in the same page, and the policy forbids every request.
+// The main element of the page. Its script reads only the data in the same page.
 //
 //go:embed page.html
 var template string
@@ -26,33 +24,27 @@ var template string
 const pageItems = 100 // bound of each static list; the table holds every resource
 
 func (r *Report) page(w *bufio.Writer) error {
-	hash := func(tag string) string {
-		_, rest, _ := strings.Cut(template, "<"+tag+">")
-		text, _, _ := strings.Cut(rest, "</"+tag+">")
-		sum := sha256.Sum256([]byte(text))
-		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	}
+	_, script, _ := strings.Cut(template, "<script>")
+	script, _, _ = strings.Cut(script, "</script>")
 	rest := template
 	until := func(marker string) {
 		var text string
 		text, rest, _ = strings.Cut(rest, "<!--"+marker+"-->")
 		fmt.Fprint(w, text)
 	}
-	until("policy")
-	fmt.Fprintf(w, `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src %s; script-src %s; base-uri 'none'; form-action 'none'">`, hash("style"), hash("script"))
-	d := &document{Writer: w, html: true, items: pageItems}
-	until("verdict")
-	fmt.Fprintf(d, "<p class=\"verdict\">%s</p>\n<p>%s</p>\n", d.text(r.verdict()), d.text(notice))
+	d := &document.Document{Writer: w, HTML: true, Items: pageItems}
+	document.Page{Title: "Migration assessment", Skip: "<a class=\"skip\" href=\"#resources\">Skip to the resource table</a>\n", Script: script,
+		Lead: []string{r.verdict(), notice}}.Begin(d)
 	until("overview")
 	if len(r.Gates) > 0 {
-		d.heading("Gates")
+		d.Heading("Gates")
 		r.gates(d)
 	}
 	r.overview(d)
-	d.end()
+	d.End()
 	until("details")
 	r.details(d)
-	d.end()
+	d.End()
 	until("data")
 	if err := r.data(w); err != nil {
 		return err

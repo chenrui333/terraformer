@@ -116,6 +116,8 @@ The `shop/api` ServiceAccount references an IAM role that remains unresolved bec
 
 ## Automation
 
+To compare the output of two Terraformer versions, see [upgrade-review](upgrade-review.md). It has its own exit codes.
+
 By default a completed comparison or adoption report exits 0 even with findings. Failed commands and incomplete inventory scans exit 1. Add `--detailed-exitcode` to the individual command to distinguish outcomes. Capture the status before processing stdout; do not depend on diagnostic text.
 
 | Code | Meaning | Next step |
