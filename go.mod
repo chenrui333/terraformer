@@ -432,22 +432,22 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/as v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cbs v1.3.239
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.234
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.240
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.237
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.234
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.239
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.240
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/dnspod v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/gaap v1.3.34
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/mongodb v1.3.197
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/mongodb v1.3.240
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/pts v1.3.119
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/redis v1.3.212
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/redis v1.3.240
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/scf v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/ses v1.3.136
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/ssl v1.3.206
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tat v1.3.219
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.239
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.240
 	github.com/tencentyun/cos-go-sdk-v5 v0.7.77
 	github.com/vultr/govultr/v3 v3.32.0
 	github.com/xdg-go/scram v1.4.1
