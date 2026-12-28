@@ -554,7 +554,7 @@ func compareWithPair(t *testing.T, name string, series, pair planned) {
 			continue
 		}
 		got, want := states[finding{f.Side, f.Reason, f.Type, f.Node}], f.State
-		if got != want && !(got == assurance.FindingUnverified && (more || lost(series))) {
+		if got != want && (got != assurance.FindingUnverified || !more && !lost(series)) {
 			t.Errorf("%s: %+v is %q in the series", name, f, got)
 		}
 		open[[2]any{f.Side, f.Node}] = open[[2]any{f.Side, f.Node}] || f.State == assurance.FindingUnverified

@@ -153,13 +153,6 @@ type heredocInProgress struct {
 	StartOfLine bool
 }
 
-func tokenOpensFlushHeredoc(tok Token) bool {
-	if tok.Type != TokenOHeredoc {
-		return false
-	}
-	return bytes.HasPrefix(tok.Bytes, []byte{'<', '<', '-'})
-}
-
 var utf8BOM = []byte{0xef, 0xbb, 0xbf}
 
 // stripUTF8BOM checks whether the given buffer begins with a UTF-8 byte order

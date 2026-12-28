@@ -29,7 +29,8 @@ func TestScannerIsACopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := regexp.MustCompile(`(?m)^//line .*\n`).ReplaceAllString(string(original), "")
+	// The first line tells the linters whose code this is.
+	want := "// Code generated from scan_tokens.rl of github.com/hashicorp/hcl/v2. DO NOT EDIT.\n\n" + regexp.MustCompile(`(?m)^//line .*\n`).ReplaceAllString(string(original), "")
 	for _, change := range [][2]string{
 		{"package hclsyntax", "package hcltoken"},
 		{"import (\n\t\"bytes\"\n\n\t\"github.com/hashicorp/hcl/v2\"\n)", "import \"bytes\""},
