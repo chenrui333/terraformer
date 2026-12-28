@@ -733,8 +733,8 @@ Use the narrowest validation that proves the change:
 
 ```bash
 git diff --check
-go test ./providers/<provider>
-go test ./cmd ./providers/<provider>
+bash tests/isolation/go-test.sh ./providers/<provider>
+bash tests/isolation/go-test.sh ./cmd ./providers/<provider>
 golangci-lint run --new-from-rev="$(git merge-base HEAD origin/main)" ./providers/<provider>
 ```
 
@@ -742,7 +742,7 @@ Broaden validation when touching shared provider helpers, Go modules, generated 
 
 ```bash
 go mod tidy
-go test ./...
+bash tests/isolation/go-test.sh ./...
 go build -v
 ```
 
@@ -837,8 +837,8 @@ Provider-scoped checks:
 
 ```bash
 git diff --check
-go test ./providers/<provider>
-go test ./cmd ./providers/<provider>
+bash tests/isolation/go-test.sh ./providers/<provider>
+bash tests/isolation/go-test.sh ./cmd ./providers/<provider>
 golangci-lint run --new-from-rev="$(git merge-base HEAD origin/main)" ./providers/<provider>
 ```
 
@@ -847,7 +847,7 @@ Shared or dependency checks:
 ```bash
 go mod tidy
 git diff -- go.mod go.sum
-go test ./...
+bash tests/isolation/go-test.sh ./...
 go build -v
 ```
 

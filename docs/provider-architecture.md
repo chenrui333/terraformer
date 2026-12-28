@@ -448,11 +448,71 @@ in `providers/ibm` does this.
 - Empty, not-found, and access-denied behavior tests.
 - Unsupported metadata validation when metadata changes.
 
+### Isolation
+
+A provider plugin can send requests as soon as it runs, with any key that it
+finds. So no test, helper or manual check starts Terraform, OpenTofu, a plugin
+or an import on a machine with a network or with credentials. This also holds
+for made-up keys, for a schema, and for the built-in provider. There is one way:
+
+```sh
+gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH \
+  -f functional=true -f provider=vultr
+```
+
+It runs `tests/providers/functional.sh`, which first downloads and builds
+everything and then uses `tests/isolation/run.py`. That launcher gives a command:
+
+- only the loopback interface, and names of simulated services that point to it
+- only the variables that its caller lists. Each name must be in
+  `tests/isolation/variables.txt`
+- an empty home, so no profile, `.netrc`, or Docker, Git or cloud settings
+- no mount of a home, of `/etc` or of a socket
+- an end: the container or namespace with all its processes stops when the
+  launcher ends, also after a signal
+
+A second check runs inside, before the command. The command does not start if
+Docker or the namespace is missing, or if there is another interface, a route or
+an unknown variable. Nothing switches this off. Values are synthetic and come
+from the files of the case.
+
+Go tests need no plugin, but they contain the cloud SDKs. On 2026-12-28, a changed
+HTTP client missed the fake endpoint of its tests, and they sent requests to a
+real service. Such a request must fail. This command compiles first and then runs
+each test binary with loopback only, an empty home and the listed variables:
+
+```sh
+bash tests/isolation/go-test.sh ./providers/aws
+```
+
+It uses new namespaces on Linux, which needs `sudo`, and `sandbox-exec` on macOS.
+On other systems it refuses. All hosted Linux jobs use it. Do not use plain
+`go test` for packages with a cloud SDK.
+
+| Entry point | Starts | Isolation |
+| --- | --- | --- |
+| `tests/providers/functional.sh`: `functional.py`, `upgrade.py`, `tests/kubernetes` | Terraformer, old releases, Terraform, OpenTofu, plugins, fake services | One container for each case |
+| `qualify.py`: schemas | `terraform init`, which downloads and verifies but starts no plugin | Fixed variables and an empty home; needs a network |
+| | `terraform validate` and `providers schema` with the plugin | Container |
+| `qualify.py --state`: `TestStateCompatibility` | The plugin, through `statecompat.Start` | Container. `Start` itself refuses any other machine |
+| `.github/scripts/terraform-state-compat.sh`: tests in `cmd` and `terraformutils` | Terraform 1.9 to 1.14, OpenTofu, the random plugin | Container. The tests never look for an interpreter in `PATH` |
+| `tests/cli/workflow.sh` | Terraformer with a fake AWS service | Container |
+| `tests/providers/inventory_capabilities.py` | `tools/inventory-capabilities`, with the AWS SDK, and `tools/aws-gap-inventory` | Container |
+| `build/check-review.sh` in CLI regression | Terraformer review commands | `run.py --native` |
+| Hosted Go tests on Linux, also with the race detector | Test binaries. `cmd/canary_test.go` starts itself as CLI and as plugin | `go-test.sh` |
+| Hosted Go tests on macOS and Windows | The same tests. No interpreter, no plugin | None: Linux runs the same tests first |
+| `terraform-provider-compat.sh` | A test that reads public version lists from the registry | No variables, no home; needs a network |
+| `compare-replay.py`, `smoke-review.py`, `check-profiles.sh`, native snapshot | `version`, help, `import plan` without an installed plugin, review commands | No plugin and no discovery |
+
+`tests/isolation/test_run.py` puts made-up keys into the environment and the
+home of a parent process and looks for them from inside, through these scripts.
+It also fails when a new file starts a container or an interpreter by itself.
+
 ### Check documented resources against an installed provider
 
-In an initialized Terraform directory using the publisher and version under
-review, export the schema with `terraform providers schema -json > schema.json`.
-From the Terraformer repository root, run:
+Run **Provider qualification** for one provider, as described below. Its
+`state-report` artifact has the exported schema in `schemas/`. From the
+Terraformer repository root, run:
 
 ```sh
 TERRAFORMER_PROVIDER_SCHEMA=/absolute/path/to/schema.json \
@@ -475,8 +535,8 @@ Resource names come from provider guides. A legacy entry assigns a type to
 another explicit version; it never exempts that resource from the check.
 
 ```sh
-# Use a clean checkout. Export refuses to replace an existing inventory.json.
-TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
+# Use a clean checkout on Linux. Export refuses to replace an existing inventory.json.
+TERRAFORMER_EXPORT_INVENTORY=1 bash tests/isolation/go-test.sh -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
 python3 tests/providers/qualify.py inventory.json --provider google-beta
 ```
 
@@ -502,14 +562,14 @@ whether it can read the state and accepts the configuration. Run it for one
 provider with Docker:
 
 ```sh
-go test -c -o cmd.test ./cmd
+CGO_ENABLED=0 go test -c -o cmd.test ./cmd
 python3 tests/providers/qualify.py inventory.json --provider auth0 --state cmd.test
 ```
 
 The check also plans these files. Providers of the old plugin SDK often need a
 configured client for this, so each provider gets the synthetic settings from
-`tests/providers/offline.json`. It cannot send them anywhere: the container has
-only the loopback interface, and the check stops if it finds another one. A
+`tests/providers/offline.json`. It cannot send them anywhere, because it is
+[isolated](#isolation). A
 provider that signs in before it accepts its settings plans without them.
 
 A plan starts from the state that the provider itself plans for a valid

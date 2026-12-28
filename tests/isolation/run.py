@@ -5,13 +5,15 @@
 run.py [--mount HOST:INSIDE[:rw]]... [--env NAME=VALUE]... [--host NAME]... -- COMMAND...
     In a container. Everything that starts Terraform, OpenTofu or a plugin needs this.
 run.py --native [--mount PATH]... -- COMMAND...
-    With the tools of this Linux machine, for Go tests. See go-test.sh.
+    With the tools of this machine, for Go tests: in new namespaces on Linux and in
+    a sandbox on macOS. See go-test.sh.
 
 The command gets only the variables in variables.txt, an empty home and the
 loopback interface. It ends when this launcher ends, for whatever reason.
 Nothing switches this off: without isolation, the command does not start.
 """
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
@@ -33,6 +35,18 @@ ALLOWED = frozenset(HERE.with_name('variables.txt').read_text().split())
 FIXED = {'LANG': 'C.UTF-8', 'CHECKPOINT_DISABLE': '1'}
 SYSTEM = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 SOCKET = 'unix:///var/run/docker.sock'
+# The last matching rule wins. "allow network* (local ip ...)" would also allow
+# connections to other machines, because they start at a local address.
+SANDBOX = """(version 1)
+(allow default)
+(deny network*)
+(allow network-bind network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-bind network-inbound (local unix-socket))
+(allow network-outbound (remote unix-socket (subpath "/private/tmp")))
+(deny file-read-data (subpath {home}))
+(allow file-read-data {keep})
+"""
 SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
 
 
@@ -54,10 +68,14 @@ def exit_on_signals():
 
 def check():
     """Stop if this process could reach a network or knows anything about the host."""
-    if unknown := sorted(os.environ.keys() - ALLOWED):
+    # macOS adds this one to every process that uses its frameworks.
+    if unknown := sorted(os.environ.keys() - ALLOWED - {'__CF_USER_TEXT_ENCODING'}):
         stop(f'unexpected environment variables {unknown}')
     try:
-        interfaces = {line.split(':')[0].strip() for line in Path('/proc/net/dev').read_text().splitlines()[2:]}
+        if sys.platform == 'darwin':  # It cannot hide the interfaces, but it denies each use.
+            interfaces = {'lo'}
+        else:
+            interfaces = {line.split(':')[0].strip() for line in Path('/proc/net/dev').read_text().splitlines()[2:]}
         files = os.listdir(os.environ['HOME'])
     except (OSError, KeyError) as error:
         stop(f'cannot check it: {error!r}')
@@ -70,20 +88,23 @@ def check():
         try:
             with socket.socket(family, socket.SOCK_DGRAM) as probe:
                 probe.connect((address, 9))
-        except OSError:
-            continue
+        except OSError as error:
+            if sys.platform != 'darwin' or error.errno == errno.EPERM:
+                continue
         stop(f'a route to {address}')
 
 
 def supervise(command):
     """Run the command until it ends or the launcher does, which closes our input.
 
-    The namespace or container ends with this process, and with it every child."""
-    child = subprocess.Popen(command, stdin=subprocess.DEVNULL)
+    The namespace or container ends with this process, and with it every child.
+    macOS has neither, so end the process group there."""
+    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
 
     def watch():
         while os.read(0, 1):
             pass
+        os.killpg(child.pid, signal.SIGKILL)
         os._exit(128 + signal.SIGTERM)
 
     threading.Thread(target=watch, daemon=True).start()
@@ -140,7 +161,7 @@ def container(command, mounts=(), env=None, hosts=(), stdout=None, stderr=None):
     if unknown := sorted(env.keys() - ALLOWED):
         stop(f'unexpected environment variables {unknown}; see {HERE.with_name("variables.txt")}')
     options = [f'--add-host={host}:127.0.0.1' for host in hosts]
-    for spec in [f'{HERE.parent}:/isolation', *mounts]:
+    for spec in [f'{HERE.parent}:/terraformer/tests/isolation', *mounts]:
         options += ['--mount', bind(spec)]
     name = f'{LABEL}-{uuid.uuid4().hex}'
     # The settings of the Docker client can add proxies to the environment.
@@ -164,7 +185,7 @@ def container(command, mounts=(), env=None, hosts=(), stdout=None, stderr=None):
                     '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--user', f'{os.getuid()}:{os.getgid()}',
                     '--workdir', '/tmp', '--tmpfs', '/tmp:rw,exec,nosuid,size=512m', '--tmpfs', '/home/test:rw,nosuid,size=64m,mode=1777',
                     *options, IMAGE, 'env', '-i', *(f'{key}={value}' for key, value in env.items()),
-                    '/usr/local/bin/python3', '-I', '-B', '/isolation/run.py', '--inside', '--', *command, timeout=120)
+                    '/usr/local/bin/python3', '-I', '-B', '/terraformer/tests/isolation/run.py', '--inside', '--', *command, timeout=120)
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, previous)
             if created.returncode:
@@ -184,33 +205,41 @@ def container(command, mounts=(), env=None, hosts=(), stdout=None, stderr=None):
 
 
 def native(command, mounts=()):
-    """Run a command with the tools of this machine in new namespaces. Return its exit status."""
-    if missing := [tool for tool in ('sudo', 'unshare', 'setpriv', 'ip', 'mount', 'go') if not shutil.which(tool)]:
-        stop(f'Go tests need Linux with {", ".join(missing)}. Run them on GitHub')
-    go = json.loads(subprocess.check_output(['go', 'env', '-json', 'GOROOT', 'GOCACHE', 'GOMODCACHE', 'GOPATH'], stdin=subprocess.DEVNULL))
-    if subprocess.run(['sudo', '-n', 'true'], stdin=subprocess.DEVNULL).returncode:
-        stop('no network namespace without sudo')
+    """Run a command with the tools of this machine. Return its exit status."""
+    tools = {'linux': ('sudo', 'unshare', 'setpriv', 'ip', 'mount', 'go'), 'darwin': ('sandbox-exec', 'go')}.get(sys.platform)
+    if not tools:
+        stop(f'this needs Linux or macOS, not {sys.platform}')
+    if missing := [tool for tool in tools if not shutil.which(tool)]:
+        stop(f'missing {", ".join(missing)}')
+    if sys.platform == 'linux' and subprocess.run(['sudo', '-n', 'true'], stdin=subprocess.DEVNULL).returncode:
+        stop('a network namespace needs sudo; run "sudo -v" first')
     for path in mounts:
         bind(f'{path}:{path}')
+    go = json.loads(subprocess.check_output(['go', 'env', '-json', 'GOROOT', 'GOCACHE', 'GOMODCACHE', 'GOPATH'], stdin=subprocess.DEVNULL))
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
-    keep = {str(ROOT), str(Path.cwd()), go['GOROOT'], go['GOCACHE'], go['GOMODCACHE'], *(str(Path(path).resolve()) for path in mounts)}
+    keep = {str(Path(path).resolve()) for path in (ROOT, Path.cwd(), go['GOROOT'], go['GOCACHE'], go['GOMODCACHE'], sys.base_prefix, *mounts)}
     # A parent folder already contains the others.
     keep = sorted(path for path in keep if Path(path).exists() and not any(str(parent) in keep for parent in Path(path).parents))
     if any(home.is_relative_to(path) for path in keep):
         stop(f'a mount contains {home}')
-    with tempfile.TemporaryDirectory(prefix='isolated-', dir='/tmp') as work:
+    with tempfile.TemporaryDirectory(prefix='isolated-', dir=os.path.realpath('/tmp')) as work:
         for name in ('home', 'tmp'):
             Path(work, name).mkdir()
         env = {name: value for name, value in os.environ.items() if name in ALLOWED} | FIXED | {
-            'HOME': f'{work}/home', 'TMPDIR': f'{work}/tmp', 'PATH': f"{go['GOROOT']}/bin:{SYSTEM}", 'CI': 'true',
+            'HOME': f'{work}/home', 'TMPDIR': f'{work}/tmp', 'PATH': f"{go['GOROOT']}/bin:{SYSTEM}",
             'GOCACHE': go['GOCACHE'], 'GOMODCACHE': go['GOMODCACHE'], 'GOPATH': go['GOPATH'], 'GOPROXY': 'off', 'GOTOOLCHAIN': 'local'}
-        plan = {'home': str(home), 'keep': [path for path in keep if Path(path).is_relative_to(home)], 'directory': os.getcwd(), 'command': [
-            'setpriv', '--reuid', str(os.getuid()), '--regid', str(os.getgid()), '--clear-groups', '--no-new-privs', '--bounding-set=-all',
-            '--inh-caps=-all', '--', 'env', '-i', *(f'{key}={value}' for key, value in env.items()),
-            '/usr/bin/python3', '-I', '-B', str(HERE), '--exec', '--', *command]}
-        process = subprocess.Popen(
-            ['sudo', '-n', 'env', '-i', f'PATH={SYSTEM}', 'unshare', '--net', '--mount', '--pid', '--fork', '--kill-child', '--mount-proc', '--',
-             '/usr/bin/python3', '-I', '-B', str(HERE), '--enter', '--', json.dumps(plan)], stdin=subprocess.PIPE)
+        python = os.path.realpath(sys.executable)
+        inside = ['env', '-i', *(f'{key}={value}' for key, value in env.items()), python, '-I', '-B', str(HERE)]
+        if sys.platform == 'darwin':
+            profile = SANDBOX.format(home=json.dumps(str(home)), keep=' '.join(f'(subpath {json.dumps(path)})' for path in keep))
+            launch = ['sandbox-exec', '-p', profile, *inside, '--inside', '--', *command]
+        else:
+            plan = {'home': str(home), 'keep': [path for path in keep if Path(path).is_relative_to(home)], 'directory': os.getcwd(), 'command': [
+                'setpriv', '--reuid', str(os.getuid()), '--regid', str(os.getgid()), '--clear-groups', '--no-new-privs',
+                '--bounding-set=-all', '--inh-caps=-all', '--', *inside, '--exec', '--', *command]}
+            launch = ['sudo', '-n', 'env', '-i', f'PATH={SYSTEM}', 'unshare', '--net', '--mount', '--pid', '--fork', '--kill-child',
+                      '--mount-proc', '--', python, '-I', '-B', str(HERE), '--enter', '--', json.dumps(plan)]
+        process = subprocess.Popen(launch, stdin=subprocess.PIPE)
         try:
             return process.wait()
         finally:
