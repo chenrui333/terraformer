@@ -107,13 +107,13 @@ type object struct {
 
 // WithObjects adds the evidence for the selected objects, and also what is
 // missing from it, as if each were mapped to itself.
-func (r Report) WithObjects(selected func(Match) bool) Report {
-	r.Findings, r.Migration = slices.Clone(r.Findings), slices.Clone(r.Migration)
-	types := make(map[string]*Review, len(r.Migration))
-	for i := range r.Migration {
-		types[r.Migration[i].Type] = &r.Migration[i]
+func (report Report) WithObjects(selected func(Match) bool) Report {
+	report.Findings, report.Migration = slices.Clone(report.Findings), slices.Clone(report.Migration)
+	types := make(map[string]*Review, len(report.Migration))
+	for i := range report.Migration {
+		types[report.Migration[i].Type] = &report.Migration[i]
 	}
-	for _, o := range r.objects {
+	for _, o := range report.objects {
 		review := types[o.Type]
 		if review == nil || !selected(o.Match) {
 			continue
@@ -123,9 +123,9 @@ func (r Report) WithObjects(selected func(Match) bool) Report {
 		for _, field := range o.unobserved {
 			review.omit(o.id, o.id, field)
 		}
-		r.Findings = append(r.Findings, o.findings...)
+		report.Findings = append(report.Findings, o.findings...)
 	}
-	return r
+	return report
 }
 
 // compareObjects ignores references that both scans show alike, even if they
