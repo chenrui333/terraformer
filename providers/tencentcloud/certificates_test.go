@@ -22,9 +22,10 @@ import (
 type answers map[string]string
 
 func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
-	body, ok := a[r.Header.Get("X-TC-Action")]
+	action := r.Header.Get("X-TC-Action")
+	body, ok := a[action]
 	if !ok {
-		return nil, fmt.Errorf("unexpected request %v", r.Header["X-TC-Action"])
+		return nil, fmt.Errorf("unexpected request %q", action)
 	}
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }
