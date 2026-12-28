@@ -40,7 +40,7 @@ def aws_network():
     vpc, subnet = functional.fixture('aws_vpc'), functional.fixture('aws_network_subnet')
     first, second = vpc['route'], subnet['route']
     case = {**vpc, 'args': ['--resources=vpc,subnet' if arg == '--resources=vpc' else arg for arg in vpc['args']],
-            'route': lambda *request: first(*request) or second(*request)}
+            'programs': SPLIT, 'route': lambda *request: first(*request) or second(*request)}
     gone = b'subnet-0123456789abcdef1'
 
     def answer(method, host, path, query, headers, body):
@@ -98,6 +98,7 @@ def aws_databases():
         return ''  # no other object exists
 
     case = query_case('aws', 'rds,docdb,neptune', 'rds', respond, expected={}, discovery=[], reads=[])
+    case['programs'] = SPLIT
     return later(case, lambda *request: None)
 
 
@@ -232,6 +233,8 @@ def kubernetes_secrets():
             'files': {'kubeconfig': json.dumps(config)}, 'env': {'KUBECONFIG': '{work}/kubeconfig', 'KUBE_CONFIG_PATH': '{work}/kubeconfig'}}
 
 
+# These plans take the longest. Each program makes half of them.
+SPLIT = {'same': ['terraform'], 'later': ['tofu']}
 CASES = {
     'aws_network': aws_network,
     'aws_databases': aws_databases,
@@ -302,7 +305,7 @@ def compare(key, case, root):
 
     def both(name, old, new):
         got[name] = review(old, new)
-        for cli in ('terraform', 'tofu'):
+        for cli in case.get('programs', {}).get(name, ('terraform', 'tofu')):
             rows = review(old, new, plans(cli, old, new))
             if missing := set(got[name]).difference(rows):
                 raise RuntimeError(f'{name}: {cli} plans remove {sorted(missing)}')

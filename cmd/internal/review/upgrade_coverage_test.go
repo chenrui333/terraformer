@@ -472,10 +472,10 @@ func TestUpgradeUnreadableFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(closed, "canary.tfstate"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(closed, 0o444); err != nil { //nolint:gosec // can be listed, but not entered
+	if err := os.Chmod(closed, 0o444); err != nil { // can be listed, but not entered
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) //nolint:gosec // for the cleanup
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
 	if _, err := os.Stat(filepath.Join(closed, "canary.tfstate")); err == nil {
 		t.Skip("this user or system ignores the mode")
 	}
