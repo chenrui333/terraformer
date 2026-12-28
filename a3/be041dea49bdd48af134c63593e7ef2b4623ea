@@ -1,0 +1,30 @@
+internal/adoption/composite.go
+  h_9df9c32c3f321d 60,62,191-195,197-199
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 46-53,106-113
+internal/adoption/state_form_test.go
+  h_9df9c32c3f321d 122-130,146-156
+providers/aws/inventory_data.go
+  h_9df9c32c3f321d 400
+providers/aws/inventory_settings_edge.go
+  h_9df9c32c3f321d 43-45,47,49,51-56,59,61,211-213,215,217,246-251,262-263
+providers/aws/inventory_settings_resolver.go
+  h_9df9c32c3f321d 46-52,97-100,114-116,129,143,157-159,179
+providers/aws/inventory_settings_runtime.go
+  h_9df9c32c3f321d 198-202,214-219,223,287-294,323-324,336-340
+providers/aws/inventory_settings_storage.go
+  h_9df9c32c3f321d 49-51,59,91-97,104,114-115,125
+providers/aws/inventory_settings_test.go
+  h_9df9c32c3f321d 128-129,454-548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3be041dea49bdd48af134c63593e7ef2b4623ea",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
