@@ -6,9 +6,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"google.golang.org/api/cloudfunctions/v2"
 	"google.golang.org/api/option"
 )
@@ -55,4 +57,20 @@ func newTestCloudFunctionsService(ctx context.Context, t *testing.T, endpoint st
 		t.Fatal(err)
 	}
 	return cloudFunctionsService
+}
+
+func TestCloudFunctionUpdatePolicyWithoutArguments(t *testing.T) {
+	for count, want := range map[string]any{"1": []any{map[string]any{}}, "0": nil} {
+		r := terraformutils.NewSimpleResource("orders", "orders", "google_cloudfunctions_function", "google", nil)
+		r.InstanceState.Attributes["on_deploy_update_policy.#"] = count
+		r.Item = map[string]any{"name": "orders"}
+		g := &CloudFunctionsGenerator{}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.Resources[0].Item["on_deploy_update_policy"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s blocks: got %v, want %v", count, got, want)
+		}
+	}
 }

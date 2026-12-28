@@ -32,3 +32,17 @@ func TestHookAcceptsMissingArguments(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestUnsetEvictionTimeIsLeftOut(t *testing.T) {
+	r := terraformutils.NewSimpleResource("ldap", "ldap", "keycloak_ldap_user_federation", "keycloak", nil)
+	r.Item = map[string]any{"cache": []any{map[string]any{"policy": "EVICT_DAILY", "eviction_day": "-1", "eviction_hour": "0", "eviction_minute": "30"}}}
+	g := &RealmGenerator{}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"cache": []any{map[string]any{"policy": "EVICT_DAILY", "eviction_hour": "0", "eviction_minute": "30"}}}
+	if got := g.Resources[0].Item; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

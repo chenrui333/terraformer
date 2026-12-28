@@ -42,6 +42,7 @@ type ProviderWrapper struct {
 	ctx           context.Context
 	cancelRefresh func()
 	Provider      *providerproto.GRPCProvider
+	Version       string // of the installed provider, for example 1.2.3
 	client        *plugin.Client
 	providerName  string
 	config        cty.Value
@@ -236,7 +237,7 @@ func (filter MapFieldFilter) Apply(value any) {
 func (p *ProviderWrapper) ForRefresh(ctx context.Context) (*ProviderWrapper, func()) {
 	client, finish := p.Provider.ForRefresh(ctx)
 	return &ProviderWrapper{
-		Provider: client, schema: p.schema, ctx: client.Context(), cancelRefresh: finish,
+		Provider: client, Version: p.Version, schema: p.schema, ctx: client.Context(), cancelRefresh: finish,
 		retryCount: p.retryCount, retrySleepMs: p.retrySleepMs, verbose: p.verbose,
 	}, finish
 }
@@ -555,6 +556,7 @@ func (p *ProviderWrapper) initProvider(overrides ...string) error {
 	if err != nil {
 		return err
 	}
+	p.Version = packageVersion(providerFilePath)
 	// Plugin stderr and trace records may contain request bodies and auth
 	// headers. Verbose mode reports classified retries, not raw plugin logs.
 	cmd := exec.Command(providerFilePath)
@@ -604,6 +606,7 @@ func (p *ProviderWrapper) Restart(overrides ...string) error {
 	p.Provider = replacement.Provider
 	p.client = replacement.client
 	p.schema = replacement.schema
+	p.Version = replacement.Version
 	return nil
 }
 

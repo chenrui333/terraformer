@@ -206,3 +206,14 @@ func (g *StorageContainerGenerator) InitResources() error {
 
 	return nil
 }
+
+// PostConvertHook leaves out whether a scope can be overridden if the container
+// has no encryption scope. AzureRM reads true, but accepts it only with a scope.
+func (g *StorageContainerGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "azurerm_storage_container" && r.Item["default_encryption_scope"] == nil {
+			delete(r.Item, "encryption_scope_override_enabled")
+		}
+	}
+	return nil
+}

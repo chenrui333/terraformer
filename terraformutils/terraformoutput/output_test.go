@@ -397,7 +397,7 @@ func TestPublicationLateRenderingFailure(t *testing.T) {
 		rows := lateFailure(value)
 		return Publish(t.Context(), []Generation{{Path: dir, Owner: "scope", Counts: map[string]int{"items": 2},
 			RenderResources: func(stage string) ([]terraformutils.Resource, error) {
-				return rows, StageHclFiles(rows, provider, stage, "items", true, "hcl", true)
+				return rows, StageHclFiles(rows, provider, stage, "items", true, "hcl", true, "")
 			}}}, nil)
 	}
 	if err := publish("valid"); err != nil {

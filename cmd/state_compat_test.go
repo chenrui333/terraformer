@@ -25,7 +25,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-// TestStateCompatibility checks one installed provider without configuring it.
+// TestStateCompatibility checks one installed provider with synthetic settings.
 // tests/providers/qualify.py runs it for every pin, without a network.
 func TestStateCompatibility(t *testing.T) {
 	path := os.Getenv("TERRAFORMER_STATE_PLUGIN")
@@ -33,13 +33,22 @@ func TestStateCompatibility(t *testing.T) {
 		t.Skip("run tests/providers/qualify.py with --state")
 	}
 	name := os.Getenv("TERRAFORMER_STATE_PROVIDER")
-	data, err := os.ReadFile(filepath.Clean(os.Getenv("TERRAFORMER_STATE_TYPES"))) //nolint:gosec // qualify.py sets this path
-	if err != nil {
-		t.Fatal(err)
+	load := func(variable string, target any) {
+		data, err := os.ReadFile(filepath.Clean(os.Getenv(variable))) //nolint:gosec // qualify.py sets this path
+		if err == nil {
+			err = json.Unmarshal(data, target)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	var kinds []string
-	if err := json.Unmarshal(data, &kinds); err != nil {
-		t.Fatal(err)
+	var found discovery
+	load("TERRAFORMER_STATE_TYPES", &kinds)
+	load("TERRAFORMER_STATE_DISCOVERY", &found)
+	seeded := make(map[string]bool)
+	for _, kind := range found.Seeded {
+		seeded[kind] = true
 	}
 	log.SetOutput(io.Discard) // Hooks name each resource that they skip.
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -59,16 +68,26 @@ func TestStateCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	owners := documentedServices(name, string(guide), slices.Collect(maps.Keys(services())))
+	settings := os.Getenv("TERRAFORMER_STATE_SETTINGS")
+	var connection string // why the provider does not take the settings
 	results := make([]statecompat.Result, len(kinds))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	for range min(runtime.NumCPU(), len(kinds)) {
-		plugin, err := statecompat.Start(path)
+		plugin, err := statecompat.Start(path, os.Getenv("TERRAFORMER_STATE_VERSION"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer plugin.Close()
-		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners}
+		if connection == "" {
+			if connection, err = plugin.Configure([]byte(settings)); err != nil {
+				t.Fatal(err)
+			}
+			if connection != "" {
+				t.Logf("%s: not configured: %s", name, connection)
+			}
+		}
+		checker := &statecompat.Checker{Plugin: plugin, Provider: name, Services: services, Owners: owners, AllowEmpty: found.Empty, Seeded: seeded}
 		wg.Go(func() {
 			for i := range jobs {
 				start := time.Now()
@@ -92,15 +111,15 @@ func TestStateCompatibility(t *testing.T) {
 		if len(result.Untested) != 0 {
 			counts["partly tested"]++
 		}
-		if result.NotPlanned != "" {
-			counts["not planned: "+result.NotPlanned]++
+		for stage, reason := range result.Stages {
+			counts["not "+stage+": "+reason]++
 		}
 	}
 	t.Logf("%s: %d types", name, len(results))
 	for _, status := range slices.Sorted(maps.Keys(counts)) {
 		t.Logf("%s: %d %s", name, counts[status], status)
 	}
-	report, err := json.MarshalIndent(results, "", "  ")
+	report, err := json.MarshalIndent(map[string]any{"connection": connection, "types": results}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

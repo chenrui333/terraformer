@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -456,4 +457,82 @@ func writeReplayPlan(t *testing.T, plan ImportPlan) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// The conversion writes defaults of one provider version, so the output must
+// not select another one.
+func TestReplayKeepsProviderVersion(t *testing.T) {
+	for name, tc := range map[string]struct{ converted, installed, want, fails string }{
+		"no plugin":           {converted: "1.2.3", want: `"~> 1.2.3"`},
+		"later patch":         {converted: "1.2.3", installed: "1.2.4", want: `"~> 1.2.3"`},
+		"earlier patch":       {converted: "1.2.3", installed: "1.2.2", fails: "1.2.2 is selected"},
+		"other minor version": {converted: "1.2.3", installed: "1.3.3", fails: "1.3.3 is selected"},
+		"old plan":            {installed: "1.3.3", want: `"~> 1.3.3"`},
+		"edited version":      {converted: `1.2.3" x`, fails: "invalid provider version"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			provider, plan, dir := replayFixture(t)
+			t.Chdir(t.TempDir())
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("TF_DATA_DIR", ".terraform")
+			if tc.installed != "" {
+				folder := filepath.Join(".terraform", "providers", "registry.terraform.io", "hashicorp", "sample", tc.installed, runtime.GOOS+"_"+runtime.GOARCH)
+				if err := os.MkdirAll(folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(folder, "terraform-provider-sample_v"+tc.installed), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan.Version, plan.ProviderVersion = version.Version, tc.converted
+			loaded, err := LoadPlanfile(writeReplayPlan(t, *plan))
+			if err == nil {
+				err = ImportFromPlan(provider, loaded)
+			}
+			if tc.fails != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.fails) {
+					t.Errorf("error = %v, want %q", err, tc.fails)
+				}
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					t.Errorf("a refused replay touched the output: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Terraform reads this escape as ">".
+			if got := strings.ReplaceAll(string(savedFile(t, filepath.Join(dir, "provider.tf"))), `\u003e`, ">"); !strings.Contains(got, tc.want) {
+				t.Errorf("provider.tf has no %s:\n%s", tc.want, got)
+			}
+		})
+	}
+}
+
+// Only a plan from an older build has no version. An edited one must not look
+// like that.
+func TestReplayRefusesClearedProviderVersion(t *testing.T) {
+	_, plan, _ := replayFixture(t)
+	plan.Version, plan.ProviderVersion = version.Version, "1.2.3"
+	saved := string(savedFile(t, writeReplayPlan(t, *plan)))
+	field := regexp.MustCompile(`"ProviderVersion": ?"1\.2\.3"`)
+	if !field.MatchString(saved) {
+		t.Fatal("the plan has no provider version")
+	}
+	for _, edited := range []string{
+		`"ProviderVersion":null`, `"ProviderVersion":""`, `"ProviderVersion":123`, `"ProviderVersion":"1.2"`,
+		`"ProviderVersion":"1.2.3-rc..1"`, `"ProviderVersion":"1.2.3-."`, `"ProviderVersion":"1.2.3-"`, `"ProviderVersion":"1.2.3rc1"`, `"ProviderVersion":"1.2.3-rc~1"`,
+		`"ProviderVersion":"01.2.3"`, `"ProviderVersion":"v1.2.3"`, `"ProviderVersion":"1.2.3.4"`, `"ProviderVersion":"1.2.3+x"`,
+		`"ProviderVersion":"1.2.99999999999999999999"`, `"ProviderVersion":" 1.2.3"`,
+		`"ProviderVersion":"1.2.3","ProviderVersion":"1.2.3"`, `"ProviderVersion":"1.2.3","providerversion":null`,
+	} {
+		var decoded ImportPlan
+		if err := json.Unmarshal([]byte(field.ReplaceAllLiteralString(saved, edited)), &decoded); !errors.Is(err, errProviderVersion) {
+			t.Errorf("%s: error = %v", edited, err)
+		}
+	}
+	var decoded ImportPlan
+	if err := json.Unmarshal([]byte(field.ReplaceAllLiteralString(saved, `"ProviderVersion":"1.2.3-rc.1"`)), &decoded); err != nil || decoded.ProviderVersion != "1.2.3-rc.1" {
+		t.Errorf("prerelease: %q, %v", decoded.ProviderVersion, err)
+	}
 }

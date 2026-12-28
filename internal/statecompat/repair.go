@@ -144,13 +144,30 @@ var (
 	indexes     = regexp.MustCompile(`\.[0-9]+`)
 )
 
+var fullPath = regexp.MustCompile(`"((?:[a-z][a-z0-9_]*\.[0-9]+\.)+[a-z][a-z0-9_]*)"`)
+
 // named corrects the last name of a path. Nested checks of the old plugin SDK
 // share memory, so a path can end in a neighbor of the argument that the message
-// names, in random cases.
-func (s shape) named(problem Problem) []string {
+// names, in random cases. The part that they share starts where Go last copied
+// the path to double its capacity. Nothing in it is certain unless the message
+// says it, too.
+func (s shape) named(problem Problem, legacy bool) []string {
 	path := problem.Path
 	if len(path) < 2 {
 		return path
+	}
+	copied := copiedSteps(path)
+	shared := legacy && copied < len(path)
+	if shared {
+		if match := fullPath.FindStringSubmatch(problem.Message); match != nil {
+			prefix := strings.Join(slices.DeleteFunc(slices.Clone(path[:copied]), isIndex), ".")
+			if strings.HasPrefix(indexes.ReplaceAllString(match[1], ""), prefix+".") {
+				return strings.Split(match[1], ".")
+			}
+		}
+		if len(slices.DeleteFunc(slices.Clone(path[copied:]), isIndex)) > 1 {
+			return path[:copied]
+		}
 	}
 	last := len(path) - 1
 	for _, step := range path[:last] {
@@ -159,7 +176,7 @@ func (s shape) named(problem Problem) []string {
 		}
 	}
 	words := wordPattern.FindAllString(problem.Message, -1)
-	if slices.Contains(words, path[last]) {
+	if !shared && slices.Contains(words, path[last]) {
 		return path
 	}
 	var names []string
@@ -169,9 +186,37 @@ func (s shape) named(problem Problem) []string {
 		}
 	}
 	if len(names) != 1 {
+		if shared {
+			return path[:copied]
+		}
 		return path
 	}
 	return append(slices.Clone(path[:last]), names[0])
+}
+
+func isIndex(step string) bool { return strings.Trim(step, "0123456789") == "" }
+
+// copiedSteps counts the steps of a path that its neighbors cannot overwrite. A
+// block always has an index in the plugin, although the answer lacks that of a set.
+func copiedSteps(path []string) int {
+	at, position := make([]int, len(path)), 0
+	for i, step := range path {
+		if i > 0 && !isIndex(step) && !isIndex(path[i-1]) {
+			position++
+		}
+		at[i] = position
+		position++
+	}
+	copied := 1
+	for copied < position {
+		copied *= 2
+	}
+	for i, position := range at {
+		if position > copied/2 {
+			return i
+		}
+	}
+	return len(path)
 }
 
 // targets orders the arguments that a problem can be about.
@@ -262,11 +307,18 @@ func (n nested) minimal() any {
 	return n.one(items...)
 }
 
+// Providers compare such a value as JSON, but do not say so for any other text.
+var policyName = regexp.MustCompile(`(^|_)policy(_document)?$`)
+
 func (s shape) minimal() tree {
 	out := make(tree)
 	for name, attr := range s.attributes {
 		if attr.Required && attr.NestedType == nil {
-			out[name] = sample(attr, "example")
+			text := "example"
+			if policyName.MatchString(name) {
+				text = `{"Statement":[],"Version":"2012-10-17"}`
+			}
+			out[name] = sample(attr, text)
 		}
 	}
 	for name, child := range s.children() {

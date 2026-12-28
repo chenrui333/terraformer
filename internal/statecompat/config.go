@@ -12,11 +12,12 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
+// decode reads a configuration. References to other resources stay unknown.
 func (s *subject) decode(source []byte) (cty.Value, error) {
 	if s.spec == nil {
 		s.spec = s.block.DecoderSpec()
 	}
-	value, diags := configschema.DecodeResource(source, s.spec)
+	value, diags := configschema.DecodeResourceAs(source, s.spec, s.kind, resourceName)
 	if diags.HasErrors() {
 		return cty.NilVal, diagnosticsError(diags)
 	}

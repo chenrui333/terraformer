@@ -360,3 +360,21 @@ func TestGluePostConvertHookWrapsResourcePolicy(t *testing.T) {
 		t.Fatalf("policy = %q, want %q", got, want)
 	}
 }
+
+func TestGlueTimeoutThatTheProviderRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		command, timeout string
+		kept             bool
+	}{{"glueetl", "0", false}, {"glueetl", "60", true}, {"gluestreaming", "0", true}, {"glueray", "60", false}} {
+		resource := terraformutils.NewSimpleResource("job", "job", "aws_glue_job", "aws", glueAllowEmptyValues)
+		resource.Item = map[string]any{"timeout": tc.timeout, "command": []any{map[string]any{"name": tc.command}}}
+		g := &GlueGenerator{}
+		g.Resources = []terraformutils.Resource{resource}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := g.Resources[0].Item["timeout"]; kept != tc.kept {
+			t.Errorf("%s with timeout %s: kept = %v", tc.command, tc.timeout, kept)
+		}
+	}
+}

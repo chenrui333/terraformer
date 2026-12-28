@@ -66,13 +66,19 @@ func (r *Resource) RemoveAttribute(paths ...string) error {
 // state and the schema do not tell it from a real zero, so list only arguments
 // for which the provider rejects zero.
 func (s *Service) OmitZero(resourceType string, paths ...string) {
+	s.OmitValue(resourceType, "0", paths...)
+}
+
+// OmitValue leaves out arguments that have a value which the provider uses as
+// their default, but refuses in a configuration.
+func (s *Service) OmitValue(resourceType, value string, paths ...string) {
 	for i := range s.Resources {
 		if s.Resources[i].InstanceInfo.Type != resourceType {
 			continue
 		}
 		for _, path := range paths {
 			visitAttribute(s.Resources[i].Item, strings.Split(path, "."), func(block map[string]any, name string) {
-				if fmt.Sprint(block[name]) == "0" {
+				if fmt.Sprint(block[name]) == value {
 					delete(block, name)
 				}
 			})

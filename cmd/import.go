@@ -531,6 +531,7 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	}
 	plan := &ImportPlan{
 		Provider:         providerMapping.GetBaseProvider().GetName(),
+		ProviderVersion:  providerMapping.ProviderVersion(),
 		Options:          options,
 		Args:             args,
 		ImportedResource: resourcesByService,
@@ -902,6 +903,10 @@ func publishPlan(provider terraformutils.ProviderGenerator, original *ImportPlan
 	if err := plan.bindScope(provider); err != nil {
 		return err
 	}
+	version, err := providerwrapper.Constraint(provider.GetName(), plan.ProviderVersion)
+	if err != nil {
+		return err
+	}
 	options := plan.Options
 	importedResource := plan.ImportedResource
 	isServicePath := strings.Contains(options.PathPattern, "{service}")
@@ -915,7 +920,7 @@ func publishPlan(provider terraformutils.ProviderGenerator, original *ImportPlan
 	render := func(g *terraformoutput.Generation, service string, resources []terraformutils.Resource) {
 		path := g.Path
 		g.RenderResources = func(stage string) ([]terraformutils.Resource, error) {
-			if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
+			if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort, version); err != nil {
 				return nil, err
 			}
 			if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {

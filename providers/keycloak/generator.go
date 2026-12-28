@@ -380,6 +380,8 @@ func (g *RealmGenerator) InitResources() error {
 }
 
 func (g *RealmGenerator) PostConvertHook() error {
+	// The provider reads -1 for a cache without a fixed time, but refuses it.
+	g.OmitValue("keycloak_ldap_user_federation", "-1", "cache.eviction_day", "cache.eviction_hour", "cache.eviction_minute")
 	mapRealmIDs := map[string]string{}
 	mapUserFederationIDs := map[string]string{}
 	mapGroupIDs := map[string]string{}

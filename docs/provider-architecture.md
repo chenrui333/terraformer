@@ -506,18 +506,76 @@ go test -c -o cmd.test ./cmd
 python3 tests/providers/qualify.py inventory.json --provider auth0 --state cmd.test
 ```
 
-It also compares a plan with the state, but only for types of the plugin
-framework that can plan without a configured provider. Types of the old plugin
-SDK are never planned. `not_planned` in the report gives the reason for each
-type, so use a functional case to prove a plan without changes.
+The check also plans these files. Providers of the old plugin SDK often need a
+configured client for this, so each provider gets the synthetic settings from
+`tests/providers/offline.json`. It cannot send them anywhere: the container has
+only the loopback interface, and the check stops if it finds another one. A
+provider that signs in before it accepts its settings plans without them.
+
+A plan starts from the state that the provider itself plans for a valid
+configuration, so it contains the defaults of the provider. The check then
+repeats this with each optional block, and with an empty value in each unset
+argument, because providers read unset arguments that way. It reports a change
+if another configuration would avoid it:
+
+- `plan`: Terraformer writes files that change the object in the next plan.
+- `default`: the provider has a default for an argument, and Terraformer leaves
+  out its empty value. Imports write an empty value for every argument in
+  `terraformutils/argument_defaults.json`, but only with the tested provider
+  version or a later patch release of it. Generated files select the same
+  releases, so the check also asks the newest patch. The report has a new version
+  of this file, which comes only from the answers of the plugins. The run fails
+  if the two differ.
+
+`tests/providers/matrix.json` records the result. It has one line per type, which
+names the stages that the type does not pass and the reason for each:
+
+| Stage | Meaning |
+|---|---|
+| `schema` | The pinned provider has the type. |
+| `built` | Terraformer writes a configuration and a state. |
+| `decoded` | The provider reads that state. |
+| `valid` | The provider accepts that configuration. |
+| `refreshed` | A functional case reads the type from an API with this provider version. |
+| `planned` | The provider plans the files without its API. |
+| `unchanged` | That plan changes nothing. |
+
+A type passes a stage only if its files take the same path as in an import, and
+the worst result of all blocks and empty values counts. A reason that starts with
+`untested:` says that the check proves nothing there, for example because
+discovery ignores some arguments, a hook skips the object or the plugin crashes.
+The check uses the `AllowEmptyValues` rules that the source of a service gives to
+a type. If they are not constant, the type is untested. `untested` counts the
+blocks and empty values that the stages do not prove. The report names them.
+`crashes` lists each call that stops the plugin.
+
+The run compares its result with this file. It fails if a stage gets worse, if a
+plan now replaces or changes an object, if the plugin crashes in a new place, if
+more variants are untested, or if a state is no longer valid. It also fails if
+the file is out of date. Then review `state-report/matrix.json` and commit it. To
+compare two files yourself, for example before a provider upgrade:
+
+```sh
+python3 tests/providers/matrix.py tests/providers/matrix.json state-report/matrix.json
+```
+
+A run with a `candidate` version compares it with the pin in the same way. The
+candidate is converted like an import with that version. In another minor version
+the recorded defaults do not apply, so the run lists each of them as a change.
+They go away when you change the pin and record the defaults again.
+
+A run for all providers uses three runners. The job `state result` combines their
+reports and fails if a type has no result or more than one.
 
 `state-report` lists the findings per type, the untested parts, arguments that
-exclude each other, and arguments whose empty value the provider rejects. A
-finding, a crash and an untested part all fail the run. Fix the cause, or record
-why nothing can be done in `tests/providers/state.json` as
-`"<check> <path>": "<reason>"`. The type `*` holds a limit that many types of a
+exclude each other, arguments whose empty value the provider rejects, and empty
+values that no configuration keeps (`unkept`). A finding, a crash and an untested
+part all fail the run. Fix the cause, or record why nothing can be done in
+`tests/providers/state.json` as `"<check> <path>": "<reason>"`. The type `*` holds a limit that many types of a
 provider share. A decision without a finding also fails. The check does not know
-what an API returns, so it proves neither discovery nor a refresh.
+what an API returns, so it proves neither discovery nor a refresh. It does not
+cover upgrades from an older state version, because Terraformer writes only the
+current one.
 
 The `upgrade` job checks [`upgrade-review`](upgrade-review.md) on real files.
 It imports the same synthetic objects with released binaries and with

@@ -284,7 +284,7 @@ func TestNestedObjectArgumentsAndSparseLists(t *testing.T) {
 		"scope.#": "1", "scope.0.rules.#": "1", "scope.0.rules.0.name": "inner",
 		"headers.#": "1", "headers.0.%": "1", "headers.0.x.demo": "literal",
 	}, nil, nil)
-	if err := newConversion(schema).convert(&r); err != nil {
+	if err := newConversion(schema, "").convert(&r); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := HclPrintResource([]Resource{r}, nil, "hcl", true)
@@ -319,7 +319,7 @@ func TestMapComputedFieldsRespectElementBoundaries(t *testing.T) {
 			}},
 		},
 	}
-	pass := newConversion(&providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"demo": {Block: block}}})
+	pass := newConversion(&providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"demo": {Block: block}}}, "")
 	for _, mode := range []string{"flatmap", "typed"} {
 		t.Run(mode, func(t *testing.T) {
 			values := map[string]cty.Value{}
@@ -372,7 +372,7 @@ func TestTypedFallbackFiltersNestedAttributes(t *testing.T) {
 			},
 		}},
 	}}
-	if err := newConversion(schema).convert(&r); err != nil {
+	if err := newConversion(schema, "").convert(&r); err != nil {
 		t.Fatal(err)
 	}
 	part := r.Item["parts"].([]any)[0].(map[string]any)
@@ -394,7 +394,7 @@ func TestObjectArgumentSurvivesCompactReplay(t *testing.T) {
 	}}
 	r := NewSimpleResource("zone", "example", "cloudflare_zone", "cloudflare", nil)
 	r.InstanceState.Attributes["account.id"] = "owner"
-	if err := newConversion(schema).convert(&r); err != nil {
+	if err := newConversion(schema, "").convert(&r); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(r)
@@ -428,7 +428,7 @@ func TestConvertTFstateUsesTypedManifestWhenFlatmapHasNoManifest(t *testing.T) {
 		IgnoreKeys: []string{"^id$"},
 	}
 
-	if err := newConversion(manifestSchema()).convert(&resource); err != nil {
+	if err := newConversion(manifestSchema(), "").convert(&resource); err != nil {
 		t.Fatalf("ConvertTFstate() error = %v", err)
 	}
 
@@ -490,7 +490,7 @@ func TestConvertTFstateKeepsParsedManifestWhenFlatmapHasManifest(t *testing.T) {
 		},
 	}
 
-	if err := newConversion(kubernetesManifestTestSchema()).convert(&resource); err != nil {
+	if err := newConversion(kubernetesManifestTestSchema(), "").convert(&resource); err != nil {
 		t.Fatalf("ConvertTFstate() error = %v", err)
 	}
 
@@ -501,7 +501,7 @@ func TestConvertTFstateKeepsParsedManifestWhenFlatmapHasManifest(t *testing.T) {
 }
 
 func BenchmarkConvertResources(b *testing.B) {
-	pass := newConversion(kubernetesManifestTestSchema())
+	pass := newConversion(kubernetesManifestTestSchema(), "")
 	r := NewSimpleResource("example", "example", "kubernetes_manifest", "kubernetes", []string{"^manifest.key$"})
 	r.InstanceState.Attributes = map[string]string{"id": "example", "manifest.%": "1", "manifest.key": "value"}
 	r.IgnoreKeys = []string{"^id$", "^status$", `^endpoint\.(.*)`}
@@ -515,13 +515,13 @@ func BenchmarkConvertResources(b *testing.B) {
 
 func TestMissingResourceSchemaReturnsError(t *testing.T) {
 	r := NewSimpleResource("example", "example", "unavailable", "demo", nil)
-	if err := newConversion(kubernetesManifestTestSchema()).convert(&r); err == nil {
+	if err := newConversion(kubernetesManifestTestSchema(), "").convert(&r); err == nil {
 		t.Fatal("missing resource schema accepted")
 	}
 }
 
 func TestConversionRespectsPerResourceRules(t *testing.T) {
-	pass := newConversion(kubernetesManifestTestSchema())
+	pass := newConversion(kubernetesManifestTestSchema(), "")
 	r := NewSimpleResource("example", "example", "kubernetes_manifest", "kubernetes", nil)
 	r.InstanceState.Attributes = map[string]string{"id": "example", "manifest.%": "1", "manifest.key": "value"}
 	r.IgnoreKeys = []string{"^id$"}
@@ -543,7 +543,7 @@ func TestConversionRespectsPerResourceRules(t *testing.T) {
 func TestManifestKeepsEmptyComputedFields(t *testing.T) {
 	r := NewSimpleResource("one", "one", "kubernetes_manifest", "kubernetes", nil)
 	r.InstanceState.TypedAttributes = json.RawMessage(`{"manifest":{"value":{"kind":"Widget"},"type":["object",{"kind":"string"}]},"object":null,"computed_fields":[],"wait":[]}`)
-	if err := newConversion(manifestSchema()).convert(&r); err != nil {
+	if err := newConversion(manifestSchema(), "").convert(&r); err != nil {
 		t.Fatal(err)
 	}
 	hcl, err := HclPrintResource([]Resource{r}, nil, "hcl", true)
