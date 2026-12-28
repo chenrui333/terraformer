@@ -1,0 +1,28 @@
+docs/adoption.md
+  h_9df9c32c3f321d 292
+docs/aws.md
+  h_9df9c32c3f321d 1161,1163,1169-1171
+docs/provider-architecture.md
+  h_9df9c32c3f321d 336
+internal/adoption/withheld.json
+  h_9df9c32c3f321d 7
+providers/aws/ec2.go
+  h_9df9c32c3f321d 87,171,174,177,213
+providers/aws/emr.go
+  h_9df9c32c3f321d 7,43-53
+tests/providers/aws_ec2_instance_case.py
+  h_9df9c32c3f321d 175,200
+tests/providers/pins.json
+  h_9df9c32c3f321d 50,60,95-98,106-108,155,187,199-203,205,249,273-274,284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d79900704bf7a3cf2a5233d22dbb7b306fe18838",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
