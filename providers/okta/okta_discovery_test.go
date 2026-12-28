@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -311,6 +312,35 @@ func TestGetAuthorizationServerPoliciesPaginates(t *testing.T) {
 	assertOktaResource(t, resources[1], "policy-2", normalizeResourceName("auth_server_Authorization Server_policy_Second Policy"), "okta_auth_server_policy", map[string]string{"auth_server_id": "authz-1"})
 }
 
+// Okta allows only so many requests a minute, so one page must not hold one
+// identity provider.
+func TestIdentityProvidersUseFullPages(t *testing.T) {
+	for name, list := range map[string]func(context.Context, *oktasdk.APIClient) ([]oktasdk.IdentityProvider, error){
+		"OIDC": getIdpOIDC, "SAML2": getIdpSAML, "GOOGLE": getIdpSocials,
+	} {
+		requests := 0
+		client := newTestOktaClient(t, func(w http.ResponseWriter, r *http.Request) {
+			items := []map[string]string{}
+			if r.URL.Query().Get("type") == name {
+				requests++
+				for i := range 3 {
+					items = append(items, map[string]string{"id": fmt.Sprint(i), "type": name, "name": "idp"})
+				}
+			}
+			after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+			items = items[min(after, len(items)):]
+			if limit, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && limit < len(items) {
+				items = items[:limit]
+				w.Header().Set("Link", fmt.Sprintf("<%s/api/v1/idps?type=%s&limit=%d&after=%d>; rel=\"next\"", testOktaRequestBaseURL(r), name, limit, after+limit))
+			}
+			writeOktaJSON(t, w, items)
+		})
+		if idps, err := list(context.Background(), client); err != nil || len(idps) != 3 || requests != 1 {
+			t.Errorf("%s: got %d identity providers in %d requests, %v", name, len(idps), requests, err)
+		}
+	}
+}
+
 func TestGetIdpOIDCPaginates(t *testing.T) {
 	var requests []string
 	client := newTestOktaClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -322,9 +352,6 @@ func TestGetIdpOIDCPaginates(t *testing.T) {
 		}
 		if got := r.URL.Query().Get("type"); got != "OIDC" {
 			t.Errorf("type query = %q, want OIDC", got)
-		}
-		if got := r.URL.Query().Get("limit"); got != "1" {
-			t.Errorf("limit query = %q, want 1", got)
 		}
 
 		switch r.URL.Query().Get("after") {
