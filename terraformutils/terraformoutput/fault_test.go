@@ -210,11 +210,22 @@ const (
 	killPaths = "TERRAFORMER_TEST_PATHS"
 )
 
+// childEnvironment has only what a test process needs, and no credentials.
+func childEnvironment() []string {
+	var env []string
+	for _, name := range []string{"PATH", "TMPDIR", "TMP", "TEMP", "SystemRoot", "PATHEXT", "USERPROFILE", "HOME", "STORAGE_EMULATOR_HOST"} {
+		if value, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
+}
+
 // killed runs the named test again in a process that is killed before a change.
 func killed(t *testing.T, test string, step int, paths []string) bool {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^"+test+"$") // #nosec G204 G702 -- this test binary
-	cmd.Env = append(os.Environ(), killStep+"="+strconv.Itoa(step), killPaths+"="+strings.Join(paths, "\n"))
+	cmd.Env = append(childEnvironment(), killStep+"="+strconv.Itoa(step), killPaths+"="+strings.Join(paths, "\n"))
 	out, err := cmd.CombinedOutput()
 	if err != nil && strings.Contains(string(out), "FAIL") {
 		t.Fatalf("%v: %s", err, out)

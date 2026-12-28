@@ -109,11 +109,8 @@ func begin(path string) (*transaction, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.load(); err != nil {
-		return nil, errors.Join(fmt.Errorf("checking publication journal at %s: %w", path, err), tx.close())
-	}
-	if e := tx.unfinished(); e != nil {
-		return nil, errors.Join(e, tx.close())
+	if err := tx.idle(); err != nil {
+		return nil, errors.Join(err, tx.close())
 	}
 	if err := tx.root.Mkdir(journal, 0o700); err != nil {
 		return nil, errors.Join(err, tx.close())

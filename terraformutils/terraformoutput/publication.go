@@ -177,7 +177,7 @@ func PublishBatch(ctx context.Context, generations []Generation, bucket *BucketS
 		err = errors.Join(err, finishErr, closeTransactions(transactions))
 		live = committed || err == nil
 		if journals {
-			unfinished := &UnfinishedError{Live: committed, started: transactions[0].phase == intentFile, path: paths[0], batch: paths, err: err}
+			unfinished := &UnfinishedError{Live: committed, changed: transactions[0].phase == intentFile, path: paths[0], batch: paths, err: err}
 			if bucket != nil {
 				unfinished.bucket = bucket.BucketName()
 			}

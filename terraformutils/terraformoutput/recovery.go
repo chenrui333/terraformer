@@ -37,11 +37,13 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		tx, err := reserve(path, false)
-		if errors.Is(err, fs.ErrNotExist) && neverReserved(path) {
+		if neverReserved(path) {
 			unstarted = append(unstarted, path)
 			continue
 		}
+		// Someone may have deleted the lock file, but not the journal. A writer
+		// that still runs notices the new one before its next change.
+		tx, err := reserve(path, true)
 		if err != nil {
 			return err
 		}
@@ -205,7 +207,7 @@ func (tx *transaction) load() error {
 	if json.Unmarshal(data, &tx.intent) != nil || tx.ID == "" || tx.Leader == "" || tx.Path == "" {
 		return errors.New("invalid publication record")
 	}
-	if tx.Path != tx.root.Name() {
+	if tx.recovering && tx.Path != tx.root.Name() {
 		return fmt.Errorf("the interrupted import used the path %q for this folder; use the same path and working directory", tx.Path)
 	}
 	return nil

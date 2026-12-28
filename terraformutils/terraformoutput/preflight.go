@@ -74,11 +74,8 @@ func preflight(g Generation, remote bool, scratch []byte) (old manifest, err err
 			return old, err
 		}
 	}
-	if err := tx.load(); err != nil {
+	if err := tx.idle(); err != nil {
 		return old, err
-	}
-	if e := tx.unfinished(); e != nil {
-		return old, e
 	}
 	if err := tx.readOld(g, remote); err != nil {
 		return old, err

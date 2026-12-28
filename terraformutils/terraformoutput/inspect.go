@@ -72,11 +72,8 @@ func inspect(path string) (folder Folder, err error) {
 		if err := tx.tryLock(false); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return folder, err
 		}
-		if err := tx.load(); err != nil {
+		if err := tx.idle(); err != nil {
 			return folder, err
-		}
-		if e := tx.unfinished(); e != nil {
-			return folder, e
 		}
 	}
 	old, err := tx.readManifest(manifestName)
