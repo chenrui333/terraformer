@@ -77,6 +77,8 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(key, p) })
 	}
 	switch key {
+	case "":
+		return "", false // Not a valid tag, so the list is damaged.
 	case "eks:nodegroup-name":
 		return "eks-nodegroup-tag", false
 	case "AmazonECSManaged":

@@ -334,17 +334,55 @@ func TestStandaloneOwnerOfClusterMember(t *testing.T) {
 	const kind = "aws_rds_cluster_instance"
 	member := inventory.Resource{ID: "orders-reader", Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}
 	c := inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{member}}
-	standalone := func(name string) string {
-		return `aws_db_instance "attributes":{"id":"db-ABCDEFGHIJKLMNOPQRSTUVWXYZ","identifier":"` + name + `","arn":"arn:aws:rds:us-east-1:123456789012:db:` + name + `"}`
+	const id, other = "db-ABCDEFGHIJKLMNOPQRSTUVWXYZ", "db-ZYXWVUTSRQPONMLKJIHGFEDCBA"
+	standalone := func(name, engine string) string {
+		return `aws_db_instance "attributes":{"id":"` + id + `","identifier":"` + name + `","engine":"` + engine + `","arn":"arn:aws:rds:us-east-1:123456789012:db:` + name + `"}`
 	}
-	for name, managed := range map[string]bool{"orders-reader": true, "billing": false} {
-		r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", c), []string{identityState(t, "", standalone(name))}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + kind + ".new=orders-reader"}, "")
+	observed := func(status, id, name, engine string) *inventory.Collection {
+		return &inventory.Collection{Type: "aws_db_instance", Status: status, Resources: []inventory.Resource{{ID: id, Name: name, Ownership: "external", Config: map[string]string{"engine": engine}}}}
+	}
+	const (
+		managed = iota
+		uncertain
+		unmanaged
+	)
+	for label, tc := range map[string]struct {
+		name, engine string // As in state.
+		instances    *inventory.Collection
+		want         int
+	}{
+		"same name":                 {"orders-reader", "aurora-mysql", nil, managed},
+		"another engine":            {"billing", "postgres", nil, unmanaged},
+		"possibly renamed":          {"orders-reader-1", "aurora-mysql", nil, uncertain},
+		"unknown engine":            {"billing", "", nil, uncertain},
+		"renamed":                   {"orders-reader-1", "aurora-mysql", observed(inventory.Complete, id, "orders-reader", "aurora-mysql"), managed},
+		"renamed, partial scan":     {"orders-reader-1", "aurora-mysql", observed(inventory.Incomplete, id, "orders-reader", "aurora-mysql"), managed},
+		"another has the old name":  {"orders-reader", "aurora-mysql", observed(inventory.Complete, other, "orders-reader", "aurora-mysql"), unmanaged},
+		"not in a partial scan":     {"orders-reader-1", "aurora-mysql", observed(inventory.Incomplete, other, "orders-reader", "aurora-mysql"), uncertain},
+		"renamed during the scan":   {"orders-reader-1", "aurora-mysql", observed(inventory.Complete, id, "orders-reader-2", "aurora-mysql"), uncertain},
+		"standalone by observation": {"billing", "", observed(inventory.Complete, id, "billing", "postgres"), unmanaged},
+	} {
+		collections := []inventory.Collection{c}
+		if tc.instances != nil {
+			collections = append(collections, *tc.instances)
+		}
+		r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", collections...), []string{identityState(t, "", standalone(tc.name, tc.engine))}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + kind + ".new=orders-reader"}, "")
 		n := slices.IndexFunc(r.Findings, func(f Finding) bool { return f.Type == kind })
 		if err != nil || n < 0 {
-			t.Fatalf("%s: %+v, %v", name, r, err)
+			t.Fatalf("%s: %+v, %v", label, r, err)
 		}
-		if f := r.Findings[n]; managed != (f.Status == "managed" && f.Block == "" && f.Withheld == "different_resource_type") || !managed && !strings.HasPrefix(f.Block, "import {") {
-			t.Fatalf("%s: %+v", name, f)
+		f := r.Findings[n]
+		got := managed
+		switch {
+		case strings.HasPrefix(f.Block, "import {"):
+			got = unmanaged
+		case f.Block == "" && f.Status == "unsupported":
+			got = uncertain
+		case f.Block != "" || f.Status != "managed" || f.Withheld != "different_resource_type":
+			t.Fatalf("%s: %+v", label, f)
+		}
+		if got != tc.want {
+			t.Errorf("%s: %+v", label, f)
 		}
 	}
 }

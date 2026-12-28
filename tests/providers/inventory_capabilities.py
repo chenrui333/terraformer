@@ -120,7 +120,8 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 - **Import / Move proposal**: adoption allows this type of suggestion in principle.
   [Ownership, coverage and destination checks](adoption.md) can still withhold it.
   For each yes, a functional fixture scans a simulated API, asks for the block and plans
-  it with Terraform and OpenTofu without changes. For each no, the
+  it with Terraform and OpenTofu without changes, except for two settings of a secret
+  that exist only in the state. For each no, the
   [adoption guide](adoption.md#why-other-types-are-withheld) gives the reasons.
 - **Importer**: both the [AWS source scan](aws-gap-inventory.md) and [service guide](aws.md)
   list this type for Terraformer import. This is static evidence, not an upstream

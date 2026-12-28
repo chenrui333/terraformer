@@ -23,9 +23,10 @@ type Capability struct {
 	fields     string
 	StateID    *lazyregexp.Regexp
 	ImportByID bool
-	// Counted means that a complete scan rests on a count that the service
-	// reports. It proves what exists, but not that an unobserved object is gone.
-	Counted bool
+	// Partial means that a complete scan proves what exists, but not that an
+	// unobserved object is gone: the service hides some objects, or the scan
+	// rests on a count that the service reports.
+	Partial bool
 }
 
 var catalog = map[string]Capability{}

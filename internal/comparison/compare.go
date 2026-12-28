@@ -262,7 +262,7 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 
 // addAbsence reports a row that one complete scan does not have.
 func (report *comparison) addAbsence(f Finding, reason string) {
-	if spec, _ := inventory.Lookup(f.Type); spec.Counted {
+	if spec, _ := inventory.Lookup(f.Type); spec.Partial {
 		report.add(f, "unknown", "presence", "a complete scan cannot prove absence")
 		return
 	}

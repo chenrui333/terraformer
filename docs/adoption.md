@@ -129,6 +129,7 @@ These comparisons follow the [AWS provider 6.75.0 read and import contracts](htt
 
 For these types, a complete scan can confirm a match but cannot prove absence. An unmatched state owner remains visible with `unsupported` status instead of `absent`:
 
+- EC2 can hide the EBS snapshots of Fast Launch and other managed resources.
 - SNS subscription lists omit the ARN while confirmation is pending. The [provider can already have the ARN](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sns/topic_subscription.go). The ARN identifies the topic account, not the subscriber. A foreign subscriber on a local topic remains external. A subscription to a foreign topic counts as out of scope only when the provider is bound to the subscriber, `owner_id` agrees and the topic is in the bound region and partition.
 - EC2 lists an `instant` fleet only by ID, so scans miss these fleets. State that records the type `maintain` or `request` is still reported as `absent`.
 - S3 notification, logging, CORS and Object Lock scans and access point scans exclude directory buckets.
@@ -195,7 +196,7 @@ The types below support import and same-type moves only if a scan with [`--inspe
 
 | Target | Import key | Required evidence |
 | --- | --- | --- |
-| [`aws_secretsmanager_secret`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) | Secret ARN | The name agrees with the ARN. Service-managed secrets, regional replicas and secrets pending deletion are excluded. The proposal covers neither the value, the policy nor rotation. |
+| [`aws_secretsmanager_secret`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) | Secret ARN | The name agrees with the ARN. Service-managed secrets, replicas from another region or account and secrets pending deletion are excluded. The proposal covers neither the value, the policy nor rotation. |
 | [`aws_internet_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_internet_gateway.go) | `igw-…` | Exactly one attached VPC that the **same inventory** shows as account-owned in a complete `aws_vpc` collection. This excludes a default VPC's gateway, which EC2 does not label. Check for a separate `aws_internet_gateway_attachment`. |
 | [`aws_efs_file_system`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/efs/file_system.go) | `fs-…` | EFS reports the caller as owner and the file system is available. Replicas are excluded. Mount targets, access points, file system policies, backup policies and replication are separate resources. |
 
@@ -211,7 +212,7 @@ The types below support import and same-type moves only if a scan with [`--inspe
 | [`aws_networkfirewall_firewall`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/networkfirewall/firewall.go), [`aws_networkfirewall_firewall_policy`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/networkfirewall/firewall_policy.go) | Full ARN | Those that Firewall Manager creates are excluded by name and tag. |
 | [`aws_lb`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elbv2/load_balancer.go) | Full ARN | Active load balancers. Listeners, rules and target groups are separate resources. |
 | [`aws_autoscaling_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/autoscaling/group.go) (move only) | None | An import would send an update to AWS, because the provider also sends settings that only state holds. Groups that EKS, ECS, Batch, CodeDeploy or an EC2 operator manage, and groups with Cluster Autoscaler tags, are excluded. Decide who changes the desired capacity before you apply a configuration. |
-| [`aws_rds_cluster_instance`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/cluster_instance.go) | Instance identifier | Available Aurora members. Readers that [Aurora Auto Scaling](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Integrating.AutoScaling.html) adds are excluded. Verify that the instance has not been renamed since discovery. |
+| [`aws_rds_cluster_instance`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/cluster_instance.go) | Instance identifier | Available Aurora members. Readers that [Aurora Auto Scaling](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Integrating.AutoScaling.html) adds are excluded. If a state has an Aurora or unknown instance as `aws_db_instance`, add that type to the scan: its resource ID shows whether it is this member, also after a rename. Verify that the instance has not been renamed since discovery. |
 | [`aws_eks_node_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/node_group.go), [`aws_eks_fargate_profile`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/fargate_profile.go) | `cluster:name` | The group or profile is active. An autoscaler can change the desired size of a node group. |
 | [`aws_eks_cluster`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/cluster.go) (move only) | None | The importer assumes that the cluster has the default add-ons. A wrong assumption replaces the cluster, so no import is proposed. |
 | [`aws_api_gateway_rest_api`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apigateway/rest_api.go), [`aws_apigatewayv2_api`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apigatewayv2/api.go) | API ID | APIs that another service manages, and REST APIs that are not available, are excluded. Resources, routes, stages and a separate resource policy are not part of the API. |
@@ -226,9 +227,9 @@ The types below support import and same-type moves only if a scan with [`--inspe
 
 † The list response has no tags. The scan reads them for each object.
 
-A supplied ARN must name the same object, not only the same account and region. Every import and move in this section is also [planned without changes](../tests/providers/functional.py) by Terraform and OpenTofu with the pinned provider and a simulated AWS API.
+A supplied ARN must name the same object, not only the same account and region. Every import and move in this section, except for a secret, is also [planned without changes](../tests/providers/functional.py) by Terraform and OpenTofu with the pinned provider and a simulated AWS API.
 
-The first plan after an `aws_secretsmanager_secret` import is an update. It only records `recovery_window_in_days` and `force_overwrite_replica_secret` in Terraform state. The provider [sends no request](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) for these two settings, and the tests require that nothing else differs.
+There is one exception: the first plan after an `aws_secretsmanager_secret` import is an update of `recovery_window_in_days` and `force_overwrite_replica_secret`. AWS does not store these two settings. To apply them, the provider [only reads the secret again](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) and records them in the state. The tests check that the plan contains no other change. They do not apply it.
 
 ### Objects that another tool manages
 
@@ -246,7 +247,7 @@ A snapshot without this scan, also one from an earlier release, gives no suggest
 | `aws_db_instance` (move only) | `DescribeDBInstances` | Cluster members, DocumentDB, Neptune | Plus tags |
 | `aws_rds_cluster` | `DescribeDBClusters` | DocumentDB, Neptune | Plus tags |
 | `aws_eks_pod_identity_association` | `DescribePodIdentityAssociation` | EKS add-on owner | Plus tags |
-| `aws_secretsmanager_secret` | `ListSecrets` | Owning service and replicas | Tags and stacks **required** |
+| `aws_secretsmanager_secret` | `ListSecrets`, `DescribeSecret` | Owning service and replicas | Tags and stacks **required** |
 | `aws_internet_gateway`, `aws_nat_gateway`, `aws_egress_only_internet_gateway`, `aws_flow_log`, `aws_vpc_endpoint`, `aws_vpc_endpoint_service`, `aws_route_table`, `aws_network_acl`, `aws_vpc_dhcp_options`, `aws_vpc_peering_connection`, `aws_ec2_managed_prefix_list`, `aws_ec2_transit_gateway` and its route tables and attachments | The EC2 `Describe` call that lists the type | See the previous table | Tags and stacks **required** |
 | `aws_efs_file_system`, `aws_efs_access_point` | `DescribeFileSystems`, `DescribeAccessPoints` | Replicas | Tags and stacks **required** |
 | `aws_lb`, `aws_autoscaling_group`, `aws_rds_cluster_instance`, `aws_api_gateway_rest_api`, `aws_apigatewayv2_api` | `DescribeTags`, or the call that lists the type | See the previous table | Tags and stacks **required** |
@@ -263,7 +264,7 @@ Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling,
 
 - the API does not report tags. These proposals existed before and have a stable identity and their own service exclusions, so they remain available. One extra call per role, policy, alias or zone would need new permissions for every scan;
 - the scan did not read the CloudFormation stacks. Scan again with `--inspect-managers`;
-- the response omitted the tag list, or the snapshot predates this check. Scan again. Types marked **required** have no such exception and are withheld instead;
+- the response omitted the tag list or contained a tag without a key or the same key twice, or the snapshot predates this check. Scan again. Types marked **required** have no such exception and are withheld instead;
 - a tag hints at a manager without identifying one, such as `managed-by=platform-team`, `kubernetes.io/cluster/…=owned` (which Terraform modules also set) or an unfamiliar `aws:` tag.
 
 Inspected tags never establish the owner. Every proposal with recorded evidence also needs `caller-account`. Management without tags, for example by a script, cannot be detected. An omitted tag list on a secret is not treated as "no tags": the [Secrets Manager API reference](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretListEntry.html) makes the field optional without defining its absence.
@@ -498,16 +499,12 @@ The [AWS 6.75.0 importers](https://github.com/hashicorp/terraform-provider-aws/t
 | IAM instance profile | The profile name imports the current role binding. `ListInstanceProfiles` omits tags, so a path and role do not show whether EKS or a node controller such as Karpenter reconciles the profile. |
 | DynamoDB table and legacy global table | Both import by name. A caller-owned table without replicas can still be created and used at run time by an application, such as a stream consumer's lease table; `DescribeTable` returns no creator and inventory does not read tags. Provisioned capacity can also belong to Application Auto Scaling. A regional observation does not establish ownership of the global replica set. |
 | SQS queue | The importer needs the queue URL, not the inventory ARN. Queue attributes identify no creator, and inventory does not read tags that could reveal a service or controller. |
-| S3 bucket | The name imports, and `ListBuckets` returns only caller-owned buckets. It does not identify buckets that CloudFormation, Elastic Beanstalk or other services created. |
 | CloudWatch log group | The name imports. Names under `/aws/` have unknown ownership, but services and agents also create groups elsewhere, such as `API-Gateway-Execution-Logs_…`. A writer can recreate a deleted group under the same name. |
 | Launch template | `lt-…` is immutable, and tags identify EKS, Karpenter and CloudFormation. Without such a tag ownership stays unknown: the API returns an actor, not an owner. |
 | VPN and customer gateways | `vgw-…` and `cgw-…` import, and the responses include tags. Neither names an owner, so ownership stays unknown even if the tags name no manager. |
-| Backup vault | The name imports and the ARN names the account, but `ListBackupVaults` omits tags, so a CloudFormation stack or controller cannot be excluded. A vault can be recreated under the same name. |
 | MSK configuration | The ARN imports and names the account, but `ListConfigurations` omits tags, so a CloudFormation stack or controller cannot be excluded. |
-| ECS capacity provider | The ARN imports and names the account. ECS returns tags only on request, and inventory does not request them, so ownership stays unknown. |
 | Elastic IP | `eipalloc-…` imports. The API returns the owner of the attached interface, not of the allocation, and an omitted service-managed flag is not recorded as such. |
 | KMS key | The key ID is immutable, and inventory excludes AWS-managed keys, replicas and pending deletion. `DescribeKey` does not return tags, so a key created by CloudFormation or a controller looks the same as any other customer-managed key. |
-| DB and cluster parameter groups | Both import by name. The describe responses omit tags, so inventory cannot identify a CloudFormation or controller owner. Names can be reused after deletion. |
 | DB subnet group | The name imports as an RDS, DocumentDB or Neptune resource, and the observation identifies neither the service nor, without tags, a controller. |
 | EKS cluster | The importer uses its name but [assumes bootstrap settings](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/cluster.go) that reads cannot fully recover. A move needs no import. |
 | EKS add-on and identity provider config | `cluster:addon` and `cluster:config` identify children. Listing names does not establish ownership of add-on configuration, pod associations or OIDC settings. |

@@ -160,7 +160,7 @@ func (s *lbInventory) tags(ctx context.Context, kind string, ids []string) (map[
 			}
 			tags := make(lbTags, len(d.Tags))
 			for _, tag := range d.Tags {
-				if aws.ToString(tag.Key) == "" {
+				if _, repeated := tags[aws.ToString(tag.Key)]; repeated || aws.ToString(tag.Key) == "" {
 					return nil, errLBInventory
 				}
 				tags[*tag.Key] = aws.ToString(tag.Value)

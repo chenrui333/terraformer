@@ -344,9 +344,18 @@ func tagMap[T any](list []T, pair func(*T) (key, value *string)) map[string]stri
 	tags := make(map[string]string, len(list))
 	for i := range list {
 		key, value := pair(&list[i])
-		tags[aws.ToString(key)] = aws.ToString(value)
+		addTag(tags, aws.ToString(key), aws.ToString(value))
 	}
 	return tags
+}
+
+// addTag marks a repeated key with an empty one. AWS allows neither, and an
+// empty key shows that the tags cannot rule out a manager.
+func addTag(tags map[string]string, key, value string) {
+	if _, repeated := tags[key]; repeated {
+		key, value = "", ""
+	}
+	tags[key] = value
 }
 
 func ec2TagMap(list []ec2types.Tag) map[string]string {

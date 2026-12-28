@@ -20,6 +20,7 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
 	schedulertypes "github.com/aws/aws-sdk-go-v2/service/scheduler/types"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
@@ -65,6 +66,9 @@ func inventoryManagers() inventoryRead {
 		if err := inventoryTags(ctx, cfg, account, c); err != nil {
 			return err
 		}
+		if err := inventorySecretReplicas(ctx, cfg, c); err != nil {
+			return err
+		}
 		if stacks == nil {
 			members, err := readStackMembers(ctx, cfg)
 			if err != nil {
@@ -74,11 +78,37 @@ func inventoryManagers() inventoryRead {
 			stacks = members
 		}
 		for i := range c.Resources {
-			r := &c.Resources[i]
-			r.VetStacks(stacks.contain(r.ID))
+			stacks.vet(c.Type, &c.Resources[i])
 		}
 		return nil
 	}
+}
+
+// inventorySecretReplicas finds the secrets that replicate one of another
+// account, which only that account can change. ListSecrets does not say so.
+func inventorySecretReplicas(ctx context.Context, cfg aws.Config, c *inventory.Collection) error {
+	if c.Type != "aws_secretsmanager_secret" {
+		return nil
+	}
+	client := secretsmanager.NewFromConfig(cfg)
+	for i := range c.Resources {
+		r := &c.Resources[i]
+		if r.Ownership != "account" {
+			continue
+		}
+		out, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: &r.ID})
+		if err == nil && aws.ToString(out.ARN) != r.ID {
+			err = errIdentityMetadata
+		}
+		if err != nil {
+			c.Status = inventory.Incomplete
+			return err
+		}
+		if out.CrossAccountPrimary != nil {
+			r.Ownership, r.Evidence = "external", []string{"cross-account-replica"}
+		}
+	}
+	return nil
 }
 
 // inventoryTags fails the whole collection if one read fails: a proposal must
@@ -159,6 +189,9 @@ func ecsCapacityProviderTags(ctx context.Context, cfg aws.Config, _, id string) 
 	if len(out.Failures) != 0 || aws.ToString(out.NextToken) != "" || len(out.CapacityProviders) != 1 || aws.ToString(out.CapacityProviders[0].CapacityProviderArn) != id {
 		return nil, errComputeMetadata
 	}
+	if out.CapacityProviders[0].Status != ecstypes.CapacityProviderStatusActive {
+		return nil, errNotActive
+	}
 	return ecsTags(out.CapacityProviders[0].Tags), nil
 }
 
@@ -177,7 +210,7 @@ func backupTags(prefix string) inventoryTagRead {
 				return nil, errMissingTags
 			}
 			for key, value := range out.Tags {
-				tags[key] = value
+				addTag(tags, key, value)
 			}
 			next := aws.ToString(out.NextToken)
 			if next == "" {

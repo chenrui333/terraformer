@@ -32,15 +32,17 @@ Account ownership is not proof that a resource is unmanaged. Default network res
 
 ## Looking for other managers
 
-[Adoption suggestions](adoption.md) for most types need proof that no other tool manages the object. A plain scan cannot give it. Many list responses have no tags. CloudFormation also did not tag every type from the start, so an object of an older stack can have no tags. Add `--inspect-managers` to look for both:
+[Adoption suggestions](adoption.md) for most types need a check of the region's stacks and of the object's tags for another manager. A plain scan does not include it. Many list responses have no tags. CloudFormation also did not tag every type from the start, so an object of an older stack can have no tags. Add `--inspect-managers` to look for both:
 
 ```sh
 terraformer inventory aws --profile audit --region us-west-2 --types aws_s3_bucket,aws_lb --inspect-managers > review.json
 ```
 
+This is a check of stacks and tags in one region, **not proof that nothing else manages the object**. It cannot find a script, a tool that leaves no tag, or a CloudFormation custom resource that [calls another region or account](https://docs.aws.amazon.com/cdk/api/v2/docs/aws-cdk-lib.custom_resources.AwsCustomResource.html) or reports an ID of its own choice.
+
 The option reads two things:
 
-- **Stacks:** all resources of all CloudFormation stacks in the region. This needs `cloudformation:ListStacks` and `cloudformation:ListStackResources`, and at least one request for each stack. An object that a stack has becomes `external`. The comparison uses names and IDs without the type, so it can also exclude an object that shares its name with one in a stack.
+- **Stacks:** all resources of all CloudFormation stacks in the region. This needs `cloudformation:ListStacks` and `cloudformation:ListStackResources`, and at least one request for each stack. An object that a stack has becomes `external`. The comparison uses the name or ID that CloudFormation documents for the type, but not the type itself, so it can also exclude an object that shares its name with one in a stack.
 - **Tags:** those of the types in this table, with one request for each account-owned object.
 
 It is off by default because of these permissions and requests. A snapshot without it stays valid, but gives no suggestion for the [types that need the proof](adoption.md#objects-that-another-tool-manages).
@@ -54,6 +56,8 @@ It is off by default because of these permissions and requests. A snapshot witho
 | `aws_db_parameter_group`, `aws_rds_cluster_parameter_group` | `rds:ListTagsForResource` |
 | `aws_cloudwatch_event_bus`, `aws_cloudwatch_event_rule` | `events:ListTagsForResource` |
 | `aws_scheduler_schedule_group` | `scheduler:ListTagsForResource` |
+
+For each `aws_secretsmanager_secret` it also needs `secretsmanager:DescribeSecret`, because only that response tells whether the secret replicates one of another account. Such a replica is `external`.
 
 The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or throttled, or a response has no list, the whole collection is `incomplete` and the command exits nonzero. This also happens while a stack creates a resource that has no ID yet: scan again after the stack operation. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`.
 

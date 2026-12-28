@@ -61,17 +61,12 @@ type parts struct {
 // Complete means the collector finished, not that every variant retained
 // by provider refresh was observable. This also applies to older snapshots.
 func positiveMatchOnly(typ string) bool {
-	// Lambda aliases and URLs, whose count can lag or hide a replacement.
-	if spec, _ := inventory.Lookup(typ); spec.Counted {
+	if spec, _ := inventory.Lookup(typ); spec.Partial {
 		return true
 	}
 	switch typ {
 	case "aws_sns_topic_subscription":
 		// PendingConfirmation hides ARNs already returned to the provider.
-		return true
-	case "aws_ebs_snapshot":
-		// EC2 hides the snapshots of Fast Launch and other managed resources,
-		// and DescribeSnapshots has no option to include them.
 		return true
 	case "aws_ec2_fleet":
 		// DescribeFleets without IDs omits instant fleets. See listedFleet.

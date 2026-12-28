@@ -250,18 +250,88 @@ func TestInventoryTagsScope(t *testing.T) {
 	}
 }
 
-// ECS still describes a cluster after its deletion, but the provider does not
-// find it.
-func TestInventoryInactiveCluster(t *testing.T) {
+// ECS still describes a cluster or capacity provider after its deletion, but
+// the Terraform provider does not find it.
+func TestInventoryInactive(t *testing.T) {
+	covered := 0
 	for _, v := range tagReads() {
-		if v.kind != "aws_ecs_cluster" {
+		if v.kind != "aws_ecs_cluster" && v.kind != "aws_ecs_capacity_provider" {
 			continue
 		}
+		covered++
 		c, _ := v.scan(t, inventoryManagers(), func() (*http.Response, error) {
 			return discoveryXML(200, strings.NewReplacer("%t", "", `"ACTIVE"`, `"INACTIVE"`).Replace(v.body))
 		})
 		if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" {
 			t.Fatalf("%+v", c)
+		}
+	}
+	if covered != 2 {
+		t.Fatal(covered)
+	}
+}
+
+// A tag without a key, or two values for one key, can hide a manager.
+func TestInventoryDamagedTags(t *testing.T) {
+	const helm, terraform = `{"Key":"managed-by","Value":"helm"}`, `{"Key":"managed-by","Value":"terraform"}`
+	for tags, want := range map[string]string{
+		`{"Value":"x"}`: "", `{"Key":"","Value":"x"}`: "", `{"Key":"team","Value":"a"},{"Key":"team","Value":"b"}`: "",
+		terraform + "," + helm: "", helm + "," + terraform: "external",
+		`{"Value":"x"},{"Key":"aws:cloudformation:stack-id","Value":"x"}`: "external",
+		`{"Key":"team","Value":"a"}`:                                      inventory.TagsInspected,
+	} {
+		check := func(name string, r inventory.Resource) {
+			t.Helper()
+			if (r.Ownership == "external") != (want == "external") || slices.Contains(r.Evidence, inventory.TagsInspected) != (want == inventory.TagsInspected) {
+				t.Errorf("%s with %s: %+v", name, tags, r)
+			}
+		}
+		for _, v := range tagReads() {
+			if v.kind == "aws_scheduler_schedule_group" {
+				c, _ := v.scan(t, inventoryManagers(), func() (*http.Response, error) {
+					return discoveryXML(200, strings.Replace(v.body, "%t", tags, 1))
+				})
+				check(v.kind, c.Resources[0])
+			}
+		}
+		c := computeFixtureWithEnrichment(t, "aws_secretsmanager_secret", nil, func(*http.Request) (*http.Response, error) {
+			return discoveryXML(200, strings.Replace(replicaList, "%t", tags, 1))
+		})
+		check(c.Type, c.Resources[0])
+	}
+}
+
+const (
+	replicaARN  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:app-Ab12Cd"
+	replicaList = `{"SecretList":[{"ARN":"` + replicaARN + `","Name":"app","Tags":[%t]}]}`
+)
+
+// Only DescribeSecret tells that another account owns the primary of a secret.
+func TestInventorySecretReplicas(t *testing.T) {
+	for name, tc := range map[string]struct{ body, status, ownership string }{
+		"own":           {`{"ARN":"` + replicaARN + `"}`, inventory.Complete, "account"},
+		"replica":       {`{"ARN":"` + replicaARN + `","CrossAccountPrimary":{"PrimaryArn":"arn:aws:secretsmanager:us-east-1:222222222222:secret:app-Ab12Cd"}}`, inventory.Complete, "external"},
+		"bare replica":  {`{"ARN":"` + replicaARN + `","CrossAccountPrimary":{}}`, inventory.Complete, "external"},
+		"another one":   {`{"ARN":"` + replicaARN + `x"}`, inventory.Incomplete, "account"},
+		"without ARN":   {`{}`, inventory.Incomplete, "account"},
+		"access denied": {"", inventory.Incomplete, "account"},
+	} {
+		c := computeFixtureWithEnrichment(t, "aws_secretsmanager_secret", inventoryManagers(), func(r *http.Request) (*http.Response, error) {
+			switch action := tagRequest(t, r); action {
+			case "ListSecrets":
+				return discoveryXML(200, strings.Replace(replicaList, "%t", "", 1))
+			case "DescribeSecret":
+				if tc.body == "" {
+					return discoveryXML(400, `{"__type":"AccessDeniedException","message":"no"}`)
+				}
+				return discoveryXML(200, tc.body)
+			default:
+				return discoveryXML(200, unrelatedStack[action])
+			}
+		})
+		if (c.Status == inventory.Complete) != (tc.status == inventory.Complete) || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership ||
+			slices.Contains(c.Resources[0].Evidence, inventory.StacksInspected) != (tc.status == inventory.Complete && tc.ownership == "account") {
+			t.Errorf("%s: %+v", name, c)
 		}
 	}
 }
