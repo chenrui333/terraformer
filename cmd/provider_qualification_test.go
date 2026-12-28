@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/credentials"
+	"github.com/chenrui333/terraformer/internal/statecompat"
 )
 
 type providerPin struct {
@@ -127,7 +128,7 @@ func TestProviderQualificationInventory(t *testing.T) {
 		}
 	}
 	if os.Getenv("TERRAFORMER_EXPORT_INVENTORY") == "1" && !t.Failed() {
-		for name, data := range map[string]any{"inventory.json": inventory, "conditions.json": conditions} {
+		for name, data := range map[string]any{"inventory.json": inventory, "conditions.json": conditions, "seeded.json": seededTypes(t, inventory)} {
 			file, err := os.OpenFile(filepath.Join("..", name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
 				t.Fatal(err)
@@ -139,4 +140,34 @@ func TestProviderQualificationInventory(t *testing.T) {
 			}
 		}
 	}
+}
+
+// seededTypes lists the types that the offline check cannot prove, because
+// their discovery decides about arguments. The check has no source code.
+func seededTypes(t *testing.T, inventory map[string]map[string]string) []string {
+	t.Helper()
+	var kinds []string
+	for _, types := range inventory {
+		kinds = slices.AppendSeq(kinds, maps.Keys(types))
+	}
+	entries, err := os.ReadDir(filepath.Join("..", "providers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		seeded, err := statecompat.Seeded(filepath.Join("..", "providers", entry.Name()), kinds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found = append(found, seeded...)
+	}
+	if len(found) == 0 {
+		t.Fatal("no type with arguments from discovery")
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
 }

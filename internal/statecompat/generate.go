@@ -17,6 +17,9 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
+// resourceName is what an import calls the resource "example".
+var resourceName = terraformutils.TfSanitize("example")
+
 // output is what Terraformer writes for one resource.
 type output struct {
 	config   []byte

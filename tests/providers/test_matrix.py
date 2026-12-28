@@ -11,24 +11,25 @@ import unittest.mock
 
 import matrix
 
+CRASH = 'untested: with rule: the provider crashes while it plans'
+API = 'untested: the provider asks its API while it plans'
 RESULTS = [
-    {'type': 'test_a', 'stages': {}},
-    {'type': 'test_b', 'stages': {'planned': 'the provider asks its API while it plans', 'unchanged': 'the provider asks its API while it plans'},
+    {'type': 'test_a', 'stages': {}, 'variants': [{'check': 'variant', 'path': 'rule', 'detail': 'too many combinations'}]},
+    {'type': 'test_b', 'stages': {'planned': API, 'unchanged': API},
      'findings': [{'check': 'zero', 'path': 'size', 'detail': 'got "secret-looking"'}]},
     {'type': 'test_c', 'stages': {'unchanged': 'update name'}, 'findings': [{'check': 'plan', 'detail': 'update name'}]},
 ]
 
 
 def sample(results=RESULTS):
-    return {'test': matrix.release('1.0.0', 'primary', '', ['test_a', 'test_b', 'test_c', 'test_d'], results, {'test_a': 'P', 'test_b': 'I'})}
+    return {'test': {'primary': matrix.release('1.0.0', '', ['test_a', 'test_b', 'test_c', 'test_d'], results, {'test_a': 'P', 'test_b': 'I'})}}
 
 
 class MatrixTest(unittest.TestCase):
     def test_rows(self):
         self.assertEqual(sample()['test']['primary']['types'], {
-            'test_a': {},
-            'test_b': {'refreshed': matrix.NO_CASE, 'planned': 'the provider asks its API while it plans',
-                       'unchanged': 'the provider asks its API while it plans', 'findings': ['zero size']},
+            'test_a': {'untested': 1},
+            'test_b': {'refreshed': matrix.NO_CASE, 'planned': API, 'unchanged': API, 'findings': ['zero size']},
             'test_c': {'refreshed': matrix.NO_CASE, 'unchanged': 'update name', 'findings': ['plan: update name']},
             'test_d': {**dict.fromkeys(matrix.STAGES, 'the state check did not finish'), 'refreshed': matrix.NO_CASE},
         })
@@ -58,6 +59,12 @@ class MatrixTest(unittest.TestCase):
             (lambda types: types['test_a'].update(findings=['default path: replace path']), ['test_a: new replacement: default path: replace path']),
             (lambda types: types['test_a'].update(decoded='x', valid='x', planned='x', unchanged='x', findings=['state name']),
              ['test_a: lost "decoded": x', 'test_a: invalid state: state name']),
+            (lambda types: types['test_b'].update(planned='the provider refuses to plan', unchanged='the provider refuses to plan'),
+             ['test_b: worse "planned": the provider refuses to plan']),
+            (lambda types: types['test_b'].update(planned=CRASH, unchanged=CRASH), [f'test_b: new crash: {CRASH}']),
+            (lambda types: types['test_a'].update(untested=3), ['test_a: 3 untested variants instead of 1']),
+            (lambda types: types['test_a'].update(planned=API), [f'test_a: lost "planned": {API}']),
+            (lambda types: types['test_a'].update(unchanged='with rule: replace name'), ['test_a: new replacement: with rule: replace name']),
             (lambda types: types['test_a'].update(refreshed=matrix.NO_CASE), [f'test_a: lost "refreshed": {matrix.NO_CASE}']),
         ]:
             with self.subTest(want=want):
@@ -98,6 +105,18 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(json.loads((report / 'matrix.json').read_text()), {**old, **better})
 
 
+class SplitTest(unittest.TestCase):
+    def test_no_type_is_lost(self):
+        pins = json.loads(Path(__file__).with_name('pins.json').read_text())
+        for count in (1, 3, 4):
+            units = [unit for runner in matrix.split(pins, count) for unit in runner]
+            self.assertEqual(len(units), len(set(units)))
+            for name in pins:
+                parts = sorted((part, parts) for other, part, parts in units if other == name)
+                types = [f'{name}_{i}' for i in range(11)]
+                self.assertEqual(sorted(kind for part, parts in parts for kind in sorted(types)[part - 1::parts]), sorted(types))
+
+
 class RecordTest(unittest.TestCase):
     def setUp(self):
         self.record = json.loads(matrix.RECORD.read_text())
@@ -106,7 +125,7 @@ class RecordTest(unittest.TestCase):
         for name, releases in self.record.items():
             for item in releases.values():
                 for kind, row in item['types'].items():
-                    for stage in row.keys() - {'findings'}:
+                    for stage in row.keys() - {'findings', 'untested'}:
                         with self.subTest(provider=name, type=kind, stage=stage):
                             self.assertIn(stage, matrix.STAGES)
                             self.assertTrue(row[stage].strip())

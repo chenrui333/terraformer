@@ -32,6 +32,7 @@ import (
 
 // Plugin is a running provider. It is not configured unless Configure was called.
 type Plugin struct {
+	version  string // selects the recorded defaults
 	path     string
 	config   []byte // for a restart
 	client   *plugin.Client
@@ -42,9 +43,12 @@ type Plugin struct {
 	// While lenient, production code sees a provider without objections. It
 	// then writes everything, even for values that no provider accepts.
 	lenient atomic.Bool
+	work    atomic.Int64 // calls, to stop before a large type takes too long
+	launch  func() error // start, or what a test does instead
 }
 
 func (p *Plugin) intercept(ctx context.Context, method string, req, reply any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
+	p.work.Add(1)
 	if _, own := reply.(*rawMessage); !own && p.lenient.Load() && strings.Contains(method, "/ValidateResource") {
 		return nil
 	}
@@ -71,8 +75,9 @@ func (c *capture) GRPCServer(*plugin.GRPCBroker, *grpc.Server) error {
 }
 
 // Start runs the plugin at path.
-func Start(path string) (*Plugin, error) {
-	p := &Plugin{path: path}
+func Start(path, version string) (*Plugin, error) {
+	p := &Plugin{path: path, version: version}
+	p.launch = p.start
 	return p, p.start()
 }
 
@@ -118,7 +123,7 @@ func (p *Plugin) restart() error {
 		return nil // A test serves it.
 	}
 	p.client.Kill()
-	if err := p.start(); err != nil || p.config == nil {
+	if err := p.launch(); err != nil || p.config == nil {
 		return err
 	}
 	return p.configure()
@@ -171,7 +176,7 @@ func (p *Plugin) configure() error {
 	if p.service == "/tfplugin6.Provider/" {
 		method = "ConfigureProvider"
 	}
-	resp, err := p.call(method, p.config)
+	resp, err := p.invoke(method, p.config) // A retry would configure it again.
 	if err != nil {
 		return err
 	}
@@ -183,7 +188,7 @@ func (p *Plugin) configure() error {
 
 // Wrapper gives production code the schema of the plugin.
 func (p *Plugin) Wrapper() *providerwrapper.ProviderWrapper {
-	return &providerwrapper.ProviderWrapper{Provider: p.provider}
+	return &providerwrapper.ProviderWrapper{Provider: p.provider, Version: p.version}
 }
 
 // Schema is the schema that Terraformer decodes from the plugin.
@@ -274,15 +279,19 @@ func (p *Plugin) Plan(kind string, prior, proposed, config cty.Value, typ cty.Ty
 }
 
 func (p *Plugin) call(method string, req []byte) ([]byte, error) {
+	resp, err := p.invoke(method, req)
+	if err != nil && strings.Contains(err.Error(), "dial unix") && p.restart() == nil {
+		// The last call answered, but its plugin crashed right after that.
+		return p.invoke(method, req)
+	}
+	return resp, err
+}
+
+func (p *Plugin) invoke(method string, req []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	in, out := rawMessage(req), rawMessage(nil)
-	err := p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{}))
-	if err != nil && strings.Contains(err.Error(), "dial unix") && p.restart() == nil {
-		// The last call answered, but its plugin crashed right after that.
-		err = p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{}))
-	}
-	if err != nil {
+	if err := p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{})); err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", errCrashed, method, err)
 	}
 	return out, nil

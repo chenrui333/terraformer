@@ -155,15 +155,23 @@
   },
   "digitalocean": {
     "digitalocean_kubernetes_cluster": {
-      "plan": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh"
+      "plan": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh",
+      "plan amd_gpu_device_metrics_exporter_plugin": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh",
+      "plan kube_config": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh",
+      "plan node_pool": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh"
     }
   },
   "fastly": {
     "fastly_service_acl_entries": {
       "hook service_v1": "the hook asks the API whether the list is empty, and there is no client here"
-    },
-    "fastly_service_vcl": {
-      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    }
+  },
+  "github": {
+    "github_repository": {
+      "default merge_commit_message": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one",
+      "default merge_commit_title": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one",
+      "default squash_merge_commit_message": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one",
+      "default squash_merge_commit_title": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one"
     }
   },
   "google": {
@@ -188,7 +196,9 @@
       "plan": "the import removes the values of config vars from the state on purpose; they can be secrets"
     },
     "heroku_app": {
-      "plan": "the import removes config vars from the state on purpose; docs/heroku.md explains it"
+      "plan": "the import removes config vars from the state on purpose; docs/heroku.md explains it",
+      "plan all_config_vars": "the import removes config vars from the state on purpose; docs/heroku.md explains it",
+      "plan organization": "the import removes config vars from the state on purpose; docs/heroku.md explains it"
     }
   },
   "honeycombio": {
@@ -250,7 +260,7 @@
       "untested configuration": "needs a matching role kind and API group"
     },
     "kubernetes_role_v1": {
-      "default metadata.generate_name": "the generated role has no name; each real one has, and the provider accepts only one of both"
+      "plan metadata.generate_name": "the generated role has no name; each real one has, and the provider accepts only one of both"
     },
     "kubernetes_stateful_set_v1": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"

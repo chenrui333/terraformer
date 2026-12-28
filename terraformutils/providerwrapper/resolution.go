@@ -149,5 +149,8 @@ func GetProviderVersion(name string) string {
 		log.Printf("Cannot determine provider version: %v", err)
 		return ""
 	}
-	return "~> " + filepath.Base(filepath.Dir(filepath.Dir(path)))
+	return "~> " + packageVersion(path)
 }
+
+// A package is in VERSION/PLATFORM/FILE.
+func packageVersion(path string) string { return filepath.Base(filepath.Dir(filepath.Dir(path))) }

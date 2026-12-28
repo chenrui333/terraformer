@@ -130,7 +130,7 @@ func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, rep
 				continue
 			}
 			if pass == nil {
-				pass = newConversion(wrapper.GetSchema())
+				pass = newConversion(wrapper.GetSchema(), wrapper.Version)
 			}
 			var err error
 			if typed {

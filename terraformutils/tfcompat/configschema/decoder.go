@@ -14,6 +14,11 @@ import (
 // DecodeResource reads the only resource block of a configuration, without the
 // arguments that belong to Terraform. References have unknown values.
 func DecodeResource(source []byte, spec hcldec.Spec) (cty.Value, hcl.Diagnostics) {
+	return DecodeResourceWith(source, spec, nil)
+}
+
+// DecodeResourceWith gives references to the types in values their value.
+func DecodeResourceWith(source []byte, spec hcldec.Spec, values map[string]cty.Value) (cty.Value, hcl.Diagnostics) {
 	file, diags := hclsyntax.ParseConfig(source, "resource.tf", hcl.InitialPos)
 	if diags.HasErrors() {
 		return cty.NilVal, diags
@@ -23,11 +28,16 @@ func DecodeResource(source []byte, spec hcldec.Spec) (cty.Value, hcl.Diagnostics
 		delete(body.Attributes, name)
 	}
 	body.Blocks = slices.DeleteFunc(body.Blocks, func(b *hclsyntax.Block) bool { return b.Type == "lifecycle" })
-	unknown := make(map[string]cty.Value)
+	variables := make(map[string]cty.Value)
 	for _, reference := range hcldec.Variables(body, spec) {
-		unknown[reference.RootName()] = cty.DynamicVal
+		name := reference.RootName()
+		if value, ok := values[name]; ok {
+			variables[name] = value
+		} else {
+			variables[name] = cty.DynamicVal
+		}
 	}
-	return hcldec.Decode(body, spec, &hcl.EvalContext{Variables: unknown})
+	return hcldec.Decode(body, spec, &hcl.EvalContext{Variables: variables})
 }
 
 // DecoderSpec reads a configuration like Terraform does with the same schema.

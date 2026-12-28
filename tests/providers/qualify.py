@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Verify Terraform's signed installs; never configure a provider or use live state."""
 import argparse
-from functools import partial
+from functools import partial, reduce
 import json
 import os
 from pathlib import Path
@@ -56,33 +56,37 @@ def exported_schema(terraform, source, version, mirror=None, inspect=None):
         return schema[address]
 
 
-def check_state(binary, name, types, report, collected, package):
+def check_state(binary, name, types, seeded, selected, report, collected, package, part=''):
     """Compare generated configuration and state with a plugin.
 
     The container has no interface except loopback, so a provider with synthetic
-    settings cannot reach its API."""
+    settings cannot reach its API. Imports use the recorded defaults of the
+    selected version. A candidate gets those of its pin, so only a different
+    default is a finding."""
     plugin, = (file for file in package.glob('*/terraform-provider-*') if file.is_file())
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         (root / 'types.json').write_text(json.dumps(sorted(types)))
+        (root / 'seeded.json').write_text(json.dumps(sorted(set(seeded).intersection(types))))
         subprocess.run([
             'docker', 'run', '--rm', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
             '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', '/tmp:rw,exec,nosuid,size=512m',
             '-v', f'{root}:/work', '-v', f'{plugin.resolve()}:/plugin/{plugin.name}:ro', '-v', f'{binary.resolve()}:/state.test:ro',
             '-e', 'HOME=/tmp',
-            '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}',
+            '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}', '-e', f'TERRAFORMER_STATE_VERSION={selected}',
             '-v', f"{PINS.parents[2] / 'docs'}:/docs:ro", '-e', 'TERRAFORMER_STATE_DOCS=/docs',
             '-e', 'TERRAFORMER_STATE_SETTINGS=' + json.dumps(json.loads(OFFLINE.read_text())[name]),
-            '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
+            '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_SEEDED=/work/seeded.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
             IMAGE, '/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'], check=False)
         result = (json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists()
                   else {'connection': 'the state check did not finish', 'types': []})
+    result = {'provider': name, 'version': package.name, **result}
     report.mkdir(exist_ok=True)
-    (report / f'{name}-{package.name}.json').write_text(json.dumps(result, indent=2))
+    (report / f'{name}-{package.name}{part}.json').write_text(json.dumps(result, indent=2))
     collected[package.name] = result
 
 
-def state_errors(table, types, results):
+def state_errors(table, types, results, stale=True):
     """Fail for a finding or an untested part without a decision, and for a stale decision."""
     found = {}
     for result in results:
@@ -97,21 +101,41 @@ def state_errors(table, types, results):
     for kind, key in sorted(found.keys() - decided):
         if key not in shared:
             yield f'{kind}: {key}: {found[kind, key]}'
+    if not stale:
+        return
     for kind, key in sorted(decided - found.keys()):
         yield f'{kind}: {key}: decision in state.json without a finding'
     for key in sorted(shared.keys() - {key for _, key in found}):
         yield f'*: {key}: decision in state.json without a finding'
 
 
-def add_defaults(table, results, decisions=None):
-    """Add the arguments that the check found, unless there is a decision for them."""
-    table = {kind: set(paths) for kind, paths in table.items()}
-    for result in results:
-        for finding in result.get('findings') or []:
-            if finding['check'] == 'default' and f"default {finding['path']}" not in (decisions or {}).get(result['type'], {}):
-                table.setdefault(result['type'], set()).add(finding['path'])
-    rows = ',\n'.join(f'{json.dumps(kind)}: {json.dumps(sorted(paths))}' for kind, paths in sorted(table.items()))
-    return f'{{\n{rows}\n}}\n'
+def find_defaults(reports, decisions):
+    """List the arguments that an import has to write even if they are empty.
+
+    The check asks only the plugins, not the table that imports use. Each provider
+    and patch release with the same type has to agree."""
+    found = {}
+    for name, version, results in reports:
+        for result in results:
+            decided = decisions.get(name, {}).get(result['type'], {})
+            paths = {path for path in result.get('defaults') or [] if f'default {path}' not in decided}
+            found.setdefault((result['type'], version), []).append(paths)
+    table = {}
+    for (kind, version), sets in sorted(found.items()):
+        if paths := reduce(set.intersection, sets):
+            table.setdefault(kind, {})[version] = sorted(paths)
+    return table
+
+
+def dump_defaults(table):
+    return '{\n' + ',\n'.join(f'{json.dumps(kind)}: {json.dumps(versions)}' for kind, versions in sorted(table.items())) + '\n}\n'
+
+
+def newest_patch(releases, version):
+    """Generated files accept later patch releases, but no other version."""
+    minor, patch = version.rsplit('.', 1)
+    later = [int(other.rsplit('.', 1)[1]) for other in releases if re.fullmatch(re.escape(minor) + r'\.[0-9]+', other)]
+    return f'{minor}.{max(later)}' if later and max(later) > int(patch) else None
 
 
 def changes(before, after, path):
@@ -164,9 +188,13 @@ def role_of(pin, version):
 
 def claims_for(pin, version):
     """The types that a functional case reads from an API and plans with this version."""
-    if role_of(pin, version) == 'opt_in':
-        return pin['opt_in'].get('families', {})
-    return pin.get('families', {}) if version == pin['version'] else {}
+    opt, claims = pin.get('opt_in', {}), {}
+    for kind, claim in pin.get('families', {}).items():
+        if version == (opt['version'] if kind in opt.get('types', []) else pin['version']):
+            claims[kind] = claim
+    if version == opt.get('version'):
+        claims.update(opt.get('families', {}))
+    return claims
 
 
 def verify(schema, types, baseline=None):
@@ -260,6 +288,59 @@ def condition_errors(conditions, types, schemas):
                 yield f'{kind}.{path}: checked by internal/credentials/conditions.go, but it does not exist'
 
 
+def judge(pins, inventory, decisions, names, directory):
+    """Turn the reports of all runners into one matrix. Each type needs exactly one result."""
+    reports = {}
+    for file in sorted(directory.glob('*-*.json')):
+        report = json.loads(file.read_text())
+        reports.setdefault((report['provider'], report['version']), []).append(report)
+    record, evidence = {}, []
+    for name in names:
+        pin, versions, everything = pins[name], inventory[name], []
+        record[name] = {}
+        for version in sorted(set(versions.values())):
+            types, parts = types_for_version(pin, versions, version), reports.pop((name, version), [])
+            results = [result for part in parts for result in part['types']]
+            kinds = [result['type'] for result in results]
+            for kind in sorted(set(kinds)):
+                if kinds.count(kind) > 1:
+                    yield f'{name} {version}: {kind}: {kinds.count(kind)} results'
+            for kind in sorted(types - set(kinds)):
+                yield f'{name} {version}: {kind}: no result'
+            connection = max((part['connection'] for part in parts), default='the state check did not finish')
+            record[name][role_of(pin, version)] = matrix.release(version, connection, types, results, claims_for(pin, version))
+            evidence.append((name, version, results))
+            everything.extend(results)
+        yield from (f'{name}: {err}' for err in state_errors(decisions.get(name, {}), versions, everything))
+    for (name, version), parts in sorted(reports.items()):
+        # A later patch counts for the version that selects it.
+        if name in names and (pin := next((v for v in set(inventory[name].values()) if v.rsplit('.', 1)[0] == version.rsplit('.', 1)[0]), None)):
+            evidence.append((name, pin, [result for part in parts for result in part['types']]))
+    print(matrix.summary(record))
+    yield from matrix.stale(record, directory)
+    old = json.loads(DEFAULTS.read_text())
+    checked = {kind for name in names for kind in inventory[name]}
+    table = {kind: versions for kind, versions in old.items() if kind not in checked} | find_defaults(evidence, decisions)
+    (directory / DEFAULTS.name).write_text(dump_defaults(table))
+    for kind in sorted(old.keys() | table.keys()):
+        if old.get(kind) != table.get(kind):
+            yield f'{DEFAULTS.name}: {kind}: has {old.get(kind)}, but the plugins need {table.get(kind)}'
+
+
+def compare_candidate(name, pin, versions, decisions, directory, candidate):
+    """A new release may not be worse than the pin in any way that the check can see."""
+    version = pin['version']
+    types = types_for_version(pin, versions, version)
+    old, new = (json.loads((directory / f'{name}-{v}.json').read_text()) for v in (version, candidate))
+    before, after = ({name: {'primary': matrix.release(v, report['connection'], types, report['types'], claims_for(pin, version))}}
+                     for v, report in ((version, old), (candidate, new)))
+    yield from matrix.compare(before, after)
+    # The matrix does not have the parts that the check could not test at all.
+    known = {err.split(': ')[1] + err.split(': ')[0] for err in state_errors(decisions, types, old['types'], stale=False)}
+    yield from (err for err in state_errors(decisions, types, new['types'], stale=False)
+                if err.split(': ')[1] + err.split(': ')[0] not in known)
+
+
 def main():
     pins = json.loads(PINS.read_text())
     decisions = json.loads(DECISIONS.read_text())
@@ -271,18 +352,29 @@ def main():
     parser.add_argument('--mirror', type=Path, help='retain verified primary binaries for offline functional tests')
     parser.add_argument('--state', type=Path, metavar='TEST_BINARY', help='also check generated configuration and state with this ./cmd test binary')
     parser.add_argument('--state-report', type=Path, default=Path('state-report'), help='directory for the results of --state')
+    parser.add_argument('--shard', metavar='I/N', help='run one part and leave the verdict on the state to --combine')
+    parser.add_argument('--combine', action='store_true', help='only judge the reports of all parts')
     args = parser.parse_args()
     if args.candidate and not args.provider:
         parser.error('--candidate requires --provider')
     inventory = json.loads(args.inventory.read_text())
-    conditions = json.loads(args.inventory.with_name('conditions.json').read_text())
     if inventory.keys() != pins.keys():
         parser.error('regenerate the inventory from the full command registry')
+    names = [args.provider] if args.provider else sorted(pins)
+    if args.combine:
+        if failures := list(judge(pins, inventory, state_decisions, names, args.state_report)):
+            raise SystemExit('\n'.join(failures))
+        return
+    conditions, seeded = (json.loads(args.inventory.with_name(file).read_text()) for file in ('conditions.json', 'seeded.json'))
     terraform = shutil.which('terraform')
     if not terraform:
         parser.error('terraform must be installed')
-    failures, record, defaults = [], {}, DEFAULTS.read_text()
-    for name in ([args.provider] if args.provider else sorted(pins)):
+    units = [(name, 1, 1) for name in names]
+    if args.shard:
+        index, count = map(int, args.shard.split('/'))
+        units = matrix.split(names, count)[index - 1]
+    failures = []
+    for name, part, parts in units:
         pin, versions = pins[name], inventory[name]
         source = pin['source']
         releases = catalog(source)
@@ -292,47 +384,40 @@ def main():
                 protocols[pin[key]['version']] = pin[key].get('protocol', pin['protocol'])
         if not versions or set(versions.values()) != set(protocols):
             raise ValueError(f'{name}: regenerate the inventory after changing pins')
-        sensitive, schemas, state = set(), [], {}
-        record[name] = {}
+        sensitive, schemas = set(), []
+        suffix = f'.{part}' if parts > 1 else ''
         for version in sorted(set(versions.values())):
             if protocols[version] not in releases.get(version, []):
                 raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
             types = types_for_version(pin, versions, version)
             primary = version == pin['version']
             print(source, version, len(types), 'managed types', flush=True)
-            inspect = args.state and partial(check_state, args.state, name, types, args.state_report, state)
-            schema = exported_schema(terraform, source, version, args.mirror if primary else None, inspect)
+            state = {}
+
+            def inspect(chosen):
+                return args.state and partial(check_state, args.state, name, chosen, seeded, version, args.state_report, state, part=suffix)
+
+            schema = exported_schema(terraform, source, version, args.mirror if primary else None, inspect(sorted(types)[part - 1::parts]))
             sensitive.update(sensitive_paths(schema, types))
             schemas.append(schema)
-            if args.state:
-                record[name].update(matrix.release(version, role_of(pin, version), state[version]['connection'], types,
-                                                   state[version]['types'], claims_for(pin, version)))
             errors = list(verify(schema, types))
             failures.extend(f'{source} {version}: {err}' for err in errors)
+            with_defaults = [result['type'] for result in state.get(version, {'types': []})['types'] if result.get('defaults')]
+            if with_defaults and (later := newest_patch(releases, version)):
+                print(source, later, len(with_defaults), 'types with defaults', flush=True)
+                exported_schema(terraform, source, later, None, inspect(with_defaults))
             if args.candidate and primary and not errors:
                 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', args.candidate) or not set(releases.get(args.candidate, [])) & {'5.0', '6.0'}:
                     raise ValueError('candidate must be a published stable v5/v6 protocol provider')
-                tested = {}
-                inspect = args.state and partial(check_state, args.state, name, types, args.state_report, tested)
-                candidate = exported_schema(terraform, source, args.candidate, None, inspect)
+                candidate = exported_schema(terraform, source, args.candidate, None, inspect(types))
                 failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
                 if args.state:
-                    # The functional cases did not run with the candidate, which is not its fault.
-                    new = tested[args.candidate]
-                    failures.extend(f'{source} {args.candidate}: {err}' for err in matrix.compare(
-                        {name: record[name]}, {name: matrix.release(args.candidate, 'primary', new['connection'], types, new['types'], claims_for(pin, version))}))
+                    failures.extend(f'{source} {args.candidate}: {err}' for err in compare_candidate(
+                        name, pin, versions, state_decisions.get(name, {}), args.state_report, args.candidate))
         failures.extend(f'{source}: {err}' for err in decision_errors(decisions, name, sensitive, schemas))
         failures.extend(f'{source}: {err}' for err in condition_errors(conditions, versions, schemas))
-        if args.state:
-            results = [result for part in state.values() for result in part['types']]
-            defaults = add_defaults(json.loads(defaults), results, state_decisions.get(name))
-            failures.extend(f'{source}: {err}' for err in state_errors(state_decisions.get(name, {}), versions, results))
-    if args.state:
-        print(matrix.summary(record))
-        failures.extend(matrix.stale(record, args.state_report))
-        (args.state_report / DEFAULTS.name).write_text(defaults)
-        if defaults != DEFAULTS.read_text():
-            failures.append(f'{DEFAULTS.name}: replace it with the file in {args.state_report}')
+    if args.state and not args.shard:
+        failures.extend(judge(pins, inventory, state_decisions, names, args.state_report))
     if failures:
         raise SystemExit('\n'.join(failures))
 

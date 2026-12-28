@@ -67,15 +67,16 @@ func (g *AthenaGenerator) InitResources() error {
 }
 
 func (g *AthenaGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i, resource := range g.Resources {
 		if resource.InstanceInfo == nil {
 			continue
 		}
 		switch resource.InstanceInfo.Type {
 		case athenaNamedQueryResourceType:
-			writeAthenaQuery(g, &g.Resources[i], "query")
+			writeAthenaQuery(&g.Resources[i], "query")
 		case athenaPreparedStatementResourceType:
-			writeAthenaQuery(g, &g.Resources[i], "query_statement")
+			writeAthenaQuery(&g.Resources[i], "query_statement")
 		}
 	}
 	return nil
@@ -402,14 +403,11 @@ func setAwsFrameworkResourcePreserveIDAfterRefresh(resource *terraformutils.Reso
 	resource.InstanceState.Meta[tfcompat.MetaKeyPreserveIDAfterRefresh] = true
 }
 
-func writeAthenaQuery(g *AthenaGenerator, resource *terraformutils.Resource, field string) {
-	query, ok := resource.Item[field].(string)
-	if !ok || query == "" || strings.HasPrefix(query, "<<QUERY\n") {
-		return
+// writeAthenaQuery writes a query with a final line break as a heredoc, which
+// always ends with one. The text is escaped already, so it never starts with "<<".
+func writeAthenaQuery(resource *terraformutils.Resource, field string) {
+	query, _ := resource.Item[field].(string)
+	if body, ok := strings.CutSuffix(query, "\n"); ok {
+		resource.Item[field] = "<<QUERY\n" + body + "\nQUERY"
 	}
-	query = g.escapeAwsInterpolation(query)
-	if body, ok := strings.CutSuffix(query, "\n"); ok { // A heredoc always ends with one.
-		query = "<<QUERY\n" + body + "\nQUERY"
-	}
-	resource.Item[field] = query
 }

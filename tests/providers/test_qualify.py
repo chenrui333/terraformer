@@ -3,10 +3,14 @@
 import json
 from pathlib import Path
 import re
+import tempfile
 import unittest
+from unittest import mock
 
 import functional
-from qualify import DECISIONS, DEFAULTS, add_defaults, condition_errors, decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case
+import matrix
+import qualify
+from qualify import DECISIONS, DEFAULTS, claims_for, condition_errors, dump_defaults, find_defaults, newest_patch, decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -67,17 +71,75 @@ class StateDecisionTest(unittest.TestCase):
 
 
 class DefaultsTest(unittest.TestCase):
-    def test_found_defaults(self):
-        results = [{'type': 'test_b', 'findings': [{'check': 'default', 'path': 'rule.size', 'detail': 'update rule.size'},
-                                                   {'check': 'plan', 'path': 'name', 'detail': 'update name'}]},
-                   {'type': 'test_a', 'findings': None}, {'type': 'test_c'}]
-        self.assertEqual(add_defaults({}, results, {'test_b': {'default rule.size': 'no object has it'}}), add_defaults({}, []))
-        text = add_defaults({'test_b': ['name'], 'test_z': ['ttl']}, results)
-        self.assertEqual(text, '{\n"test_b": ["name", "rule.size"],\n"test_z": ["ttl"]\n}\n')
+    def test_agreement(self):
+        def result(kind, *paths):
+            return {'type': kind, 'defaults': list(paths)}
+        reports = [('google', '8.1.0', [result('google_a', 'name', 'ttl'), {'type': 'google_b'}]),
+                   ('google-beta', '8.1.0', [result('google_a', 'ttl', 'size')]),
+                   ('openstack', '1.5.0', [result('openstack_a', 'name')]), ('openstack', '3.5.0', [result('openstack_a', 'name', 'zone')]),
+                   ('vultr', '2.1.0', [result('vultr_a', 'name', 'zone')]), ('vultr', '2.1.0', [result('vultr_a', 'zone')])]  # A later patch.
+        decisions = {'openstack': {'openstack_a': {'default zone': 'the API refuses it'}}}
+        self.assertEqual(find_defaults(reports, decisions), {
+            'google_a': {'8.1.0': ['ttl']}, 'openstack_a': {'1.5.0': ['name'], '3.5.0': ['name']}, 'vultr_a': {'2.1.0': ['zone']}})
+
+    def test_newest_patch(self):
+        releases = ['1.2.3', '1.2.10', '1.2.11-rc1', '1.20.4', '1.3.0', '2.0.0']
+        self.assertEqual(newest_patch(releases, '1.2.3'), '1.2.10')
+        self.assertIsNone(newest_patch(releases, '1.2.10'))
 
     def test_recorded_defaults(self):
-        text = DEFAULTS.read_text()
-        self.assertEqual(text, add_defaults(json.loads(text), []))
+        table, pins = json.loads(DEFAULTS.read_text()), json.loads((HERE / 'pins.json').read_text())
+        self.assertEqual(DEFAULTS.read_text(), dump_defaults(table))
+        pinned = {pin[key]['version'] if key else pin['version'] for pin in pins.values() for key in ('', 'legacy', 'opt_in') if not key or key in pin}
+        self.assertLessEqual({version for versions in table.values() for version in versions}, pinned)
+
+
+class JudgeTest(unittest.TestCase):
+    PINS = {'test': {'version': '2.0.0', 'legacy': {'version': '1.0.0', 'types': ['test_old']}}}
+    INVENTORY = {'test': {'test_a': '2.0.0', 'test_b': '2.0.0', 'test_old': '1.0.0'}}
+
+    def reports(self, directory, **files):
+        for file, (version, kinds) in files.items():
+            types = [{'type': kind, 'stages': {}, 'defaults': ['name'] if kind == 'test_a' else None} for kind in kinds]
+            (directory / f'test-{file}.json').write_text(json.dumps({'provider': 'test', 'version': version, 'connection': '', 'types': types}))
+
+    def judge(self, **files):
+        with tempfile.TemporaryDirectory() as work:
+            directory, defaults = Path(work, 'report'), Path(work, 'defaults.json')
+            directory.mkdir()
+            self.reports(directory, **files)
+            defaults.write_text(dump_defaults({'test_a': {'2.0.0': ['name']}, 'test_b': {'2.0.0': ['gone']}}))
+            with mock.patch.object(qualify, 'DEFAULTS', defaults), mock.patch.object(matrix, 'stale', return_value=[]), mock.patch('builtins.print'):
+                return list(qualify.judge(self.PINS, self.INVENTORY, {}, ['test'], directory))
+
+    def test_every_type_once(self):
+        stale = "defaults.json: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
+        self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a']), two=('2.0.0', ['test_b'])), [stale])
+        self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a'])),
+                         ['test 2.0.0: test_b: no result', 'test: test_b: the state check did not finish', stale])
+        self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a', 'test_b']), two=('2.0.0', ['test_b'])),
+                         ['test 2.0.0: test_b: 2 results', stale])
+
+    def test_candidate_against_the_primary_pin(self):
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work)
+            self.reports(directory, **{'1.0.0': ('1.0.0', ['test_old']), '2.0.0': ('2.0.0', ['test_a', 'test_b']), '3.0.0': ('3.0.0', ['test_a', 'test_b'])})
+
+            def compare():
+                return list(qualify.compare_candidate('test', self.PINS['test'], self.INVENTORY['test'], {}, directory, '3.0.0'))
+
+            self.assertEqual(compare(), [])
+            file = directory / 'test-3.0.0.json'
+            report = json.loads(file.read_text())
+            report['types'][0]['untested'] = [{'check': 'untested', 'path': 'combinations', 'detail': 'too many'}]
+            file.write_text(json.dumps(report))
+            self.assertEqual(compare(), ['test_a: untested combinations: too many'])
+
+    def test_claims_belong_to_the_assigned_version(self):
+        pin = json.loads((HERE / 'pins.json').read_text())['panos']
+        primary, opt_in = (claims_for(pin, version) for version in (pin['version'], pin['opt_in']['version']))
+        self.assertEqual((primary.get('panos_address'), opt_in.get('panos_address')), (None, 'P'))
+        self.assertEqual((primary.get('panos_telemetry'), opt_in.get('panos_telemetry')), ('P', None))
 
 
 class SensitiveDecisionTest(unittest.TestCase):

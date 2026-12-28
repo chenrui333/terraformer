@@ -6,10 +6,25 @@ from pathlib import Path
 
 RECORD = Path(__file__).with_name('matrix.json')
 STAGES = ('schema', 'built', 'decoded', 'valid', 'refreshed', 'planned', 'unchanged')
+# Measured minutes of the state check. Others take less than one.
+MINUTES = {'aws': 14, 'azurerm': 1, 'cloudflare': 4, 'datadog': 21, 'gitlab': 1, 'google': 2, 'google-beta': 1.5, 'ibm': 1.5, 'kubernetes': 1, 'launchdarkly': 2, 'okta': 0.7, 'panos': 4}
+PARTS = {'aws': 2}
 NO_CASE = 'no functional case reads it from an API'
 
 
-def release(version, role, connection, types, results, claims):
+def split(names, count):
+    """Spread the providers over runners. A large one has several parts of its types."""
+    units = [(name, part, PARTS.get(name, 1)) for name in sorted(names) for part in range(1, PARTS.get(name, 1) + 1)]
+    runners, loads = [[] for _ in range(count)], [0] * count
+    minutes = {unit: MINUTES.get(unit[0], 0.3) / unit[2] for unit in units}
+    for unit in sorted(units, key=lambda unit: (-minutes[unit], unit)):
+        index = loads.index(min(loads))
+        runners[index].append(unit)
+        loads[index] += minutes[unit]
+    return [sorted(runner) for runner in runners]
+
+
+def release(version, connection, types, results, claims):
     """Describe one provider version. A row names only the stages that a type does not pass."""
     rows = {}
     found = {result['type']: result for result in results}
@@ -21,10 +36,13 @@ def release(version, role, connection, types, results, claims):
         else:
             row.pop('refreshed', None)
         rows[kind] = {stage: row[stage] for stage in STAGES if stage in row}
+        # The report names these blocks and empty values.
+        if result and result.get('variants'):
+            rows[kind]['untested'] = len(result['variants'])
         findings = sorted({describe(part) for part in (result or {}).get('findings') or []})
         if findings:
             rows[kind]['findings'] = findings
-    return {role: {'version': version, 'connection': connection, 'types': rows}}
+    return {'version': version, 'connection': connection, 'types': rows}
 
 
 def describe(finding):
@@ -47,7 +65,16 @@ def dump(matrix):
 
 
 def replaces(text):
-    return 'replace ' in text
+    return text.startswith('replace ') or ': replace ' in text
+
+
+def severity(reason):
+    """An untested stage proves nothing, a failed one proves a fault."""
+    if reason is None:
+        return 0
+    if reason.startswith('untested: '):
+        return 1
+    return 3 if replaces(reason) else 2
 
 
 def compare(before, after):
@@ -68,16 +95,22 @@ def compare(before, after):
 
 
 def worse(old, new):
-    told = None
+    told = set()
     for stage in STAGES:
         reason, previous = new.get(stage), old.get(stage)
-        if reason in (None, told):  # One reason can end several stages.
+        if reason in told:  # One reason can end several stages.
             continue
-        if stage == 'unchanged' and replaces(reason) and not replaces(previous or ''):
+        if severity(reason) == 3 and severity(previous) != 3:
+            told.add(reason)
             yield f'new replacement: {reason}'
-        elif previous is None:
-            yield f'lost "{stage}": {reason}'
-            told = reason
+        elif severity(reason) > severity(previous):
+            told.add(reason)
+            yield f'{"lost" if previous is None else "worse"} "{stage}": {reason}'
+        elif reason and 'crashes' in reason and 'crashes' not in (previous or ''):
+            told.add(reason)
+            yield f'new crash: {reason}'
+    if new.get('untested', 0) > old.get('untested', 0):
+        yield f"{new['untested']} untested variants instead of {old.get('untested', 0)}"
     for finding in sorted(set(new.get('findings', [])) - set(old.get('findings', []))):
         check = finding.partition(':')[0].split()[0]
         if check in ('plan', 'default'):
@@ -109,7 +142,8 @@ def summary(matrix):
             for row in item['types'].values():
                 for stage in STAGES:
                     counts[stage] += stage not in row
-    return f'{total} types: ' + ', '.join(f'{counts[stage]} {stage}' for stage in STAGES)
+    untested = sum(row.get('untested', 0) for releases in matrix.values() for item in releases.values() for row in item['types'].values())
+    return f'{total} types: ' + ', '.join(f'{counts[stage]} {stage}' for stage in STAGES) + f', {untested} untested variants'
 
 
 def main():

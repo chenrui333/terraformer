@@ -3,12 +3,16 @@
 package aws
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	athenatypes "github.com/aws/aws-sdk-go-v2/service/athena/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
+	"github.com/hashicorp/hcl/v2/hcldec"
+	"github.com/zclconf/go-cty/cty"
 )
 
 func TestAthenaPreparedStatementImportID(t *testing.T) {
@@ -167,10 +171,8 @@ func TestAthenaPreparedStatementAllowEmptyValuesDropsEmptyDescription(t *testing
 // A heredoc always ends with a line break. One that the query does not have
 // would replace the query in the next plan.
 func TestAthenaPostConvertHookKeepsQueries(t *testing.T) {
-	for query, want := range map[string]string{
-		"select '$" + "{value}'":           "select '$" + "$" + "{value}'",
-		"select 1\nfrom a":                 "select 1\nfrom a",
-		"select '$" + "{value}'\nfrom a\n": "<<QUERY\nselect '$" + "$" + "{value}'\nfrom a\nQUERY",
+	for _, query := range []string{
+		"select '$" + "{value}'", "select 1\nfrom a", "select '$" + "{value}'\nfrom a\n", "<<example", "<<example\n", "<<QUERY\nselect 1\nQUERY", "\n", "",
 	} {
 		resource := terraformutils.NewSimpleResource("query-id", "daily", athenaNamedQueryResourceType, "aws", athenaAllowEmptyValues)
 		resource.Item = map[string]interface{}{"query": query}
@@ -179,8 +181,15 @@ func TestAthenaPostConvertHookKeepsQueries(t *testing.T) {
 		if err := g.PostConvertHook(); err != nil {
 			t.Fatalf("PostConvertHook() error = %v", err)
 		}
-		if got := g.Resources[0].Item["query"]; got != want {
-			t.Errorf("query = %q, want %q", got, want)
+		var source bytes.Buffer
+		if err := terraformutils.WriteHCLResources(&source, g.Resources, true); err != nil {
+			t.Fatal(err)
+		}
+		value, diags := configschema.DecodeResource(source.Bytes(), hcldec.ObjectSpec{"query": &hcldec.AttrSpec{Name: "query", Type: cty.String}})
+		if diags.HasErrors() {
+			t.Errorf("%q: %s\n%s", query, diags.Error(), source.String())
+		} else if got := value.GetAttr("query"); got.AsString() != query {
+			t.Errorf("query = %q, want %q", got.AsString(), query)
 		}
 	}
 }

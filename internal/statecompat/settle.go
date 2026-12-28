@@ -21,9 +21,30 @@ type settled struct {
 	config, state tree
 }
 
+// A variant is a settled state, or one with an empty value in an unset argument.
+// Providers read many unset arguments as such values.
+type variant struct {
+	path  string // of the block or the empty argument
+	empty bool
+	state tree
+	// kept tells if any configuration keeps an empty value. There are only two:
+	// with and without the argument.
+	kept     verdict
+	required bool // only the one with the argument does
+}
+
+type verdict int
+
+const (
+	unknown verdict = iota // The plugin crashed, asked its API or ran out of calls.
+	no
+	yes
+)
+
 const (
 	maxPlans    = 3000
 	maxVariants = 400
+	maxWork     = 20000 // calls to compare all variants with one generator
 	maxCrashes  = 3
 	stageSchema = "schema"
 	stageBuilt  = "built"
@@ -31,16 +52,39 @@ const (
 	stageValid  = "valid"
 	stagePlan   = "planned"
 	stageStable = "unchanged"
+	// untested starts each reason that does not blame Terraformer.
+	untested = "untested: "
 )
 
-// Stages gives the reason for each stage that a type does not pass.
+var stageOrder = []string{stageSchema, stageBuilt, stageRead, stageValid, stagePlan, stageStable}
+
+// Stages gives the reason for each stage that a type does not pass. All variants
+// count, and the worst one decides.
 type Stages map[string]string
 
-// stop gives the reason for a stage and all stages after it.
+// stop records a reason for a stage and for all stages after it.
 func (s Stages) stop(stage, reason string) {
-	order := []string{stageSchema, stageBuilt, stageRead, stageValid, stagePlan, stageStable}
-	for _, name := range order[slices.Index(order, stage):] {
-		s[name] = reason
+	for _, name := range stageOrder[slices.Index(stageOrder, stage):] {
+		s.worsen(name, reason)
+	}
+}
+
+func (s Stages) worsen(stage, reason string) {
+	if severity(reason) > severity(s[stage]) {
+		s[stage] = reason
+	}
+}
+
+func severity(reason string) int {
+	switch {
+	case reason == "":
+		return 0
+	case strings.HasPrefix(reason, untested):
+		return 1
+	case strings.HasPrefix(reason, "replace ") || strings.Contains(reason, ": replace "):
+		return 3
+	default:
+		return 2
 	}
 }
 
@@ -118,9 +162,8 @@ func (s *subject) objection(state, config cty.Value) (string, error) {
 		return found[0].String(), nil
 	}
 	own, err := s.change(state, config)
-	var refused refusal
-	if errors.As(err, &refused) && !networkMessage.MatchString(err.Error()) {
-		return refused.Error(), nil
+	if isRefusal(err) {
+		return err.Error(), nil
 	}
 	return own.String(), err
 }
@@ -270,7 +313,8 @@ func (s *subject) plannable(base tree) tree {
 
 const noConfiguration = "the check finds no valid configuration"
 
-// settleAll looks for settled states of the base and of each optional block.
+// settleAll looks for settled states of the base and of each optional block, and
+// remembers why it could not test the others.
 func (s *subject) settleAll(base tree) {
 	if s.sample = base; base == nil {
 		s.sample, s.unsettled = (&filler{budget: 2000}).fill(s.shape, 0), noConfiguration
@@ -281,28 +325,120 @@ func (s *subject) settleAll(base tree) {
 	s.calls, s.blocks, s.plans = otherCalls/s.scale, maxBlocks/s.scale, maxPlans/s.scale
 	crashes := 0
 	s.eachBlock(base, func(t tree, at location) {
-		root := len(at.parent) == 0
-		if s.unsettled != "" || crashes >= maxCrashes {
+		path := strings.TrimSuffix(at.plain(), ".")
+		if s.unsettled != "" {
 			return
 		}
-		config := s.shape.value(t)
-		state, own, err := s.settle(config)
+		if crashes >= maxCrashes {
+			s.discard(path, stagePlan, "not tested after several crashes")
+			return
+		}
+		state, own, err := s.settle(s.shape.value(t))
 		if errors.Is(err, errCrashed) {
 			crashes++
 		}
+		var reason string
+		var after tree
 		switch {
-		case err != nil && root:
-			s.unsettled = reasonFor(err, "plans")
-		case own.action != "" && root:
-			s.unsettled = "the provider changes the state that it planned itself: " + own.String()
-		case err != nil || own.action != "":
+		case err != nil:
+			reason = reasonFor(err, "plans")
+		case own.action != "":
+			reason = "the provider changes the state that it planned itself: " + own.String()
 		default:
-			after := s.shape.tree(state)
-			if at.reaches(after) {
-				s.settled = append(s.settled, settled{at, t, after})
+			if after = s.shape.tree(state); !at.reaches(after) {
+				reason = "the provider does not keep the block"
 			}
 		}
-	})
+		switch {
+		case reason == "":
+			s.settled = append(s.settled, settled{at, t, after})
+		case path == "":
+			s.unsettled = reason
+		default:
+			s.discard(path, stagePlan, reason)
+		}
+	}, func(path, reason string) { s.discard(path, stageValid, reason) })
+	s.findVariants()
+}
+
+// A discarded variant proves nothing about its type.
+type discarded struct{ path, stage, reason string }
+
+func (s *subject) discard(path, stage, reason string) {
+	s.discarded = append(s.discarded, discarded{path, stage, reason})
+}
+
+// findVariants asks which configurations keep each empty value. It does not
+// involve Terraformer, so it also checks argument_defaults.json.
+func (s *subject) findVariants() {
+	s.calls, s.plans = otherCalls/s.scale, maxPlans/s.scale
+	count := maxVariants / s.scale
+	for _, c := range s.settled {
+		s.variants = append(s.variants, variant{path: strings.TrimSuffix(c.at.plain(), "."), state: c.state})
+		values := c.at.in(c.state)
+		for _, name := range slices.Sorted(maps.Keys(c.at.shape.attributes)) {
+			attr := c.at.shape.attributes[name]
+			if !configurable(attr) || attr.WriteOnly || attr.NestedType != nil || attr.Type == cty.NilType || attr.Type == cty.DynamicPseudoType ||
+				c.at.in(c.config)[name] != nil || len(c.at.parent) == 0 && name == "id" {
+				continue
+			}
+			empty := zeroOf(attr)
+			if typ := plainType(attr.Type); typ.IsCollectionType() {
+				empty = emptyCollection(typ)
+			}
+			if value, ok := values[name].(cty.Value); ok && value.RawEquals(empty) {
+				continue
+			}
+			at := c.at
+			at.name = name
+			if count--; count < 0 {
+				s.discard(at.plain(), stagePlan, errTooMany.Error())
+				continue
+			}
+			state := c.state.clone()
+			c.at.in(state)[name] = empty
+			with := c.config.clone()
+			c.at.in(with)[name] = empty
+			before := s.state(state)
+			omitted, paths := s.keeps(before, s.shape.value(c.config))
+			written, _ := s.keeps(before, s.shape.value(with))
+			v := variant{path: at.plain(), empty: true, state: state, kept: max(omitted, written)}
+			if v.kept == no && (omitted == unknown || written == unknown) {
+				v.kept = unknown
+			}
+			// An import writes each zero and false anyway.
+			dropped := attr.Type != cty.Bool && attr.Type != cty.Number
+			v.required = dropped && s.legacy && !attr.Required && omitted == no && written == yes && slices.Contains(paths, v.path)
+			s.variants = append(s.variants, v)
+		}
+	}
+}
+
+// keeps tells if the provider accepts a configuration and plans no change.
+func (s *subject) keeps(prior, config cty.Value) (verdict, []string) {
+	refused, err := s.validate(config)
+	if err != nil {
+		return unknown, nil
+	}
+	if len(refused) != 0 {
+		return no, nil
+	}
+	found, err := s.change(prior, config)
+	switch {
+	case isRefusal(err):
+		return no, nil
+	case err != nil:
+		return unknown, nil
+	case found.action != "":
+		return no, found.paths
+	}
+	return yes, nil
+}
+
+// isRefusal tells a decision of the provider from a missing API or a crash.
+func isRefusal(err error) bool {
+	var refused refusal
+	return errors.As(err, &refused) && !networkMessage.MatchString(err.Error()) && !unconfigured.MatchString(err.Error())
 }
 
 var (
@@ -330,163 +466,161 @@ func reasonFor(err error, action string) string {
 	}
 }
 
-// comparePlans plans the files of Terraformer for each settled state, and for
-// the same state with an empty value in each unset argument. A provider reads
-// many unset arguments as such values.
-func (s *subject) comparePlans(gen generator, add adder, stages Stages) error {
-	s.calls, s.plans = otherCalls/s.scale, maxPlans/s.scale
-	variants := maxVariants / s.scale
-	if s.unsettled != "" {
-		s.comparePlan(gen, settled{}, s.sample, "", add, stages)
-		return nil
-	}
-	for i, c := range s.settled {
-		if i != 0 {
-			stages = nil
-		}
-		if s.comparePlan(gen, c, c.state, "", add, stages) {
-			continue // Each empty value would show the same change.
-		}
-		values := c.at.in(c.state)
-		for _, name := range slices.Sorted(maps.Keys(c.at.shape.attributes)) {
-			attr := c.at.shape.attributes[name]
-			if !configurable(attr) || attr.WriteOnly || attr.NestedType != nil || attr.Type == cty.NilType || attr.Type == cty.DynamicPseudoType ||
-				c.at.in(c.config)[name] != nil || len(c.at.parent) == 0 && name == "id" {
-				continue
-			}
-			if variants--; variants < 0 {
-				return errTooMany
-			}
-			empty := zeroOf(attr)
-			if typ := plainType(attr.Type); typ.IsCollectionType() {
-				empty = emptyCollection(typ)
-			}
-			if value, ok := values[name].(cty.Value); ok && value.RawEquals(empty) {
-				continue
-			}
-			state := c.state.clone()
-			c.at.in(state)[name] = empty
-			at := c.at
-			at.name = name
-			s.comparePlan(gen, c, state, at.plain(), add, nil)
-		}
-	}
-	return nil
+// comparison collects what one generator does with all variants.
+type comparison struct {
+	add      adder
+	stages   Stages
+	unproven map[string]string // path of a variant -> reason
+	unkept   []string          // empty values that no configuration keeps
+	first    string            // what is wrong without any optional block
+	last     string            // what is wrong without an empty value
 }
 
-// comparePlan reports a change that a configuration without it could avoid. The
-// result tells if the settled state itself changes.
-func (s *subject) comparePlan(gen generator, c settled, state tree, empty string, add adder, stages Stages) bool {
-	stop := func(stage, reason string) {
-		if stages != nil {
-			stages.stop(stage, reason)
+func newComparison(add adder) *comparison {
+	return &comparison{add: add, stages: make(Stages), unproven: make(map[string]string)}
+}
+
+func label(path string, empty bool) string {
+	switch {
+	case path == "":
+		return ""
+	case empty:
+		return "with an empty " + path + ": "
+	default:
+		return "with " + path + ": "
+	}
+}
+
+func (c *comparison) untested(path, text, stage, reason string) {
+	c.unproven[path] = reason
+	c.stages.stop(stage, untested+text+reason)
+}
+
+// comparePlans plans the files of Terraformer for each variant.
+func (s *subject) comparePlans(gen generator, c *comparison) {
+	s.calls, s.plans = otherCalls/s.scale, maxPlans/s.scale
+	for _, d := range s.discarded {
+		c.untested(d.path, label(d.path, false), d.stage, d.reason)
+	}
+	if s.unsettled != "" {
+		s.comparePlan(gen, variant{state: s.sample}, c)
+		return
+	}
+	limit := s.Plugin.work.Load() + int64(maxWork/s.scale)
+	for _, v := range s.variants {
+		if s.Plugin.work.Load() > limit {
+			c.untested(v.path, label(v.path, v.empty), stageBuilt, errTooMany.Error())
+			continue
+		}
+		s.comparePlan(gen, v, c)
+	}
+}
+
+func (s *subject) comparePlan(gen generator, v variant, c *comparison) {
+	text := label(v.path, v.empty)
+	unproven := func(stage, reason string) { c.untested(v.path, text, stage, reason) }
+	// blame records a fault of Terraformer, unless no configuration is better.
+	blame := func(stage, reason, check, path string) {
+		switch {
+		case v.empty && v.kept == no:
+			c.unkept = append(c.unkept, v.path)
+		case v.empty && v.kept == unknown:
+			unproven(stage, "no other configuration could be tested")
+		default:
+			c.stages.stop(stage, text+reason)
+			known := c.first // Each block and each empty value would show the same.
+			if v.empty {
+				known = c.last
+			} else {
+				c.last = reason
+			}
+			if v.path == "" {
+				c.first = reason
+			} else if reason == known {
+				return
+			}
+			c.add(check, path, text+reason)
 		}
 	}
-	before := s.state(state)
+	if !v.empty {
+		c.last = ""
+	}
+	before := s.state(v.state)
 	out, err := gen(before)
+	if errors.Is(err, errSkipped) {
+		unproven(stageBuilt, "the service does not import the generated object")
+		return
+	}
 	if err != nil {
-		if errors.Is(err, errSkipped) {
-			stop(stageBuilt, "the service does not import the generated object")
-		} else {
-			stop(stageBuilt, "Terraformer cannot convert the generated object")
-		}
-		return false // Reported by the round trip, or skipped.
+		blame(stageBuilt, "Terraformer cannot convert the object", "output", v.path)
+		return
 	}
 	prior, problems, err := s.Plugin.Upgrade(s.kind, out.instance.SchemaVersion, out.instance.Attributes, s.typ)
-	if err != nil || len(problems) != 0 {
-		stop(stageRead, "the provider does not read the state")
-		return false // Reported by the round trip.
+	if errors.Is(err, errCrashed) {
+		_ = s.crash("upgrade", err)
+		unproven(stageRead, reasonFor(err, "reads the state"))
+		return
 	}
-	if empty == "" { // A hook can clear a value on purpose, such as a secret.
+	if err != nil || len(problems) != 0 {
+		blame(stageRead, "the provider does not read the state", "state", v.path)
+		return
+	}
+	if !v.empty { // A hook can clear a value on purpose, such as a secret.
 		for _, d := range differences("", before, prior) {
-			add("state-value", d.path, d.kind)
+			c.add("state-value", d.path, d.kind)
 		}
 	}
 	if s.unsettled == noConfiguration {
-		stop(stageValid, s.unsettled)
-		return false
+		unproven(stageValid, s.unsettled)
+		return
 	}
-	config, err := s.decode(out.config)
+	config, err := s.decodeWith(out.config, prior)
 	if err != nil {
-		stop(stageValid, "the configuration is not valid")
-		return false
+		blame(stageValid, "the configuration is not valid", "invalid", v.path)
+		return
 	}
 	refused, err := s.validate(config)
-	if err != nil || len(refused) != 0 {
-		stop(stageValid, "the provider does not accept the configuration")
-		if empty == "" && err == nil {
-			add("invalid", strings.Join(refused[0].Path, "."), refused[0].Message)
+	if err != nil {
+		unproven(stageValid, reasonFor(err, "validates"))
+		return
+	}
+	if len(refused) != 0 {
+		path := v.path
+		if !v.empty && len(refused[0].Path) != 0 {
+			path = strings.Join(refused[0].Path, ".")
 		}
-		return false
+		blame(stageValid, "the provider does not accept the configuration: "+messageOf(refused[0]), "invalid", path)
+		return
 	}
 	if s.unsettled != "" {
-		stop(stagePlan, s.unsettled)
-		return false
+		unproven(stagePlan, s.unsettled)
+		return
 	}
-	found, err := s.change(prior, followReferences(config, prior))
-	text := found.String()
+	if !config.IsWhollyKnown() {
+		unproven(stagePlan, "the configuration refers to another object")
+		return
+	}
+	found, err := s.change(prior, config)
 	switch {
-	case errors.Is(err, errCrashed):
-		text = "the provider crashes"
+	case isRefusal(err):
+		blame(stagePlan, "the provider refuses to plan", "plan", v.path)
+	case errors.Is(err, errCrashed) && v.kept == yes && v.empty:
+		blame(stagePlan, "the provider crashes", "plan", v.path)
 	case err != nil:
-		text = "the provider refuses to plan"
-	case text == "":
-		return false
+		unproven(stagePlan, reasonFor(err, "plans"))
+	case found.action == "":
+	case !v.empty:
+		blame(stageStable, found.String(), "plan", v.path)
+	case v.required:
+		blame(stageStable, found.String(), "default", v.path) // It belongs into argument_defaults.json.
+	default: // Many arguments can cause the same change.
+		blame(stageStable, found.String(), "plan", append(found.paths, v.path)[0])
 	}
-	if err != nil {
-		stop(stagePlan, reasonFor(err, "plans"))
-	}
-	stop(stageStable, text)
-	if empty == "" {
-		add("plan", "", text)
-		return true
-	}
-	// The API might never return this value, so look for a way to keep it.
-	name := empty[strings.LastIndexByte(empty, '.')+1:]
-	for _, value := range []any{nil, c.at.in(state)[name]} {
-		own := c.config.clone()
-		if value != nil {
-			c.at.in(own)[name] = value
-		}
-		config := s.shape.value(own)
-		if refused, err := s.validate(config); err != nil || len(refused) != 0 {
-			continue
-		}
-		if other, err := s.change(prior, config); err != nil || other.action != "" {
-			continue
-		}
-		switch {
-		case value != nil && slices.Contains(found.paths, empty):
-			add("default", empty, text) // It belongs into argument_defaults.json.
-		case len(found.paths) != 0: // Many arguments can cause the same change.
-			add("plan", found.paths[0], "an empty "+name+": "+text)
-		default:
-			add("plan", empty, text)
-		}
-		break
-	}
-	return false
 }
 
-// followReferences gives a reference to another object the value that it has in
-// the state. An import writes one only if both are equal.
-func followReferences(config, state cty.Value) cty.Value {
-	if config.IsWhollyKnown() {
-		return config
-	}
-	next, err := cty.Transform(config, func(path cty.Path, value cty.Value) (cty.Value, error) {
-		if value.IsKnown() {
-			return value, nil
-		}
-		if before, err := path.Apply(state); err == nil && before.Type().Equals(value.Type()) {
-			return before, nil
-		}
-		return value, nil
-	})
-	if err != nil {
-		return config
-	}
-	return next
+func messageOf(p Problem) string {
+	message, _, _ := strings.Cut(p.Message, ": ")
+	return message
 }
 
 // plain is the path without indexes.

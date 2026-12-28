@@ -149,6 +149,10 @@ func (g *PanoramaPolicyGenerator) PostConvertHook() error {
 				}
 			}
 		}
+
+		if res.InstanceInfo.Type == "panos_panorama_security_rule_group" {
+			fillHIPProfiles(res.Item)
+		}
 	}
 
 	return nil

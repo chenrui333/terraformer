@@ -33,13 +33,19 @@ func TestStateCompatibility(t *testing.T) {
 		t.Skip("run tests/providers/qualify.py with --state")
 	}
 	name := os.Getenv("TERRAFORMER_STATE_PROVIDER")
-	data, err := os.ReadFile(filepath.Clean(os.Getenv("TERRAFORMER_STATE_TYPES"))) //nolint:gosec // qualify.py sets this path
-	if err != nil {
-		t.Fatal(err)
+	list := func(variable string) (kinds []string) {
+		data, err := os.ReadFile(filepath.Clean(os.Getenv(variable))) //nolint:gosec // qualify.py sets this path
+		if err == nil {
+			err = json.Unmarshal(data, &kinds)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kinds
 	}
-	var kinds []string
-	if err := json.Unmarshal(data, &kinds); err != nil {
-		t.Fatal(err)
+	kinds, seeded := list("TERRAFORMER_STATE_TYPES"), make(map[string]bool)
+	for _, kind := range list("TERRAFORMER_STATE_SEEDED") {
+		seeded[kind] = true
 	}
 	log.SetOutput(io.Discard) // Hooks name each resource that they skip.
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -65,7 +71,7 @@ func TestStateCompatibility(t *testing.T) {
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	for range min(runtime.NumCPU(), len(kinds)) {
-		plugin, err := statecompat.Start(path)
+		plugin, err := statecompat.Start(path, os.Getenv("TERRAFORMER_STATE_VERSION"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +84,7 @@ func TestStateCompatibility(t *testing.T) {
 				t.Logf("%s: not configured: %s", name, connection)
 			}
 		}
-		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners}
+		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners, Seeded: seeded}
 		wg.Go(func() {
 			for i := range jobs {
 				start := time.Now()
