@@ -18,6 +18,8 @@ func (BucketState) prepare(context.Context, []*transaction) (io.Closer, error) {
 	return nil, errLocalOnly
 }
 
+func (BucketState) check(context.Context, []string, []string) error { return errLocalOnly }
+
 func (BucketState) prepareRecovery(context.Context, []*transaction) (io.Closer, error) {
 	return nil, errLocalOnly
 }

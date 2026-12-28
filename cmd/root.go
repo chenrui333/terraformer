@@ -33,6 +33,9 @@ func newCmdRoot(run *importRun) *cobra.Command {
 			if err := run.checkOutcomeFlags(cmd); err != nil {
 				return err
 			}
+			if err := run.checkReportFile(cmd); err != nil {
+				return err
+			}
 			run.cmd = cmd
 			if err := run.ctx.Err(); err != nil {
 				return err
@@ -118,7 +121,13 @@ func (run *importRun) end(err error) error {
 	if refused && reportErr != nil {
 		err = errors.New(err.Error())
 	}
-	return errors.Join(err, reportErr, run.held.close())
+	err = errors.Join(err, reportErr, run.held.close())
+	if err != nil && !refused {
+		if status := run.status(); status != "" {
+			err = errors.Join(err, errors.New(status))
+		}
+	}
+	return err
 }
 
 // ExitStatus distinguishes completed reviews and refused strict imports from
