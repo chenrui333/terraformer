@@ -58,8 +58,8 @@ func (g *LambdaGenerator) wantsLambda(types ...string) bool {
 
 func (g *LambdaGenerator) discoverLambda(svc *lambdaSDKReader) error {
 	// Only publish a complete inventory, including the last page of each child.
-	discovery := &LambdaGenerator{}
-	discovery.Filter = g.Filter
+	discovery := &LambdaGenerator{AWSService: g.AWSService}
+	discovery.Resources = nil
 	if err := discovery.loadLambda(svc); err != nil {
 		return err
 	}

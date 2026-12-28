@@ -20,6 +20,7 @@ type AWSService struct { //nolint
 	terraformutils.Service
 	loadConfig func() (aws.Config, error)
 	succeeded  atomicCount // completed SDK operations, see loadOptional
+	ledger     *skipLedger // set during discovery, see settleSkips
 }
 
 // atomicCount can be copied with an unused generator, unlike atomic.Int64.

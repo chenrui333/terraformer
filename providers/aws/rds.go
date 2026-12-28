@@ -814,7 +814,10 @@ func rdsGlobalClusterSkip(cluster rdstypes.GlobalCluster, region string) importr
 	if rdsForeignEngine(cluster.Engine) {
 		return importreport.ReasonUnsupported // no service imports these
 	}
-	if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
+	if status := StringValue(cluster.Status); status != "available" {
+		return awsStateReason(status)
+	}
+	if cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
 		return importreport.ReasonNotReady
 	}
 	for _, member := range cluster.GlobalClusterMembers {
