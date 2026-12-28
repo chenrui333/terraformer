@@ -162,20 +162,36 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 	}
 }
 
-// Nobody knows what an unread list contains. The one exception is a list that
-// needs a filter: the user knows what they did not select.
+// Nobody knows what an unread list contains. A list that was not requested is
+// different: the user knows what they did not select. Skips with one code share
+// a row, so an acceptable one must not cover the others.
 func TestUnreadListsAreNotAccepted(t *testing.T) {
 	for _, reason := range Reasons() {
 		if !reason.Acceptable() {
 			continue
 		}
-		for _, objects := range []int{0, 1} {
+		for name, tc := range map[string]struct {
+			skips   []Skip
+			blocked bool
+		}{
+			"unread":                {[]Skip{{Lists: 1}}, true},
+			"unread and objects":    {[]Skip{{Objects: 1}, {Lists: 1}}, true},
+			"unread and unselected": {[]Skip{{Lists: 1}, {Unselected: 1}}, true},
+			"unselected":            {[]Skip{{Unselected: 1}, {Objects: 1}}, false},
+		} {
 			r := New()
 			r.BeginScope("sample", 0, sampleOutput)
-			r.RecognizeService("disks").Add(Skip{Reason: reason, Lists: 1, Objects: objects})
+			lists := 0
+			for _, skip := range tc.skips {
+				skip.Reason = reason
+				lists += skip.Lists + skip.Unselected
+				r.RecognizeService("disks").Add(skip)
+			}
 			r.ServiceDiscovered("disks", 0, 0)
-			if blocked := r.ScopeBlocked(0, Reasons()); blocked != (reason != ReasonOperatorInput) {
-				t.Errorf("%s with %d objects: blocked %v", reason, objects, blocked)
+			o := r.Outcome(Options{Command: CommandImport, Strict: true, Accept: Reasons()})
+			rows := o.Scopes[0].Services[0].Reasons
+			if o.Blocked() != tc.blocked || r.ScopeBlocked(0, Reasons()) != tc.blocked || o.Complete || len(rows) != 1 || rows[0].Accepted == tc.blocked || rows[0].UnreadLists != lists {
+				t.Errorf("%s, %s: blocked %v, %+v", reason, name, o.Blocked(), rows)
 			}
 		}
 	}
@@ -186,7 +202,7 @@ func TestUnstartedServicesAreNotAccepted(t *testing.T) {
 	for _, started := range []bool{true, false} {
 		r := New()
 		r.BeginScope("sample", 0, sampleOutput)
-		r.RecognizeService("disks").Add(Skip{Reason: ReasonOperatorInput, Lists: 1})
+		r.RecognizeService("disks").Add(Skip{Reason: ReasonOperatorInput, Unselected: 1})
 		if started {
 			r.ServiceDiscovered("disks", 0, 0)
 		}
@@ -354,9 +370,8 @@ func TestMissingRequests(t *testing.T) {
 		}
 	}
 
-	// A parent counts only if no service returns objects of its type.
 	r = New()
-	scope(r, "storage", Request{Key: "pool", Type: "pool", ID: "p", Parent: true}, Request{Key: "disk", Type: "disk", ID: "d", Parent: true}, Request{Key: "any", ID: "x"})
+	scope(r, "storage", Request{Key: "disk", Type: "disk", ID: "d"}, Request{Key: "any", ID: "x"})
 	o = r.Outcome(Options{Command: CommandImport})
 	if o.NotFound != 2 || len(o.Scopes[0].Reasons) != 1 || o.Scopes[0].Reasons[0].Type != "" {
 		t.Errorf("got %+v", o)
