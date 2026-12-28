@@ -1,0 +1,80 @@
+cmd/import.go
+  h_9df9c32c3f321d 34,111-112,130-131,289-295,550,552-553,556,560,571,577-580,584-586,592,852-853,922-928,936-940,942
+cmd/outcome.go
+  h_9df9c32c3f321d 8,148-150,234,253-267,274-275,317
+cmd/outcome_test.go
+  h_9df9c32c3f321d 490-491
+cmd/plan.go
+  h_9df9c32c3f321d 37-40,100,125-127,160,168-170,452-453,478-480,482,514-522,550,563
+cmd/provider_cmd_aws_test.go
+  h_9df9c32c3f321d 87
+cmd/publication.go
+  h_9df9c32c3f321d 1-209
+cmd/publication_status_test.go
+  h_9df9c32c3f321d 1-334
+cmd/publication_unix_test.go
+  h_9df9c32c3f321d 1-44
+cmd/root.go
+  h_9df9c32c3f321d 36-38,124-130
+docs/import-outcome.md
+  h_9df9c32c3f321d 131-133,157
+docs/publication.md
+  h_9df9c32c3f321d 1-120
+docs/schemas/import-outcome-v1.schema.json
+  h_9df9c32c3f321d 51-54
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 52-57,60-74,160,304-312,611-620
+terraformutils/importreport/outcome_test.go
+  h_9df9c32c3f321d 7,404-456
+terraformutils/terraformoutput/bucket_fault_test.go
+  h_9df9c32c3f321d 1-369
+terraformutils/terraformoutput/bucket_gcs.go
+  h_9df9c32c3f321d 28-29,38,89-136,151,154,215,238,272-278,289,307-330,342,355,357,359-360,367-368,439-444,462-464
+terraformutils/terraformoutput/bucket_local.go
+  h_9df9c32c3f321d 21-22
+terraformutils/terraformoutput/bucket_test.go
+  h_9df9c32c3f321d 838,908
+terraformutils/terraformoutput/fault_test.go
+  h_9df9c32c3f321d 1-278
+terraformutils/terraformoutput/inspect.go
+  h_9df9c32c3f321d 1-184
+terraformutils/terraformoutput/inspect_test.go
+  h_9df9c32c3f321d 1-194
+terraformutils/terraformoutput/journal.go
+  h_9df9c32c3f321d 112,218,350-352
+terraformutils/terraformoutput/journal_test.go
+  h_9df9c32c3f321d 44
+terraformutils/terraformoutput/preflight.go
+  h_9df9c32c3f321d 6,21-22,25-29,40-44,46-49,51,54-55,58,61,64,68,74,77-78,81,86,97,99,101
+terraformutils/terraformoutput/preflight_test.go
+  h_9df9c32c3f321d 98,114,131,137
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 43-45,101,117-128,132-135,137,140,147,150,172-173,177-182,184-186,194,198,205,211,214,217-225,233,238,242,248,254,260,264,268,433-436,623,636
+terraformutils/terraformoutput/recovery.go
+  h_9df9c32c3f321d 15,40,44-46,100-108,150-154,193-194,207,210-212
+terraformutils/terraformoutput/recovery_test.go
+  h_9df9c32c3f321d 8,251-253,259,297-303
+terraformutils/terraformoutput/root.go
+  h_9df9c32c3f321d 1-59
+terraformutils/terraformoutput/space_other.go
+  h_9df9c32c3f321d 1-8
+terraformutils/terraformoutput/space_unix.go
+  h_9df9c32c3f321d 1-26
+terraformutils/terraformoutput/staged.go
+  h_9df9c32c3f321d 106
+terraformutils/terraformoutput/unfinished.go
+  h_9df9c32c3f321d 1-199
+terraformutils/terraformoutput/unfinished_test.go
+  h_9df9c32c3f321d 1-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de77bf1d5d3e684d9b083b0f260f5448ecc07b0a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
