@@ -42,10 +42,58 @@ This is a check of stacks and tags in one region, **not proof that nothing else 
 
 The option reads two things:
 
-- **Stacks:** all resources of all CloudFormation stacks in the region. This needs `cloudformation:ListStacks` and `cloudformation:ListStackResources`, and at least one request for each stack. An object that a stack has becomes `external`. The comparison uses the name or ID that CloudFormation documents for the type, but not the type itself, so it can also exclude an object that shares its name with one in a stack.
-- **Tags:** those of the types in this table, with one request for each account-owned object.
+- **Stacks:** all resources of all CloudFormation stacks in the region, including nested stacks and the stacks that a stack set has there. An object that a stack has becomes `external`. The comparison uses the name or ID that CloudFormation documents for the type, but not the type itself, so it can also exclude an object that shares its name with one in a stack.
+- **Tags:** those of the types in the table below, with one request for each account-owned object.
 
-It is off by default because of these permissions and requests. A snapshot without it stays valid, but gives no suggestion for the [types that need the proof](adoption.md#objects-that-another-tool-manages).
+It is off by default because of its permissions and requests. A snapshot without it stays valid, but gives no suggestion for the [types that need the proof](adoption.md#objects-that-another-tool-manages).
+
+### Requests for the stacks
+
+The scan first lists the objects of all selected types. Then it reads the stacks once, one request at a time. The number of requests depends on the stacks in the region, not on the selected types:
+
+| Stacks | `ListStacks` | `ListStackResources` |
+| ---: | ---: | ---: |
+| 50 | 1 | 50 |
+| 500 | 5 | 500 |
+| 2,000 | 20 | 2,000 |
+
+The table assumes 100 stacks on a page, and one page of resources for each stack. AWS decides the page size, and each further page is one more request. `ListStacks` also returns stacks deleted in the last 90 days. They can add pages, but no other request. So select all types that you want to review in **one command**: a second command reads all stacks again. If no selected type can use the proof, or no object needs it, the stacks are not read.
+
+A throttled request is tried up to 10 times. If a read still fails, all inspected collections with objects are `incomplete`, and the scan does not try again. It prints the AWS error code to stderr.
+
+There is no faster option for a few objects. `DescribeStackResources` can look up one object, but only by the exact ID that CloudFormation recorded, which can differ from the ID in the scan. It also does not show an object that a stack is creating or replacing.
+
+### Stacks with a running or failed update
+
+CloudFormation [creates the new object of a replacement first and deletes the old one at the end](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/view-stack-events.html). In the meantime the stack lists only the new object. The old one can also remain after a failed update or rollback. Its stack still has the same resource type, so all other objects of that type become `unknown` with the evidence `stack-operation-pending`. The same happens if a stack resource has no ID yet. Wait until the operation ends, or repair the stack, and scan again. Other types keep their proof.
+
+### Permissions
+
+These are all permissions that the option needs in addition to those of a plain scan. Leave out the actions for types that you do not select. A permission that covers only some stacks is not enough: one denied stack makes the inspection `incomplete`.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:ListStacks",
+        "cloudformation:ListStackResources",
+        "backup:ListTags",
+        "ecs:DescribeCapacityProviders",
+        "ecs:DescribeClusters",
+        "events:ListTagsForResource",
+        "rds:ListTagsForResource",
+        "s3:GetBucketTagging",
+        "scheduler:ListTagsForResource",
+        "secretsmanager:DescribeSecret"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
 
 | Type | Additional permission |
 | --- | --- |
@@ -59,7 +107,7 @@ It is off by default because of these permissions and requests. A snapshot witho
 
 For each `aws_secretsmanager_secret` it also needs `secretsmanager:DescribeSecret`, because only that response tells whether the secret replicates one of another account. Such a replica is `external`. The list of secrets can be [up to five minutes old](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_ListSecrets.html), so a deletion, an owning service or a manager's tag in the newer response also counts. That response can only rule out a suggestion, never allow one. If it has no tag list, the tags count as not inspected.
 
-The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or throttled, or a response has no list, the whole collection is `incomplete` and the command exits nonzero. This also happens while a stack creates a resource that has no ID yet: scan again after the stack operation. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`.
+The snapshot records that stacks and tags were read and which kind of manager they name. It never contains a tag key, a tag value or a stack name. If a read is denied or still throttled, a response has no list, or a stack belongs to another account or region, the whole collection is `incomplete` and the command exits nonzero. The option needs one region, not `global`, and cannot be combined with `--ecs-config-links`. Stacks in other regions are not read, also not for an object that one of them created here through a custom resource.
 
 Other types stay out for a reason. Elastic Beanstalk and Amplify create SNS topics without a tag or a stack resource. CloudFormation does not put its system tags on SQS queues, KMS keys, CloudFront distributions, ElastiCache groups, RAM shares, IAM OIDC providers and Route 53 health checks, so their tags cannot rule it out. [Its type schemas](https://docs.aws.amazon.com/cloudformation-cli/latest/userguide/resource-type-schema.html) report this in `cloudFormationSystemTags`. [The adoption guide](adoption.md#why-other-types-are-withheld) lists the evidence for each type.
 

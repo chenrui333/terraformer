@@ -59,10 +59,23 @@ func (r *Resource) VetControllersAgain(tags map[string]string) {
 	}
 }
 
+// Vettable reports whether evidence of another manager can still change the
+// ownership.
+func (r *Resource) Vettable() bool {
+	return r.Ownership == "account" || slices.Contains(r.Evidence, OwnerUnverified)
+}
+
+// DoubtStacks records that a stack could have the resource without listing it.
+func (r *Resource) DoubtStacks() {
+	if r.Vettable() {
+		r.Ownership, r.Evidence = "unknown", []string{"stack-operation-pending"}
+	}
+}
+
 // VetStacks records whether a complete list of all stack resources in the region
 // names the resource. Only VetControllers can show that no other tool does.
 func (r *Resource) VetStacks(member bool) {
-	if r.Ownership != "account" && !slices.Contains(r.Evidence, OwnerUnverified) {
+	if !r.Vettable() {
 		return
 	}
 	if member {
@@ -70,6 +83,32 @@ func (r *Resource) VetStacks(member bool) {
 	} else {
 		r.Evidence = append(r.Evidence, StacksInspected)
 	}
+}
+
+// PhysicalIDs returns the names by which CloudFormation and Cloud Control know
+// an object. An empty name means that the observation does not have it.
+func PhysicalIDs(kind string, r *Resource) []string {
+	switch kind {
+	case "aws_db_instance":
+		// The key is the immutable resource ID.
+		return []string{r.Name}
+	case "aws_eks_pod_identity_association":
+		_, id, _ := strings.Cut(r.ID, ",")
+		return []string{id}
+	case "aws_security_group":
+		// A template without a VPC gets the name.
+		return []string{r.ID, r.Name}
+	}
+	return []string{r.ID}
+}
+
+// PhysicalNames returns the whole ID and its last part: another tool can record
+// a name where a scan has an ARN, and join a compound key in another way. Two
+// objects match if they share either, also if their types differ. That prefers
+// a false match over a missed one.
+func PhysicalNames(id string) [2]string {
+	id = strings.ToLower(id)
+	return [2]string{id, id[strings.LastIndexAny(id, "/:|")+1:]}
 }
 
 // KubernetesTag recognizes load balancer and cluster controllers. A shared
@@ -96,7 +135,7 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return "eks-nodegroup-tag", false
 	case "AmazonECSManaged":
 		return "ecs-managed-tag", false
-	case "ManagedByAmazonSageMakerResource", "AWSNetworkFirewallManaged", "AWSBatchServiceTag", "FMManaged":
+	case "ManagedByAmazonSageMakerResource", "AWSNetworkFirewallManaged", "AWSBatchServiceTag", "FMManaged", "GuardDutyManaged":
 		return "aws-service-tag", false
 	case "aws:elasticfilesystem:default-backup":
 		return "", true // Records the backup setting, not a manager.

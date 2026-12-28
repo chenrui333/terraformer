@@ -59,9 +59,9 @@ var inventoryTagReads = map[string]inventoryTagRead{
 	"aws_scheduler_schedule_group":    scheduleGroupTags,
 }
 
-// inventoryManagers reads the stacks once for all collections of a scan.
+// inventoryManagers looks for the managers of all collections of one scan.
 func inventoryManagers() inventoryRead {
-	var stacks stackMembers
+	stacks := inspectStacks()
 	return func(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 		if err := inventoryTags(ctx, cfg, account, c); err != nil {
 			return err
@@ -69,18 +69,7 @@ func inventoryManagers() inventoryRead {
 		if err := inventorySecretDetails(ctx, cfg, c); err != nil {
 			return err
 		}
-		if stacks == nil {
-			members, err := readStackMembers(ctx, cfg)
-			if err != nil {
-				c.Status = inventory.Incomplete
-				return err
-			}
-			stacks = members
-		}
-		for i := range c.Resources {
-			stacks.vet(c.Type, &c.Resources[i])
-		}
-		return nil
+		return stacks(ctx, cfg, account, c)
 	}
 }
 
