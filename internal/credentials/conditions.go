@@ -195,14 +195,45 @@ var conditions = map[string]condition{
 		unsafe: headers("external.headers"), exact: true,
 		reason: headerReason,
 	},
-	"myrasec_settings":       {reason: "its CSP nonce key would be written to configuration and state"},
+	"myrasec_settings":       {reason: "its CSP nonce key or the private key of its certificate would be written to configuration and state"},
 	"newrelic_alert_channel": {reason: "its key, webhook URL or webhook payload would be written to configuration and state"},
 	"newrelic_synthetics_script_monitor": {
 		reason: "its script has a credential that would be written to configuration and state; use a New Relic secure credential for it",
 	},
-	"okta_event_hook":         {unsafe: anyOf(present("auth"), headers("headers")), reason: "Okta does not return its authentication, and its headers can contain a credential"},
-	"panos_general_settings":  {reason: "the provider replaces its proxy password with a placeholder, and an update would store that"},
-	"tencentcloud_cdn_domain": {reason: "its origin or signature keys are masked, or would be written to configuration and state"},
+	"okta_event_hook":        {unsafe: anyOf(present("auth"), headers("headers")), reason: "Okta does not return its authentication, and its headers can contain a credential"},
+	"panos_general_settings": {reason: "the provider replaces its proxy password with a placeholder, and an update would store that"},
+	"tencentcloud_cdn_domain": {
+		unsafe: cdnCertificates,
+		reason: "its origin or signature keys are masked or would be written to configuration and state, or the provider cannot read its certificate, which a later change of the HTTPS settings would remove; manage the domain separately",
+	},
+}
+
+// Each change of the HTTPS settings sends all of them again. The ID is enough
+// for a server certificate. The provider never reads the content of a client
+// certificate, and reads the block of either one only if the API names it.
+var cdnCertificates = check{
+	others: []string{
+		"https_config.https_switch", "https_config.verify_client",
+		"https_config.client_certificate_config", "https_config.server_certificate_config.certificate_id",
+	},
+	test: func(values map[string]any) bool {
+		return each(values, "https_config", func(config any) bool {
+			block, ok := config.(map[string]any)
+			return ok && (anyOf(is("verify_client", "on"), exists("client_certificate_config")).test(block) ||
+				is("https_switch", "on").test(block) && !exists("server_certificate_config").test(block) ||
+				each(block, "server_certificate_config", func(certificate any) bool {
+					id, ok := certificate.(map[string]any)
+					return ok && !holds(id, "certificate_id")
+				}))
+		})
+	},
+}
+
+// exists is true for a block that has only empty values, too.
+func exists(path string) check {
+	return check{others: []string{path}, test: func(values map[string]any) bool {
+		return each(values, path, func(any) bool { return true })
+	}}
 }
 
 func is(path, value string) check {

@@ -31,10 +31,12 @@ Provider 1.83.49 does not read the content of some certificates:
   `content`, but never reads it and cannot import the type. A new value makes
   Terraform delete the live certificate and create another one. Manage these
   certificates separately. Listeners still have their certificate IDs.
-* **`tencentcloud_cdn_domain` with a client certificate is not imported.** The
-  provider takes the certificate only from earlier state. A later change of the
-  HTTPS settings would send an empty one. The server certificate of a domain is
-  imported by its ID.
+* **Some `tencentcloud_cdn_domain` resources are not imported.** A later change of
+  the HTTPS settings sends all of them again, without what the provider could not
+  read. This applies to domains that verify clients or have a client certificate,
+  and to domains with HTTPS whose server certificate has no ID. Other domains
+  keep the ID of their server certificate. A saved plan with such a domain is
+  refused, too.
 * **Do not add `key` to an imported `tencentcloud_ssl_certificate`.** The provider
   does not read the private key, so Terraform would delete the live certificate and
   create another one. The certificate itself is read. To renew it, create a new
@@ -62,7 +64,7 @@ List of supported TencentCloud services:
 *    `cdn`
      * `tencentcloud_cdn_domain`
      * Domains with private origin keys or URL signature keys are skipped, or rejected if selected by exact name. Tencent Cloud can mask a key, and Terraform would store the mask as the key.
-     * Domains with a client certificate are skipped, too. See [Certificates](#certificates).
+     * Domains with a certificate that the provider cannot read are skipped, too. See [Certificates](#certificates).
 *    `cfs`
      * `tencentcloud_cfs_file_system`
 *    `clb`

@@ -154,6 +154,8 @@ func TestRequiredRules(t *testing.T) {
 		{"okta_event_hook", "auth.value", secret, false},
 		{"panos_general_settings", "ntp_primary_auth_key", secret, true},
 		{"tencentcloud_cdn_domain", "authentication.type_a.secret_key", secret, false},
+		{"tencentcloud_cdn_domain", "https_config.verify_client", "on", false},
+		{"tencentcloud_cdn_domain", "https_config.server_certificate_config.private_key", secret, false},
 		{"vault_approle_auth_backend_role", "role_id", secret, true},
 	} {
 		rule := For(tc.kind)

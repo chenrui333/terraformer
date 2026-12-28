@@ -3,15 +3,16 @@
 package tencentcloud
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
@@ -44,7 +45,9 @@ func TestGAAPCertificatesAreNotImported(t *testing.T) {
 	}{
 		{"", false, 2},
 		{"gaap_certificate=cert-a", true, 0},
+		{"tencentcloud_gaap_certificate=cert-a", true, 0},
 		{"gaap_certificate=cert-c", false, 0},
+		{"tencentcloud_gaap_certificate=cert-c", false, 0},
 	} {
 		t.Run(tc.filter, func(t *testing.T) {
 			g := &GaapGenerator{}
@@ -80,54 +83,83 @@ func TestGAAPCertificatesAreNotImported(t *testing.T) {
 	}
 }
 
+// An import, a saved plan and a filter must treat a domain in the same way,
+// whichever part of a saved plan has the certificate.
 func TestCDNCertificates(t *testing.T) {
-	const kind = "tencentcloud_cdn_domain"
+	const kind, domain = "tencentcloud_cdn_domain", "cdn.example.com"
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(io.Discard)
-	server := map[string]any{"certificate_id": "cert-a", "message": "shop"}
+	block := func(fields ...string) []any {
+		values := map[string]any{}
+		for i := 0; i < len(fields); i += 2 {
+			values[fields[i]] = fields[i+1]
+		}
+		return []any{values}
+	}
 	for _, tc := range []struct {
 		name  string
 		https map[string]any
-		state map[string]string
 		kept  bool
 	}{
-		// The ID links the domain to its certificate. An empty content links nothing.
-		{"server certificate", map[string]any{"https_switch": "on", "server_certificate_config": []any{server}},
-			map[string]string{"https_config.0.server_certificate_config.#": "1", "https_config.0.client_certificate_config.#": "0"}, true},
-		{"verification without a certificate", map[string]any{"https_switch": "on", "verify_client": "on"},
-			map[string]string{"https_config.0.client_certificate_config.#": "0"}, true},
-		{"client certificate", map[string]any{"https_switch": "on", "verify_client": "on", "client_certificate_config": []any{map[string]any{"certificate_content": ""}}},
-			map[string]string{"https_config.0.client_certificate_config.#": "1"}, false},
+		{"off", map[string]any{"https_switch": "off", "verify_client": "off"}, true},
+		{"server certificate", map[string]any{"https_switch": "on", "verify_client": "off", "server_certificate_config": block("certificate_id", "cert-a", "message", "shop")}, true},
+		{"server certificate without an ID", map[string]any{"https_switch": "on", "server_certificate_config": block("certificate_name", "shop")}, false},
+		{"unknown server certificate", map[string]any{"https_switch": "on"}, false},
+		{"client certificate", map[string]any{"https_switch": "off", "client_certificate_config": block("certificate_name", "ca", "certificate_content", "")}, false},
+		// The provider reads the block only if the certificate has a name.
+		{"verification with an unknown certificate", map[string]any{"https_switch": "on", "verify_client": "on", "server_certificate_config": block("certificate_id", "cert-a")}, false},
+		{"output of 0.22.0", map[string]any{"https_switch": "on", "server_certificate_config": block("certificate_content", "", "private_key", "")}, false},
+		{"output of 0.22.0 with a client certificate", map[string]any{"https_switch": "on", "verify_client": "on", "client_certificate_config": block("certificate_content", "")}, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			g := &CdnGenerator{}
-			g.SetProviderName("tencentcloud")
-			r := terraformutils.NewResource("cdn.example.com", "cdn.example.com", kind, "tencentcloud", tc.state, nil, nil)
-			want := fmt.Sprint(tc.https)
-			r.Item = map[string]any{"domain": "cdn.example.com", "https_config": []any{tc.https}}
-			g.SetResources([]terraformutils.Resource{r})
-			if err := g.PostConvertHook(); err != nil {
-				t.Fatal(err)
+		item := map[string]any{"domain": domain, "https_config": []any{tc.https}}
+		typed, err := json.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flat := map[string]string{"domain": domain, "https_config.#": "1"}
+		for name, value := range tc.https {
+			if text, ok := value.(string); ok {
+				flat["https_config.0."+name] = text
+				continue
 			}
-			if kept := len(g.Resources) == 1; kept != tc.kept {
-				t.Fatalf("kept = %t, want %t", kept, tc.kept)
+			flat["https_config.0."+name+".#"] = "1"
+			for field, text := range value.([]any)[0].(map[string]any) {
+				flat["https_config.0."+name+".0."+field] = text.(string)
 			}
-			if tc.kept {
-				if got := fmt.Sprint(g.Resources[0].Item["https_config"].([]any)[0]); got != want {
-					t.Errorf("https_config = %s, want %s", got, want)
+		}
+		for form, fill := range map[string]func(*terraformutils.Resource){
+			"configuration": func(r *terraformutils.Resource) { r.Item = item },
+			"typed state":   func(r *terraformutils.Resource) { r.InstanceState.TypedAttributes = typed },
+			"flat state":    func(r *terraformutils.Resource) { r.InstanceState.Attributes = flat },
+		} {
+			t.Run(tc.name+" in "+form, func(t *testing.T) {
+				r := terraformutils.NewSimpleResource(domain, domain, kind, "tencentcloud", nil)
+				fill(&r)
+				want := fmt.Sprint(r.Item)
+				if err := terraformutils.CheckCredentials(map[string][]terraformutils.Resource{"cdn": {r}}, nil); (err == nil) != tc.kept {
+					t.Errorf("saved plan: %v, want kept = %t", err, tc.kept)
 				}
-			}
-		})
-	}
-	// A domain without HTTPS settings stays without them.
-	g := &CdnGenerator{}
-	r := terraformutils.NewSimpleResource("cdn.example.com", "cdn.example.com", kind, "tencentcloud", nil)
-	r.Item = map[string]any{"domain": "cdn.example.com"}
-	g.SetResources([]terraformutils.Resource{r})
-	if err := g.PostConvertHook(); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := g.Resources[0].Item, (map[string]any{"domain": "cdn.example.com"}); !reflect.DeepEqual(got, want) {
-		t.Errorf("configuration = %v, want %v", got, want)
+				for _, filter := range []string{"", "cdn_domain=" + domain, kind + "=" + domain} {
+					g := &CdnGenerator{}
+					g.SetProviderName("tencentcloud")
+					if filter != "" {
+						if err := g.ParseFilters([]string{filter}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					g.SetResources([]terraformutils.Resource{r})
+					err := credentialtest.Convert(g)
+					if refused := !tc.kept && filter != ""; (err != nil) != refused {
+						t.Fatalf("filter %q: error = %v, want a refusal %t", filter, err, refused)
+					}
+					if err == nil && (len(g.Resources) == 1) != tc.kept {
+						t.Errorf("filter %q: kept %d domains, want kept = %t", filter, len(g.Resources), tc.kept)
+					}
+					if tc.kept && fmt.Sprint(g.Resources[0].Item) != want {
+						t.Errorf("configuration = %v, want %s", g.Resources[0].Item, want)
+					}
+				}
+			})
+		}
 	}
 }

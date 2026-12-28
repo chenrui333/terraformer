@@ -160,6 +160,18 @@ var conditional = map[string]struct{ unsafe, safe []object }{
 		unsafe: []object{{"scim_config": object{"authentication": object{"scheme": "httpbasic"}}}},
 		safe:   []object{{"scim_config": object{"remote_uri": "https://scim.example.com"}}},
 	},
+	"tencentcloud_cdn_domain": {
+		unsafe: []object{
+			{"https_config": blocks{object{"https_switch": "on", "verify_client": "on", "server_certificate_config": blocks{object{"certificate_id": "one"}}}}},
+			{"https_config": blocks{object{"https_switch": "off", "client_certificate_config": blocks{object{"certificate_name": "ca"}}}}},
+			{"https_config": blocks{object{"https_switch": "on", "verify_client": "off"}}},
+			{"https_config": blocks{object{"https_switch": "off", "server_certificate_config": blocks{object{"certificate_name": "shop"}}}}},
+		},
+		safe: []object{
+			{"https_config": blocks{object{"https_switch": "on", "verify_client": "off", "server_certificate_config": blocks{object{"certificate_id": "one", "message": "shop"}}}}},
+			{"https_config": blocks{object{"https_switch": "off", "verify_client": "off"}}},
+		},
+	},
 	"datadog_integration_aws_account": {
 		unsafe: []object{{"auth_config": object{"aws_auth_config_keys": object{"access_key_id": "id"}}}},
 		safe:   []object{{"auth_config": object{"aws_auth_config_role": object{"role_name": "datadog"}}}},
