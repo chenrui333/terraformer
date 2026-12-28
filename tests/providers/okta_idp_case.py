@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""SAML identity providers in one page, although Okta accepts a smaller one."""
+"""SAML identity providers in one page of the largest size."""
 from okta_case import case as group_case
 
 
@@ -36,7 +36,7 @@ def case(key):
             return 200, {'id': '00ofixture0000000001', 'pipeline': 'v1'}
         if headers.get('Authorization') != 'SSWS ' + fixture['env']['OKTA_API_TOKEN']:
             return None
-        if path == collection and query.get('type') == ['SAML2'] and 'limit' not in query:
+        if path == collection and query.get('type') == ['SAML2'] and query.get('limit') == ['200']:
             return 200, providers
         if path in details:
             return 200, details[path]
