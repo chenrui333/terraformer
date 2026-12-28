@@ -89,27 +89,21 @@ func TestCDNCertificates(t *testing.T) {
 	const kind, domain = "tencentcloud_cdn_domain", "cdn.example.com"
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(io.Discard)
-	block := func(fields ...string) []any {
-		values := map[string]any{}
-		for i := 0; i < len(fields); i += 2 {
-			values[fields[i]] = fields[i+1]
-		}
-		return []any{values}
-	}
+	type block = map[string]any
 	for _, tc := range []struct {
 		name  string
 		https map[string]any
 		kept  bool
 	}{
 		{"off", map[string]any{"https_switch": "off", "verify_client": "off"}, true},
-		{"server certificate", map[string]any{"https_switch": "on", "verify_client": "off", "server_certificate_config": block("certificate_id", "cert-a", "message", "shop")}, true},
-		{"server certificate without an ID", map[string]any{"https_switch": "on", "server_certificate_config": block("certificate_name", "shop")}, false},
+		{"server certificate", map[string]any{"https_switch": "on", "verify_client": "off", "server_certificate_config": []any{block{"certificate_id": "cert-a", "message": "shop"}}}, true},
+		{"server certificate without an ID", map[string]any{"https_switch": "on", "server_certificate_config": []any{block{"certificate_name": "shop"}}}, false},
 		{"unknown server certificate", map[string]any{"https_switch": "on"}, false},
-		{"client certificate", map[string]any{"https_switch": "off", "client_certificate_config": block("certificate_name", "ca", "certificate_content", "")}, false},
+		{"client certificate", map[string]any{"https_switch": "off", "client_certificate_config": []any{block{"certificate_name": "ca", "certificate_content": ""}}}, false},
 		// The provider reads the block only if the certificate has a name.
-		{"verification with an unknown certificate", map[string]any{"https_switch": "on", "verify_client": "on", "server_certificate_config": block("certificate_id", "cert-a")}, false},
-		{"output of 0.22.0", map[string]any{"https_switch": "on", "server_certificate_config": block("certificate_content", "", "private_key", "")}, false},
-		{"output of 0.22.0 with a client certificate", map[string]any{"https_switch": "on", "verify_client": "on", "client_certificate_config": block("certificate_content", "")}, false},
+		{"verification with an unknown certificate", map[string]any{"https_switch": "on", "verify_client": "on", "server_certificate_config": []any{block{"certificate_id": "cert-a"}}}, false},
+		{"output of 0.22.0", map[string]any{"https_switch": "on", "server_certificate_config": []any{block{"certificate_content": "", "private_key": ""}}}, false},
+		{"output of 0.22.0 with a client certificate", map[string]any{"https_switch": "on", "verify_client": "on", "client_certificate_config": []any{block{"certificate_content": ""}}}, false},
 	} {
 		item := map[string]any{"domain": domain, "https_config": []any{tc.https}}
 		typed, err := json.Marshal(item)
