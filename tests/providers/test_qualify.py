@@ -6,7 +6,7 @@ import re
 import unittest
 
 import functional
-from qualify import DECISIONS, condition_errors, decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case
+from qualify import DECISIONS, DEFAULTS, add_defaults, condition_errors, decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -64,6 +64,20 @@ class StateDecisionTest(unittest.TestCase):
             'test_b: state: cannot read it', 'test_c: crash validate: the plugin stopped',
             'test_c: untested configuration: the plugin stopped', 'test_a: zero size: decision in state.json without a finding',
             '*: untested service: decision in state.json without a finding'])
+
+
+class DefaultsTest(unittest.TestCase):
+    def test_found_defaults(self):
+        results = [{'type': 'test_b', 'findings': [{'check': 'default', 'path': 'rule.size', 'detail': 'update rule.size'},
+                                                   {'check': 'plan', 'path': 'name', 'detail': 'update name'}]},
+                   {'type': 'test_a', 'findings': None}, {'type': 'test_c'}]
+        self.assertEqual(add_defaults({}, results, {'test_b': {'default rule.size': 'no object has it'}}), add_defaults({}, []))
+        text = add_defaults({'test_b': ['name'], 'test_z': ['ttl']}, results)
+        self.assertEqual(text, '{\n"test_b": ["name", "rule.size"],\n"test_z": ["ttl"]\n}\n')
+
+    def test_recorded_defaults(self):
+        text = DEFAULTS.read_text()
+        self.assertEqual(text, add_defaults(json.loads(text), []))
 
 
 class SensitiveDecisionTest(unittest.TestCase):

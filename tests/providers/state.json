@@ -1,13 +1,13 @@
 {
   "aws": {
-    "*": {
-      "crash plan": "Some framework types read the configured client while they plan. The functional cases plan them."
-    },
     "aws_appintegrations_event_integration": {
       "untested configuration": "needs an event source name"
     },
     "aws_backup_restore_testing_plan": {
       "untested configuration": "needs a selection algorithm and a schedule"
+    },
+    "aws_batch_compute_environment": {
+      "plan unmanaged_vcpus": "AWS returns this number only for unmanaged environments, which accept it; the generated one is managed"
     },
     "aws_bedrockagent_data_source": {
       "untested configuration": "needs one kind of data source with its own arguments"
@@ -48,6 +48,12 @@
     "aws_medialive_input_security_group": {
       "untested configuration": "needs CIDR rules"
     },
+    "aws_nat_gateway": {
+      "plan secondary_private_ip_address_count": "discovery leaves this number out for each gateway, which this check does not run"
+    },
+    "aws_opensearchserverless_collection": {
+      "crash validate": "the plugin stops while it validates generated values, but only with synthetic settings; without them it validates the type"
+    },
     "aws_organizations_organizational_unit": {
       "untested configuration": "needs the ID of a root or unit"
     },
@@ -79,6 +85,9 @@
     "azurerm_application_gateway": {
       "untested configuration": "needs nested gateway settings that refer to each other"
     },
+    "azurerm_mssql_database": {
+      "invalid create_mode": "only a configuration has the import block; no import sets it"
+    },
     "azurerm_private_link_service": {
       "untested configuration": "needs a real subnet ID in each address configuration"
     },
@@ -89,6 +98,9 @@
   "cloudflare": {
     "cloudflare_account_member": {
       "untested configuration": "needs either roles or policies"
+    },
+    "cloudflare_dns_record": {
+      "invalid content": "the generated A record has data; the API returns data only for other record types"
     },
     "cloudflare_list": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
@@ -128,9 +140,6 @@
     "datadog_powerpack_v2": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
-    "datadog_security_monitoring_suppression": {
-      "crash plan": "the provider reads its configured client while it plans"
-    },
     "datadog_service_definition_yaml": {
       "untested configuration": "needs a service definition document"
     },
@@ -144,23 +153,25 @@
       "untested configuration": "needs one kind of notification"
     }
   },
+  "digitalocean": {
+    "digitalocean_kubernetes_cluster": {
+      "plan": "the import removes the computed credentials in kube_config from the state on purpose; this plan runs without a refresh"
+    }
+  },
   "fastly": {
     "fastly_service_acl_entries": {
       "hook service_v1": "the hook asks the API whether the list is empty, and there is no client here"
+    },
+    "fastly_service_vcl": {
+      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     }
   },
   "google": {
-    "google_compute_reservation": {
-      "crash plan": "the provider reads its configured client while it plans"
-    },
     "google_container_cluster": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     }
   },
   "google-beta": {
-    "google_compute_reservation": {
-      "crash plan": "the provider reads its configured client while it plans"
-    },
     "google_container_cluster": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     }
@@ -170,6 +181,14 @@
       "config set_sensitive,value": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
       "zero set_sensitive.type": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
       "zero set_sensitive.value": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere"
+    }
+  },
+  "heroku": {
+    "heroku_addon": {
+      "plan": "the import removes the values of config vars from the state on purpose; they can be secrets"
+    },
+    "heroku_app": {
+      "plan": "the import removes config vars from the state on purpose; docs/heroku.md explains it"
     }
   },
   "honeycombio": {
@@ -230,6 +249,9 @@
     "kubernetes_role_binding_v1": {
       "untested configuration": "needs a matching role kind and API group"
     },
+    "kubernetes_role_v1": {
+      "default metadata.generate_name": "the generated role has no name; each real one has, and the provider accepts only one of both"
+    },
     "kubernetes_stateful_set_v1": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     }
@@ -237,6 +259,11 @@
   "logzio": {
     "logzio_endpoint": {
       "untested configuration": "needs a known endpoint type"
+    }
+  },
+  "myrasec": {
+    "myrasec_settings": {
+      "plan available_attributes": "the provider lists each configured setting here; the generated state does not"
     }
   },
   "okta": {
@@ -298,6 +325,9 @@
   "tencentcloud": {
     "tencentcloud_cos_bucket": {
       "untested configuration": "needs a bucket name with an account number"
+    },
+    "tencentcloud_gaap_certificate": {
+      "plan": "the provider never reads the content, so the state of a real import has none, like the configuration"
     }
   }
 }

@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: Apache-2.0
+
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+
+import matrix
+
+RESULTS = [
+    {'type': 'test_a', 'stages': {}},
+    {'type': 'test_b', 'stages': {'planned': 'the provider asks its API while it plans', 'unchanged': 'the provider asks its API while it plans'},
+     'findings': [{'check': 'zero', 'path': 'size', 'detail': 'got "secret-looking"'}]},
+    {'type': 'test_c', 'stages': {'unchanged': 'update name'}, 'findings': [{'check': 'plan', 'detail': 'update name'}]},
+]
+
+
+def sample(results=RESULTS):
+    return {'test': matrix.release('1.0.0', 'primary', '', ['test_a', 'test_b', 'test_c', 'test_d'], results, {'test_a': 'P', 'test_b': 'I'})}
+
+
+class MatrixTest(unittest.TestCase):
+    def test_rows(self):
+        self.assertEqual(sample()['test']['primary']['types'], {
+            'test_a': {},
+            'test_b': {'refreshed': matrix.NO_CASE, 'planned': 'the provider asks its API while it plans',
+                       'unchanged': 'the provider asks its API while it plans', 'findings': ['zero size']},
+            'test_c': {'refreshed': matrix.NO_CASE, 'unchanged': 'update name', 'findings': ['plan: update name']},
+            'test_d': {**dict.fromkeys(matrix.STAGES, 'the state check did not finish'), 'refreshed': matrix.NO_CASE},
+        })
+
+    def test_text_does_not_depend_on_the_order(self):
+        text = matrix.dump(sample())
+        self.assertEqual(text, matrix.dump(sample(RESULTS[::-1])))
+        self.assertEqual(json.loads(text), sample())
+        self.assertEqual(sum(line.lstrip().startswith('"test_') for line in text.splitlines()), 4)
+
+    def worse(self, change):
+        after = copy.deepcopy(sample())
+        change(after['test']['primary']['types'])
+        return list(matrix.compare(sample(), after))
+
+    def test_regressions(self):
+        for change, want in [
+            (lambda types: None, []),
+            (lambda types: types.update(test_e={'unchanged': 'replace name'}), []),  # New, so nothing got lost.
+            (lambda types: types['test_b'].clear(), []),
+            (lambda types: types.pop('test_a'), ['test_a: not in the new matrix']),
+            (lambda types: types['test_a'].update(unchanged='replace name'), ['test_a: new replacement: replace name']),
+            (lambda types: types['test_c'].update(unchanged='replace name', findings=['plan: replace name']),
+             ['test_c: new replacement: replace name', 'test_c: new replacement: plan: replace name']),
+            (lambda types: types['test_b'].update(findings=['plan size: an empty value: update size', 'zero size']),
+             ['test_b: new change: plan size: an empty value: update size']),
+            (lambda types: types['test_a'].update(findings=['default path: replace path']), ['test_a: new replacement: default path: replace path']),
+            (lambda types: types['test_a'].update(decoded='x', valid='x', planned='x', unchanged='x', findings=['state name']),
+             ['test_a: lost "decoded": x', 'test_a: invalid state: state name']),
+            (lambda types: types['test_a'].update(refreshed=matrix.NO_CASE), [f'test_a: lost "refreshed": {matrix.NO_CASE}']),
+        ]:
+            with self.subTest(want=want):
+                self.assertEqual(self.worse(change), want)
+
+    def test_lost_provider_and_connection(self):
+        after = copy.deepcopy(sample())
+        after['test']['primary']['connection'] = 'the provider asks its API while it is configured'
+        self.assertEqual(list(matrix.compare(sample(), after)), [
+            'test primary: lost its connection: the provider asks its API while it is configured'])
+        self.assertEqual(list(matrix.compare(sample(), {})), ['test primary: not in the new matrix'])
+
+    def test_command(self):
+        def run(before, after):
+            with tempfile.TemporaryDirectory() as work:
+                paths = [Path(work, name) for name in ('before.json', 'after.json')]
+                for path, value in zip(paths, (before, after)):
+                    path.write_text(matrix.dump(value))
+                done = subprocess.run([sys.executable, '-B', matrix.__file__, *paths], capture_output=True, text=True)
+                return done.returncode, done.stderr
+        better = copy.deepcopy(sample())
+        better['test']['primary']['types']['test_c'].clear()
+        self.assertEqual(run(sample(), better), (0, ''))
+        self.assertEqual(run(better, sample()), (1, f'test_c: lost "refreshed": {matrix.NO_CASE}\n'
+                                                    'test_c: lost "unchanged": update name\ntest_c: new change: plan: update name\n'))
+
+    def test_record_of_one_provider(self):
+        with tempfile.TemporaryDirectory() as work:
+            record, report = Path(work, 'matrix.json'), Path(work, 'report')
+            report.mkdir()
+            old = {**sample(), 'other': {}}
+            record.write_text(matrix.dump(old))
+            with unittest.mock.patch.object(matrix, 'RECORD', record):
+                self.assertEqual(matrix.stale(sample(), report), [])
+                better = copy.deepcopy(sample())
+                better['test']['primary']['types']['test_c'].clear()
+                self.assertEqual(matrix.stale(better, report), [f'matrix.json: review the changes and replace it with {report}/matrix.json'])
+                self.assertEqual(json.loads((report / 'matrix.json').read_text()), {**old, **better})
+
+
+class RecordTest(unittest.TestCase):
+    def setUp(self):
+        self.record = json.loads(matrix.RECORD.read_text())
+
+    def test_every_gap_has_a_reason(self):
+        for name, releases in self.record.items():
+            for item in releases.values():
+                for kind, row in item['types'].items():
+                    for stage in row.keys() - {'findings'}:
+                        with self.subTest(provider=name, type=kind, stage=stage):
+                            self.assertIn(stage, matrix.STAGES)
+                            self.assertTrue(row[stage].strip())
+
+    def test_pinned_versions(self):
+        pins = json.loads(Path(__file__).with_name('pins.json').read_text())
+        want = {name: {role: pin['version'] if role == 'primary' else pin[role]['version']
+                       for role in ('primary', 'legacy', 'opt_in') if role == 'primary' or role in pin}
+                for name, pin in pins.items()}
+        self.assertEqual({name: {role: item['version'] for role, item in releases.items()}
+                          for name, releases in self.record.items()}, want)
+
+    def test_settings_for_every_provider(self):
+        settings = json.loads(Path(__file__).with_name('offline.json').read_text())
+        self.assertEqual(settings.keys(), self.record.keys())
+
+
+if __name__ == '__main__':
+    unittest.main()

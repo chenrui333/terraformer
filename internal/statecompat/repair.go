@@ -262,11 +262,18 @@ func (n nested) minimal() any {
 	return n.one(items...)
 }
 
+// Providers compare such a value as JSON, but do not say so for any other text.
+var policyName = regexp.MustCompile(`(^|_)policy(_document)?$`)
+
 func (s shape) minimal() tree {
 	out := make(tree)
 	for name, attr := range s.attributes {
 		if attr.Required && attr.NestedType == nil {
-			out[name] = sample(attr, "example")
+			text := "example"
+			if policyName.MatchString(name) {
+				text = `{"Statement":[],"Version":"2012-10-17"}`
+			}
+			out[name] = sample(attr, text)
 		}
 	}
 	for name, child := range s.children() {

@@ -25,7 +25,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-// TestStateCompatibility checks one installed provider without configuring it.
+// TestStateCompatibility checks one installed provider with synthetic settings.
 // tests/providers/qualify.py runs it for every pin, without a network.
 func TestStateCompatibility(t *testing.T) {
 	path := os.Getenv("TERRAFORMER_STATE_PLUGIN")
@@ -59,6 +59,8 @@ func TestStateCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	owners := documentedServices(name, string(guide), slices.Collect(maps.Keys(services())))
+	settings := os.Getenv("TERRAFORMER_STATE_SETTINGS")
+	var connection string // why the provider does not take the settings
 	results := make([]statecompat.Result, len(kinds))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -68,6 +70,14 @@ func TestStateCompatibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer plugin.Close()
+		if connection == "" {
+			if connection, err = plugin.Configure([]byte(settings)); err != nil {
+				t.Fatal(err)
+			}
+			if connection != "" {
+				t.Logf("%s: not configured: %s", name, connection)
+			}
+		}
 		checker := &statecompat.Checker{Plugin: plugin, Provider: strings.TrimSuffix(name, "-beta"), Services: services, Owners: owners}
 		wg.Go(func() {
 			for i := range jobs {
@@ -92,15 +102,15 @@ func TestStateCompatibility(t *testing.T) {
 		if len(result.Untested) != 0 {
 			counts["partly tested"]++
 		}
-		if result.NotPlanned != "" {
-			counts["not planned: "+result.NotPlanned]++
+		for stage, reason := range result.Stages {
+			counts["not "+stage+": "+reason]++
 		}
 	}
 	t.Logf("%s: %d types", name, len(results))
 	for _, status := range slices.Sorted(maps.Keys(counts)) {
 		t.Logf("%s: %d %s", name, counts[status], status)
 	}
-	report, err := json.MarshalIndent(results, "", "  ")
+	report, err := json.MarshalIndent(map[string]any{"connection": connection, "types": results}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

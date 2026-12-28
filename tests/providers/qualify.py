@@ -11,10 +11,16 @@ import subprocess
 import tempfile
 import urllib.request
 
+import matrix
+
 PINS = Path(__file__).with_name('pins.json')
 # Imports and saved plans apply the same decisions.
 DECISIONS = Path(__file__).parents[2] / 'internal/credentials/sensitive.json'
 STATE_DECISIONS = Path(__file__).with_name('state.json')
+# Imports write an empty value for these arguments, because their provider has another default.
+DEFAULTS = Path(__file__).parents[2] / 'terraformutils/argument_defaults.json'
+# Synthetic settings. Never put a real credential here.
+OFFLINE = Path(__file__).with_name('offline.json')
 IMAGE = 'python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3'
 
 
@@ -51,7 +57,10 @@ def exported_schema(terraform, source, version, mirror=None, inspect=None):
 
 
 def check_state(binary, name, types, report, collected, package):
-    """Compare generated configuration and state with a plugin, without a network."""
+    """Compare generated configuration and state with a plugin.
+
+    The container has no interface except loopback, so a provider with synthetic
+    settings cannot reach its API."""
     plugin, = (file for file in package.glob('*/terraform-provider-*') if file.is_file())
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
@@ -60,15 +69,17 @@ def check_state(binary, name, types, report, collected, package):
             'docker', 'run', '--rm', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
             '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', '/tmp:rw,exec,nosuid,size=512m',
             '-v', f'{root}:/work', '-v', f'{plugin.resolve()}:/plugin/{plugin.name}:ro', '-v', f'{binary.resolve()}:/state.test:ro',
-            '-e', 'HOME=/tmp', '-e', 'AWS_EC2_METADATA_DISABLED=true', '-e', 'CHECKPOINT_DISABLE=1',
+            '-e', 'HOME=/tmp',
             '-e', f'TERRAFORMER_STATE_PLUGIN=/plugin/{plugin.name}', '-e', f'TERRAFORMER_STATE_PROVIDER={name}',
             '-v', f"{PINS.parents[2] / 'docs'}:/docs:ro", '-e', 'TERRAFORMER_STATE_DOCS=/docs',
+            '-e', 'TERRAFORMER_STATE_SETTINGS=' + json.dumps(json.loads(OFFLINE.read_text())[name]),
             '-e', 'TERRAFORMER_STATE_TYPES=/work/types.json', '-e', 'TERRAFORMER_STATE_REPORT=/work/report.json',
             IMAGE, '/state.test', '-test.run=^TestStateCompatibility$', '-test.v', '-test.timeout=60m'], check=False)
-        results = json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists() else []
+        result = (json.loads((root / 'report.json').read_text()) if (root / 'report.json').exists()
+                  else {'connection': 'the state check did not finish', 'types': []})
     report.mkdir(exist_ok=True)
-    (report / f'{name}-{package.name}.json').write_text(json.dumps(results, indent=2))
-    collected.extend(results)
+    (report / f'{name}-{package.name}.json').write_text(json.dumps(result, indent=2))
+    collected[package.name] = result
 
 
 def state_errors(table, types, results):
@@ -90,6 +101,17 @@ def state_errors(table, types, results):
         yield f'{kind}: {key}: decision in state.json without a finding'
     for key in sorted(shared.keys() - {key for _, key in found}):
         yield f'*: {key}: decision in state.json without a finding'
+
+
+def add_defaults(table, results, decisions=None):
+    """Add the arguments that the check found, unless there is a decision for them."""
+    table = {kind: set(paths) for kind, paths in table.items()}
+    for result in results:
+        for finding in result.get('findings') or []:
+            if finding['check'] == 'default' and f"default {finding['path']}" not in (decisions or {}).get(result['type'], {}):
+                table.setdefault(result['type'], set()).add(finding['path'])
+    rows = ',\n'.join(f'{json.dumps(kind)}: {json.dumps(sorted(paths))}' for kind, paths in sorted(table.items()))
+    return f'{{\n{rows}\n}}\n'
 
 
 def changes(before, after, path):
@@ -134,6 +156,17 @@ def types_for_version(pin, versions, version):
     if version == opt.get('version'):
         types.update(opt.get('shared_types', []))
     return types
+
+
+def role_of(pin, version):
+    return next((role for role in ('legacy', 'opt_in') if pin.get(role, {}).get('version') == version), 'primary')
+
+
+def claims_for(pin, version):
+    """The types that a functional case reads from an API and plans with this version."""
+    if role_of(pin, version) == 'opt_in':
+        return pin['opt_in'].get('families', {})
+    return pin.get('families', {}) if version == pin['version'] else {}
 
 
 def verify(schema, types, baseline=None):
@@ -248,7 +281,7 @@ def main():
     terraform = shutil.which('terraform')
     if not terraform:
         parser.error('terraform must be installed')
-    failures = []
+    failures, record, defaults = [], {}, DEFAULTS.read_text()
     for name in ([args.provider] if args.provider else sorted(pins)):
         pin, versions = pins[name], inventory[name]
         source = pin['source']
@@ -259,7 +292,8 @@ def main():
                 protocols[pin[key]['version']] = pin[key].get('protocol', pin['protocol'])
         if not versions or set(versions.values()) != set(protocols):
             raise ValueError(f'{name}: regenerate the inventory after changing pins')
-        sensitive, schemas, state = set(), [], []
+        sensitive, schemas, state = set(), [], {}
+        record[name] = {}
         for version in sorted(set(versions.values())):
             if protocols[version] not in releases.get(version, []):
                 raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
@@ -270,17 +304,35 @@ def main():
             schema = exported_schema(terraform, source, version, args.mirror if primary else None, inspect)
             sensitive.update(sensitive_paths(schema, types))
             schemas.append(schema)
+            if args.state:
+                record[name].update(matrix.release(version, role_of(pin, version), state[version]['connection'], types,
+                                                   state[version]['types'], claims_for(pin, version)))
             errors = list(verify(schema, types))
             failures.extend(f'{source} {version}: {err}' for err in errors)
             if args.candidate and primary and not errors:
                 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', args.candidate) or not set(releases.get(args.candidate, [])) & {'5.0', '6.0'}:
                     raise ValueError('candidate must be a published stable v5/v6 protocol provider')
-                candidate = exported_schema(terraform, source, args.candidate)
+                tested = {}
+                inspect = args.state and partial(check_state, args.state, name, types, args.state_report, tested)
+                candidate = exported_schema(terraform, source, args.candidate, None, inspect)
                 failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
+                if args.state:
+                    # The functional cases did not run with the candidate, which is not its fault.
+                    new = tested[args.candidate]
+                    failures.extend(f'{source} {args.candidate}: {err}' for err in matrix.compare(
+                        {name: record[name]}, {name: matrix.release(args.candidate, 'primary', new['connection'], types, new['types'], claims_for(pin, version))}))
         failures.extend(f'{source}: {err}' for err in decision_errors(decisions, name, sensitive, schemas))
         failures.extend(f'{source}: {err}' for err in condition_errors(conditions, versions, schemas))
         if args.state:
-            failures.extend(f'{source}: {err}' for err in state_errors(state_decisions.get(name, {}), versions, state))
+            results = [result for part in state.values() for result in part['types']]
+            defaults = add_defaults(json.loads(defaults), results, state_decisions.get(name))
+            failures.extend(f'{source}: {err}' for err in state_errors(state_decisions.get(name, {}), versions, results))
+    if args.state:
+        print(matrix.summary(record))
+        failures.extend(matrix.stale(record, args.state_report))
+        (args.state_report / DEFAULTS.name).write_text(defaults)
+        if defaults != DEFAULTS.read_text():
+            failures.append(f'{DEFAULTS.name}: replace it with the file in {args.state_report}')
     if failures:
         raise SystemExit('\n'.join(failures))
 

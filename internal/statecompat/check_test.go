@@ -4,8 +4,12 @@ package statecompat
 
 import (
 	"context"
+	"maps"
 	"net"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +33,9 @@ type fakeType struct {
 	block    *configschema.Block
 	validate func(config cty.Value) []Problem
 	crashes  bool // while it validates
+	// plan changes the proposed state. The default accepts it.
+	plan      func(prior, proposed map[string]cty.Value) (replace bool, err error)
+	configure func()
 }
 
 func startFake(t *testing.T, types map[string]fakeType) *Plugin {
@@ -70,6 +77,9 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 	case "GetProviderSchema":
 		out = appendBytes(out, 1, appendBytes(nil, 2, nil))
 		for name, typ := range types {
+			if typ.block == nil {
+				continue
+			}
 			entry := appendBytes(appendBytes(nil, 1, []byte(name)), 2, appendBytes(nil, 2, encodeBlock(typ.block)))
 			out = appendBytes(out, 2, entry)
 		}
@@ -97,8 +107,38 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 		}
 		raw, err := encodeValue(value, blockType(kind.block))
 		return appendBytes(nil, 1, raw), err
+	case "ConfigureProvider":
+		types[""].configure()
 	case "PlanResourceChange":
-		return appendBytes(nil, 1, field(in, 3)), nil
+		if kind.plan == nil && !legacySDK(kind.block) {
+			return appendBytes(nil, 1, field(in, 3)), nil
+		}
+		prior, err := decodeValue(field(in, 2), blockType(kind.block))
+		if err != nil {
+			return nil, err
+		}
+		proposed, err := decodeValue(field(in, 3), blockType(kind.block))
+		if err != nil {
+			return nil, err
+		}
+		var before map[string]cty.Value
+		if !prior.IsNull() {
+			before = prior.AsValueMap()
+		}
+		after := proposed.AsValueMap()
+		var replace bool
+		if kind.plan != nil {
+			if replace, err = kind.plan(before, after); err != nil {
+				return nil, err
+			}
+		} else if before != nil && withoutEmpty(prior).RawEquals(withoutEmpty(proposed)) {
+			after = before // The old plugin SDK ignores such a difference.
+		}
+		raw, err := encodeValue(cty.ObjectVal(after), blockType(kind.block))
+		if out = appendBytes(nil, 1, raw); replace {
+			out = appendBytes(out, 2, nil)
+		}
+		return out, err
 	default:
 		return nil, status.Error(codes.Unimplemented, method)
 	}
@@ -186,7 +226,7 @@ func TestServiceHooksAndCrashes(t *testing.T) {
 		"value that a hook leaves out": {plain, func(s *fakeService) error {
 			delete(s.Resources[0].Item, "size")
 			return nil
-		}, nil, nil},
+		}, []string{"default size"}, nil},
 		"service without objects": {plain, func(s *fakeService) error {
 			s.Resources = nil
 			return nil
@@ -205,8 +245,8 @@ func TestServiceHooksAndCrashes(t *testing.T) {
 			if got := keys(result.Untested); !slices.Equal(got, tc.untested) {
 				t.Errorf("untested = %q, want %q", got, tc.untested)
 			}
-			if !strings.Contains(result.NotPlanned, "old plugin SDK") && !tc.typ.crashes {
-				t.Errorf("not planned = %q", result.NotPlanned)
+			if _, planned := result.Stages[stagePlan]; planned != tc.typ.crashes && name != "invalid value from a hook" && name != "hook that breaks a valid object" {
+				t.Errorf("stages = %q", result.Stages)
 			}
 		})
 	}
@@ -338,5 +378,123 @@ func TestResultsDoNotDependOnTheOrderOfMessages(t *testing.T) {
 	}
 	if got := messagePath(`"key" is required. "action" is required. "key" is required.`); got != "action,key" {
 		t.Errorf("path = %q", got)
+	}
+}
+
+// withDefault plans like the old plugin SDK: an argument that is not configured
+// gets its default, and an empty one stays empty.
+func withDefault(name string, value cty.Value) func(prior, proposed map[string]cty.Value) (bool, error) {
+	return func(prior, proposed map[string]cty.Value) (bool, error) {
+		if proposed["id"].IsNull() {
+			proposed["id"] = cty.UnknownVal(cty.String)
+		}
+		if proposed[name].IsNull() {
+			proposed[name] = value
+		}
+		return prior != nil && !prior[name].RawEquals(proposed[name]), nil
+	}
+}
+
+func TestPlannedChanges(t *testing.T) {
+	block := func(typ cty.Type) *configschema.Block {
+		return &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "mode": {Type: typ, Optional: true}}}
+	}
+	for name, tc := range map[string]struct {
+		typ      fakeType
+		findings []string
+		detail   string
+		stages   Stages
+	}{
+		"empty text instead of a default": {
+			typ: fakeType{block: block(cty.String), plan: withDefault("mode", cty.StringVal("fast"))}, findings: []string{"default mode"},
+			detail: "replace mode", stages: Stages{},
+		},
+		"zero instead of a default":  {typ: fakeType{block: block(cty.Number), plan: withDefault("mode", cty.NumberIntVal(5))}, stages: Stages{}},
+		"false instead of a default": {typ: fakeType{block: block(cty.Bool), plan: withDefault("mode", cty.True)}, stages: Stages{}},
+		"default that never settles": {
+			typ: fakeType{block: block(cty.Number), plan: func(prior, proposed map[string]cty.Value) (bool, error) {
+				next := cty.NumberIntVal(1)
+				if prior != nil {
+					next = prior["mode"].Add(next)
+				}
+				proposed["mode"] = next
+				return false, nil
+			}},
+			stages: Stages{
+				stagePlan: "the provider changes the state that it planned itself: update mode", stageStable: "the provider changes the state that it planned itself: update mode",
+			},
+		},
+		"API while planning": {
+			typ: fakeType{block: block(cty.Number), plan: func(_, _ map[string]cty.Value) (bool, error) {
+				return false, status.Error(codes.Unknown, "Get \"https://example.com\": dial tcp: lookup example.com: connection refused")
+			}},
+			stages: Stages{stagePlan: "the provider asks its API while it plans", stageStable: "the provider asks its API while it plans"},
+		},
+		"no valid configuration": {
+			typ:    fakeType{block: block(cty.Number), validate: func(cty.Value) []Problem { return []Problem{{Message: "no"}} }},
+			stages: Stages{stageValid: noConfiguration, stagePlan: noConfiguration, stageStable: noConfiguration},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := check(t, tc.typ)
+			if got := keys(result.Findings); !slices.Equal(got, tc.findings) || len(got) != 0 && !strings.Contains(result.Findings[0].Detail, tc.detail) {
+				t.Errorf("findings = %+v, want %q with %q", result.Findings, tc.findings, tc.detail)
+			}
+			if !maps.Equal(result.Stages, tc.stages) {
+				t.Errorf("stages = %q, want %q", result.Stages, tc.stages)
+			}
+		})
+	}
+}
+
+// A provider with settings can send requests, so a route out has to stop the
+// check before the plugin gets them.
+func TestConfigureNeedsAnIsolatedMachine(t *testing.T) {
+	original := interfaces
+	t.Cleanup(func() { interfaces = original })
+	loopback := net.Interface{Name: "lo", Flags: net.FlagUp | net.FlagLoopback}
+	for name, tc := range map[string]struct {
+		found   []net.Interface
+		err     error
+		allowed bool
+	}{
+		"only loopback": {[]net.Interface{loopback}, nil, true},
+		"route out":     {[]net.Interface{loopback, {Name: "eth0", Flags: net.FlagUp}}, nil, false},
+		"unknown":       {nil, net.ErrClosed, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			interfaces = func() ([]net.Interface, error) { return tc.found, tc.err }
+			configured := false
+			plugin := startFake(t, map[string]fakeType{"": {configure: func() { configured = true }}})
+			_, err := plugin.Configure([]byte("{}"))
+			if (err == nil) != tc.allowed || configured != tc.allowed {
+				t.Errorf("error = %v, plugin configured = %v", err, configured)
+			}
+		})
+	}
+}
+
+// The shell of a user can hold real credentials.
+func TestPluginDoesNotInheritTheEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	t.Setenv("EXAMPLE_API_KEY", "real")
+	script, output := filepath.Join(t.TempDir(), "plugin"), filepath.Join(t.TempDir(), "names")
+	// Record only the names, so that a failure never shows a value.
+	source := "#!/bin/sh\nenv | sed -n 's/^\\([A-Z_]*\\)=.*/\\1/p' > '" + output + "'\nexit 1\n"
+	if err := os.WriteFile(script, []byte(source), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	if _, err := Start(script); err == nil {
+		t.Fatal("the script is not a plugin")
+	}
+	raw, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := strings.Fields(string(raw))
+	if !slices.Contains(names, "CHECKPOINT_DISABLE") || slices.Contains(names, "EXAMPLE_API_KEY") {
+		t.Errorf("environment of the plugin: %q", names)
 	}
 }

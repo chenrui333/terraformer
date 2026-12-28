@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
@@ -28,9 +30,10 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// Plugin is a running provider that was never configured.
+// Plugin is a running provider. It is not configured unless Configure was called.
 type Plugin struct {
 	path     string
+	config   []byte // for a restart
 	client   *plugin.Client
 	conn     *grpc.ClientConn
 	provider *providerproto.GRPCProvider
@@ -83,9 +86,10 @@ func (p *Plugin) start() error {
 		}}
 	}
 	cmd := exec.Command(p.path) //nolint:gosec // the caller installed this plugin
-	cmd.Env = os.Environ()
+	// The environment of the user can hold real credentials.
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.TempDir(), "TMPDIR=" + os.TempDir(), "AWS_EC2_METADATA_DISABLED=true", "CHECKPOINT_DISABLE=1"}
 	p.client = plugin.NewClient(&plugin.ClientConfig{
-		Cmd: cmd, HandshakeConfig: providerproto.Handshake, VersionedPlugins: sets,
+		Cmd: cmd, SkipHostEnv: true, HandshakeConfig: providerproto.Handshake, VersionedPlugins: sets,
 		Logger: hclog.NewNullLogger(), AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC}, AutoMTLS: true,
 		StartTimeout: 3 * time.Minute, GRPCDialOptions: []grpc.DialOption{grpc.WithUnaryInterceptor(p.intercept)},
 	})
@@ -114,7 +118,67 @@ func (p *Plugin) restart() error {
 		return nil // A test serves it.
 	}
 	p.client.Kill()
-	return p.start()
+	if err := p.start(); err != nil || p.config == nil {
+		return err
+	}
+	return p.configure()
+}
+
+// Configure passes synthetic settings to the provider. Many providers of the old
+// plugin SDK need them to plan. If the provider refuses them, it says why and
+// starts again without. A provider can send requests from here on, so this fails
+// on a machine that has any interface except loopback.
+func (p *Plugin) Configure(settings []byte) (refusal string, err error) {
+	if err := requireNoNetwork(interfaces()); err != nil {
+		return "", err
+	}
+	block := p.Schema().Provider.Block
+	value, err := ctyjson.Unmarshal(settings, block.ImpliedType())
+	if err != nil {
+		return "", err
+	}
+	if value, err = block.CoerceValue(value); err != nil {
+		return "", err
+	}
+	raw, err := encodeValue(value, block.ImpliedType())
+	if err != nil {
+		return "", err
+	}
+	p.config = appendBytes(appendBytes(nil, 1, []byte(tfcompat.TerraformVersion)), 2, raw)
+	if err := p.configure(); err != nil {
+		p.config = nil
+		return reasonFor(err, "is configured"), p.restart()
+	}
+	return "", nil
+}
+
+var interfaces = net.Interfaces // Tests replace it.
+
+func requireNoNetwork(found []net.Interface, err error) error {
+	if err != nil {
+		return err
+	}
+	for _, i := range found {
+		if i.Flags&net.FlagLoopback == 0 {
+			return fmt.Errorf("interface %s could reach a network; run tests/providers/qualify.py", i.Name)
+		}
+	}
+	return nil
+}
+
+func (p *Plugin) configure() error {
+	method := "Configure"
+	if p.service == "/tfplugin6.Provider/" {
+		method = "ConfigureProvider"
+	}
+	resp, err := p.call(method, p.config)
+	if err != nil {
+		return err
+	}
+	if found := problems(resp, 1); len(found) != 0 {
+		return errors.New(found[0].String())
+	}
+	return nil
 }
 
 // Wrapper gives production code the schema of the plugin.
@@ -183,6 +247,7 @@ func (p *Plugin) Upgrade(kind string, version uint64, attributes []byte, typ cty
 type Planned struct {
 	State    cty.Value
 	Legacy   bool // the provider uses the old SDK, where an empty value means unset
+	Replace  bool // the change needs a new object
 	Problems []Problem
 }
 
@@ -201,7 +266,7 @@ func (p *Plugin) Plan(kind string, prior, proposed, config cty.Value, typ cty.Ty
 	if err != nil {
 		return Planned{}, err
 	}
-	planned := Planned{Legacy: len(field(resp, 5)) != 0, Problems: problems(resp, 4)}
+	planned := Planned{Legacy: len(field(resp, 5)) != 0, Replace: field(resp, 2) != nil, Problems: problems(resp, 4)}
 	if len(planned.Problems) == 0 {
 		planned.State, err = decodeValue(field(resp, 1), typ)
 	}
@@ -212,7 +277,12 @@ func (p *Plugin) call(method string, req []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	in, out := rawMessage(req), rawMessage(nil)
-	if err := p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{})); err != nil {
+	err := p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{}))
+	if err != nil && strings.Contains(err.Error(), "dial unix") && p.restart() == nil {
+		// The last call answered, but its plugin crashed right after that.
+		err = p.conn.Invoke(ctx, p.service+method, &in, &out, grpc.ForceCodec(rawCodec{}))
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", errCrashed, method, err)
 	}
 	return out, nil
