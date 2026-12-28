@@ -116,7 +116,7 @@ func createProjects(ctx context.Context, client *gitlab.Client, group string, su
 
 func createBranchProtections(ctx context.Context, client *gitlab.Client, project *gitlab.Project) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	opt := &gitlab.ListProtectedBranchesOptions{}
+	opt := &gitlab.ListProtectedBranchesOptions{ListOptions: gitlab.ListOptions{PerPage: 100}}
 	path := fmt.Sprintf("projects/%d/protected_branches", project.ID)
 
 	for {
@@ -160,7 +160,7 @@ func createBranchProtections(ctx context.Context, client *gitlab.Client, project
 
 func createTagProtections(ctx context.Context, client *gitlab.Client, project *gitlab.Project) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	opt := &gitlab.ListProtectedTagsOptions{}
+	opt := &gitlab.ListProtectedTagsOptions{ListOptions: gitlab.ListOptions{PerPage: 100}}
 
 	for {
 		protectedTags, resp, err := client.ProtectedTags.ListProtectedTags(project.ID, opt, gitlab.WithContext(ctx))
@@ -190,7 +190,7 @@ func createTagProtections(ctx context.Context, client *gitlab.Client, project *g
 
 func createProjectMembership(ctx context.Context, client *gitlab.Client, project *gitlab.Project) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	opt := &gitlab.ListProjectMembersOptions{}
+	opt := &gitlab.ListProjectMembersOptions{ListOptions: gitlab.ListOptions{PerPage: 100}}
 
 	for {
 		projectMembers, resp, err := client.ProjectMembers.ListProjectMembers(project.ID, opt, gitlab.WithContext(ctx))

@@ -15,6 +15,7 @@ import (
 	managementclient "github.com/auth0/go-auth0/v3/management/client"
 	managementoption "github.com/auth0/go-auth0/v3/management/option"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type auth0ResourceExpectation struct {
@@ -202,6 +203,30 @@ func TestClientGeneratorInitResourcesPaginates(t *testing.T) {
 		{id: "client-1", name: "tfer--client-1_Primary", typeName: "auth0_client"},
 		{id: "client-2", name: "tfer--client-2_Secondary", typeName: "auth0_client"},
 	})
+}
+
+// Auth0 creates one application for the tenant itself.
+func TestClientsLeaveOutTheGlobalOne(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clients := []map[string]interface{}{}
+		if page, _ := assertAuth0ListRequest(t, r, "/api/v2/clients"); page == 0 {
+			clients = append(clients, map[string]interface{}{"client_id": "tenant", "name": "All Applications", "global": true},
+				map[string]interface{}{"client_id": "own", "name": "Portal", "global": false})
+		}
+		writeAuth0JSON(t, w, http.StatusOK, map[string]interface{}{"clients": clients, "start": 0, "limit": 50, "total": 2})
+	}))
+	t.Cleanup(server.Close)
+	var skips importreport.Skips
+	generator := ClientGenerator{}
+	generator.SetArgs(map[string]interface{}{managementClientArg: newTestAuth0ManagementClient(t, server)})
+	generator.CollectSkips(&skips)
+	if err := generator.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	assertAuth0Resources(t, generator.Resources, []auth0ResourceExpectation{{id: "own", name: "tfer--own_Portal", typeName: "auth0_client"}})
+	if got := skips.All(); len(got) != 1 || got[0].Reason != importreport.ReasonProviderManaged {
+		t.Errorf("got skips %v, want the application of the tenant", got)
+	}
 }
 
 func TestResourceServerGeneratorInitResourcesPaginates(t *testing.T) {
