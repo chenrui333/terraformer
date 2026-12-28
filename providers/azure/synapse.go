@@ -170,7 +170,7 @@ func readManagedPrivateEndpoints(client *azcore.Client, link string) (*managedPr
 // does not list these endpoints.
 func (az *SynapseGenerator) appendManagedPrivateEndpoint(workspace *armsynapse.Workspace) error {
 	if workspace.Properties == nil || workspace.Properties.ManagedVirtualNetwork == nil || *workspace.Properties.ManagedVirtualNetwork == "" ||
-		!az.selectedType(synapsePrivateEndpoint, synapseKinds...) {
+		!az.wantsChildren(*workspace.ID, synapseKinds, synapsePrivateEndpoint) {
 		return nil
 	}
 	endpoint, scope, err := synapseEndpoint(workspace)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
@@ -92,5 +93,41 @@ func TestSynapseManagedPrivateEndpoints(t *testing.T) {
 		if _, _, err := discover(tc.dev, tc.status, tc.second); err == nil {
 			t.Errorf("%s: reported a complete list", name)
 		}
+	}
+}
+
+// One workspace can refuse access without stopping an import from another.
+func TestSynapseReadsOnlySelectedWorkspaces(t *testing.T) {
+	const workspaces = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Synapse/workspaces"
+	const collection = "/managedVirtualNetworks/default/managedPrivateEndpoints"
+	workspace := func(name string) string {
+		return fmt.Sprintf(`{"id":"%s/%s","name":%q,"properties":{"managedVirtualNetwork":"default","connectivityEndpoints":{"dev":"https://%s.dev.azuresynapse.net"}}}`, workspaces, name, name, name)
+	}
+	options := &arm.ClientOptions{DisableRPRegistration: true}
+	options.Retry.MaxRetries = -1
+	options.Transport = blobReply(func(req *http.Request) (int, string) {
+		switch {
+		case req.URL.Host == "open.dev.azuresynapse.net":
+			return http.StatusOK, `{"value":[{"name":"lake"}]}`
+		case req.URL.Host != "management.azure.com":
+			return http.StatusForbidden, `{}`
+		case req.URL.Path == workspaces:
+			return http.StatusOK, `{"value":[` + workspace("closed") + "," + workspace("open") + `]}`
+		}
+		return http.StatusOK, `{"value":[]}`
+	})
+	p := &AzureProvider{config: providerConfig{SubscriptionID: "sub"}, clientOptions: options, credential: &scopeCredential{}, resourceGroup: "rg"}
+	if err := p.InitService("synapse", false); err != nil {
+		t.Fatal(err)
+	}
+	want := workspaces + "/open" + collection + "/lake"
+	if err := p.Service.ParseFilters([]string{"synapse_managed_private_endpoint=" + want}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Service.InitResources(); err != nil {
+		t.Fatalf("read a workspace that the filter does not select: %v", err)
+	}
+	if got := p.Service.GetResources(); !slices.ContainsFunc(got, func(r terraformutils.Resource) bool { return r.InstanceState.ID == want }) {
+		t.Errorf("got %d resources without the selected endpoint", len(got))
 	}
 }
