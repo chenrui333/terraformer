@@ -37,6 +37,10 @@ class ParallelTest(unittest.TestCase):
         self.assertIn('FAIL bad', lines)
         self.assertIn('PASS fast', lines)
 
+    def test_longest_first(self):
+        cases = ['auth0', 'ibm_cis', 'aws_ec2_instance']
+        self.assertEqual(parallel.longest_first(cases), ['ibm_cis', 'aws_ec2_instance', 'auth0'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -20,7 +20,7 @@ import functional
 SHARDS = 2
 # The sum of the case times, not the time on the clock. A single publisher
 # stays below this.
-ONE_RUNNER_SECONDS = 50 * 60
+ONE_RUNNER_SECONDS = 70 * 60
 TIMES = Path(__file__).with_name('case_seconds.json')
 KUBERNETES = re.compile(r'^--- (PASS|FAIL): TestKubernetesAndHelmImport \(([\d.]+)s\)', re.M)
 CASE = re.compile(r'^(PASS|FAIL) ([a-z][\w-]*) ', re.M)

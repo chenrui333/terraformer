@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import subprocess
 import sys
 
+import shards
+
 
 def run(jobs, cases, command):
     failed = []
@@ -25,7 +27,13 @@ def run(jobs, cases, command):
     return sorted(failed)
 
 
+def longest_first(cases):
+    """A long case that starts last leaves the other places empty."""
+    known = shards.known_seconds()
+    return sorted(cases, key=lambda case: -shards.seconds(case, known))
+
+
 if __name__ == '__main__':
     split = sys.argv.index('--')
-    if failures := run(int(sys.argv[1]), sys.argv[2:split], sys.argv[split + 1:]):
+    if failures := run(int(sys.argv[1]), longest_first(sys.argv[2:split]), sys.argv[split + 1:]):
         raise SystemExit('Failed cases: ' + ', '.join(failures))
