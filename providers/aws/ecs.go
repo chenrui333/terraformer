@@ -370,12 +370,7 @@ func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecsSDKReader, cluster
 			return err
 		}
 		for _, capacityProvider := range output.CapacityProviders {
-			// The list of a cluster repeats providers of the account.
 			capacityProviderARN := StringValue(capacityProvider.CapacityProviderArn)
-			if _, ok := seen[capacityProviderARN]; ok {
-				continue
-			}
-			seen[capacityProviderARN] = struct{}{}
 			if capacityProvider.AutoScalingGroupProvider != nil || capacityProvider.ManagedInstancesProvider != nil {
 				state := string(capacityProvider.Status)
 				if capacityProvider.Status == ecstypes.CapacityProviderStatusActive {
@@ -390,6 +385,11 @@ func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecsSDKReader, cluster
 			if capacityProviderARN == "" || capacityProviderName == "" {
 				continue
 			}
+			// The list of a cluster repeats providers of the account.
+			if _, ok := seen[capacityProviderARN]; ok {
+				continue
+			}
+			seen[capacityProviderARN] = struct{}{}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				capacityProviderARN,
 				capacityProviderName,

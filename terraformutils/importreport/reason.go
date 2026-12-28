@@ -86,8 +86,9 @@ func (r Reason) Expected() bool {
 	return false
 }
 
-// Acceptable reports that a user can accept skips for this reason. The other
-// reasons say that Terraformer does not know what it left out.
+// Acceptable reports that a user can accept skipped objects for this reason.
+// The other reasons say that Terraformer does not know what it left out. No
+// reason makes a failure, an unread list or a requested object acceptable.
 func (r Reason) Acceptable() bool {
 	switch r {
 	case ReasonCredential, ReasonNotReady, ReasonOperatorInput, ReasonUnsupported:
@@ -144,6 +145,9 @@ type Skip struct {
 	Objects int
 	// Lists that discovery could not read. Nothing is known about their content.
 	Lists int
+	// Lists that discovery did not ask for, because the user must first select
+	// something. The user knows that, so a skip can be accepted.
+	Unselected int
 	// Requested says that an ID filter names the objects. Leaving them out is
 	// never expected then.
 	Requested bool
@@ -157,6 +161,20 @@ type Skips struct {
 	omitted  map[string]int
 	// IDs that filters name. They never leave the process.
 	named map[string]bool
+	lost  map[string]bool // see Lost
+}
+
+// Lost records that an object of this type, which an ID filter names, was
+// dropped after discovery had found it. The skip that explains the drop does
+// not say which object it means, so all skips of the type, and those without a
+// type, count as requested.
+func (s *Skips) Lost(resourceType string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost == nil {
+		s.lost = make(map[string]bool)
+	}
+	s.lost[resourceType] = true
 }
 
 // Name records that discovery saw an object that an ID filter names.
@@ -186,7 +204,7 @@ var resourceType = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
 // Add merges a skip with earlier ones of the same kind.
 func (s *Skips) Add(skip Skip) {
-	if s == nil || skip.Objects <= 0 && skip.Lists <= 0 {
+	if s == nil || skip.Objects <= 0 && skip.Lists <= 0 && skip.Unselected <= 0 {
 		return
 	}
 	// Reports are public. Never let a caller's mistake print a name.
@@ -199,6 +217,7 @@ func (s *Skips) Add(skip Skip) {
 		if row := &s.rows[i]; row.Reason == skip.Reason && row.Type == skip.Type && row.Requested == skip.Requested {
 			row.Objects += skip.Objects
 			row.Lists += skip.Lists
+			row.Unselected += skip.Unselected
 			return
 		}
 	}
@@ -271,6 +290,11 @@ func (s *Skips) All() []Skip {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows := slices.Clone(s.rows)
+	for i := range rows {
+		if row := &rows[i]; row.Objects != 0 && (s.lost[row.Type] || row.Type == "" && len(s.lost) != 0) {
+			row.Requested = true
+		}
+	}
 	sorting.Func(rows, func(a, b Skip) int {
 		if n := strings.Compare(string(a.Reason), string(b.Reason)); n != 0 {
 			return n

@@ -442,8 +442,9 @@ func (g *SageMakerGenerator) loadUserProfiles(svc *sagemakerSDKReader) error {
 		for _, userProfile := range page.UserProfiles {
 			domainID := StringValue(userProfile.DomainId)
 			userProfileName := StringValue(userProfile.UserProfileName)
+			name := domainID + "/" + userProfileName
 			if domainID == "" || userProfileName == "" ||
-				g.countUnreadySageMaker(sageMakerUserProfileImportable(userProfile.Status), sageMakerUserProfileResourceType, string(userProfile.Status)) {
+				g.countUnreadySageMaker(sageMakerUserProfileImportable(userProfile.Status), sageMakerUserProfileResourceType, name, string(userProfile.Status)) {
 				continue
 			}
 			userProfileOutput, err := getSageMakerUserProfile(svc, domainID, userProfileName)
@@ -453,10 +454,11 @@ func (g *SageMakerGenerator) loadUserProfiles(svc *sagemakerSDKReader) error {
 				}
 				return err
 			}
-			if userProfileOutput != nil {
-				g.countUnready(sageMakerUserProfileImportable(userProfileOutput.Status), sageMakerUserProfileResourceType, sageMakerUserProfileImportID(StringValue(userProfileOutput.UserProfileArn)), awsStateReason(string(userProfileOutput.Status)))
+			if userProfileOutput != nil && !sageMakerUserProfileImportable(userProfileOutput.Status) {
+				g.countObject(awsStateReason(string(userProfileOutput.Status)), sageMakerUserProfileResourceType, sageMakerUserProfileImportID(StringValue(userProfileOutput.UserProfileArn)), name)
 			}
 			if resource, ok := newSageMakerUserProfileResource(userProfileOutput); ok {
+				g.foundObject(sageMakerUserProfileResourceType, name, resource.InstanceState.ID)
 				g.Resources = append(g.Resources, resource)
 			}
 		}
@@ -466,11 +468,11 @@ func (g *SageMakerGenerator) loadUserProfiles(svc *sagemakerSDKReader) error {
 
 // Some lists name no ARN, which is the import ID of their objects. Only an ID
 // filter needs a read to find out if it names an object that is not ready.
-func (g *SageMakerGenerator) countUnreadySageMaker(ready bool, resourceType, status string) bool {
+func (g *SageMakerGenerator) countUnreadySageMaker(ready bool, resourceType, name, status string) bool {
 	if ready || g.RequestedByID(resourceType) {
 		return false
 	}
-	g.CountObjects(awsStateReason(status), resourceType, 1)
+	g.countObject(awsStateReason(status), resourceType, "", name)
 	return true
 }
 
@@ -489,8 +491,9 @@ func (g *SageMakerGenerator) loadSpaces(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, space := range page.Spaces {
+			name := StringValue(space.DomainId) + "/" + StringValue(space.SpaceName)
 			if StringValue(space.DomainId) == "" || StringValue(space.SpaceName) == "" ||
-				g.countUnreadySageMaker(sageMakerSpaceImportable(space.Status), sageMakerSpaceResourceType, string(space.Status)) {
+				g.countUnreadySageMaker(sageMakerSpaceImportable(space.Status), sageMakerSpaceResourceType, name, string(space.Status)) {
 				continue
 			}
 			spaceOutput, err := getSageMakerSpace(svc, StringValue(space.DomainId), StringValue(space.SpaceName))
@@ -500,10 +503,11 @@ func (g *SageMakerGenerator) loadSpaces(svc *sagemakerSDKReader) error {
 				}
 				return err
 			}
-			if spaceOutput != nil {
-				g.countUnready(sageMakerSpaceImportable(spaceOutput.Status), sageMakerSpaceResourceType, StringValue(spaceOutput.SpaceArn), awsStateReason(string(spaceOutput.Status)))
+			if spaceOutput != nil && !sageMakerSpaceImportable(spaceOutput.Status) {
+				g.countObject(awsStateReason(string(spaceOutput.Status)), sageMakerSpaceResourceType, StringValue(spaceOutput.SpaceArn), name)
 			}
 			if resource, ok := newSageMakerSpaceResource(spaceOutput); ok {
+				g.foundObject(sageMakerSpaceResourceType, name, resource.InstanceState.ID)
 				g.Resources = append(g.Resources, resource)
 			}
 		}
@@ -526,11 +530,13 @@ func (g *SageMakerGenerator) loadApps(svc *sagemakerSDKReader) error {
 			return err
 		}
 		for _, app := range page.Apps {
+			// Only one of space and user profile owns an app.
+			name := strings.Join([]string{StringValue(app.DomainId), StringValue(app.SpaceName), StringValue(app.UserProfileName), string(app.AppType), StringValue(app.AppName)}, "/")
 			if StringValue(app.AppName) == "" ||
 				StringValue(app.DomainId) == "" ||
 				app.AppType == "" ||
 				(StringValue(app.SpaceName) == "" && StringValue(app.UserProfileName) == "") ||
-				g.countUnreadySageMaker(sageMakerAppImportable(app.Status), sageMakerAppResourceType, string(app.Status)) {
+				g.countUnreadySageMaker(sageMakerAppImportable(app.Status), sageMakerAppResourceType, name, string(app.Status)) {
 				continue
 			}
 			appOutput, err := getSageMakerApp(svc, app)
@@ -540,10 +546,11 @@ func (g *SageMakerGenerator) loadApps(svc *sagemakerSDKReader) error {
 				}
 				return err
 			}
-			if appOutput != nil {
-				g.countUnready(sageMakerAppImportable(appOutput.Status), sageMakerAppResourceType, StringValue(appOutput.AppArn), awsStateReason(string(appOutput.Status)))
+			if appOutput != nil && !sageMakerAppImportable(appOutput.Status) {
+				g.countObject(awsStateReason(string(appOutput.Status)), sageMakerAppResourceType, StringValue(appOutput.AppArn), name)
 			}
 			if resource, ok := newSageMakerAppResource(appOutput); ok {
+				g.foundObject(sageMakerAppResourceType, name, resource.InstanceState.ID)
 				g.Resources = append(g.Resources, resource)
 			}
 		}
