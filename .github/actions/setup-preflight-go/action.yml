@@ -2,7 +2,7 @@ name: Set up Go for Linux provider validation
 description: Reuse the native provider graph from successful main preflights
 inputs:
   save-cache:
-    description: Populate the native graph after a successful full main preflight
+    description: Populate the native graph after a successful full main preflight. Only runs on main may set this
     default: 'false'
   graph:
     description: >-
@@ -43,14 +43,14 @@ runs:
     # Other main push jobs (notably pure-Go qualification) build partial
     # graphs. Keep them read-only and avoid their old immutable entries.
     # Don't accumulate old dependencies across successive main cache saves.
-    - if: inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    - if: inputs.save-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ${{ steps.go.outputs.GOMODCACHE }}
           ${{ steps.go.outputs.GOCACHE }}
         key: native-preflight-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
-    - if: steps.graph.outputs.cache-matched-key == '' && (inputs.save-cache != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')
+    - if: steps.graph.outputs.cache-matched-key == '' && inputs.save-cache != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

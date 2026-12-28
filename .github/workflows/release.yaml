@@ -52,6 +52,9 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
 
     steps:
     - name: Reject incompatible options
@@ -69,6 +72,15 @@ jobs:
       if: github.event_name == 'push' || inputs.release_tag != ''
       run: bash .github/scripts/check-release-tag.sh "$RELEASE_TAG"
       env:
+        RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+    - name: Require complete evidence for the tagged commit
+      if: github.event_name == 'push' || inputs.release_tag != ''
+      run: |
+        recover=()
+        if [[ "$GITHUB_EVENT_NAME" != push ]]; then recover=(--recover); fi
+        python3 .github/scripts/release-evidence.py "${recover[@]}" "$RELEASE_TAG"
+      env:
+        GH_TOKEN: ${{ github.token }}
         RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
   provider-preflight:

@@ -105,11 +105,12 @@ run=(docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privile
   -e TFM_BINARY=/tools/terraformer -e TFM_PROVIDER_MIRROR=/tools/mirror
   -e TF_BINARY=/tools/terraform -e TOFU_BINARY=/tools/tofu
   python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3)
-status=0
-if $cluster; then
-  "${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' || status=1
-fi
-if ((${#cases[@]})); then
-  "${run[@]}" python3 -B "/src/tests/providers/$driver" "${cases[@]}" || status=1
-fi
-exit "$status"
+# Each case gets its own container, and with it its own ports and hosts. The
+# steps of a case wait for each other, so a runner has room for three cases.
+if $cluster; then cases+=(kubernetes); fi
+# shellcheck disable=SC2016 # expands in the container
+python3 tests/providers/parallel.py 3 "${cases[@]}" -- "${run[@]}" sh -c '
+  if [ "$1" = kubernetes ]; then
+    exec /tools/kube.test -test.v -test.run "^TestKubernetesAndHelmImport$"
+  fi
+  exec python3 -B "/src/tests/providers/$0" "$1"' "$driver"
