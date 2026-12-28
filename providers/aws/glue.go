@@ -120,6 +120,9 @@ func (g *GlueGenerator) loadGlueCatalogTable(svc *glueSDKReader, account *string
 				"aws_glue_catalog_table",
 				"aws",
 				glueAllowEmptyValues)
+			// aws_glue_partition_index owns these. The provider would replace the
+			// table, and drop its partitions, after an index is added or removed.
+			resource.IgnoreKeys = append(resource.IgnoreKeys, "^partition_index\\.(.*)")
 			g.Resources = append(g.Resources, resource)
 			if err := g.loadOptional(fmt.Sprintf("Glue partition indexes for %q", databaseTable), func() error { return g.loadGluePartitionIndexes(svc, account, databaseName, catalogTable.Name) }, "aws_glue_partition_index"); err != nil {
 				return err
