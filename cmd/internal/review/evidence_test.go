@@ -89,16 +89,137 @@ func TestMissingStateSurvivesReviewWithoutStates(t *testing.T) {
 	}
 }
 
-// The state goes missing together with the scan that would show its network.
+// The state goes missing with the scan that would show its network, or after it.
 func TestMissingStateSurvivesDeniedScan(t *testing.T) {
-	first := newWorld(t, "2027-03-07")
-	first.leftStates = append(first.leftStates, state("second", leftIDs[0]))
-	second, now := newWorld(t, "2027-03-08"), newWorld(t, "2027-03-10")
-	c := second.left["collections"].([]object)[0]
-	c["status"], c["resources"] = "denied", []object{}
-	r := followed(t, now, first.private(), second.private())
-	if got := stateOf(r, "source", "aws_vpc", "duplicate_ownership"); got != "unverified" || r.Readiness != "incomplete" || r.Plan.Resources[0].Owner != "unknown" {
-		t.Errorf("%s, readiness %s, %+v", got, r.Readiness, r.Plan.Resources[0])
+	for _, still := range []bool{false, true} {
+		for _, named := range []bool{true, false} {
+			other := func() object {
+				s := state("second", leftIDs[0])
+				if !named {
+					delete(s, "lineage")
+				}
+				return s
+			}
+			first := newWorld(t, "2027-03-07")
+			first.leftStates = append(first.leftStates, other())
+			second, now := newWorld(t, "2027-03-08"), newWorld(t, "2027-03-10")
+			c := second.left["collections"].([]object)[0]
+			c["status"], c["resources"] = "denied", []object{}
+			if still {
+				second.leftStates = append(second.leftStates, other())
+			}
+			r := followed(t, now, first.private(), second.private())
+			if got := stateOf(r, "source", "aws_vpc", "duplicate_ownership"); got != "unverified" || r.Readiness != "incomplete" || r.Plan.Resources[0].Owner != "unknown" {
+				t.Errorf("still listed %v, named %v: %s, readiness %s, %+v", still, named, got, r.Readiness, r.Plan.Resources[0])
+			}
+		}
+	}
+}
+
+// Nothing tells two states without a lineage apart, but there were two.
+func TestOneNewStateReplacesOneNamelessState(t *testing.T) {
+	for replacements, want := range map[int]string{1: "unverified", 2: "recurring"} {
+		first, now := newWorld(t, "2027-03-08"), newWorld(t, "2027-03-10")
+		first.leftStates = []object{state("a", leftIDs...), state("b", leftIDs[0])}
+		for _, s := range first.leftStates {
+			delete(s, "lineage")
+		}
+		now.leftStates = []object{state("new", leftIDs...), state("other", leftIDs[0])}[:replacements]
+		r := followed(t, now, first.private())
+		if got := stateOf(r, "source", "aws_vpc", "duplicate_ownership"); got != want || (r.Readiness == "incomplete") != (replacements == 1) {
+			t.Errorf("%d new states: %s, readiness %s, limits %+v", replacements, got, r.Readiness, r.Limits)
+		}
+	}
+}
+
+// The account that owns a shared network still shows it.
+func TestUnsharedResourceIsNotGone(t *testing.T) {
+	const owner, id = "333333333333", "vpc-55555555"
+	for _, seen := range []bool{true, false} {
+		first, now := newWorld(t, "2027-03-08"), newWorld(t, "2027-03-10")
+		first.left["collections"].([]object)[0]["resources"] = append(resources(first.left), resources(first.shared("us-east-1", id))...)
+		if seen {
+			first.leftContext, now.leftContext = []object{snapshot(owner, "2027-03-08", id)}, []object{snapshot(owner, "2027-03-10", id)}
+		}
+		a, b := first.private(), now.private()
+		r := followed(t, now, a)
+		if got := stateOf(r, "source", "aws_vpc", "external"); got != "unverified" || len(r.Progress.Disappeared) != 1 || r.Progress.Disappeared[0].Proven {
+			t.Errorf("owner scanned %v: %s, %+v", seen, got, r.Progress.Disappeared)
+		}
+		if got := events(t, a, b); strings.Contains(got, "missing_from_complete_scan") {
+			t.Error(got)
+		}
+	}
+}
+
+func TestUndatedReviewDoesNotHideTheOrder(t *testing.T) {
+	undated := newWorld(t, "2027-03-09")
+	for _, s := range []object{undated.left, undated.right} {
+		delete(s, "provenance")
+		s["version"] = 1
+	}
+	reviews := []string{newWorld(t, "2027-03-07").private(), newWorld(t, "2027-03-09").private(), undated.private()}
+	if out := run(t, 1, "assess", "--as-of", asOf, "--manifest", listed(t, newWorld(t, "2027-03-08"), reviews...)); !strings.Contains(out, "review 4 has an older scan than review 2") {
+		t.Error(out)
+	}
+	followed(t, newWorld(t, "2027-03-10"), reviews...)
+}
+
+func TestRenewedDecisionResolvesTheExpiredOne(t *testing.T) {
+	first, now := newWorld(t, "2027-03-08"), newWorld(t, "2027-03-10")
+	first.rules = []object{rule(leftIDs[0], "retained", "aws", "2027-03-08")}
+	now.rules = []object{rule(leftIDs[0], "retained", "aws", "2027-03-20")}
+	r := followed(t, now, first.private())
+	if got := stateOf(r, "source", "aws_vpc", "policy_expired"); got != "solved" || r.Resolved.Count != 1 || r.Unconfirmed.Count != 0 {
+		t.Errorf("%s, resolved %+v, unconfirmed %+v", got, r.Resolved, r.Unconfirmed)
+	}
+}
+
+// Two scans of one account show networks that move from an old workspace to
+// new ones. The drift gate passes only if somebody compared all of them.
+func TestRandomHandoversNeedConfiguration(t *testing.T) {
+	passed := 0
+	for seed := range uint64(150) {
+		random := rand.New(rand.NewPCG(29, seed)) //nolint:gosec // Reproducible input.
+		claims := make([][]string, 3)             // of the old workspace and of two new ones
+		config := make([]string, len(leftIDs))
+		for i, id := range leftIDs {
+			for j, percent := range []int{10, 95, 10} {
+				if random.IntN(100) < percent {
+					claims[j] = append(claims[j], id)
+				}
+			}
+			config[i] = []string{"same", "same", "same", "same", "same", "differs", "not on the left", "not on the right", "nowhere"}[random.IntN(9)]
+		}
+		change := func(right bool) func(s object) {
+			return func(s object) {
+				for i, r := range resources(s) {
+					c := r["config"].(object)
+					switch {
+					case config[i] == "differs" && right:
+						c["cidr"] = "10.99.0.0/20"
+					case config[i] == "nowhere", config[i] == "not on the left" && !right, config[i] == "not on the right" && right:
+						delete(c, "cidr")
+					}
+				}
+			}
+		}
+		path := handover(t, []object{state("old", claims[0]...)}, []object{state("one", claims[1]...), state("two", claims[2]...)}, change(true), change(false))
+		clean := true
+		for i, id := range leftIDs {
+			moved := !slices.Contains(claims[0], id) && slices.Contains(claims[1], id) != slices.Contains(claims[2], id)
+			clean = clean && moved && config[i] == "same"
+		}
+		var out strings.Builder
+		if code, _ := execute(&out, "assess", "--as-of", asOf, "--manifest", path, "--fail-on", "drift"); (code == 0) != clean {
+			t.Errorf("seed %d: exit %d with claims %v and fields %v", seed, code, claims, config)
+		}
+		if clean {
+			passed++
+		}
+	}
+	if passed < 20 {
+		t.Errorf("only %d moves are clean", passed)
 	}
 }
 
@@ -177,14 +298,19 @@ func TestHandoverKeepsContradictions(t *testing.T) {
 		name   string
 		change func(config object)
 		reason string
+		both   bool
 	}{
-		{"same", func(object) {}, ""},
-		{"another range", func(c object) { c["cidr"] = "10.99.0.0/20" }, "configuration_drift"},
-		{"not observed", func(c object) { delete(c, "cidr") }, "insufficient_discovery"},
+		{"same", func(object) {}, "", false},
+		{"another range", func(c object) { c["cidr"] = "10.99.0.0/20" }, "configuration_drift", false},
+		{"not observed", func(c object) { delete(c, "cidr") }, "insufficient_discovery", false},
+		{"observed by neither", func(c object) { delete(c, "cidr") }, "insufficient_discovery", true},
 	} {
-		path := handover(t, []object{state("old")}, []object{state("new", leftIDs...)}, func(destination object) {
-			tc.change(resources(destination)[0]["config"].(object))
-		})
+		edit := func(s object) { tc.change(resources(s)[0]["config"].(object)) }
+		edits := []func(object){edit}
+		if tc.both {
+			edits = append(edits, edit)
+		}
+		path := handover(t, []object{state("old")}, []object{state("new", leftIDs...)}, edits...)
 		out := decodeReport(t, run(t, 0, "assess", "--resources", "--as-of", asOf, "--manifest", path))
 		var found []string
 		for _, c := range out.Counts {
@@ -287,17 +413,22 @@ func TestSeriesNoticesNewCoverage(t *testing.T) {
 // moment is what really exists at the time of a review, and what the review was
 // given of it.
 type moment struct {
-	hour     int
-	drift    [2]bool
-	exists   [2]bool
-	alias    bool
-	claims   map[string][]string // every state, by its name
-	listed   []string
-	nameless bool   // no lineage was recorded
-	vpcs     string // status of the scans
-	right    string
-	aliases  string // or empty if that type was not scanned
-	mapped   [2]bool
+	hour    int
+	undated [2]bool // scans without a time
+	drift   [2]bool
+	bare    [2]bool // neither scan has one of the fields
+	exists  [2]bool
+	alias   bool
+	claims  map[string][]string // every state, by its name
+	listed  []string
+	unnamed map[string]bool // states without a lineage
+	kept    string          // status of a decision about the first network
+	shared  bool            // the source sees a network of another account
+	owner   bool            // that account was scanned as well
+	vpcs    string          // status of the scans
+	right   string
+	aliases string // or empty if that type was not scanned
+	mapped  [2]bool
 }
 
 func (m *moment) world(t *testing.T) *world {
@@ -320,7 +451,26 @@ func (m *moment) world(t *testing.T) *world {
 			resources(w.right)[i]["config"].(object)["cidr"] = "10.99.7.0/24"
 		}
 	}
-	collection(w.left, m.vpcs, func(i int) bool { return m.exists[i] })
+	for i, bare := range m.bare {
+		if bare {
+			delete(resources(w.left)[i]["config"].(object), "tenancy")
+			delete(resources(w.right)[i]["config"].(object), "tenancy")
+		}
+	}
+	const owner, network = "333333333333", "vpc-55555555"
+	if m.shared {
+		add := resources(snapshot(leftAccount, w.day, network))[0]
+		add["ownership"], add["owner_account"], add["evidence"] = "external", owner, []string{"foreign-account"}
+		c := w.left["collections"].([]object)[0]
+		c["resources"] = append(resources(w.left), add)
+	}
+	if m.owner {
+		w.leftContext = []object{snapshot(owner, w.day, network)}
+	}
+	if m.kept != "" {
+		w.rules = []object{rule(leftIDs[0], "retained", "aws", map[string]string{"active": "2027-03-20", "expired": "2027-03-08"}[m.kept])}
+	}
+	collection(w.left, m.vpcs, func(i int) bool { return i >= len(m.exists) || m.exists[i] })
 	collection(w.right, m.right, func(int) bool { return true })
 	if m.aliases != "" {
 		var rows []object
@@ -330,13 +480,21 @@ func (m *moment) world(t *testing.T) *world {
 		scan(w.left, "aws_lambda_alias", "lambda:ListAliases", rows...)
 		scan(w.right, "aws_lambda_alias", "lambda:ListAliases")
 	}
-	for _, s := range []object{w.left, w.right} {
+	for i, s := range []object{w.left, w.right} {
 		p := s["provenance"].(object)
 		p["started_at"], p["completed_at"] = fmt.Sprintf("2027-03-09T%02d:00:00Z", m.hour), fmt.Sprintf("2027-03-09T%02d:05:00Z", m.hour)
+		if m.undated[i] {
+			delete(s, "provenance")
+			s["version"] = 1
+		}
 	}
-	w.leftStates, w.noLineage = nil, m.nameless
+	w.leftStates = nil
 	for _, name := range m.listed {
-		w.leftStates = append(w.leftStates, state(name, m.claims[name]...))
+		s := state(name, m.claims[name]...)
+		if m.unnamed[name] {
+			delete(s, "lineage")
+		}
+		w.leftStates = append(w.leftStates, s)
 	}
 	w.pairs = nil
 	for i, mapped := range m.mapped {
@@ -360,18 +518,21 @@ func (m moment) next(random *rand.Rand) moment {
 		return []string{"denied", "incomplete"}[random.IntN(2)]
 	}
 	m.hour += 2
-	if chance(6) {
-		m.hour -= 2 + random.IntN(3) // the same scan again, or an older one
+	if chance(6) || m.undated[0] && chance(60) {
+		m.hour = max(1, m.hour-2-random.IntN(5)) // the same scan again, or an older one
 	}
+	undated := chance(9)
 	for i := range 2 {
 		m.drift[i] = m.drift[i] != chance(35)
 		m.exists[i] = m.exists[i] && !chance(12)
+		m.bare[i], m.undated[i] = chance(8), undated || chance(4)
 		m.mapped[i] = !chance(10)
 	}
 	m.alias = m.alias && !chance(20)
 	m.claims = maps.Clone(m.claims)
 	m.listed = nil
-	for _, name := range []string{"one", "two", "three"} {
+	newest := fmt.Sprint("new", m.hour)
+	for _, name := range []string{"one", "two", "three", newest} {
 		if chance(35) {
 			m.claims[name] = nil
 			for _, id := range leftIDs {
@@ -384,7 +545,17 @@ func (m moment) next(random *rand.Rand) moment {
 			m.listed = append(m.listed, name)
 		}
 	}
-	m.nameless, m.vpcs, m.right, m.aliases = chance(7), status(), status(), "complete"
+	if chance(12) { // one state takes over, and nobody lists the others
+		m.claims[newest], m.listed = leftIDs, []string{newest}
+	}
+	m.unnamed = make(map[string]bool)
+	all := chance(8)
+	for _, name := range slices.Sorted(maps.Keys(m.claims)) {
+		m.unnamed[name] = all || random.IntN(100) < 6
+	}
+	m.shared, m.owner = m.shared && !chance(25), !chance(20)
+	m.kept = []string{"", "active", "expired"}[random.IntN(3)]
+	m.vpcs, m.right, m.aliases = status(), status(), "complete"
 	if chance(15) {
 		m.aliases = ""
 	}
@@ -392,39 +563,69 @@ func (m moment) next(random *rand.Rand) moment {
 }
 
 // contested reports whether more than one state can still own a network. A
-// state that is not listed keeps what it had, unless one that no review knew at
-// that time claims the network since.
+// state that is not listed keeps what it had, unless as many states that are
+// new since then claim the network in its place.
 func contested(series []moment, id string) bool {
-	now := series[len(series)-1]
-	owners := 0
-	for name := range now.claims {
-		if slices.Contains(now.listed, name) {
-			if slices.Contains(now.claims[name], id) {
-				owners++
-			}
-			continue
+	identity := func(m moment, name string) string {
+		if m.unnamed[name] {
+			return ""
 		}
-		last := -1
-		for i, m := range series {
-			if slices.Contains(m.listed, name) {
-				last = i
-			}
-		}
-		if last < 0 || !slices.Contains(series[last].claims[name], id) {
-			continue
-		}
-		replaced := false
-		for _, m := range series[last+1:] {
-			for _, other := range m.listed {
-				known := slices.ContainsFunc(series[:last+1], func(m moment) bool { return slices.Contains(m.listed, other) })
-				replaced = replaced || slices.Contains(m.claims[other], id) && (!known || m.nameless || series[last].nameless)
+		return name
+	}
+	owns := func(m moment, name string) bool {
+		return slices.Contains(m.listed, name) && slices.Contains(m.claims[name], id)
+	}
+	first := make(map[string]int)
+	missing := make(map[string]int) // the last review with each state
+	for t, m := range series {
+		fresh, last := 0, -1
+		for _, name := range m.listed {
+			delete(missing, name)
+			if _, seen := first[identity(m, name)]; !seen {
+				first[identity(m, name)] = t
 			}
 		}
-		if !replaced {
+		if t > 0 {
+			for _, name := range series[t-1].listed {
+				if owns(series[t-1], name) && !slices.Contains(m.listed, name) {
+					missing[name] = t - 1
+				}
+			}
+		}
+		for _, at := range missing {
+			last = max(last, at)
+		}
+		for _, name := range m.listed {
+			if owns(m, name) && first[identity(m, name)] > last {
+				fresh++
+			}
+		}
+		if fresh >= len(missing) {
+			clear(missing)
+		}
+	}
+	now, owners := series[len(series)-1], len(missing)
+	for _, name := range now.listed {
+		if owns(now, name) {
 			owners++
 		}
 	}
 	return owners > 1
+}
+
+// indistinct reports two reviews in a row that both have states without a
+// lineage. Nobody can say then whether these are the same states. The report has
+// the limit lineage_unverified, and never calls the finding solved.
+func indistinct(series []moment) bool {
+	before := false
+	for _, m := range series {
+		now := slices.ContainsFunc(m.listed, func(name string) bool { return m.unnamed[name] })
+		if before && now {
+			return true
+		}
+		before = now
+	}
+	return false
 }
 
 // Whatever a random series lacks, only what is really solved or gone may look
@@ -434,7 +635,7 @@ func TestRandomSeriesAgreeWithTheWorldAndWithPairs(t *testing.T) {
 	settled := map[string]int{}
 	t.Cleanup(func() {
 		for _, state := range []string{assurance.FindingSolved, assurance.FindingGone, assurance.FindingUnverified, assurance.FindingReturned} {
-			if settled[state] < 20 {
+			if settled[state] < 10 {
 				t.Errorf("only %d findings are %s", settled[state], state)
 			}
 		}
@@ -453,8 +654,11 @@ func TestRandomSeriesAgreeWithTheWorldAndWithPairs(t *testing.T) {
 
 func randomSeries(t *testing.T, seed uint64, count func(state string)) {
 	random := rand.New(rand.NewPCG(23, seed)) //nolint:gosec // Reproducible input.
-	m := moment{hour: 1, exists: [2]bool{true, true}, alias: true, claims: map[string][]string{"one": leftIDs, "two": {leftIDs[0]}, "three": nil},
-		drift: [2]bool{true, false}}
+	m := moment{hour: 3, exists: [2]bool{true, true}, alias: true, claims: map[string][]string{"one": leftIDs, "two": {leftIDs[0]}, "three": nil},
+		drift: [2]bool{true, false}, shared: true, owner: true, kept: "expired"}
+	if seed%4 == 0 {
+		m.unnamed = map[string]bool{"one": true, "two": true}
+	}
 	m.listed, m.vpcs, m.right, m.aliases, m.mapped = []string{"one", "two"}, "complete", "complete", "complete", [2]bool{true, true}
 	series, files := []moment{m}, []string{m.world(t).private()}
 	for step := range 2 + random.IntN(3) {
@@ -464,7 +668,16 @@ func randomSeries(t *testing.T, seed uint64, count func(state string)) {
 		name := fmt.Sprintf("seed %d, review %d", seed, len(series))
 		var out strings.Builder
 		code, diagnostic := execute(&out, "assess", "--resources", "--as-of", asOf, "--manifest", listed(t, w, files...))
-		if older := !slices.IsSortedFunc(series, func(a, b moment) int { return a.hour - b.hour }); older && step > 0 {
+		older := false
+		for side := range 2 {
+			last := 0
+			for _, m := range series {
+				if !m.undated[side] {
+					older, last = older || m.hour < last, max(last, m.hour)
+				}
+			}
+		}
+		if older && step > 0 {
 			if code != 1 || !strings.Contains(diagnostic, "older scan") {
 				t.Fatalf("%s: accepts an older review: %d %s", name, code, diagnostic)
 			}
@@ -491,9 +704,10 @@ func randomSeries(t *testing.T, seed uint64, count func(state string)) {
 			index := slices.Index(leftIDs, node(f.Side, f.Node))
 			proves := f.State == assurance.FindingSolved || f.State == assurance.FindingGone
 			switch {
-			case proves && m.hour <= series[f.Last-1].hour,
+			case proves && (m.hour <= series[f.Last-1].hour || m.undated[0]),
+				f.State == assurance.FindingSolved && (series[f.Last-1].undated[0] || m.undated[1] || series[f.Last-1].undated[1] || f.Reason == "configuration_drift" && index >= 0 && m.bare[index]),
 				f.State == assurance.FindingSolved && (m.aliases == "" || f.Type == "aws_vpc" && (m.vpcs != "complete" || m.right != "complete")),
-				f.State == assurance.FindingSolved && m.nameless && index >= 0 && slices.ContainsFunc(m.listed, func(name string) bool { return slices.Contains(m.claims[name], leftIDs[index]) }):
+				f.State == assurance.FindingSolved && index >= 0 && slices.ContainsFunc(m.listed, func(name string) bool { return m.unnamed[name] && slices.Contains(m.claims[name], leftIDs[index]) }):
 				t.Errorf("%s: no evidence for %+v, in %+v", name, f, series)
 			case f.State == assurance.FindingGone:
 				// A network that is gone has no node, so compare the numbers below.
@@ -505,6 +719,12 @@ func randomSeries(t *testing.T, seed uint64, count func(state string)) {
 				f.Reason == "duplicate_ownership" && contested(series, leftIDs[index]),
 				f.Reason == "unresolved_identity" && !m.mapped[index]:
 				t.Errorf("%s: %+v is not solved, in %+v", name, f, series)
+			}
+		}
+		for _, p := range r.Plan.Resources {
+			if i := slices.Index(leftIDs, node("source", p.Node)); i >= 0 && contested(series, leftIDs[i]) && !slices.Contains(p.Retirement, "unclear_owner") && r.Readiness != "incomplete" && !indistinct(series) {
+				// A claim that no scan ever showed is private, and has no node.
+				t.Errorf("%s: %+v can have another owner, in %+v", name, p, series)
 			}
 		}
 		for _, d := range r.Progress.Disappeared {

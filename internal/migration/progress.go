@@ -598,7 +598,7 @@ func (r PrivateReview) Compare(after PrivateReview, settled *Settled) (Progress,
 			case x == nil:
 				add("new_observation", y, 2)
 			case y == nil:
-				if settled.Absent(i, x.Type, !stale) {
+				if settled.Absent(i, key, x.Type, !stale) {
 					add("missing_from_complete_scan", x, 2)
 				} else {
 					add("observation_unavailable", x, 3)
@@ -613,10 +613,7 @@ func (r PrivateReview) Compare(after PrivateReview, settled *Settled) (Progress,
 				if x.Ownership != y.Ownership || !unknownLineage && !slices.Equal(before, now) {
 					add("ownership_changed", y, 2)
 				}
-				vague := slices.Contains(before, "")
-				if x.Blocked && !y.Blocked && !slices.ContainsFunc(x.Reasons, func(reason string) bool {
-					return Blocks(reason) && settled.Judge(Former{Side: i, Key: key, Type: x.Type, Primary: true, Reason: reason, Vague: vague, Newer: newer}, y) != Solved
-				}) {
+				if x.Blocked && !y.Blocked && settled.Resolved(i, &r.Report, x, y, Blocks) {
 					add("blocker_resolved", y, 2)
 				}
 				if x.Blocked && y.Blocked {

@@ -19,9 +19,9 @@ import (
 type Report struct {
 	// Matches contains only observed, explicitly paired migration endpoints.
 	Matches []Match `json:"-"`
-	// Objects contains what the two scans of a migration within one account and
-	// region show differently about the same object.
-	Objects   []Finding `json:"-"`
+	// What the two scans of a migration within one account and region do not
+	// show alike about the same object.
+	objects   []object
 	Migration []Review  `json:"migration"`
 	Compared  int       `json:"compared"`
 	Findings  []Finding `json:"findings"`
@@ -92,33 +92,86 @@ func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, 
 func CompareMigration(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
 	report, err := compareSnapshots(left, right, rules, true)
 	if err == nil && left.Account == right.Account && left.Region == right.Region {
-		report.Objects, err = compareObjects(left, right)
+		report.objects, err = compareObjects(left, right)
 	}
 	return report, err
 }
 
+// An object is one resource in both scans.
+type object struct {
+	Match
+	id         string
+	findings   []Finding
+	unobserved []string // fields that neither scan has
+}
+
+// WithObjects adds the evidence for the selected objects, and also what is
+// missing from it, as if each were mapped to itself.
+func (r Report) WithObjects(selected func(Match) bool) Report {
+	r.Findings, r.Migration = slices.Clone(r.Findings), slices.Clone(r.Migration)
+	types := make(map[string]*Review, len(r.Migration))
+	for i := range r.Migration {
+		types[r.Migration[i].Type] = &r.Migration[i]
+	}
+	for _, o := range r.objects {
+		review := types[o.Type]
+		if review == nil || !selected(o.Match) {
+			continue
+		}
+		review.Compared++
+		review.Configuration.Unobserved += len(o.unobserved)
+		for _, field := range o.unobserved {
+			review.omit(o.id, o.id, field)
+		}
+		r.Findings = append(r.Findings, o.findings...)
+	}
+	return r
+}
+
 // compareObjects ignores references that both scans show alike, even if they
 // lead to something that neither shows.
-func compareObjects(left, right inventory.Snapshot) ([]Finding, error) {
+func compareObjects(left, right inventory.Snapshot) ([]object, error) {
 	report, err := compareSnapshots(left, right, nil, false)
 	if err != nil {
 		return nil, err
 	}
-	rows := func(s inventory.Snapshot) map[string][]inventory.Resource {
-		types := make(map[string][]inventory.Resource, len(s.Collections))
-		for _, c := range s.Collections {
-			types[c.Type] = c.Resources
-		}
-		return types
+	findings := make(map[Match][]Finding)
+	for _, f := range report.Findings {
+		m := Match{f.Type, f.Left, f.Right}
+		findings[m] = append(findings[m], f)
 	}
-	a, b := rows(left), rows(right)
-	return slices.DeleteFunc(report.Findings, func(f Finding) bool {
-		if f.Left == 0 || f.Right == 0 {
-			return true
+	var objects []object
+	for _, a := range left.Collections {
+		spec, _ := inventory.Lookup(a.Type)
+		for _, b := range right.Collections {
+			if a.Type != b.Type {
+				continue
+			}
+			index := positions(b.Resources)
+			for i := range a.Resources {
+				x, j := &a.Resources[i], index[a.Resources[i].ID]
+				if j == 0 {
+					continue
+				}
+				y := &b.Resources[j-1]
+				o := object{Match: Match{a.Type, i + 1, j}, id: x.ID}
+				for _, f := range findings[o.Match] {
+					reference := f.Field == "dependencies" || f.Field == "trusted_principals"
+					if !reference || !slices.Equal(x.Links, y.Links) || !slices.Equal(x.Dependencies, y.Dependencies) {
+						o.findings = append(o.findings, f)
+					}
+				}
+				for _, field := range spec.Fields {
+					_, before := x.Config[field]
+					if _, after := y.Config[field]; !before && !after {
+						o.unobserved = append(o.unobserved, field)
+					}
+				}
+				objects = append(objects, o)
+			}
 		}
-		x, y := a[f.Type][f.Left-1], b[f.Type][f.Right-1]
-		return (f.Field == "dependencies" || f.Field == "trusted_principals") && slices.Equal(x.Links, y.Links) && slices.Equal(x.Dependencies, y.Dependencies)
-	}), nil
+	}
+	return objects, nil
 }
 
 func compareSnapshots(left, right inventory.Snapshot, rules io.Reader, migration bool) (Report, error) {

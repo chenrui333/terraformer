@@ -128,7 +128,7 @@ of one run. Never match numbers between runs.
 | Reason | Meaning |
 |---|---|
 | `managed`, `shared`, `expected_difference`, `context_only`, `ready_for_review` | Information only. It has one owner, several dependents, a difference that `mapping` expects, or comes from `context`. |
-| `handed_over` | Information only. Both sides are the same account and region, and exactly one destination state took it over. It needs no pair. If the two scans show different settings for it, that is still `configuration_drift`. |
+| `handed_over` | Information only. Both sides are the same account and region, and exactly one destination state took it over. It needs no pair. If the two scans show different settings for it, that is still `configuration_drift`. A setting that neither scan has is missing evidence, as for a mapped pair. |
 | `missing_destination`, `unexpected_destination` | The resource was observed on one side only. |
 | `configuration_drift` | A paired resource has a different setting. |
 | `unresolved_identity` | Not paired with the other side. Add the pair to `mapping`. A pair keeps it if one of its references leads out of the two inventories, for example from a cluster to a global role. No mapping can settle that. Compare the reference by hand. |
@@ -241,7 +241,8 @@ terraformer assess --manifest review.json --max-age 24h \
 ```
 
 The order is yours to give. A review whose scan is older than the one before it is an
-error that names its position, also if it is the current one. So is one for another account, region or partition. For
+error that names its position, also if it is the current one. Reviews without a scan time
+prove nothing new, and do not change what the next one must follow. So is one for another account, region or partition. For
 several regions or accounts, keep one series for each pair of inventories.
 
 The section "Progress" (`progress` in JSON) then follows every finding from the first
@@ -272,6 +273,7 @@ explains why the old one is missing.
 `resource_gone` needs a scan that can prove it. For some types, AWS or Terraformer never
 promises a complete list, for example Lambda aliases, SNS subscriptions, EC2 fleets, target
 attachments and S3 bucket settings. When such a resource disappears, it stays `unverified`.
+So does one of another account, which may only have stopped sharing it.
 
 "Resources that disappeared" separates those that a complete scan no longer shows from
 those that a missing, old or incomplete scan does not show. The second kind may still exist.

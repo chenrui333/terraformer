@@ -137,7 +137,9 @@ def check_progress(before, after, progress, label):
             expected.add(f'{side}:coverage_changed')
         expected.update(f'{side}.{n}:new_observation' for n in new - old)
         for name in old - new:
-            proven = not stale and after.status(side, after.objects[name]['type']) == 'complete'
+            # Another account can stop sharing its resource, and still have it.
+            known = after.objects[name]
+            proven = not stale and 'owner' not in known and after.status(side, known['type']) == 'complete'
             expected.add(f'{side}.{name}:' + ('missing_from_complete_scan' if proven else 'observation_unavailable'))
         for target in (f'{side}.{n}' for n in old & new):
             if target in after.blocked:
@@ -270,14 +272,14 @@ def check_series(captures, series, label):
             if f['state'] != 'resource_gone':
                 assert all(new > old for new, old in zip(days(last), days(before))), (label, f)
             if name:
-                assert last.status(side, last.objects[name]['type']) == 'complete' or f['reason'].startswith('policy_'), (label, f)
+                assert last.status(side, last.objects[name]['type']) == 'complete', (label, f)
     assert found.keys() == reported.keys(), (label, 'missing', reported.keys() - found.keys(), 'extra', found.keys() - reported.keys())
     disappeared = Counter()
     for side in SIDES:
         for name in {n for capture in captures[:-1] for n in capture.rows(side)} - set(last.rows(side)):
             seen = max((c for c in captures[:-1] if name in c.rows(side)), key=captures.index)
-            kind = last.objects[name]['type']
-            disappeared[side, kind, last.status(side, kind) == 'complete' and last.sides[side]['day'] > seen.sides[side]['day']] += 1
+            kind, own = last.objects[name]['type'], 'owner' not in last.objects[name]
+            disappeared[side, kind, own and last.status(side, kind) == 'complete' and last.sides[side]['day'] > seen.sides[side]['day']] += 1
     assert {(d['side'], d['type'], d['proven']): d['count'] for d in series['disappeared_resources']} == disappeared, label
     actual = {state: sorted(findings) for state, findings in absent.items()}
     if os.environ.get('PRINT_PLANS'):

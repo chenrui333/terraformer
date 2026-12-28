@@ -63,10 +63,15 @@ func (r *Report) complete(side int, kind string) bool {
 }
 
 // absent reports whether a scan proves that a resource which it does not show
-// is gone. Some services never promise a complete list.
-func (r *Report) absent(side int, kind string, newer bool) bool {
-	return newer && r.complete(side, kind) && adoption.ProvesAbsence(kind)
+// is gone. Some services never promise a complete list. A resource of another
+// account can also just not be shared any more.
+func (r *Report) absent(side int, key, kind string, newer bool) bool {
+	return newer && r.complete(side, kind) && adoption.ProvesAbsence(kind) &&
+		r.Observation != nil && strings.HasPrefix(key, "aws/"+r.Observation.Account+"/")
 }
+
+// observed is false for a node that only stands for a reference.
+func (n *Node) observed() bool { return n.Item != 0 || n.Stage > 0 }
 
 // Verdict says what a later review shows about a finding that it does not have.
 type Verdict uint8
@@ -99,6 +104,7 @@ type Settled struct {
 	gaps     [2]bool // some scan or state is missing or incomplete
 	stateful [2]bool
 	paired   [2]map[position]bool
+	context  [2]map[string]bool // keys of resources that only a context shows
 	decided  bool
 }
 
@@ -106,7 +112,12 @@ type Settled struct {
 func (r *Report) Settled(lost Lost, outdated bool) *Settled {
 	s := &Settled{Lost: lost, outdated: outdated, sides: [2]*Report{r, r.Destination}, decided: len(r.Decisions) > 0}
 	for i, side := range s.sides {
-		s.complete[i], s.paired[i] = make(map[string]bool), make(map[position]bool)
+		s.complete[i], s.paired[i], s.context[i] = make(map[string]bool), make(map[position]bool), make(map[string]bool)
+		for j := range side.Nodes {
+			if n := &side.Nodes[j]; n.Item == 0 && n.observed() {
+				s.context[i][n.Key] = true
+			}
+		}
 		for _, c := range side.Coverage {
 			s.complete[i][c.Type] = [2]string{c.Source, c.Destination}[i] == inventory.Complete
 		}
@@ -122,9 +133,19 @@ func (r *Report) Settled(lost Lost, outdated bool) *Settled {
 	return s
 }
 
-// Absent reports whether a resource that this review does not show is gone.
-func (s *Settled) Absent(side int, kind string, newer bool) bool {
-	return !s.outdated && s.sides[side].absent(side, kind, newer)
+// Absent reports whether a resource that is not under review any more is gone.
+func (s *Settled) Absent(side int, key, kind string, newer bool) bool {
+	return !s.outdated && !s.context[side][key] && s.sides[side].absent(side, key, kind, newer)
+}
+
+// Resolved reports whether every finding that counts and that a resource had in
+// an earlier report of the same side is solved.
+func (s *Settled) Resolved(side int, earlier *Report, former, now *Node, counts func(reason string) bool) bool {
+	f := Former{Side: side, Key: former.Key, Type: former.Type, Primary: true, Vague: earlier.Nameless(side, former), Newer: s.sides[0].Newer(earlier)}
+	return !slices.ContainsFunc(former.Reasons, func(reason string) bool {
+		f.Reason = reason
+		return counts(reason) && s.Judge(f, now) != Solved
+	})
 }
 
 // Judge gets the node that has the same key now, or nil.
@@ -132,7 +153,7 @@ func (s *Settled) Judge(f Former, now *Node) Verdict {
 	switch {
 	case f.Primary && (now == nil || now.Item == 0):
 		// A reference to it says nothing about the resource itself.
-		if s.Absent(f.Side, f.Type, f.Newer[f.Side]) {
+		if s.Absent(f.Side, f.Key, f.Type, f.Newer[f.Side]) {
 			return Gone
 		}
 	case f.Vague || s.outdated || s.Lost.Open || s.Lost.Any() || !f.Newer[0] || !f.Newer[1]:
@@ -157,9 +178,8 @@ func (s *Settled) resource(side int, n *Node, reason string) bool {
 	switch {
 	case needed == unknownReason || slices.Contains(n.Reasons, reason):
 		return false
-	case needed == fromPolicy:
-		// Without any decision, the file with them may only be missing.
-		return s.decided && !slices.ContainsFunc(n.Reasons, func(other string) bool { return strings.HasPrefix(other, "policy_") && other != "policy_active" })
+	case needed == fromPolicy && (!s.decided || slices.ContainsFunc(n.Reasons, func(other string) bool { return strings.HasPrefix(other, "policy_") && other != "policy_active" })):
+		return false // without any decision, the file with them may only be missing
 	case n.Item == 0:
 		return !s.gaps[side] && !n.any("missing_dependency", "insufficient_discovery")
 	case s.sides[0].Nameless(side, n):
@@ -170,6 +190,8 @@ func (s *Settled) resource(side int, n *Node, reason string) bool {
 		return false
 	}
 	switch needed {
+	case fromPolicy:
+		return s.complete[1-side][n.Type]
 	case fromBothScans:
 		return s.complete[1-side][n.Type] && !n.any("unresolved_identity", "configuration_not_observed", "missing_destination", "unexpected_destination")
 	case fromStates:

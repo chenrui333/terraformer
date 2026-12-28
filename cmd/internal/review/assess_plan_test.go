@@ -450,16 +450,15 @@ func TestExternalResourcesAreNotFree(t *testing.T) {
 }
 
 // handover describes one account in which both scans show the same networks.
-func handover(t *testing.T, source, destination []object, edit ...func(destination object)) string {
+func handover(t *testing.T, source, destination []object, edits ...func(s object)) string {
 	e := evidence{t, t.TempDir()}
 	m := object{"version": 1}
 	for name, states := range map[string][]object{"source": source, "destination": destination} {
 		side := object{"inventory": "canary-" + name + ".json"}
 		s := snapshot(leftAccount, "2027-03-10", leftIDs...)
-		if name == "destination" {
-			for _, change := range edit {
-				change(s)
-			}
+		// First the edit of the destination, then that of the source.
+		if at := slices.Index([]string{"destination", "source"}, name); at < len(edits) {
+			edits[at](s)
 		}
 		e.write("canary-"+name+".json", s)
 		var files, bindings []string

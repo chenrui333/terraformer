@@ -357,12 +357,10 @@ type difference struct {
 }
 
 // compareReviews joins findings by identity. Text from the earlier review is
-// compared but never copied out. Without a judge, nothing about a side as a
-// whole is solved.
+// compared but never copied out. Without a judge, nothing is solved. An event
+// cannot say it, because migration-diff counts active decisions as blockers.
 func compareReviews(earlier, later *migration.Report, before, now *[2]findings, progress *migration.Progress, judge *migration.Settled, outdated bool) *difference {
 	d := &difference{added: newBucket(), recurring: newBucket(), resolved: newBucket(), unconfirmed: newBucket(), changes: map[Change]int{}, limits: map[Change]int{}}
-	type target struct{ side, key string }
-	confirmed := make(map[target]bool)
 	for _, e := range progress.Events {
 		switch {
 		// A recurring gap is no obstacle to comparing blockers.
@@ -373,9 +371,6 @@ func compareReviews(earlier, later *migration.Report, before, now *[2]findings, 
 		}
 		d.changed = d.changed || e.Changed()
 		d.insufficient = d.insufficient || e.Insufficient()
-		if e.Kind == "blocker_resolved" {
-			confirmed[target{e.Side, e.Key}] = true
-		}
 	}
 	current, previous := sides(later), sides(earlier)
 	for i := range current {
@@ -409,7 +404,7 @@ func compareReviews(earlier, later *migration.Report, before, now *[2]findings, 
 				if more := pick(reasons, func(reason string) bool { return h.gained[scope{n.Key, reason}] > 0 }); len(more) > 0 {
 					d.added.add(item(name, n, more))
 				}
-			case prior != nil && confirmed[target{name, n.Key}]:
+			case prior != nil && judge != nil && judge.Resolved(i, earlier, prior, n, blocks):
 				d.resolved.add(item(name, n, nil))
 			case prior != nil:
 				d.unconfirmed.add(item(name, n, nil))
@@ -480,7 +475,11 @@ func (r *Report) compare(in Input, outer map[Change]int) {
 	d := in.difference
 	if d == nil {
 		before := collect(sides(in.Previous))
-		d = compareReviews(in.Previous, &in.Current, &before, in.found, &in.Progress, nil, r.outdated > 0)
+		var judge *migration.Settled
+		if in.Previous.Observation != nil && in.Current.Observation != nil {
+			judge = in.Current.Settled(in.Progress.Lost, r.outdated > 0)
+		}
+		d = compareReviews(in.Previous, &in.Current, &before, in.found, &in.Progress, judge, r.outdated > 0)
 	}
 	r.comparable, r.measurable = d.comparable, d.measurable
 	maps.Copy(outer, d.limits)

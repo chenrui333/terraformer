@@ -144,29 +144,47 @@ func (r *Report) claims(snapshot inventory.Snapshot, graph relationships.Report,
 	return list.sorted()
 }
 
-// MappedTo reports whether a finding on a destination node says that this very
+// Counterparts tells which mapped source resource a destination is missing.
+type Counterparts struct {
+	report  *Report
+	details map[int]string // of the claims, by destination node
+}
+
+// Counterparts reads the claims once.
+func (r *Report) Counterparts() Counterparts {
+	c := Counterparts{r, make(map[int]string)}
+	if o := r.Destination.Observation; o != nil {
+		for i := range o.Claims {
+			if claim := &o.Claims[i]; claim.Reason == "unexpected_destination" {
+				c.details[claim.Node] = claim.Detail
+			}
+		}
+	}
+	return c
+}
+
+// Missing reports whether a finding on a destination node says that this very
 // source resource is its missing counterpart. A mapping can name another one by
 // now, and only the claims still show that.
-func (r *Report) MappedTo(source string, n *Node) bool {
-	end := func(o *Observation, key string) [2]string {
+func (c Counterparts) Missing(source string, n *Node) bool {
+	detail := c.details[n.Number]
+	if detail == "" || c.report.Observation == nil {
+		return false
+	}
+	end := func(o *Observation, key string) (id, owner string) {
 		parts := strings.Split(key, "/")
-		if o == nil || len(parts) != 5 {
-			return [2]string{}
+		if len(parts) != 5 {
+			return "", ""
 		}
 		id, err := url.QueryUnescape(parts[4])
 		if err != nil || parts[1] == o.Account {
-			return [2]string{id}
+			return id, ""
 		}
-		return [2]string{id, parts[1]}
+		return id, parts[1]
 	}
-	o := r.Destination.Observation
-	left, right := end(r.Observation, source), end(o, n.Key)
-	if o == nil || left[0] == "" || right[0] == "" {
-		return false
-	}
-	return slices.ContainsFunc(o.Claims, func(c Claim) bool {
-		return c.Node == n.Number && c.Reason == "unexpected_destination" && c.Detail == digest(comparison.Endpoints(left[0], left[1], right[0], right[1]))
-	})
+	left, leftOwner := end(c.report.Observation, source)
+	right, rightOwner := end(c.report.Destination.Observation, n.Key)
+	return left != "" && right != "" && detail == digest(comparison.Endpoints(left, leftOwner, right, rightOwner))
 }
 
 func (r *Report) positions() map[position]*Node {

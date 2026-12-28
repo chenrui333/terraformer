@@ -79,10 +79,7 @@ func handover(source, destination inventory.Snapshot, owners, target *adoption.R
 	diff.Findings = slices.DeleteFunc(slices.Clone(diff.Findings), func(f comparison.Finding) bool {
 		return f.Kind == "ambiguous" && f.Field == "identity" && done[row(f)]
 	})
-	for _, f := range diff.Objects {
-		if done[position{f.Type, f.Left}] && done[position{f.Type, -f.Right}] {
-			diff.Findings = append(diff.Findings, f)
-		}
-	}
-	return &handed, diff
+	return &handed, diff.WithObjects(func(m comparison.Match) bool {
+		return done[position{m.Type, m.Left}] && done[position{m.Type, -m.Right}]
+	})
 }

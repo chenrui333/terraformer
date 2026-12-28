@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/adoption"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/relationships"
 )
@@ -38,8 +39,10 @@ func (l *Lost) Any() bool {
 type Memory struct {
 	scans  map[missing]bool
 	states map[string]*missingState // by lineage
-	first  map[string]int           // the first review with each lineage
-	review int                      // number of reviews before the next one
+	// What listed states owned before a scan stopped showing it. They may still.
+	hidden map[string]map[string]held
+	first  map[string]int // the first review with each lineage
+	review int            // number of reviews before the next one
 }
 
 // missing names a scan by its type, its scope or the hash of its scope.
@@ -60,9 +63,17 @@ const (
 // A missingState still holds what it held in the last review that listed it.
 type missingState struct {
 	side    int
-	last    int               // number of that review
-	objects map[string]string // types of resources under review, by object
-	other   bool              // something that no review shows as a resource
+	last    int             // number of that review
+	objects map[string]held // resources under review
+	other   bool            // something that no review shows as a resource
+}
+
+// held says how many missing states of one entry owned an object. Only those
+// without a lineage share an entry, because nothing tells them apart.
+type held struct {
+	side   int // of the state
+	kind   string
+	states int
 }
 
 // Next compares the next review with the one before it, and with all that is
@@ -71,6 +82,7 @@ type missingState struct {
 func (m *Memory) Next(earlier, r *Report, supplied [2]map[string]bool) Lost {
 	if m.scans == nil {
 		m.scans, m.states, m.first = map[missing]bool{}, map[string]*missingState{}, map[string]int{}
+		m.hidden = map[string]map[string]held{}
 	}
 	l := Lost{Owners: [2]map[int]bool{{}, {}}}
 	before, after := [2]*Report{earlier, earlier.Destination}, [2]*Report{r, r.Destination}
@@ -130,7 +142,7 @@ func (r *Report) scans(side int) map[string]bool {
 func (r *Report) contexts() map[string]bool {
 	set := make(map[string]bool)
 	for i := range r.Nodes {
-		if n := &r.Nodes[i]; n.Item == 0 && n.Stage > 0 {
+		if n := &r.Nodes[i]; n.Item == 0 && n.observed() {
 			set[n.Key[:strings.LastIndexByte(n.Key, '/')+1]] = true
 		}
 	}
@@ -215,7 +227,8 @@ func (m *Memory) lostStates(l *Lost, before, after [2]*Report) {
 		}
 		// Nothing shows that a state without a lineage is the missing one. It can
 		// still take over, but then it can go missing itself.
-		if lineage != "" && n > 0 {
+		if s := m.states[lineage]; s != nil && lineage != "" && n > 0 {
+			m.hidden[lineage] = s.objects
 			delete(m.states, lineage)
 		}
 	}
@@ -233,19 +246,54 @@ func (m *Memory) lostStates(l *Lost, before, after [2]*Report) {
 		}
 		return key
 	}
+	// The key names the side, unless both sides are the same scope.
+	newer := after[0].Newer(before[0])
+	absent := func(side int, at, kind string) (int, bool) {
+		if !same {
+			side = 0
+			if strings.HasPrefix(at, "destination ") {
+				side = 1
+			}
+		}
+		return side, after[side].absent(side, at[strings.LastIndexByte(at, ' ')+1:], kind, newer[side])
+	}
 	hold := func(side int, lineage string) *missingState {
 		s := m.states[lineage]
 		if s == nil {
-			s = &missingState{side: side, last: m.review, objects: map[string]string{}}
+			s = &missingState{side: side, last: m.review, objects: map[string]held{}}
 			m.states[lineage] = s
 		}
 		s.last = m.review
 		return s
 	}
 	if len(gone) > 0 {
+		for lineage := range gone {
+			for at, h := range m.hidden[lineage] {
+				objects := hold(h.side, lineage).objects
+				if lineage == "" {
+					h.states = objects[at].states + min(h.states, known[""]-now[""])
+				}
+				objects[at] = h
+			}
+			delete(m.hidden, lineage)
+		}
+		// Any of the states without a lineage can be the missing ones.
+		added := make(map[string]int)
 		eachOwner(before, func(side int, n *Node, from int, lineage string) {
-			if gone[lineage] {
-				hold(from, lineage).objects[object(side, n.Key)] = n.Type
+			if !gone[lineage] {
+				return
+			}
+			at := object(side, n.Key)
+			if lineage == "" {
+				if added[at]++; added[at] > known[""]-now[""] {
+					return
+				}
+			}
+			objects := hold(from, lineage).objects
+			if lineage != "" {
+				objects[at] = held{from, n.Type, 1}
+			} else {
+				objects[at] = held{from, n.Type, objects[at].states + 1}
 			}
 		})
 		for i := range before {
@@ -259,52 +307,54 @@ func (m *Memory) lostStates(l *Lost, before, after [2]*Report) {
 			}
 		}
 	}
+	m.hide(before, after, gone, object, absent)
 	if len(m.states) == 0 {
 		return
 	}
 	type claim struct{ owners, replaced, last int }
-	held := make(map[string]claim)
+	claims := make(map[string]claim)
 	for _, s := range m.states {
-		for at := range s.objects {
-			held[at] = claim{owners: held[at].owners + 1, last: max(held[at].last, s.last)}
+		for at, h := range s.objects {
+			claims[at] = claim{owners: claims[at].owners + h.states, last: max(claims[at].last, s.last)}
 		}
 	}
 	eachOwner(after, func(side int, n *Node, _ int, lineage string) {
 		at := object(side, n.Key)
-		if c := held[at]; c.owners > 0 && m.first[lineage] > c.last {
+		if c := claims[at]; c.owners > 0 && m.first[lineage] > c.last {
 			c.replaced++
-			held[at] = c
+			claims[at] = c
 		}
 	})
-	shown := make(map[string]bool)
+	shown, exists := make(map[string]bool), make(map[string]bool)
 	for i, side := range after {
 		for j := range side.Nodes {
 			n := &side.Nodes[j]
-			if at := object(i, n.Key); n.Item != 0 && held[at].owners > 0 {
+			at := object(i, n.Key)
+			c := claims[at]
+			switch {
+			case c.owners == 0:
+			case n.Item != 0:
 				shown[at] = true
-				if held[at].owners > held[at].replaced {
+				if c.owners > c.replaced {
 					l.Owners[i][n.Number] = true
 				}
+			case n.observed():
+				exists[at] = true
 			}
 		}
 	}
-	newer := after[0].Newer(before[0])
 	for lineage, s := range m.states {
 		hidden := s.other
-		for at, kind := range s.objects {
-			// The key names the side, unless both sides are the same scope.
-			side := s.side
-			if !same && strings.HasPrefix(at, "source ") != (side == 0) {
-				side = 1 - side
-			}
+		for at, h := range s.objects {
+			side, isGone := absent(s.side, at, h.kind)
 			switch {
-			case shown[at] && held[at].owners <= held[at].replaced:
+			case shown[at] && claims[at].owners <= claims[at].replaced:
 				delete(s.objects, at)
-			case shown[at]:
+			case shown[at], exists[at]:
 				hidden = true
-			case after[side].absent(side, kind, newer[side]):
+			case isGone:
 				delete(s.objects, at)
-			case after[side].complete(side, kind):
+			case after[side].complete(side, h.kind):
 				hidden = true // the scan cannot show whether it still exists
 			}
 		}
@@ -316,6 +366,53 @@ func (m *Memory) lostStates(l *Lost, before, after [2]*Report) {
 		// Without any state, the review already says that none was supplied.
 		if hidden && !slices.Contains(after[s.side].Reasons, "state_not_supplied") {
 			l.States[s.side] = true
+		}
+	}
+}
+
+// hide updates what the listed states owned when a scan last showed it. If such
+// a state goes missing later, only this memory names its resources.
+func (m *Memory) hide(before, after [2]*Report, gone map[string]bool, object func(int, string) string, absent func(int, string, string) (int, bool)) {
+	partial := false
+	for i, side := range after {
+		for _, c := range side.Coverage {
+			partial = partial || !side.complete(i, c.Type) || !adoption.ProvesAbsence(c.Type)
+		}
+	}
+	if !partial && len(m.hidden) == 0 {
+		return
+	}
+	shown := make(map[string]bool)
+	for i, side := range after {
+		for j := range side.Nodes {
+			if n := &side.Nodes[j]; n.Item != 0 {
+				shown[object(i, n.Key)] = true
+			}
+		}
+	}
+	nameless := make(map[string]int)
+	eachOwner(before, func(side int, n *Node, from int, lineage string) {
+		at := object(side, n.Key)
+		if gone[lineage] || shown[at] {
+			return
+		}
+		if m.hidden[lineage] == nil {
+			m.hidden[lineage] = make(map[string]held)
+		}
+		states := 1
+		if lineage == "" {
+			nameless[at]++
+			states = nameless[at]
+		}
+		m.hidden[lineage][at] = held{from, n.Type, states}
+	})
+	for lineage, objects := range m.hidden {
+		maps.DeleteFunc(objects, func(at string, h held) bool {
+			_, isGone := absent(h.side, at, h.kind)
+			return shown[at] || isGone
+		})
+		if len(objects) == 0 {
+			delete(m.hidden, lineage)
 		}
 	}
 }

@@ -129,6 +129,7 @@ type Series struct {
 	seed      maphash.Seed
 	points    []ReviewPoint
 	completed [][2]time.Time
+	newest    [2]int // numbers of the last reviews with a date, or 0
 	last      reviewed
 	latest    comparison // of the last two reviews
 	memory    migration.Memory
@@ -165,8 +166,8 @@ func (s *Series) Check(r *migration.Report) error {
 		return fmt.Errorf("reviews %d and %d cover different accounts, regions or partitions and cannot be compared", n, n+1)
 	}
 	for i, side := range []*migration.Report{r, r.Destination} {
-		if at := side.Observation.Completed; !at.IsZero() && at.Before(s.completed[n-1][i]) {
-			return fmt.Errorf("review %d has an older scan than review %d; list the reviews from the oldest to the newest", n+1, n)
+		if at, last := side.Observation.Completed, s.newest[i]; !at.IsZero() && last > 0 && at.Before(s.completed[last-1][i]) {
+			return fmt.Errorf("review %d has an older scan than review %d; list the reviews from the oldest to the newest", n+1, last)
 		}
 	}
 	return nil
@@ -213,6 +214,9 @@ func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, 
 		if side.Observation != nil {
 			completed[i] = side.Observation.Completed
 		}
+		if !completed[i].IsZero() {
+			s.newest[i] = at
+		}
 	}
 	s.completed = append(s.completed, completed)
 
@@ -224,11 +228,11 @@ func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, 
 		}
 	}
 	for i := range s.seen {
-		for _, seen := range s.seen[i] {
+		for key, seen := range s.seen[i] {
 			if seen.last == at {
 				continue
 			}
-			seen.gone = settled.Absent(i, seen.kind, s.newer(i, seen.last, at))
+			seen.gone = settled.Absent(i, key, seen.kind, s.newer(i, seen.last, at))
 			if i == 0 && seen.gone {
 				point.Gone++
 			} else if i == 0 {
@@ -241,7 +245,7 @@ func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, 
 	if t := s.tracks[trackKey{0, scope{"", "insufficient_discovery"}}]; t != nil && t.last == at {
 		t.vague = slices.ContainsFunc(r.Changes, func(c migration.Change) bool { return c.Left == 0 && c.Right == 0 && c.Field == "presence" })
 	}
-	approved := expected(r)
+	approved, counterparts := expected(r), r.Counterparts()
 	for key, t := range s.tracks {
 		if t.last != at {
 			s.judge(key, t, settled, nodes[key.side], r, approved, at)
@@ -249,7 +253,7 @@ func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, 
 		}
 		if seen := s.seen[1][key.key]; key.reason == "unexpected_destination" && seen != nil {
 			source := s.seen[0][seen.pair]
-			t.sourceGone = source != nil && source.gone && r.MappedTo(seen.pair, &r.Destination.Nodes[nodes[1][key.key]])
+			t.sourceGone = source != nil && source.gone && counterparts.Missing(seen.pair, &r.Destination.Nodes[nodes[1][key.key]])
 		}
 	}
 	s.points = append(s.points, point)
