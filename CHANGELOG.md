@@ -73,8 +73,8 @@ more resource types.
 ### Other providers
 
 * **Cloudflare:** zone settings no longer use the endpoint that Cloudflare ends on
-  March 31, 2027. The import now sends 33 requests for each zone, so many zones
-  take longer.
+  March 31, 2027. The `settings` service now sends 33 requests for each zone,
+  so many zones take longer.
 * **Google:** without a region in `--regions`, whose default is `global`, regional
   services are reported as not read. Before, they looked empty or stopped the
   import.
@@ -114,8 +114,8 @@ more resource types.
 5. Remove `partition_index` from Glue tables in older output.
 6. **New Relic:** scripted monitors have a new type and ID. Import into a new
    directory and read [the guide](docs/relic.md).
-7. Google imports with `--strict` need a region, for example
-   `--regions=global,us-central1`, or `--strict-accept=operator-input`.
+7. Google imports with `--strict` that select regional services need a region, for
+   example `--regions=global,us-central1`, or `--strict-accept=operator-input`.
 8. `adopt` needs a scan with `--inspect-managers` for `aws_secretsmanager_secret`,
    `aws_internet_gateway` and `aws_efs_file_system`. It no longer proposes imports
    of `aws_rds_cluster`, because the first plan can change the cluster.
@@ -134,9 +134,10 @@ more resource types.
   an `import` block. A plan can.
 * `--inspect-managers` checks tags and the CloudFormation stacks of one region. It
   cannot see tools that leave neither.
-* If `previous`, `history` or the current review lists a state without a lineage,
-  `assess` cannot settle who owns what, and the gates about owners cannot pass.
-  Give the state a lineage and start a new history.
+* If an assessment has a `previous` review, and any review of that series,
+  including the current one, lists a state without a lineage, `assess` cannot
+  settle who owns what, and the gates about owners cannot pass. Give the state a
+  lineage and start a new history.
 
 **Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.22.0...main
 
