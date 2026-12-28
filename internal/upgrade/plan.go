@@ -149,7 +149,7 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 	r.groups = groups
 	if err != nil || !strings.HasPrefix(format, "1.") || terraform == "" || !planned || state {
 		r.new.gaps["unreadable-plan"]++
-		return nil
+		return nil //nolint:nilerr // the report has the gap
 	}
 	for g, c := range found {
 		if known := groups[g]; known != nil {

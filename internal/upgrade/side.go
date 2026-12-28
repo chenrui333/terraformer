@@ -357,7 +357,7 @@ func (s *side) finish() {
 			if _, repeated := s.elsewhere[o.address]; repeated {
 				s.elsewhere[o.address] = -1
 			} else {
-				s.elsewhere[o.address] = int32(i) //nolint:gosec // bounded by memory
+				s.elsewhere[o.address] = int32(i)
 			}
 		}
 		owned[at] = true

@@ -51,7 +51,10 @@ type removal struct {
 // overflow the stack.
 const maxDepth = 100
 
-var errConfig = errors.New("configuration cannot be read")
+var (
+	errConfig = errors.New("configuration cannot be read")
+	errDepth  = errors.New("blocks are too deep")
+)
 
 // readConfig passes on one or a few blocks at a time. Generated files can have
 // 100,000 of them, and the HCL parser would add half a megabyte to the binary,
@@ -76,11 +79,12 @@ func readConfig(src io.Reader, visit func(*fragment)) error {
 			continue
 		}
 		var f fragment
+		err = f.parse(part)
 		switch {
-		case f.parse(part) == nil:
+		case err == nil:
 			visit(&f)
 			part, next = part[:0], 0
-		case last:
+		case last || errors.Is(err, errDepth): // more text cannot help
 			return errConfig
 		default:
 			next = 2 * len(part)
@@ -276,7 +280,7 @@ func (p *tokens) topLevel() error {
 // It rejects a repeated argument, like Terraform.
 func (p *tokens) body(visit func(name string, labels []string, block bool) error) error {
 	if p.depth++; p.depth > maxDepth {
-		return errConfig
+		return errDepth
 	}
 	defer func() { p.depth-- }()
 	seen := make(map[string]bool)

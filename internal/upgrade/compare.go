@@ -399,7 +399,7 @@ func (r *review) compare(news objectIndex) {
 // missed it, and Terraform would create it again.
 func (r *review) reportNew(reported map[int32]bool, taken map[place]bool) {
 	for j := range r.new.objects {
-		if n := &r.new.objects[j]; !reported[int32(j)] && !n.deposed { //nolint:gosec // bounded by memory
+		if n := &r.new.objects[j]; !reported[int32(j)] && !n.deposed {
 			r.find(group{code: "new-object", side: "new", effect: Create, typ: n.typ}, "", n.address, r.new.folder(n), r.new.dependents(n))
 		}
 	}
@@ -525,7 +525,7 @@ func (s *side) configuration(at int32) int32 {
 			if found >= 0 {
 				return -1
 			}
-			found = int32(i) //nolint:gosec // bounded by the number of folders
+			found = int32(i)
 		}
 	}
 	return found
