@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aws/smithy-go/encoding/cbor"
 	"github.com/chenrui333/terraformer/internal/adoption"
+	cbor "github.com/chenrui333/terraformer/internal/cbortest"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
