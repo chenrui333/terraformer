@@ -1,0 +1,18 @@
+internal/adoption/composite.go
+  h_9df9c32c3f321d 143-145,200,203,205-208,210-213
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 98-103,105-134,544
+internal/adoption/state_form_test.go
+  h_9df9c32c3f321d 6-7,148-168,170-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fde6a35c7f4b03232ed6e40f9c3adfe7076b6c42",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
