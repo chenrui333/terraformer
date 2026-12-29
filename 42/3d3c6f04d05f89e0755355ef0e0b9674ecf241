@@ -1,0 +1,14 @@
+providers/aws/inventory_managers_test.go
+  h_9df9c32c3f321d 105,107-109,111-123,125-141,143,145,151,167,176,190,196,243-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "423d3c6f04d05f89e0755355ef0e0b9674ecf241",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
