@@ -1,0 +1,42 @@
+docs/okta.md
+  h_9df9c32c3f321d 54-56
+docs/provider-architecture.md
+  h_9df9c32c3f321d 654-655
+internal/argumentdefaults/datadog.go
+  h_9df9c32c3f321d 10-11
+internal/argumentdefaults/github.go
+  h_9df9c32c3f321d 10
+internal/argumentdefaults/google.go
+  h_9df9c32c3f321d 57
+internal/argumentdefaults/kubernetes.go
+  h_9df9c32c3f321d 12,15,24,37-38
+internal/argumentdefaults/tencentcloud.go
+  h_9df9c32c3f321d 10
+providers/okta/okta_discovery_test.go
+  h_9df9c32c3f321d 157-206
+providers/okta/okta_service.go
+  h_9df9c32c3f321d 13,33-34,36-40
+terraformutils/providerwrapper/provider.go
+  h_9df9c32c3f321d 312
+terraformutils/tfcompat/providerproto/refresh_test.go
+  h_9df9c32c3f321d 170-200,608-609
+terraformutils/tfcompat/state.go
+  h_9df9c32c3f321d 24-27,103-122
+tests/providers/empty_values.json
+  h_9df9c32c3f321d 5,69,72,122,158,161,170,183-184,295
+tests/providers/matrix.json
+  h_9df9c32c3f321d 1186,1253,1327,1415,1713,1717,1729,1749-1750
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d8915c91e4d5c2f1d9fa36316719c5d373b522f2",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
