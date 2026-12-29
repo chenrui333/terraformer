@@ -1,0 +1,28 @@
+docs/provider-architecture.md
+  h_9df9c32c3f321d 654-657,659,661-680
+internal/statecompat/cause.go
+  h_9df9c32c3f321d 7,14-15,18-19,22,25-29,32-34,36-38,41-87,89-90,97-98,100,104-110,116-119,121-122,124-133,143-144,148-154,156-168,176,186,192-193,196,199,204
+internal/statecompat/cause_test.go
+  h_9df9c32c3f321d 6,10,13-14,31-35,46,48-55,58-85
+internal/statecompat/check.go
+  h_9df9c32c3f321d 63-64,93,132,136,159,165-167,172-173,189,224,229,233,254,272,278-279,335,346,377,380,607
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 532,537-538,587
+internal/statecompat/settle.go
+  h_9df9c32c3f321d 214,230,348,350,353,415,462-463,484,491-492,516,565,567,585,591,597,601,620,646
+tests/providers/matrix.py
+  h_9df9c32c3f321d 14,18-23,25-27,30-33,62-64
+tests/providers/test_matrix.py
+  h_9df9c32c3f321d 33,38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b29d8c6e0510257f94dd6ead8e36db9dfad09bf3",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
