@@ -534,19 +534,32 @@ type triggerIdentity struct {
 	Trigger  string `json:"trigger_id"`
 }
 
-// triggerOf returns the trigger that a state names, or none if a part is
-// missing, or if the typed and the flat state differ. Terraform publishes the
-// typed state. Older plans have only the flat one.
+// triggerOf returns the trigger that a trigger or a property names, or none if
+// its ID, its typed and its flat state do not agree. Terraform publishes the
+// typed state. Older plans have only the flat one. The provider reads the ID.
 func triggerOf(r *terraformutils.Resource) triggerIdentity {
-	flat := triggerIdentity{r.InstanceState.Attributes["pipeline_id"], r.InstanceState.Attributes["trigger_id"]}
-	trigger := flat
+	type identity struct {
+		triggerIdentity
+		ID string `json:"id"`
+	}
+	id, attributes := r.InstanceState.ID, r.InstanceState.Attributes
+	flat := identity{triggerIdentity{attributes["pipeline_id"], attributes["trigger_id"]}, attributes["id"]}
+	trigger := flat.triggerIdentity
 	if len(r.InstanceState.TypedAttributes) != 0 {
-		trigger = triggerIdentity{}
-		if json.Unmarshal(r.InstanceState.TypedAttributes, &trigger) != nil || flat != (triggerIdentity{}) && flat != trigger {
+		var typed identity
+		if json.Unmarshal(r.InstanceState.TypedAttributes, &typed) != nil || typed.ID != "" && typed.ID != id ||
+			trigger != (triggerIdentity{}) && trigger != typed.triggerIdentity {
 			return triggerIdentity{}
 		}
+		trigger = typed.triggerIdentity
 	}
-	if trigger.Pipeline == "" || trigger.Trigger == "" {
+	name, ok := strings.CutPrefix(id, trigger.Pipeline+"/"+trigger.Trigger)
+	if r.InstanceInfo.Type == pipelineTriggerProperty {
+		ok = ok && len(name) > 1 && name[0] == '/'
+	} else {
+		ok = ok && name == ""
+	}
+	if !ok || flat.ID != "" && flat.ID != id || trigger.Pipeline == "" || trigger.Trigger == "" {
 		return triggerIdentity{}
 	}
 	return trigger
