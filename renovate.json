@@ -32,7 +32,7 @@
       "minimumReleaseAge": "3 days"
     },
     {
-      "description": "A person merges minor and major updates and updates the branch first when main changed. Do not repeat every check after each merge to main. Automerge groups keep the default.",
+      "description": "A person merges minor and major updates and updates the branch first when main changed. Do not repeat every check after each merge to main. Automerge groups keep the default, and so can a group that also has a digest update.",
       "matchUpdateTypes": ["minor", "major"],
       "rebaseWhen": "conflicted"
     },
