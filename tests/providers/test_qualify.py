@@ -20,6 +20,13 @@ def schema(block):
 
 
 class DriftTest(unittest.TestCase):
+    def test_no_exception_opens_something(self):
+        # Without the empty value, the next plan has the default, such as ACTIVE or ANYWHERE.
+        names = re.compile(r'(^|[._])(status|state|enabled|active|public|access|permissions?|connection|scheme)$')
+        decisions = json.loads(qualify.STATE_DECISIONS.read_text())
+        self.assertEqual([(kind, key) for types in decisions.values() for kind, keys in types.items() for key in keys
+                          if key.startswith('default ') and names.search(key)], [])
+
     def test_each_default_was_reviewed(self):
         # An import writes these empty values, so a later update must not fail because of one.
         table = json.loads(qualify.DEFAULTS.read_text())

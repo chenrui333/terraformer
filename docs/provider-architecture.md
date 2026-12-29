@@ -624,6 +624,10 @@ the result for each one, and a test fails for an argument without one:
    the provider as a change.
 5. If a change of the argument needs a new object, make no exception. A refused
    update is better than a plan that replaces the object.
+6. Look at the default, too. An exception puts it into the next plan. So make none
+   if the default activates, enables or allows something, or shows more than before.
+   For example, the default of a status is often `ACTIVE`. A test looks for names of
+   such arguments.
 
 `tests/providers/matrix.json` records the result. It has one line per type, which
 names the stages that the type does not pass and the reason for each:
