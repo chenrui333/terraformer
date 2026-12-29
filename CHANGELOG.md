@@ -21,7 +21,9 @@ many more resource types.
   ignored such a filter and imported everything.
 * You can select a child and an unrelated parent together, for example in Tencent
   Cloud, NS1 zones, IBM load balancers, SQS and AppSync. Before, the child was
-  lost. Without an own filter, a child type follows the filter of its parent.
+  lost. In Heroku apps, IBM load balancers, NS1 zones and Tencent Cloud, a child
+  type without its own filter follows the ID filter of its parent. In most AWS
+  services, a filter for one type still leaves out the other types.
 * Repeated ID filters for one type must all match. A tag filter with `*` or `?`
   matches these characters literally.
 * With `--team`, a Heroku app filter selects only among the apps of that team, by
@@ -76,8 +78,9 @@ many more resource types.
 * A plan no longer shows an update for the credentials that Terraformer removes
   from Heroku apps, Heroku add-ons and DigitalOcean Kubernetes clusters.
 * An offline check now plans 1,321 of 2,032 resource types with the real
-  provider plugins, up from about 180. None of these plans shows a change. The
-  tests with synthetic services come on top. A
+  provider plugins, up from about 180. None of these plans shows a change,
+  but they do not cover every block and empty value. The tests with synthetic
+  services come on top. A
   [matrix](tests/providers/matrix.json) gives a reason for every type that the
   check does not plan.
 
@@ -149,32 +152,40 @@ many more resource types.
 3. **Do not apply a plan that destroys objects missing from a new import.** Now
    left out: Tencent Cloud GAAP certificates and some CDN domains, New Relic
    monitors with a private location or a recognized credential in the script, the
-   global Auth0 application, public IBM images, DigitalOcean certificates that
-   share a name, and certificates that Heroku manages. Remove them from state, or
-   manage them by hand.
-4. Import these into a new directory, and do not apply their older output: Myra
-   Security settings, IBM instance groups outside `us-south`, Auth0 applications
-   and IBM images.
-5. Regenerated files can differ. They now have empty values, such as
+   global Auth0 application, public IBM images, and certificates that Heroku
+   manages. Remove them from state, or manage them by hand.
+4. **Tencent Cloud GAAP certificates:** do not fill in the empty `content` of older
+   output, and do not use that file with another state. Both can replace the live
+   certificate. Run `terraform state rm` for the address first, then delete its
+   block.
+5. **Myra Security:** do not apply older output of settings. Import them into a new
+   directory. If you manage `myra_ssl_certificate` and `myra_ssl_certificate_key`,
+   keep them in your configuration. A new import does not have them, and without
+   them the provider deletes the certificate.
+6. Import Auth0 applications and IBM images into a new directory. Do the same for
+   IBM instance groups if you selected another region than `us-south`: the older
+   output has the groups of `us-south`.
+7. Regenerated files can differ. They now have empty values, such as
    `comment = ""`, where the provider would otherwise set its own default.
-6. Regenerate saved plans. Some are refused now, for example with GAAP
-   certificates or with an AWS instance whose launch template version is gone.
-7. Remove `partition_index` from Glue tables in older output.
-8. **New Relic:** scripted monitors have a new type and ID. Import into a new
-   directory and read [the guide](docs/relic.md).
-9. **IBM Cloud:** if only `IBMCLOUD_IS_API_ENDPOINT`,
-   `IBMCLOUD_IAMPAP_API_ENDPOINT`, `CD_TOOLCHAIN_URL` or `CD_TEKTON_PIPELINE_URL`
-   is set, the import stops and names the variable that the provider reads.
-10. Google imports with `--strict` that select regional services need a region, for
+8. Regenerate all saved plans. This version refuses plans of 0.22.0.
+9. **Datadog:** select `powerpack` or `powerpack_v2`, not both. `--resources='*'`
+   now imports only `powerpack`.
+10. Remove `partition_index` from Glue tables in older output.
+11. **New Relic:** scripted monitors have a new type and ID. Import into a new
+    directory and read [the guide](docs/relic.md).
+12. **IBM Cloud:** if only `IBMCLOUD_IS_API_ENDPOINT`,
+    `IBMCLOUD_IAMPAP_API_ENDPOINT`, `CD_TOOLCHAIN_URL` or `CD_TEKTON_PIPELINE_URL`
+    is set, the import stops and names the variable that the provider reads.
+13. Google imports with `--strict` that select regional services need a region, for
     example `--regions=global,us-central1`, or `--strict-accept=operator-input`.
-11. `adopt` needs a scan with `--inspect-managers` for `aws_secretsmanager_secret`,
+14. `adopt` needs a scan with `--inspect-managers` for `aws_secretsmanager_secret`,
     `aws_internet_gateway` and `aws_efs_file_system`. It no longer proposes imports
     of `aws_rds_cluster`, because the first plan can change the cluster.
-12. `assess` can give other results: a resource that one new workspace took over in
+15. `assess` can give other results: a resource that one new workspace took over in
     the same account needs no pair, and a finished database snapshot no longer
     needs its database.
-13. An existing `--report` file stops the command before it starts.
-14. AzureAD refuses `ARM_METADATA_HOSTNAME`. Select the cloud with
+16. An existing `--report` file stops the command before it starts.
+17. AzureAD refuses `ARM_METADATA_HOSTNAME`. Select the cloud with
     `ARM_ENVIRONMENT`.
 
 ### Known limits
