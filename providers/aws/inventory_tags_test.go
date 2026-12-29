@@ -60,7 +60,8 @@ func tagReads() []tagRead {
 			list: map[string]string{"ListEventBuses": `{"EventBuses":[{"Name":"orders","Arn":"arn:aws:events` + scoped + `event-bus/orders"}]}`}},
 		{kind: "aws_cloudwatch_event_rule", id: "orders/nightly", tags: "ListTagsForResource arn:aws:events" + scoped + "rule/orders/nightly", tag: awsTag, body: `{"Tags":[%t]}`,
 			list: map[string]string{"ListEventBuses": `{"EventBuses":[{"Name":"orders","Arn":"arn:aws:events` + scoped + `event-bus/orders"}]}`,
-				"ListRules": `{"Rules":[{"Name":"nightly","EventBusName":"orders","Arn":"arn:aws:events` + scoped + `rule/orders/nightly","State":"ENABLED","ScheduleExpression":"rate(1 day)"}]}`}},
+				"ListRules":    `{"Rules":[{"Name":"nightly","EventBusName":"orders","Arn":"arn:aws:events` + scoped + `rule/orders/nightly","State":"ENABLED","ScheduleExpression":"rate(1 day)"}]}`,
+				"DescribeRule": `{"Name":"nightly","EventBusName":"orders","Arn":"arn:aws:events` + scoped + `rule/orders/nightly","CreatedBy":"123456789012"}`}},
 		{kind: "aws_scheduler_schedule_group", id: "reports", tags: "/tags/arn:aws:scheduler" + scoped + "schedule-group/reports", tag: awsTag, body: `{"Tags":[%t]}`,
 			list: map[string]string{"/schedule-groups": `{"ScheduleGroups":[{"Name":"reports","State":"ACTIVE","Arn":"arn:aws:scheduler` + scoped + `schedule-group/reports"}]}`}},
 	}
@@ -110,13 +111,17 @@ func tagRequest(t *testing.T, r *http.Request) string {
 	return r.Form.Get("Action")
 }
 
+func stackMember(kind, id, status string) string {
+	return "<member><ResourceType>" + kind + "</ResourceType><PhysicalResourceId>" + id + "</PhysicalResourceId><ResourceStatus>" + status + "</ResourceStatus></member>"
+}
+
 // One stack with a resource that no test scans, and a deleted one.
-var unrelatedStack = stackAnswers(`<member><PhysicalResourceId>other</PhysicalResourceId><ResourceStatus>CREATE_COMPLETE</ResourceStatus></member>`)
+var unrelatedStack = stackAnswers(stackMember("AWS::S3::Bucket", "other", "CREATE_COMPLETE"))
 
 func stackAnswers(resources string) map[string]string {
 	return map[string]string{
-		"ListStacks": `<ListStacksResponse><ListStacksResult><StackSummaries><member><StackId>app</StackId><StackStatus>UPDATE_COMPLETE</StackStatus></member>
-			<member><StackId>old</StackId><StackStatus>DELETE_COMPLETE</StackStatus></member></StackSummaries></ListStacksResult></ListStacksResponse>`,
+		"ListStacks": `<ListStacksResponse><ListStacksResult><StackSummaries><member><StackId>arn:aws:cloudformation:us-east-1:123456789012:stack/app/1</StackId><StackStatus>UPDATE_COMPLETE</StackStatus></member>
+			<member><StackId>arn:aws:cloudformation:us-east-1:123456789012:stack/old/1</StackId><StackStatus>DELETE_COMPLETE</StackStatus></member></StackSummaries></ListStacksResult></ListStacksResponse>`,
 		"ListStackResources": `<ListStackResourcesResponse><ListStackResourcesResult><StackResourceSummaries>` + resources + `</StackResourceSummaries></ListStackResourcesResult></ListStackResourcesResponse>`,
 	}
 }

@@ -550,6 +550,50 @@ func (c *comparison) observes(k key) bool {
 	return false
 }
 
+// recordControl keeps the ID of an object that a type of the AWSCC provider or
+// aws_cloudcontrolapi_resource owns. Both manage the objects of this provider
+// under type names of CloudFormation.
+func (c *comparison) recordControl(at slot, raw []byte) {
+	var projection struct {
+		Attributes struct {
+			ID string `json:"id"`
+		} `json:"attributes"`
+	}
+	if json.Unmarshal(raw, &projection) != nil || projection.Attributes.ID == "" {
+		return
+	}
+	if c.controlled == nil {
+		c.controlled = make(map[string][]slot)
+	}
+	names := inventory.PhysicalNames(projection.Attributes.ID)
+	for _, name := range slices.Compact(names[:]) {
+		c.controlled[name] = append(c.controlled[name], at)
+	}
+}
+
+// controlClaims marks the rows that a Cloud Control type could own. Nobody has
+// compared the types, so this is a doubt and not an owner.
+func (c *comparison) controlClaims(col *inventory.Collection) {
+	if len(c.controlled) == 0 {
+		return
+	}
+	for i := range col.Resources {
+		r := &col.Resources[i]
+		if r.OwnerAccount != "" {
+			continue
+		}
+		for _, id := range inventory.PhysicalIDs(col.Type, r) {
+			for _, name := range inventory.PhysicalNames(id) {
+				for _, at := range c.controlled[name] {
+					if name != "" {
+						c.unresolve(at, partial{snapshotScope(&c.snapshot), col.Type, hint("id", identity(col.Type, r.ID).id)})
+					}
+				}
+			}
+		}
+	}
+}
+
 // unresolve records what an object could mean but does not prove.
 func (c *comparison) unresolve(at slot, claims ...partial) {
 	if c.report.unresolved == nil {
