@@ -1,0 +1,194 @@
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 16,35-38,51,57,97,127,214,217,219,223-224,245-263,293
+RELEASE.md
+  h_9df9c32c3f321d 67-78,92,96-114
+cmd/internal/review/upgrade_coverage_test.go
+  h_9df9c32c3f321d 325,476-477,486,488-489,713-714,726-727
+cmd/internal/review/upgrade_identity_test.go
+  h_9df9c32c3f321d 1-238
+cmd/internal/review/upgrade_secrets_test.go
+  h_9df9c32c3f321d 1-290
+cmd/internal/review/upgrade_test.go
+  h_9df9c32c3f321d 7,114,195,202-204,231-232,248,270-272,286
+cmd/internal/review/upgrade_values_test.go
+  h_9df9c32c3f321d 1-463
+docs/provider-architecture.md
+  h_9df9c32c3f321d 607-624,644-647,654-655,658-668,670-673,724,729-730,738-739,769-776,779
+docs/schemas/upgrade-review-v1.schema.json
+  h_9df9c32c3f321d 85-108,168-187,212,228,324-330,361-363,376-383,399-403,439-499
+docs/upgrade-review.md
+  h_9df9c32c3f321d 77,79-91,128,130-134,138,143,147-152,154-157,160-175,180,183,196,235-237,240-242,247-248
+internal/assurance/assess.go
+  h_9df9c32c3f321d 138
+internal/credentials/conditions.go
+  h_9df9c32c3f321d 46,59-60,525-526
+internal/credentials/rules.go
+  h_9df9c32c3f321d 35,61,126-132
+internal/credentials/values.go
+  h_9df9c32c3f321d 185
+internal/migration/review.go
+  h_9df9c32c3f321d 80-82,92
+internal/migration/sequence.go
+  h_9df9c32c3f321d 289
+internal/schematest/schema.go
+  h_9df9c32c3f321d 212-216,219
+internal/statecompat/cause.go
+  h_9df9c32c3f321d 32
+internal/statecompat/check.go
+  h_9df9c32c3f321d 81-82,103,157,184-186,197,242-244,372-373,399
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 9,43-46,153-168,524-645,945-987
+internal/statecompat/discovery.go
+  h_9df9c32c3f321d 36,237-239,242-248,250
+internal/statecompat/discovery_test.go
+  h_9df9c32c3f321d 126,133-140
+internal/statecompat/generate.go
+  h_9df9c32c3f321d 77,119-121
+internal/statecompat/plugin.go
+  h_9df9c32c3f321d 25,30,254-256,275-277,279-360
+internal/statecompat/repair.go
+  h_9df9c32c3f321d 569
+internal/statecompat/repair_test.go
+  h_9df9c32c3f321d 6-7,10,12,273-346
+internal/statecompat/replacements.go
+  h_9df9c32c3f321d 1-206
+internal/statecompat/settle.go
+  h_9df9c32c3f321d 114,182-198,373,638-639,646
+internal/upgrade/arns.json
+  h_9df9c32c3f321d 1-75
+internal/upgrade/compare.go
+  h_9df9c32c3f321d 24,30,33-43,46-47,53-61,64-66,70,75,78,82-87,93-114,174-176,233,235,237,358,362-406,516,520,530,542,546-547,565-681,688,697,720,726,741-742,744,747-749,751-757,759,763-766,770-771,776,780-786,791-810,815,823,828,833-835,837-838,840-843,848,853,858,866,893,897,899-907,910,913-946,948,1000,1002-1004,1006,1008-1014,1016,1019-1021,1030,1032-1033,1035,1037-1039,1043,1049,1054,1058-1122,1125-1183
+internal/upgrade/config.go
+  h_9df9c32c3f321d 19,22,24-25,39,41,46-65,305,313,315-317,321-322,375,396-397,416,418-421,424-428,432-433,436-440,454,456,468,479,560-561,571-579,644,646-647,649,787,852,903-908,911,958
+internal/upgrade/config_test.go
+  h_9df9c32c3f321d 34-40,42,145,217-218,225,283,312
+internal/upgrade/contract_test.go
+  h_9df9c32c3f321d 65
+internal/upgrade/plan.go
+  h_9df9c32c3f321d 46,144,192,245-249,252,254,264-268,287-289,293,297,320,333,358-363,365,380,382,387,391,402,407,411,415,418,421,429,433,437,441,455,477
+internal/upgrade/replacements.go
+  h_9df9c32c3f321d 1-29
+internal/upgrade/replacements/auth0.go
+  h_9df9c32c3f321d 1-18
+internal/upgrade/replacements/aws.go
+  h_9df9c32c3f321d 1-715
+internal/upgrade/replacements/azuredevops.go
+  h_9df9c32c3f321d 1-13
+internal/upgrade/replacements/azurerm.go
+  h_9df9c32c3f321d 1-136
+internal/upgrade/replacements/cloudflare.go
+  h_9df9c32c3f321d 1-146
+internal/upgrade/replacements/commercetools.go
+  h_9df9c32c3f321d 1-12
+internal/upgrade/replacements/datadog.go
+  h_9df9c32c3f321d 1-46
+internal/upgrade/replacements/digitalocean.go
+  h_9df9c32c3f321d 1-30
+internal/upgrade/replacements/fastly.go
+  h_9df9c32c3f321d 1-15
+internal/upgrade/replacements/github.go
+  h_9df9c32c3f321d 1-27
+internal/upgrade/replacements/gitlab.go
+  h_9df9c32c3f321d 1-14
+internal/upgrade/replacements/google.go
+  h_9df9c32c3f321d 1-94
+internal/upgrade/replacements/grafana.go
+  h_9df9c32c3f321d 1-12
+internal/upgrade/replacements/heroku.go
+  h_9df9c32c3f321d 1-22
+internal/upgrade/replacements/honeycombio.go
+  h_9df9c32c3f321d 1-17
+internal/upgrade/replacements/ibm.go
+  h_9df9c32c3f321d 1-71
+internal/upgrade/replacements/ionoscloud.go
+  h_9df9c32c3f321d 1-35
+internal/upgrade/replacements/kafka.go
+  h_9df9c32c3f321d 1-12
+internal/upgrade/replacements/keycloak.go
+  h_9df9c32c3f321d 1-49
+internal/upgrade/replacements/kubernetes.go
+  h_9df9c32c3f321d 1-51
+internal/upgrade/replacements/launchdarkly.go
+  h_9df9c32c3f321d 1-26
+internal/upgrade/replacements/linode.go
+  h_9df9c32c3f321d 1-21
+internal/upgrade/replacements/mackerel.go
+  h_9df9c32c3f321d 1-13
+internal/upgrade/replacements/myrasec.go
+  h_9df9c32c3f321d 1-18
+internal/upgrade/replacements/newrelic.go
+  h_9df9c32c3f321d 1-17
+internal/upgrade/replacements/ns1.go
+  h_9df9c32c3f321d 1-13
+internal/upgrade/replacements/octopusdeploy.go
+  h_9df9c32c3f321d 1-11
+internal/upgrade/replacements/okta.go
+  h_9df9c32c3f321d 1-25
+internal/upgrade/replacements/opal.go
+  h_9df9c32c3f321d 1-14
+internal/upgrade/replacements/openstack.go
+  h_9df9c32c3f321d 1-15
+internal/upgrade/replacements/opsgenie.go
+  h_9df9c32c3f321d 1-11
+internal/upgrade/replacements/pagerduty.go
+  h_9df9c32c3f321d 1-11
+internal/upgrade/replacements/panos.go
+  h_9df9c32c3f321d 1-151
+internal/upgrade/replacements/rabbitmq.go
+  h_9df9c32c3f321d 1-16
+internal/upgrade/replacements/table.go
+  h_9df9c32c3f321d 1-55
+internal/upgrade/replacements/table_test.go
+  h_9df9c32c3f321d 1-62
+internal/upgrade/replacements/tencentcloud.go
+  h_9df9c32c3f321d 1-47
+internal/upgrade/replacements/vault.go
+  h_9df9c32c3f321d 1-44
+internal/upgrade/replacements/vultr.go
+  h_9df9c32c3f321d 1-21
+internal/upgrade/replacements/xenorchestra.go
+  h_9df9c32c3f321d 1-11
+internal/upgrade/replacements/yandex.go
+  h_9df9c32c3f321d 1-14
+internal/upgrade/replacements_test.go
+  h_9df9c32c3f321d 1-75
+internal/upgrade/report.go
+  h_9df9c32c3f321d 42-45,73-90,100-102,108-111,115-126,138-144,162,173,175-176,178-179,181-207,209,212,215-221,227,230-231,247,249,294,308-309,311-317,319-333,381-382,403
+internal/upgrade/rules.go
+  h_9df9c32c3f321d 54-55,61,63,75-79,103-105,120-137,144-190,227-228,249,257-269
+internal/upgrade/side.go
+  h_9df9c32c3f321d 48-49,62-66,68-69,81-82,86-87,97-105,283-284,290-295,301,306-307,325-326,367-368,380-426,573-578
+internal/upgrade/state.go
+  h_9df9c32c3f321d 8-9,18,29,55,65,152-155,185,200-204,216-247,261-262,277-279,281-298,316-321,326-328,352-377,379-380,392-393,395-400
+internal/upgrade/values.go
+  h_9df9c32c3f321d 1-508
+tests/providers/functional.sh
+  h_9df9c32c3f321d 56-62
+tests/providers/matrix.py
+  h_9df9c32c3f321d 31,72-76,154-158,170-174,192-194,197-201,209-211,215-216
+tests/providers/qualify.py
+  h_9df9c32c3f321d 26-29,145-160,165-207,304-322,421-438,529-530
+tests/providers/test_matrix.py
+  h_9df9c32c3f321d 36-40,43-44,75-77,99-100,114-115,166
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 13-14,58-79,114,116-146,159,161,163,169-171,181-191,220-225
+tests/providers/test_upgrade.py
+  h_9df9c32c3f321d 1-112
+tests/providers/upgrade.py
+  h_9df9c32c3f321d 8-11,14,20,25,31-34,216-349,351,355,360-361,363-365,371-387,394-395,404,406,408,414-428,433-436,442-443,445,508,516,536-595,599,602-603,605-610,612-621,629-630,635-637
+tests/providers/upgrade.sha256
+  h_9df9c32c3f321d 1-2,7,14
+tests/providers/upgrade_expected.json
+  h_9df9c32c3f321d 2-36,38-74,82-84,103-105,111-112,124-129,131-133,138,165-178,194-195,207-218,227-238,271,275-277,280,283-291,293,295-300,302,304-307,309-311,313,317-318,321,324-329,336-342,346,348,354-355,365-376,381-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b772660fd4703876c435186b534c451b6bbdafce",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
