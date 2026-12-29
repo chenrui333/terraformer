@@ -193,6 +193,7 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			cdTektonPipelineServiceOptions := &cdtektonpipelinev2.CdTektonPipelineV2Options{
 				Authenticator: &core.IamAuthenticator{
 					ApiKey: apiKey,
+					URL:    GetAuthEndPoint(),
 				},
 			}
 
@@ -200,7 +201,7 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			if err != nil {
 				return nil, fmt.Errorf("read Tekton pipeline %q: %w", plID, err)
 			}
-			if err := useRegion(cdTektonPipelineService, "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", cdtektonpipelinev2.DefaultServiceURL, g.Args["region"].(string), cdtektonpipelinev2.GetServiceURLForRegion); err != nil {
+			if err := useRegion(cdTektonPipelineService, "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", g.Args["region"].(string), cdtektonpipelinev2.GetServiceURLForRegion); err != nil {
 				return nil, err
 			}
 
@@ -271,9 +272,10 @@ func getS2SPolicies(sess *session.Session, targetTcID string) (map[string][]iamp
 	emptyPolicies := map[string][]iampolicymanagementv1.PolicyTemplateMetaData{}
 
 	iamPolicyOptions := &iampolicymanagementv1.IamPolicyManagementV1Options{
-		URL: "https://iam.cloud.ibm.com",
+		URL: envFallBack([]string{"IBMCLOUD_IAM_API_ENDPOINT"}, "https://iam.cloud.ibm.com"),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 	}
 
@@ -398,6 +400,7 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 			toolchainClientOptions := &cdtoolchainv2.CdToolchainV2Options{
 				Authenticator: &core.IamAuthenticator{
 					ApiKey: apiKey,
+					URL:    GetAuthEndPoint(),
 				},
 			}
 
@@ -406,7 +409,7 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 				return err
 			}
 
-			if err := useRegion(toolchainClient, "IBMCLOUD_TOOLCHAIN_ENDPOINT", cdtoolchainv2.DefaultServiceURL, region, cdtoolchainv2.GetServiceURLForRegion); err != nil {
+			if err := useRegion(toolchainClient, "IBMCLOUD_TOOLCHAIN_ENDPOINT", region, cdtoolchainv2.GetServiceURLForRegion); err != nil {
 				return err
 			}
 

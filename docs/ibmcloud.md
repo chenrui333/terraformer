@@ -16,10 +16,32 @@ terraformer import ibm --resources=ibm_satellite_data_plane --vpc=vpc01
 it is not a global account filter. Satellite data-plane discovery requires a
 VPC name. Avoid importing its resources again through individual VPC selectors.
 Set `IBM_CD_TOOLCHAIN_TARGET` to a toolchain GUID to narrow toolchain discovery.
-Toolchains and Tekton pipelines are read from the selected region. As in the IBM
-provider, `IBMCLOUD_TOOLCHAIN_ENDPOINT` and `IBMCLOUD_TEKTON_PIPELINE_ENDPOINT`
-replace the service URL. Set them for a region that Terraformer does not know. The
-SDK variables `CD_TOOLCHAIN_URL` and `CD_TEKTON_PIPELINE_URL` also work.
+
+`--region` selects the region of the VPC services (`ibm_is_*`, `ibm_vpe_gateway`
+and `ibm_satellite_data_plane`), clusters, databases, Cloudant, Code Engine,
+Continuous Delivery, toolchains, Key Protect, monitoring and Watson. It does not
+limit `ibm_iam`, `ibm_cis`, `ibm_private_dns`, `ibm_direct_link`,
+`ibm_transit_gateway`, `ibm_cos`, `ibm_secrets_manager` and
+`ibm_satellite_control_plane`, which list the account.
+
+#### Service endpoints
+
+Discovery reads the [endpoint variables of the IBM provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/website/docs/guides/custom-service-endpoints.html.md),
+such as `IBMCLOUD_IS_NG_API_ENDPOINT` for VPC and `IBMCLOUD_IAM_API_ENDPOINT` for
+IAM. The provider plugin then refreshes the resources from the same endpoint. Write
+the URLs without a slash at the end. For IAM, the Resource Controller and others,
+the path is added as it is, and the URL would have a double slash.
+
+If Terraformer does not know the region of a toolchain, set
+`IBMCLOUD_TOOLCHAIN_ENDPOINT` and `IBMCLOUD_TEKTON_PIPELINE_ENDPOINT`. This helps
+only if the provider plugin knows the region. Otherwise its refresh fails, also
+with these variables.
+
+The provider does not read `IBMCLOUD_IS_API_ENDPOINT`, `IBMCLOUD_IAMPAP_API_ENDPOINT`,
+`CD_TOOLCHAIN_URL` and `CD_TEKTON_PIPELINE_URL`. Earlier versions of Terraformer
+used them for discovery only. Now the import stops and names the right variable.
+Private endpoints (`IC_VISIBILITY`) and an endpoints file do not apply to every
+request of the discovery. Use the variables instead.
 
 Cloudant and the `ibm_database_*` selectors include only instances in the
 selected region whose Resource Controller state is `active`. Disabled
@@ -69,6 +91,9 @@ retry after correcting the API or access error.
 - `ibm_kp` imports the Key Protect instances of the region in `--region` only.
   Run the import once for each region. Before, one instance in another region
   made the import fail.
+- `ibm_is_instance_group` reads the region in `--region`. Before, it always read
+  `us-south`. If you used another region, import the instance groups again into a
+  new directory.
 - `ibm_is_image` leaves out IBM's public images, which an account cannot change.
   If older output has them, import into a new directory.
 - COS discovery uses [COS SDK v2](https://github.com/IBM/ibm-cos-sdk-go-v2)

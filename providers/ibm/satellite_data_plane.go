@@ -125,14 +125,7 @@ func (g SatelliteDataPlaneGenerator) loadSubnetResources(subnetID, subnetName st
 	return resource
 }
 
-func contructEndpoint(subdomain, domain string) string {
-	endpoint := fmt.Sprintf("https://%s.%s", subdomain, domain)
-	return endpoint
-}
-
 func vpcClient(region string, sess *session.Session) (*vpcv1.VpcV1, error) {
-	var cloudEndpoint = "cloud.ibm.com"
-
 	bluemixToken := ""
 	if strings.HasPrefix(sess.Config.IAMAccessToken, "Bearer") {
 		bluemixToken = sess.Config.IAMAccessToken[7:len(sess.Config.IAMAccessToken)]
@@ -140,23 +133,8 @@ func vpcClient(region string, sess *session.Session) (*vpcv1.VpcV1, error) {
 		bluemixToken = sess.Config.IAMAccessToken
 	}
 
-	vpcurl := contructEndpoint(fmt.Sprintf("%s.iaas", region), fmt.Sprintf("%s/v1", cloudEndpoint))
-	// if sess.Config.Visibility == "private" {
-	// 	if region == "us-south" || region == "us-east" {
-	// 		vpcurl = contructEndpoint(fmt.Sprintf("%s.private.iaas", region), fmt.Sprintf("%s/v1", cloudEndpoint))
-	// 	} else {
-	// 		return nil, fmt.Errorf("VPC supports private endpoints only in us-south and us-east")
-	// 	}
-	// }
-	// if sess.Config.Visibility == "public-and-private" {
-	// 	if region == "us-south" || region == "us-east" {
-	// 		vpcurl = contructEndpoint(fmt.Sprintf("%s.private.iaas", region), fmt.Sprintf("%s/v1", cloudEndpoint))
-	// 	}
-	// 	vpcurl = contructEndpoint(fmt.Sprintf("%s.iaas", region), fmt.Sprintf("%s/v1", cloudEndpoint))
-	// }
-
 	vpcoptions := &vpcv1.VpcV1Options{
-		URL: envFallBack([]string{"IBMCLOUD_IS_NG_API_ENDPOINT"}, vpcurl),
+		URL: GetVPCEndPoint(region),
 		Authenticator: &core.BearerTokenAuthenticator{
 			BearerToken: bluemixToken,
 		},

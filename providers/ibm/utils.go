@@ -8,6 +8,7 @@ import (
 	gohttp "net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,8 @@ import (
 	"github.com/IBM-Cloud/bluemix-go/rest"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // UserConfig ...
@@ -40,18 +43,36 @@ func envFallBack(envs []string, defaultValue string) string {
 	return defaultValue
 }
 
-// useRegion selects the endpoint of a client. The variable of the Terraform
-// provider wins, then what the SDK read from its own configuration. Only then
-// does the region have to be one that the SDK knows.
+// checkEndpointNames refuses variables that the provider plugin does not read.
+// Discovery and refresh must use the same endpoint.
+func checkEndpointNames(resources []string) error {
+	for _, variable := range []struct {
+		old, name string
+		usedBy    func(service string) bool
+	}{
+		{"IBMCLOUD_IS_API_ENDPOINT", "IBMCLOUD_IS_NG_API_ENDPOINT", func(service string) bool {
+			return strings.HasPrefix(service, "ibm_is_") || service == "ibm_vpe_gateway" || service == "ibm_satellite_data_plane"
+		}},
+		{"IBMCLOUD_IAMPAP_API_ENDPOINT", "IBMCLOUD_IAM_API_ENDPOINT", func(service string) bool { return service == "ibm_iam" }},
+		{"CD_TOOLCHAIN_URL", "IBMCLOUD_TOOLCHAIN_ENDPOINT", func(service string) bool { return service == "ibm_cd_toolchain" }},
+		{"CD_TEKTON_PIPELINE_URL", "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", func(service string) bool { return service == "ibm_cd_toolchain" }},
+	} {
+		used := slices.Contains(resources, "*") || slices.ContainsFunc(resources, variable.usedBy)
+		if used && os.Getenv(variable.old) != "" && os.Getenv(variable.name) == "" {
+			return importreport.Guidance("the IBM Cloud provider does not read " + variable.old + "; set " + variable.name + " instead")
+		}
+	}
+	return nil
+}
+
+// useRegion selects the endpoint of a client like the provider plugin: the
+// variable wins over the region, which has to be one that the SDK knows. The
+// plugin does not use an endpoint from the configuration of the SDK.
 func useRegion(client interface {
-	GetServiceURL() string
 	SetServiceURL(url string) error
-}, variable, defaultURL, region string, lookup func(string) (string, error)) error {
+}, variable, region string, lookup func(string) (string, error)) error {
 	url := os.Getenv(variable)
 	if url == "" {
-		if client.GetServiceURL() != defaultURL {
-			return nil
-		}
 		var err error
 		if url, err = lookup(region); err != nil {
 			return fmt.Errorf("%w; set %s", err, variable)
@@ -154,12 +175,7 @@ func GetResourceGroupID(apiKey, name, region string) (string, error) {
 
 func GetVPCEndPoint(region string) string {
 	isURL := fmt.Sprintf("https://%s.iaas.cloud.ibm.com/v1", region)
-	isAPIEndpoint := os.Getenv("IBMCLOUD_IS_API_ENDPOINT")
-	if isAPIEndpoint != "" {
-		isURL = isAPIEndpoint
-	}
-
-	return isURL
+	return envFallBack([]string{"IBMCLOUD_IS_NG_API_ENDPOINT"}, isURL)
 }
 
 func GetAuthEndPoint() string {
