@@ -180,14 +180,29 @@ func awsMergeIDFilterValues(filters ...map[string]bool) map[string]bool {
 	return values
 }
 
-// awsTagFilters lets EC2 select objects by tag. A tag without a value is left
-// to the cleanup: EC2 needs one.
+// awsTagFilters lets EC2 select objects by tag.
 func awsTagFilters(filters []terraformutils.ResourceFilter, kind string) []ec2types.Filter {
 	var tags []ec2types.Filter
 	for _, filter := range filters {
-		if tag, ok := strings.CutPrefix(filter.FieldPath, "tags."); ok && filter.AcceptableValues != nil && filter.IsApplicable(kind) {
+		tag, ok := strings.CutPrefix(filter.FieldPath, "tags.")
+		switch {
+		case !ok || !filter.IsApplicable(kind):
+		case filter.AcceptableValues == nil:
+			tags = append(tags, ec2types.Filter{Name: aws.String("tag-key"), Values: []string{tag}})
+		default:
 			tags = append(tags, ec2types.Filter{Name: aws.String("tag:" + tag), Values: filter.AcceptableValues})
 		}
 	}
 	return tags
+}
+
+// awsTagsMatch applies the tag filters to an object that was listed for
+// another reason.
+func awsTagsMatch(filters []terraformutils.ResourceFilter, kind string, tags []ec2types.Tag) bool {
+	return !slices.ContainsFunc(filters, func(filter terraformutils.ResourceFilter) bool {
+		key, ok := strings.CutPrefix(filter.FieldPath, "tags.")
+		return ok && filter.IsApplicable(kind) && !slices.ContainsFunc(tags, func(tag ec2types.Tag) bool {
+			return aws.ToString(tag.Key) == key && (filter.AcceptableValues == nil || slices.Contains(filter.AcceptableValues, aws.ToString(tag.Value)))
+		})
+	})
 }

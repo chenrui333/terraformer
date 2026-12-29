@@ -8,7 +8,7 @@ from aws_xml import items, xml
 
 
 def case(key):
-    data, archive, root = (f"vol-0123456789abcdef{digit}" for digit in range(3))
+    data, archive, root, other = (f"vol-0123456789abcdef{digit}" for digit in range(4))
     completed, pending = (f"snap-0123456789abcdef{digit}" for digit in range(2))
     node = "i-0123456789abcdef0"
     attachment = f"vai-{crc32(f'/dev/sdf-{node}-{data}-'.encode())}"
@@ -35,10 +35,11 @@ def case(key):
     def respond(action, params):
         fixture = {"Filter.1.Name": "tag:Environment", "Filter.1.Value.1": "fixture"}
         if action == "DescribeVolumes":
-            if params == fixture:
+            # An attachment can be on any volume, so the list is not limited by the tag.
+            if not params:
                 return xml(volumeSet=items("item", volume(root, "/dev/xvda", volumeType="gp3"), volumes[data]), nextToken="volumes-2")
-            if params == {**fixture, "NextToken": "volumes-2"}:
-                return xml(volumeSet=items("item", volumes[archive]))
+            if params == {"NextToken": "volumes-2"}:
+                return xml(volumeSet=items("item", volumes[archive], volume(other, volumeType="gp3", tagSet=[])))
             attached = {"attachment.device", "/dev/sdf", "attachment.instance-id", node, data}
             if params.get("VolumeId.1") in volumes and (len(params) == 1 or set(params.values()) == attached):
                 return xml(volumeSet=items("item", volumes[params["VolumeId.1"]]))

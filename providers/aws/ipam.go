@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -58,9 +59,15 @@ func (g *IPAMGenerator) InitResources() error {
 	return nil
 }
 
+// The API reference names no filter for a tag without a value. The cleanup
+// applies it.
+func (g *IPAMGenerator) tagFilters(kind string) []types.Filter {
+	return slices.DeleteFunc(awsTagFilters(g.Filter, kind), func(filter types.Filter) bool { return aws.ToString(filter.Name) == "tag-key" })
+}
+
 func (g *IPAMGenerator) loadIPAMs(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamsPaginator(svc, &ec2.DescribeIpamsInput{
-		Filters: awsTagFilters(g.Filter, "vpc_ipam"),
+		Filters: g.tagFilters("vpc_ipam"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -79,7 +86,7 @@ func (g *IPAMGenerator) loadIPAMs(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMScopes(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamScopesPaginator(svc, &ec2.DescribeIpamScopesInput{
-		Filters: awsTagFilters(g.Filter, "vpc_ipam_scope"),
+		Filters: g.tagFilters("vpc_ipam_scope"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -98,7 +105,7 @@ func (g *IPAMGenerator) loadIPAMScopes(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMPools(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamPoolsPaginator(svc, &ec2.DescribeIpamPoolsInput{
-		Filters: awsTagFilters(g.Filter, "vpc_ipam_pool"),
+		Filters: g.tagFilters("vpc_ipam_pool"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -117,7 +124,7 @@ func (g *IPAMGenerator) loadIPAMPools(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMPoolCIDRs(svc *ec2SDKReader) error {
 	pools := ec2.NewDescribeIpamPoolsPaginator(svc, &ec2.DescribeIpamPoolsInput{
-		Filters: awsTagFilters(g.Filter, "vpc_ipam_pool"),
+		Filters: g.tagFilters("vpc_ipam_pool"),
 	})
 	for pools.HasMorePages() {
 		page, err := pools.NextPage(context.TODO())
@@ -160,7 +167,7 @@ func (g *IPAMGenerator) loadIPAMPoolCIDRsForPool(svc *ec2SDKReader, poolID strin
 
 func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamResourceDiscoveriesPaginator(svc, &ec2.DescribeIpamResourceDiscoveriesInput{
-		Filters: awsTagFilters(g.Filter, "vpc_ipam_resource_discovery"),
+		Filters: g.tagFilters("vpc_ipam_resource_discovery"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -179,7 +186,7 @@ func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMResourceDiscoveryAssociations(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamResourceDiscoveryAssociationsPaginator(svc, &ec2.DescribeIpamResourceDiscoveryAssociationsInput{
-		Filters: awsTagFilters(g.Filter, "vpc_ipam_resource_discovery_association"),
+		Filters: g.tagFilters("vpc_ipam_resource_discovery_association"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

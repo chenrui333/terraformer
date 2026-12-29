@@ -171,7 +171,10 @@ func (g *SqsGenerator) shouldLoadQueueAttributeResources(queueResource terraform
 		return matches && !g.hasTypedNonIDQueueFilter()
 	}
 	// The ID of a child selects it, even if its queue is not selected.
-	return (matches || g.hasTypedSqsChildIDFilter()) && g.queueMatchesAnySqsChildInitialFilter(queueResource)
+	return slices.ContainsFunc(sqsQueueAttributeResources, func(child sqsQueueAttributeResource) bool {
+		return g.hasTypedFilterFor(child.serviceName) && (matches || len(awsTypedIDFilterValues(g.Filter, child.serviceName)) != 0) &&
+			g.Selection(terraformutils.Kind{Name: child.serviceName}).Emits(queueResource.InstanceState.ID)
+	})
 }
 
 func (g *SqsGenerator) shouldAppendQueueAttributeResource(resource sqsQueueAttributeResource, queueAttributeResource terraformutils.Resource) bool {
@@ -204,31 +207,6 @@ func (g *SqsGenerator) queueMatchesInitialIDFilters(queueResource terraformutils
 	return true
 }
 
-func (g *SqsGenerator) queueMatchesAnySqsChildInitialFilter(queueResource terraformutils.Resource) bool {
-	for _, resource := range sqsQueueAttributeResources {
-		childResource := newSqsQueueAttributeResource(queueResource.InstanceState.ID, queueResource.ResourceName, "", resource)
-		childHasFilter := false
-		childMatches := true
-		for _, filter := range g.Filter {
-			if filter.ServiceName == "" || !filter.IsApplicable(resource.serviceName) {
-				continue
-			}
-			childHasFilter = true
-			if filter.FieldPath != "id" {
-				return true
-			}
-			if !filter.Filter(childResource) {
-				childMatches = false
-				break
-			}
-		}
-		if childHasFilter && childMatches {
-			return true
-		}
-	}
-	return false
-}
-
 func (g *SqsGenerator) hasTypedSqsChildFilter() bool {
 	for _, resource := range sqsQueueAttributeResources {
 		if g.hasTypedFilterFor(resource.serviceName) {
@@ -245,12 +223,6 @@ func (g *SqsGenerator) hasTypedFilterFor(serviceName string) bool {
 		}
 	}
 	return false
-}
-
-func (g *SqsGenerator) hasTypedSqsChildIDFilter() bool {
-	return slices.ContainsFunc(sqsQueueAttributeResources, func(resource sqsQueueAttributeResource) bool {
-		return len(awsTypedIDFilterValues(g.Filter, resource.serviceName)) != 0
-	})
 }
 
 func (g *SqsGenerator) hasTypedNonIDQueueFilter() bool {

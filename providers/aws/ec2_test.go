@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -18,6 +20,7 @@ type instancePages struct {
 	pages           int
 	missingID       bool
 	selected, reads []string
+	tags            map[string][]string
 	err             error
 }
 
@@ -26,6 +29,9 @@ func (p *instancePages) DescribeInstances(_ context.Context, in *ec2.DescribeIns
 	for _, f := range in.Filters {
 		if aws.ToString(f.Name) == "instance-id" {
 			p.selected = f.Values
+		}
+		if name := aws.ToString(f.Name); strings.HasPrefix(name, "tag") {
+			p.tags = map[string][]string{name: f.Values}
 		}
 	}
 	id := "i-1"
@@ -100,5 +106,25 @@ func TestEC2InstanceEnrichment(t *testing.T) {
 	p = &instancePages{err: errors.New("access denied")}
 	if err := g.loadInstances(t.Context(), p); !errors.Is(err, p.err) || len(g.Resources) != 0 {
 		t.Fatalf("unexpected enrichment success: %v", err)
+	}
+}
+
+// Discovery reads the user data of every instance that the list returns, so
+// EC2 must leave out the others.
+func TestEC2ListsOnlyInstancesWithTheTag(t *testing.T) {
+	for filter, want := range map[string]map[string][]string{
+		"Name=tags.env": {"tag-key": {"env"}},
+		"Type=aws_instance;Name=tags.env;Value=a:b": {"tag:env": {"a", "b"}},
+		"Type=ebs_volume;Name=tags.env;Value=a":     nil,
+	} {
+		var g Ec2Generator
+		g.SetProviderName("aws")
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		p := &instancePages{}
+		if err := g.loadInstances(t.Context(), p); err != nil || !reflect.DeepEqual(p.tags, want) {
+			t.Errorf("%s: EC2 gets the tags %v, want %v; %v", filter, p.tags, want, err)
+		}
 	}
 }

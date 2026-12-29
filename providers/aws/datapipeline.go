@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/datapipeline"
@@ -34,8 +33,6 @@ func (g *DataPipelineGenerator) InitResources() error {
 		return e
 	}
 	svc := datapipeline.NewFromConfig(config)
-	pipelineIDFilter := dataPipelinePipelineIDFilter(g.Filter)
-	loadDefinitions := dataPipelineShouldLoadDefinitions(g.Filter)
 	p := datapipeline.NewListPipelinesPaginator(svc, &datapipeline.ListPipelinesInput{})
 	var resources []terraformutils.Resource
 	for p.HasMorePages() {
@@ -46,13 +43,10 @@ func (g *DataPipelineGenerator) InitResources() error {
 		for _, pipeline := range page.PipelineIdList {
 			pipelineID := StringValue(pipeline.Id)
 			pipelineName := StringValue(pipeline.Name)
-			if !awsIDFilterAllows(pipelineIDFilter, pipelineID) {
-				continue
-			}
 			if resource, ok := newDataPipelinePipelineResource(pipelineID, pipelineName); ok && dataPipelineShouldEmitPipeline(g.Filter, pipelineID) {
 				resources = append(resources, resource)
 			}
-			if !loadDefinitions {
+			if !g.selectsDefinition(pipelineID) {
 				continue
 			}
 			resource, ok, err := getDataPipelinePipelineDefinitionResource(svc, pipelineID, pipelineName)
@@ -209,21 +203,12 @@ func dataPipelineDefinitionPipelineID(resource terraformutils.Resource) string {
 	return resource.InstanceState.Attributes["pipeline_id"]
 }
 
-func dataPipelinePipelineIDFilter(filters []terraformutils.ResourceFilter) map[string]bool {
-	definition := strings.TrimPrefix(dataPipelinePipelineDefinitionResourceType, "aws_")
-	if slices.ContainsFunc(filters, func(filter terraformutils.ResourceFilter) bool {
-		return filter.ServiceName == definition && filter.FieldPath != "id" && filter.FieldPath != "pipeline_id"
-	}) {
-		return nil // Any pipeline can have such a definition.
-	}
-	pipelineIDs := awsTypedIDFilterValues(filters, dataPipelinePipelineResourceType)
-	if len(pipelineIDs) == 0 && awsHasApplicableNonIDFilter(filters, dataPipelinePipelineResourceType) {
-		return nil
-	}
-	return awsMergeIDFilterValues(
-		pipelineIDs,
-		dataPipelineDefinitionPipelineIDFilter(filters),
-	)
+// selectsDefinition reports whether the definition of a pipeline can be imported.
+func (g *DataPipelineGenerator) selectsDefinition(pipelineID string) bool {
+	const definition = "datapipeline_pipeline_definition"
+	pipelines := g.Selection(terraformutils.Kind{Name: "datapipeline_pipeline", Below: []terraformutils.Kind{{Name: definition}}})
+	return dataPipelineShouldLoadDefinitions(g.Filter) && pipelines.Below(definition, pipelineID).Emits(pipelineID) &&
+		awsParentFilterAllows(g.Filter, definition, "pipeline_id", pipelineID)
 }
 
 func dataPipelineDefinitionPipelineIDFilter(filters []terraformutils.ResourceFilter) map[string]bool {

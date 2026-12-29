@@ -85,12 +85,20 @@ func (g *EbsGenerator) loadVolumes(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeVolumesPaginator(svc, &ec2.DescribeVolumesInput{
 		Filters: awsTagFilters(filters, "ebs_volume"),
 	})
+	volumes, attachments := g.Selection(terraformutils.Kind{Name: "ebs_volume"}), g.Selection(terraformutils.Kind{Name: "volume_attachment"})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
 		if e != nil {
 			return e
 		}
 		for _, volume := range page.Volumes {
+			keepVolume := loadVolumes && volumes.Emits(StringValue(volume.VolumeId)) && awsTagsMatch(g.Filter, "ebs_volume", volume.Tags)
+			keepAttachments := loadVolumeAttachments && slices.ContainsFunc(volume.Attachments, func(a types.VolumeAttachment) bool {
+				return attachments.Emits(g.volumeAttachmentID(StringValue(a.Device), StringValue(a.VolumeId), StringValue(a.InstanceId)))
+			})
+			if !keepVolume && !keepAttachments {
+				continue
+			}
 			isRootDevice := false // Let's leave root device configuration to be done in ec2_instance resources
 
 			for _, attachment := range volume.Attachments {
@@ -116,7 +124,7 @@ func (g *EbsGenerator) loadVolumes(svc *ec2SDKReader) error {
 			}
 
 			if !isRootDevice {
-				if loadVolumes {
+				if keepVolume {
 					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 						StringValue(volume.VolumeId),
 						StringValue(volume.VolumeId),
@@ -126,7 +134,7 @@ func (g *EbsGenerator) loadVolumes(svc *ec2SDKReader) error {
 					))
 				}
 
-				if loadVolumeAttachments {
+				if keepAttachments {
 					for _, attachment := range volume.Attachments {
 						reason := awsStateReason(string(attachment.State))
 						if attachment.State == types.VolumeAttachmentStateBusy {

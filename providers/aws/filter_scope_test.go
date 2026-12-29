@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -44,27 +46,38 @@ func TestFilterForAnotherService(t *testing.T) {
 	}
 }
 
-// Attachments come from the list of volumes, but do not have their tags.
-func TestVolumeTagsDoNotHideSelectedAttachments(t *testing.T) {
+// Attachments come from the list of volumes, but do not have their tags. Only
+// the instances of selected objects may be read.
+func TestVolumeDiscoveryReadsOnlyWhatIsSelected(t *testing.T) {
+	attachment := (&EbsGenerator{}).volumeAttachmentID("/dev/b", "vol-b", "i-b")
+	const volumes = `<DescribeVolumesResponse><volumeSet>
+		<item><volumeId>vol-a</volumeId><tagSet><item><key>env</key><value>prod</value></item></tagSet><attachmentSet><item><volumeId>vol-a</volumeId><instanceId>i-a</instanceId><device>/dev/a</device><status>attached</status></item></attachmentSet></item>
+		<item><volumeId>vol-b</volumeId><attachmentSet><item><volumeId>vol-b</volumeId><instanceId>i-b</instanceId><device>/dev/b</device><status>attached</status></item></attachmentSet></item>
+		<item><volumeId>vol-c</volumeId><tagSet><item><key>env</key><value>test</value></item></tagSet><attachmentSet><item><volumeId>vol-c</volumeId><instanceId>i-c</instanceId><device>/dev/c</device><status>attached</status></item></attachmentSet></item>
+	</volumeSet></DescribeVolumesResponse>`
 	for _, tc := range []struct {
-		filters []string
-		tags    int
+		filters            []string
+		asks, reads, found string
 	}{
-		{[]string{"Type=ebs_volume;Name=tags.env;Value=prod"}, 1},
-		{[]string{"Type=ebs_volume;Name=tags.env;Value=prod", "volume_attachment=vai-1"}, 0},
-		{[]string{"Name=tags.env;Value=prod"}, 1},
-		{[]string{"Name=tags.env"}, 0}, // The API needs a value.
+		{[]string{"Type=ebs_volume;Name=tags.env;Value=prod"}, "tag:env=prod", "i-a", "vol-a"},
+		{[]string{"Type=ebs_volume;Name=tags.env;Value=prod", "volume_attachment=" + attachment}, "=", "i-a i-b", "vol-a " + attachment},
+		{[]string{"Type=ebs_volume;Name=tags.env;Value=prod:test", "volume_attachment=" + attachment}, "=", "i-a i-b i-c", "vol-a " + attachment + " vol-c"},
+		{[]string{"ebs_volume=vol-a:vol-c", "Name=id;Value=vol-c"}, "=", "i-c", "vol-c"},
+		{[]string{"Name=id;Value=" + attachment}, "=", "i-b", attachment},
 	} {
-		requests, tags := 0, 0
+		asks := ""
+		var reads, found []string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			requests++
 			if err := r.ParseForm(); err != nil {
 				t.Error(err)
 			}
-			if r.Form.Get("Filter.1.Name") != "" {
-				tags++
+			if r.Form.Get("Action") == "DescribeVolumes" {
+				asks = r.Form.Get("Filter.1.Name") + "=" + r.Form.Get("Filter.1.Value.1")
+				_, _ = io.WriteString(w, volumes)
+				return
 			}
-			_, _ = io.WriteString(w, `<DescribeVolumesResponse><requestId>1</requestId><volumeSet/></DescribeVolumesResponse>`)
+			reads = append(reads, r.Form.Get("InstanceId.1"))
+			_, _ = io.WriteString(w, `<DescribeInstancesResponse><reservationSet/></DescribeInstancesResponse>`)
 		}))
 		g := &EbsGenerator{}
 		g.SetProviderName("aws")
@@ -72,10 +85,16 @@ func TestVolumeTagsDoNotHideSelectedAttachments(t *testing.T) {
 			t.Fatal(err)
 		}
 		client := ec2.NewFromConfig(aws.Config{Region: "us-west-2", BaseEndpoint: aws.String(server.URL), Credentials: credentials.NewStaticCredentialsProvider("test", "test", "")})
-		if err := g.loadVolumes((*ec2SDKReader)(client)); err != nil || requests != 1 || tags != tc.tags {
-			t.Errorf("%v: %d requests, %d with tags, want %d, error = %v", tc.filters, requests, tags, tc.tags, err)
+		if err := g.loadVolumes((*ec2SDKReader)(client)); err != nil {
+			t.Error(err)
 		}
 		server.Close()
+		for _, r := range g.Resources {
+			found = append(found, r.InstanceState.ID)
+		}
+		if got := strings.Join(found, " "); asks != tc.asks || strings.Join(reads, " ") != tc.reads || got != tc.found {
+			t.Errorf("%v: asks for %s, reads %v, finds %s; want %s, %s, %s", tc.filters, asks, reads, got, tc.asks, tc.reads, tc.found)
+		}
 	}
 }
 
@@ -86,8 +105,11 @@ func TestTagFilterWithoutValue(t *testing.T) {
 	if err := service.ParseFilters([]string{"Name=tags.env"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := (&EC2CoreGenerator{AWSService: service}).ec2CoreTagFilters("placement_group"); len(got) != 0 {
-		t.Errorf("EC2 gets a tag filter without a value: %v", got)
+	if got := (&EC2CoreGenerator{AWSService: service}).ec2CoreTagFilters("placement_group"); len(got) != 1 || aws.ToString(got[0].Name) != "tag-key" || !slices.Equal(got[0].Values, []string{"env"}) {
+		t.Errorf("EC2 gets the filters %v", got)
+	}
+	if got := (&IPAMGenerator{AWSService: service}).tagFilters("vpc_ipam"); len(got) != 0 {
+		t.Errorf("IPAM gets the filters %v", got)
 	}
 	g := &APIGatewayGenerator{AWSService: service}
 	if g.shouldFilterRestAPI(types.RestApi{Id: aws.String("a"), Tags: map[string]string{"env": "prod"}}) || !g.shouldFilterRestAPI(types.RestApi{Id: aws.String("b")}) {
@@ -108,6 +130,10 @@ func TestSelectedChildOfUnselectedParent(t *testing.T) {
 	if sqs.shouldLoadQueueAttributeResources(newSqsQueueResource("a", "a")) || !sqs.shouldLoadQueueAttributeResources(newSqsQueueResource("b", "b")) {
 		t.Error("SQS does not read exactly the queue of the selected policy")
 	}
+	sqs = &SqsGenerator{AWSService: service(filter("", "id", "a"), terraformutils.ResourceFilter{ServiceName: "sqs_queue_policy", FieldPath: "id", AcceptableValues: []string{"a", "b"}})}
+	if !sqs.shouldLoadQueueAttributeResources(newSqsQueueResource("a", "a")) || sqs.shouldLoadQueueAttributeResources(newSqsQueueResource("b", "b")) {
+		t.Error("SQS reads a queue that an ID filter without a type leaves out")
+	}
 	sqs = &SqsGenerator{AWSService: service(filter("sqs_queue", "id", "a"), filter("sqs_queue_policy", "policy", "x"))}
 	if !sqs.shouldLoadQueueAttributeResources(newSqsQueueResource("a", "a")) || sqs.shouldLoadQueueAttributeResources(newSqsQueueResource("b", "b")) {
 		t.Error("an attribute of a policy widens the selected queues")
@@ -119,12 +145,5 @@ func TestSelectedChildOfUnselectedParent(t *testing.T) {
 	appSync := &AppSyncGenerator{AWSService: service(filter(appSyncGraphQLAPIResourceType, "tags.env", "prod"), filter(appSyncDataSourceResourceType, "type", "HTTP"))}
 	if !appSync.shouldLoadAPIChildResourceType(appSyncDataSourceResourceType, "api") {
 		t.Error("AppSync does not read the data sources")
-	}
-	const pipeline, definition = "datapipeline_pipeline", "datapipeline_pipeline_definition"
-	if ids := dataPipelinePipelineIDFilter([]terraformutils.ResourceFilter{filter(pipeline, "id", "a"), filter(definition, "parameter_value.id", "x")}); ids != nil {
-		t.Errorf("Data Pipeline reads only %v", ids)
-	}
-	if ids := dataPipelinePipelineIDFilter([]terraformutils.ResourceFilter{filter(pipeline, "id", "a"), filter(definition, "pipeline_id", "b")}); len(ids) != 2 {
-		t.Errorf("Data Pipeline reads %v, want a and b", ids)
 	}
 }
