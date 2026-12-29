@@ -26,16 +26,7 @@ type UserGenerator struct {
 func (g *UserGenerator) createResources(users []datadogV2.User) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, user := range users {
-		relations := user.GetRelationships()
-		roles := relations.GetRoles()
-		// If no roles are present, we can assume user was created via the V1 API
-		// Hence, import the user via their handle
-		if len(roles.GetData()) == 0 {
-			attr := user.GetAttributes()
-			resources = append(resources, g.createResource(attr.GetHandle()))
-			continue
-		}
-
+		// The provider reads each user by its ID, also one without roles.
 		resources = append(resources, g.createResource(user.GetId()))
 	}
 	return resources

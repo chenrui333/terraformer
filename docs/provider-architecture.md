@@ -339,7 +339,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 54 | Keep |
 | `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 21 | Keep |
 | `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
-| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 17 | Keep |
+| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 18 | Keep |
 | `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 9 | Keep |
 | `fastly` | [10.6.0, 2026-12-16](https://registry.terraform.io/providers/fastly/fastly/latest) | 10.5.0 | 1 | Keep |
 | `github` | [6.13.0, 2026-07-08](https://registry.terraform.io/providers/integrations/github/latest) | 6.13.0 | 22 | Keep |

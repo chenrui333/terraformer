@@ -465,7 +465,8 @@
       "datadog_service_level_objective": "P",
       "datadog_slo_correction": "P",
       "datadog_synthetics_test": "P",
-      "datadog_team_permission_setting": "P"
+      "datadog_team_permission_setting": "P",
+      "datadog_user": "P"
     }
   },
   "digitalocean": {
