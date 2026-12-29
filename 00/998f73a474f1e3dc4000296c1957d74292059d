@@ -1,0 +1,26 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 96-97
+docs/adoption.md
+  h_9df9c32c3f321d 297-298
+internal/adoption/database_test.go
+  h_9df9c32c3f321d 1-106
+internal/adoption/property_test.go
+  h_9df9c32c3f321d 1-204
+internal/adoption/provider_identity_test.go
+  h_9df9c32c3f321d 27-32,40
+internal/adoption/state.go
+  h_9df9c32c3f321d 375-435,439,464,677,701-712
+internal/upgrade/state.go
+  h_9df9c32c3f321d 216-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "00998f73a474f1e3dc4000296c1957d74292059d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
