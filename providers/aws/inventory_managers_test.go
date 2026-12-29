@@ -147,7 +147,7 @@ func stackPages(stacks int) func(string, *http.Request) (*http.Response, error) 
 // The cost depends on the stacks, not on the selected types or objects.
 func TestManagersRequests(t *testing.T) {
 	for _, stacks := range []int{50, 500, 2000} {
-		c, requests := scanManagers(t, stackPages(stacks))
+		c, requests := scanManagers(t, stackPages(stacks)) //nolint:bodyclose // The SDK closes the body.
 		// The second list shows which stacks changed in the meantime.
 		if got, want := requests["ListStacks"], 2*((stacks+99)/100); got != want {
 			t.Errorf("%d stacks: %d ListStacks requests, not %d", stacks, got, want)
@@ -163,7 +163,7 @@ func TestManagersRequests(t *testing.T) {
 
 // One failure is enough to know that no collection gets the proof.
 func TestManagersFailOnce(t *testing.T) {
-	answer := stackPages(500)
+	answer := stackPages(500) //nolint:bodyclose // The SDK closes the body.
 	for _, last := range []int{1, 300} {
 		read := 0
 		c, requests := scanManagers(t, func(action string, r *http.Request) (*http.Response, error) {
@@ -186,7 +186,7 @@ func TestManagersFailOnce(t *testing.T) {
 }
 
 func TestManagersThrottled(t *testing.T) {
-	answer, throttled := stackPages(50), 0
+	answer, throttled := stackPages(50), 0 //nolint:bodyclose // The SDK closes the body.
 	c, _ := scanManagers(t, func(action string, r *http.Request) (*http.Response, error) {
 		if action == "ListStackResources" && throttled < 6 {
 			throttled++
@@ -239,8 +239,8 @@ func TestManagersStaleStacks(t *testing.T) {
 	const endpoint, subnet = "AWS::EC2::VPCEndpoint", "AWS::EC2::Subnet"
 	stacks := func(list ...string) string {
 		var body strings.Builder
-		for n := 0; n < len(list); n += 2 {
-			fmt.Fprintf(&body, "<member><StackId>arn:aws:cloudformation:us-east-1:123456789012:stack/%s</StackId>%s</member>", list[n], list[n+1])
+		for pair := range slices.Chunk(list, 2) {
+			fmt.Fprintf(&body, "<member><StackId>arn:aws:cloudformation:us-east-1:123456789012:stack/%s</StackId>%s</member>", pair[0], pair[1])
 		}
 		return "<ListStacksResponse><ListStacksResult><StackSummaries>" + body.String() + "</StackSummaries></ListStacksResult></ListStacksResponse>"
 	}
