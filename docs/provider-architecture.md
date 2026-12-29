@@ -159,7 +159,7 @@ sensitive value without a decision.
 
 | Decision | Meaning |
 |---|---|
-| `cleared` | An import removes the value, and the next plan is still empty. |
+| `cleared` | An import removes the value from configuration and state. A plan without a refresh (`-refresh=false`) is still empty; for providers of the old plugin SDK, a removed list or map stays in state as an empty one for this. A normal plan refreshes first and reads the value again. It is empty only if the argument is computed or not read back. For example, `app_settings` of an Azure web app is optional: the plan shows its removal until you add it to the configuration. |
 | `skipped` | An import skips a resource that has this value. |
 | `checked` | An import skips a resource if the value is recognized as a credential. Other values are written with a warning. |
 | `state` | State still has the value, and an import warns about it. |
@@ -340,7 +340,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 21 | Keep |
 | `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
 | `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 17 | Keep |
-| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 8 | Keep |
+| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 9 | Keep |
 | `fastly` | [10.6.0, 2026-12-16](https://registry.terraform.io/providers/fastly/fastly/latest) | 10.5.0 | 1 | Keep |
 | `github` | [6.13.0, 2026-07-08](https://registry.terraform.io/providers/integrations/github/latest) | 6.13.0 | 22 | Keep |
 | `gitlab` | [19.7.0, 2026-12-18](https://registry.terraform.io/providers/gitlabhq/gitlab/latest) | 19.6.0 | 6 | Keep |
@@ -360,7 +360,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `logzio` | [1.30.1, 2026-12-08](https://registry.terraform.io/providers/logzio/logzio/latest) | 1.30.1 | 1 | Keep |
 | `mackerel` | [0.16.0, 2026-12-21](https://registry.terraform.io/providers/mackerelio-labs/mackerel/latest) | 0.15.0 | 3 | Keep |
 | `mikrotik` | [0.16.1, 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest) | 0.16.1 | 1 | Keep; see below |
-| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 1 | Keep |
+| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 2 | Keep |
 | `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 4 | Keep; one type ends |
 | `ns1` | [2.9.0, 2026-06-11](https://registry.terraform.io/providers/ns1-terraform/ns1/latest) | 2.9.0 | 1 | Keep |
 | `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 1 | Keep |
@@ -371,7 +371,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `pagerduty` | [3.38.0, 2026-12-18](https://registry.terraform.io/providers/pagerduty/pagerduty/latest) | 3.37.0 | 1 | Keep |
 | `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 3 | Keep; prefer `--panos-v2` (9 types with 2.0.15) |
 | `rabbitmq` | [1.10.1, 2025-09-05](https://registry.terraform.io/providers/cyrilgdn/rabbitmq/latest) | 1.10.1 | 1 | Keep; RabbitMQ 3.x only |
-| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 2 | Keep |
+| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 3 | Keep |
 | `vault` | [5.14.0, 2026-11-24](https://registry.terraform.io/providers/hashicorp/vault/latest) | 5.14.0 | 22 | Keep |
 | `vultr` | [2.34.1, 2026-12-16](https://registry.terraform.io/providers/vultr/vultr/latest) | 2.34.0 | 5 | Keep |
 | `xenorchestra` | [0.42.0, 2026-11-27](https://registry.terraform.io/providers/vatesfr/xenorchestra/latest) | 0.42.0 | 2 | Keep; replace the client |
@@ -625,6 +625,31 @@ The check uses the `AllowEmptyValues` rules that the source of a service gives t
 a type. If they are not constant, the type is untested. `untested` counts the
 blocks and empty values that the stages do not prove. The report names them.
 `crashes` lists each call that stops the plugin.
+
+#### What the numbers count
+
+Tools and release notes use these words. Do not compare two different ones:
+
+| Word | What is counted once |
+|---|---|
+| Unique type | A resource type of one provider. `google` and `google-beta` are two providers, so a type of both counts twice. |
+| Provider version | One pinned version of one provider. `openstack` and `panos` have two. |
+| Matrix row | A type with one provider version. A type that is tested with two versions has two rows. |
+| Functional claim | A matrix row with **P** in `pins.json`: a functional case reads the type from a synthetic API and plans no change. The table of [reviewed releases](#reviewed-releases) leaves out the claims in `opt_in` entries of `pins.json`. It counts `panos_address`, which is among the other types but belongs to the `opt_in` version 2.0.15. |
+| Executable case | One run of the functional harness. A case can prove several claims, and several cases can test one type. |
+
+On 2026-12-28, before the last changes for 0.23.0, there were 2,033 unique types
+(1,949 different names), 46 provider versions, 2,055 matrix rows, 642 functional
+claims (611 without the 31 of `opt_in` versions) and 247 executable cases. To count again:
+
+```sh
+# Unique types, matrix rows and provider versions. "refreshed" counts the claims.
+python3 tests/providers/matrix.py tests/providers/matrix.json tests/providers/matrix.json
+# Executable cases
+python3 tests/providers/functional.py --select all | wc -l
+```
+
+A stage counts rows, not unique types.
 
 The run compares its result with this file. It fails if a stage gets worse, if a
 plan now replaces or changes an object, if the plugin crashes in a new place, if

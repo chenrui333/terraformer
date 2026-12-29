@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"maps"
@@ -55,14 +56,7 @@ func (g *Ec2Generator) loadInstances(ctx context.Context, svc instanceReader) er
 			filters = append(filters, types.Filter{Name: aws.String("instance-id"), Values: slices.Sorted(maps.Keys(ids))})
 		}
 	}
-	for _, filter := range g.Filter {
-		if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable("instance") {
-			filters = append(filters, types.Filter{
-				Name:   aws.String("tag:" + strings.TrimPrefix(filter.FieldPath, "tags.")),
-				Values: filter.AcceptableValues,
-			})
-		}
-	}
+	filters = append(filters, awsTagFilters(g.Filter, "instance")...)
 	p := ec2.NewDescribeInstancesPaginator(svc, &ec2.DescribeInstancesInput{
 		Filters: filters,
 	})
@@ -77,7 +71,8 @@ func (g *Ec2Generator) loadInstances(ctx context.Context, svc instanceReader) er
 				if id == "" {
 					return fmt.Errorf("missing instance ID in DescribeInstances response")
 				}
-				if ids != nil && !ids[id] {
+				// EC2 reads * and ? in a tag filter as wildcards.
+				if ids != nil && !ids[id] || !awsTagsMatch(g.Filter, "instance", instance.Tags) {
 					continue
 				}
 				if note := unreadInterfaces(&instance); note != "" {
@@ -193,13 +188,39 @@ func resolveInstanceConflicts(r terraformutils.Resource) {
 	}
 }
 
+const lostTemplateReason = "its launch template version was deleted, so Terraform would replace the instance"
+
+func lostTemplateVersion(r *terraformutils.Resource) bool {
+	flat := r.InstanceState.Attributes
+	if flat["launch_template.0.id"] != "" && flat["launch_template.0.version"] == "" {
+		return true
+	}
+	var state struct {
+		Templates []struct{ ID, Version string } `json:"launch_template"`
+	}
+	// A state that cannot be read is refused by the check for all providers.
+	_ = json.Unmarshal(r.InstanceState.TypedAttributes, &state)
+	return len(state.Templates) != 0 && state.Templates[0].ID != "" && state.Templates[0].Version == ""
+}
+
+// ValidateImportPlan refuses what PostConvertHook leaves out. A saved plan can
+// come from an earlier build, or can be edited.
+func (p *AWSProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
+	for _, rows := range services {
+		for i := range rows {
+			r := &rows[i]
+			if r.InstanceInfo != nil && r.InstanceInfo.Type == "aws_instance" && r.InstanceState != nil && lostTemplateVersion(r) {
+				return fmt.Errorf("cannot publish aws_instance %q: %s; regenerate the plan in a new output directory", r.InstanceState.ID, lostTemplateReason)
+			}
+		}
+	}
+	return nil
+}
+
 func (g *Ec2Generator) PostConvertHook() error {
 	// The provider compares such an instance with the default version. It would
 	// also replace the instance if the configuration had no template.
-	if err := g.SkipRefreshed(importreport.ReasonUnsupported, "aws_instance", "its launch template version was deleted, so Terraform would replace the instance", func(r *terraformutils.Resource) bool {
-		state := r.InstanceState.Attributes
-		return state["launch_template.0.id"] != "" && state["launch_template.0.version"] == ""
-	}); err != nil {
+	if err := g.SkipRefreshed(importreport.ReasonUnsupported, "aws_instance", lostTemplateReason, lostTemplateVersion); err != nil {
 		return err
 	}
 	var withData []string

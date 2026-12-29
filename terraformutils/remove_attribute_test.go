@@ -6,6 +6,10 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/zclconf/go-cty/cty"
 )
 
 func TestRemoveAttribute(t *testing.T) {
@@ -67,6 +71,50 @@ func TestRemoveAttributeFromMapOfObjects(t *testing.T) {
 	}
 	if got := string(r.InstanceState.TypedAttributes); got != `{"logins":{"a":{"key":null,"user":"a"},"key":{"key":null,"user":"b"}}}` {
 		t.Errorf("typed state = %s", got)
+	}
+}
+
+// The old plugin SDK computes a missing collection again in the next plan, but
+// keeps an empty one. The plugin framework tells null from empty, and an
+// argument that the configuration leaves out is null there.
+func TestRemovedCollections(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		id    configschema.Attribute
+		typed string
+		flat  map[string]string
+	}{
+		{"old SDK", configschema.Attribute{Type: cty.String, Optional: true, Computed: true},
+			`{"id":"one","key":null,"names":[],"unset":null,"vars":{}}`, map[string]string{"id": "one", "names.#": "0", "vars.%": "0"}},
+		{"framework", configschema.Attribute{Type: cty.String, Computed: true},
+			`{"id":"one","key":null,"names":null,"unset":null,"vars":null}`, map[string]string{"id": "one"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			block := &configschema.Block{Attributes: map[string]*configschema.Attribute{
+				"id": &tc.id, "key": {Type: cty.String, Computed: true}, "names": {Type: cty.List(cty.String), Computed: true},
+				"vars": {Type: cty.Map(cty.String), Optional: true, Computed: true}, "unset": {Type: cty.Map(cty.String), Computed: true},
+			}}
+			r := NewResource("one", "one", "demo_item", "demo", map[string]string{
+				"id": "one", "key": "s", "names.#": "1", "names.0": "s", "vars.%": "2", "vars.A": "s", "vars.b.%": "s",
+			}, nil, nil)
+			r.InstanceState.SetTypedAttributes(json.RawMessage(`{"id":"one","key":"s","names":["s"],"unset":null,"vars":{"A":"s","b.%":"s"}}`))
+			schema := &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"demo_item": {Block: block}}}
+			if err := newConversion(schema, "").convert(&r); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.RemoveAttribute("key", "names", "vars", "unset"); err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Item) != 0 && !reflect.DeepEqual(r.Item, map[string]any{"id": "one"}) {
+				t.Errorf("configuration = %v", r.Item)
+			}
+			if !reflect.DeepEqual(r.InstanceState.Attributes, tc.flat) {
+				t.Errorf("state = %v, want %v", r.InstanceState.Attributes, tc.flat)
+			}
+			if got := string(r.InstanceState.TypedAttributes); got != tc.typed {
+				t.Errorf("typed state = %s, want %s", got, tc.typed)
+			}
+		})
 	}
 }
 

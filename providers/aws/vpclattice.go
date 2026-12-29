@@ -159,7 +159,7 @@ func (g *VPCLatticeGenerator) InitResources() error {
 }
 
 func (g *VPCLatticeGenerator) shouldLoadVPCLatticeResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{"vpclattice_"}, serviceNames...)
 }
 
 func (g *VPCLatticeGenerator) listVPCLatticeServiceNetworks(svc *vpclattice.Client) ([]vpclatticetypes.ServiceNetworkSummary, error) {

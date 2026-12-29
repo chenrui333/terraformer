@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -165,13 +166,20 @@ func (g *SqsGenerator) shouldAppendQueueResource(queueResource terraformutils.Re
 }
 
 func (g *SqsGenerator) shouldLoadQueueAttributeResources(queueResource terraformutils.Resource) bool {
-	if !g.queueMatchesInitialIDFilters(queueResource) {
-		return false
-	}
 	if !g.hasTypedSqsChildFilter() {
-		return !g.hasTypedNonIDQueueFilter()
+		return g.queueMatchesInitialIDFilters(queueResource) && !g.hasTypedNonIDQueueFilter()
 	}
-	return g.queueMatchesAnySqsChildInitialFilter(queueResource)
+	return slices.ContainsFunc(sqsQueueAttributeResources, func(child sqsQueueAttributeResource) bool {
+		return g.selectsQueueAttribute(child, queueResource)
+	})
+}
+
+// selectsQueueAttribute decides for one type with a filter. The ID of a policy
+// selects it, even if its queue is not selected.
+func (g *SqsGenerator) selectsQueueAttribute(child sqsQueueAttributeResource, queueResource terraformutils.Resource) bool {
+	return g.hasTypedFilterFor(child.serviceName) &&
+		(g.queueMatchesInitialIDFilters(queueResource) || len(awsTypedIDFilterValues(g.Filter, child.serviceName)) != 0) &&
+		g.Selection(terraformutils.Kind{Name: child.serviceName}).Emits(queueResource.InstanceState.ID)
 }
 
 func (g *SqsGenerator) shouldAppendQueueAttributeResource(resource sqsQueueAttributeResource, queueAttributeResource terraformutils.Resource) bool {
@@ -179,17 +187,11 @@ func (g *SqsGenerator) shouldAppendQueueAttributeResource(resource sqsQueueAttri
 		return true
 	}
 
-	hasTypedResourceFilter := false
-	for _, filter := range g.Filter {
-		if filter.ServiceName == "" || !filter.IsApplicable(resource.serviceName) {
-			continue
-		}
-		hasTypedResourceFilter = true
-		if !filter.Filter(queueAttributeResource) {
-			return false
-		}
-	}
-	return hasTypedResourceFilter
+	queueURL := queueAttributeResource.InstanceState.ID
+	return g.selectsQueueAttribute(resource, newSqsQueueResource(queueURL, arnLastSegment(queueURL, "/"))) &&
+		!slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
+			return filter.ServiceName == resource.serviceName && !filter.Filter(queueAttributeResource)
+		})
 }
 
 func (g *SqsGenerator) queueMatchesInitialIDFilters(queueResource terraformutils.Resource) bool {
@@ -202,31 +204,6 @@ func (g *SqsGenerator) queueMatchesInitialIDFilters(queueResource terraformutils
 		}
 	}
 	return true
-}
-
-func (g *SqsGenerator) queueMatchesAnySqsChildInitialFilter(queueResource terraformutils.Resource) bool {
-	for _, resource := range sqsQueueAttributeResources {
-		childResource := newSqsQueueAttributeResource(queueResource.InstanceState.ID, queueResource.ResourceName, "", resource)
-		childHasFilter := false
-		childMatches := true
-		for _, filter := range g.Filter {
-			if filter.ServiceName == "" || !filter.IsApplicable(resource.serviceName) {
-				continue
-			}
-			childHasFilter = true
-			if filter.FieldPath != "id" {
-				return true
-			}
-			if !filter.Filter(childResource) {
-				childMatches = false
-				break
-			}
-		}
-		if childHasFilter && childMatches {
-			return true
-		}
-	}
-	return false
 }
 
 func (g *SqsGenerator) hasTypedSqsChildFilter() bool {

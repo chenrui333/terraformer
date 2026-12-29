@@ -275,3 +275,33 @@ func TestServiceAttributeNameOnlyCleanupWithFilter(t *testing.T) {
 		t.Errorf("failed to cleanup")
 	}
 }
+
+// Types in filters can have the prefix of the provider, as in Terraform.
+func TestFiltersWithTheProviderPrefix(t *testing.T) {
+	for _, filter := range []string{"item=a", "example_item=a", "Type=example_item;Name=id;Value=a"} {
+		s := Service{ProviderName: "example"}
+		if err := s.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"a", "b"} {
+			s.Resources = append(s.Resources, NewSimpleResource(id, id, "example_item", "example", nil))
+		}
+		s.Resources = append(s.Resources, NewSimpleResource("c", "c", "example_other", "example", nil))
+		s.InitialCleanup()
+		var ids []string
+		for _, r := range s.Resources {
+			ids = append(ids, r.InstanceState.ID)
+		}
+		if got := strings.Join(ids, " "); got != "a c" || !s.RequestedByID("example_item") {
+			t.Errorf("%s selects %q, requested = %t", filter, got, s.RequestedByID("example_item"))
+		}
+	}
+	// The prefix alone names no type. It must not select every type.
+	s := Service{ProviderName: "example"}
+	if err := s.ParseFilters([]string{"example_=a"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Filter[0].IsApplicable("item") {
+		t.Error("a filter without a type selects every type")
+	}
+}

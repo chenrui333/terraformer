@@ -96,6 +96,16 @@ func (g LBGenerator) createLBListenerPolicyRuleResources(lbID, lbListenerID, lbL
 	return resources
 }
 
+// Every ID repeats the ID of the parent.
+var underParent = terraformutils.IDsStartWithParent("/")
+
+var lbKinds = terraformutils.Kind{Name: "is_lb", Below: []terraformutils.Kind{
+	{Name: "is_lb_pool", Under: underParent, Below: []terraformutils.Kind{{Name: "is_lb_pool_member", Under: underParent}}},
+	{Name: "is_lb_listener", Under: underParent, Below: []terraformutils.Kind{
+		{Name: "is_lb_listener_policy", Under: underParent, Below: []terraformutils.Kind{{Name: "is_lb_listener_policy_rule", Under: underParent}}},
+	}},
+}}
+
 // InitResources ...
 func (g *LBGenerator) InitResources() error {
 	region := g.Args["region"].(string)
@@ -122,8 +132,6 @@ func (g *LBGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	var allrecs []vpcv1.LoadBalancer
-
 	lbs, err := cursorPages(func(start *string) (page[vpcv1.LoadBalancer], error) {
 		list, _, err := vpcclient.ListLoadBalancers(&vpcv1.ListLoadBalancersOptions{Start: start})
 		if err != nil || list == nil {
@@ -134,84 +142,87 @@ func (g *LBGenerator) InitResources() error {
 	if err != nil {
 		return fmt.Errorf("error fetching load balancers: %w", err)
 	}
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("ibm_is_lb") {
-			filters = append(filters, filter.AcceptableValues...)
+	balancers := g.Selection(lbKinds)
+	for _, lb := range lbs {
+		g.Emit(balancers, g.createLBResources(*lb.ID, *lb.Name))
+		if err := g.loadLBPools(vpcclient, balancers.Below("is_lb_pool", *lb.ID), lb.ID); err != nil {
+			return err
 		}
-	}
-	if len(filters) > 0 {
-		for _, filter := range filters {
-			for _, lb := range lbs {
-				if *lb.ID == filter {
-					allrecs = append(allrecs, lb)
-				}
-			}
-		}
-	} else {
-		allrecs = lbs
-	}
-
-	for _, lb := range allrecs {
-		g.Resources = append(g.Resources, g.createLBResources(*lb.ID, *lb.Name))
-
-		listLoadBalancerPoolsOptions := &vpcv1.ListLoadBalancerPoolsOptions{
-			LoadBalancerID: lb.ID,
-		}
-		lbPools, response, err := vpcclient.ListLoadBalancerPools(listLoadBalancerPoolsOptions)
-		if err != nil {
-			return fmt.Errorf("error fetching Load Balancer Pools %w\n%s", err, response)
-		}
-		for _, lbPool := range lbPools.Pools {
-			g.Resources = append(g.Resources, g.createLBPoolResources(*lb.ID, *lbPool.ID, *lbPool.Name))
-			listLoadBalancerPoolMembersOptions := &vpcv1.ListLoadBalancerPoolMembersOptions{
-				LoadBalancerID: lb.ID,
-				PoolID:         lbPool.ID,
-			}
-			lbPoolMembers, response, err := vpcclient.ListLoadBalancerPoolMembers(listLoadBalancerPoolMembersOptions)
-			if err != nil {
-				return fmt.Errorf("error fetching Load Balancer Pool Members %w\n%s", err, response)
-			}
-			for _, lbPoolMember := range lbPoolMembers.Members {
-				g.Resources = append(g.Resources, g.createLBPoolMemberResources(*lb.ID, *lbPool.ID, *lbPoolMember.ID, *lbPool.Name))
-			}
-		}
-
-		listLoadBalancerListenersOptions := &vpcv1.ListLoadBalancerListenersOptions{
-			LoadBalancerID: lb.ID,
-		}
-		lbListeners, response, err := vpcclient.ListLoadBalancerListeners(listLoadBalancerListenersOptions)
-		if err != nil {
-			return fmt.Errorf("error fetching Load Balancer Listeners %w\n%s", err, response)
-		}
-		for _, lbListener := range lbListeners.Listeners {
-			g.Resources = append(g.Resources, g.createLBListenerResources(*lb.ID, *lbListener.ID, *lbListener.ID))
-			listLoadBalancerListenerPoliciesOptions := &vpcv1.ListLoadBalancerListenerPoliciesOptions{
-				LoadBalancerID: lb.ID,
-				ListenerID:     lbListener.ID,
-			}
-			lbListenerPolicies, response, err := vpcclient.ListLoadBalancerListenerPolicies(listLoadBalancerListenerPoliciesOptions)
-			if err != nil {
-				return fmt.Errorf("error fetching Load Balancer Listener Policies %w\n%s", err, response)
-			}
-			for _, lbListenerPolicy := range lbListenerPolicies.Policies {
-				g.Resources = append(g.Resources, g.createLBListenerPolicyResources(*lb.ID, *lbListener.ID, *lbListenerPolicy.ID, *lbListenerPolicy.Name))
-				listLoadBalancerListenerPolicyRulesOptions := &vpcv1.ListLoadBalancerListenerPolicyRulesOptions{
-					LoadBalancerID: lb.ID,
-					ListenerID:     lbListener.ID,
-					PolicyID:       lbListenerPolicy.ID,
-				}
-				lbListenerPolicyRules, response, err := vpcclient.ListLoadBalancerListenerPolicyRules(listLoadBalancerListenerPolicyRulesOptions)
-				if err != nil {
-					return fmt.Errorf("error fetching Load Balancer Listener Policy Rules %w\n%s", err, response)
-				}
-				for _, lbListenerPolicyRule := range lbListenerPolicyRules.Rules {
-					g.Resources = append(g.Resources, g.createLBListenerPolicyRuleResources(*lb.ID, *lbListener.ID, *lbListenerPolicy.ID, *lbListenerPolicyRule.ID, *lbListenerPolicyRule.ID))
-				}
-			}
+		if err := g.loadLBListeners(vpcclient, balancers.Below("is_lb_listener", *lb.ID), lb.ID); err != nil {
+			return err
 		}
 	}
 	return g.finishInventory()
+}
+
+func (g *LBGenerator) loadLBPools(client *vpcv1.VpcV1, pools terraformutils.Selection, lbID *string) error {
+	if !pools.Reads() {
+		return nil
+	}
+	list, response, err := client.ListLoadBalancerPools(&vpcv1.ListLoadBalancerPoolsOptions{LoadBalancerID: lbID})
+	if err != nil {
+		return fmt.Errorf("error fetching Load Balancer Pools %w\n%s", err, response)
+	}
+	for _, pool := range list.Pools {
+		resource := g.createLBPoolResources(*lbID, *pool.ID, *pool.Name)
+		g.Emit(pools, resource)
+		if !pools.Visits(resource.InstanceState.ID) {
+			continue
+		}
+		members := pools.Below("is_lb_pool_member", resource.InstanceState.ID)
+		list, response, err := client.ListLoadBalancerPoolMembers(&vpcv1.ListLoadBalancerPoolMembersOptions{LoadBalancerID: lbID, PoolID: pool.ID})
+		if err != nil {
+			return fmt.Errorf("error fetching Load Balancer Pool Members %w\n%s", err, response)
+		}
+		for _, member := range list.Members {
+			g.Emit(members, g.createLBPoolMemberResources(*lbID, *pool.ID, *member.ID, *pool.Name))
+		}
+	}
+	return nil
+}
+
+func (g *LBGenerator) loadLBListeners(client *vpcv1.VpcV1, listeners terraformutils.Selection, lbID *string) error {
+	if !listeners.Reads() {
+		return nil
+	}
+	list, response, err := client.ListLoadBalancerListeners(&vpcv1.ListLoadBalancerListenersOptions{LoadBalancerID: lbID})
+	if err != nil {
+		return fmt.Errorf("error fetching Load Balancer Listeners %w\n%s", err, response)
+	}
+	for _, listener := range list.Listeners {
+		resource := g.createLBListenerResources(*lbID, *listener.ID, *listener.ID)
+		g.Emit(listeners, resource)
+		if err := g.loadLBListenerPolicies(client, listeners.Below("is_lb_listener_policy", resource.InstanceState.ID), lbID, listener.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *LBGenerator) loadLBListenerPolicies(client *vpcv1.VpcV1, policies terraformutils.Selection, lbID, listenerID *string) error {
+	if !policies.Reads() {
+		return nil
+	}
+	list, response, err := client.ListLoadBalancerListenerPolicies(&vpcv1.ListLoadBalancerListenerPoliciesOptions{LoadBalancerID: lbID, ListenerID: listenerID})
+	if err != nil {
+		return fmt.Errorf("error fetching Load Balancer Listener Policies %w\n%s", err, response)
+	}
+	for _, policy := range list.Policies {
+		resource := g.createLBListenerPolicyResources(*lbID, *listenerID, *policy.ID, *policy.Name)
+		g.Emit(policies, resource)
+		if !policies.Visits(resource.InstanceState.ID) {
+			continue
+		}
+		rules := policies.Below("is_lb_listener_policy_rule", resource.InstanceState.ID)
+		list, response, err := client.ListLoadBalancerListenerPolicyRules(&vpcv1.ListLoadBalancerListenerPolicyRulesOptions{LoadBalancerID: lbID, ListenerID: listenerID, PolicyID: policy.ID})
+		if err != nil {
+			return fmt.Errorf("error fetching Load Balancer Listener Policy Rules %w\n%s", err, response)
+		}
+		for _, rule := range list.Rules {
+			g.Emit(rules, g.createLBListenerPolicyRuleResources(*lbID, *listenerID, *policy.ID, *rule.ID, *rule.ID))
+		}
+	}
+	return nil
 }
 
 func (g *LBGenerator) PostConvertHook() error {

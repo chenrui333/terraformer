@@ -313,7 +313,11 @@ func (options ImportOptions) beginScope(report *importreport.Report, provider te
 	if options.run != nil {
 		options.run.command = command
 	}
-	report.BeginScope(provider.GetName(), countIDs(options.Filter, nil), output)
+	filters, err := parseFilters(provider, options.Filter)
+	if err != nil {
+		filters = nil // the import reports them
+	}
+	report.BeginScope(provider.GetName(), countIDs(filters, nil), output)
 	options.nameScope(report, provider)
 }
 
@@ -352,13 +356,19 @@ func publicRegion(provider terraformutils.ProviderGenerator) string {
 	return ""
 }
 
+// parseFilters uses the syntax of the provider, if it has its own.
+func parseFilters(provider terraformutils.ProviderGenerator, raw []string) ([]terraformutils.ResourceFilter, error) {
+	if parser, ok := provider.(interface {
+		ParseFilters([]string) ([]terraformutils.ResourceFilter, error)
+	}); ok {
+		return parser.ParseFilters(raw)
+	}
+	return terraformutils.ParseFilters(raw)
+}
+
 // countIDs counts the distinct IDs that filters name. It leaves out filters
 // that keep refuses.
-func countIDs(raw []string, keep func(*terraformutils.ResourceFilter) bool) int {
-	filters, err := terraformutils.ParseFilters(raw)
-	if err != nil {
-		return 0 // a provider with its own syntax reads them
-	}
+func countIDs(filters []terraformutils.ResourceFilter, keep func(*terraformutils.ResourceFilter) bool) int {
 	ids := make(map[[2]string]bool)
 	for i := range filters {
 		filter := &filters[i]
@@ -374,8 +384,8 @@ func countIDs(raw []string, keep func(*terraformutils.ResourceFilter) bool) int 
 
 // requestedIDs counts the IDs that filters name for one service. A filter can
 // name the service or a type that it found.
-func requestedIDs(raw []string, service string, resources []terraformutils.Resource) int {
-	if len(raw) == 0 {
+func requestedIDs(filters []terraformutils.ResourceFilter, service string, resources []terraformutils.Resource) int {
+	if len(filters) == 0 {
 		return 0
 	}
 	names := []string{service}
@@ -385,7 +395,7 @@ func requestedIDs(raw []string, service string, resources []terraformutils.Resou
 			names = append(names, typ, short)
 		}
 	}
-	return countIDs(raw, func(filter *terraformutils.ResourceFilter) bool {
+	return countIDs(filters, func(filter *terraformutils.ResourceFilter) bool {
 		return filter.ServiceName == "" || slices.Contains(names, filter.ServiceName)
 	})
 }

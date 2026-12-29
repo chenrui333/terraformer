@@ -19,6 +19,7 @@ func TestFullTypeNameSelectsOneObject(t *testing.T) {
 	const kind = "cloudflare_zero_trust_device_custom_profile"
 	for _, filter := range []string{"zero_trust_device_custom_profile=one", kind + "=one", "Type=" + kind + ";Name=id;Value=one"} {
 		g := &ZeroTrustDeviceDLPGenerator{}
+		g.SetProviderName("cloudflare")
 		if err := g.ParseFilters([]string{filter}); err != nil {
 			t.Fatal(err)
 		}
@@ -33,6 +34,30 @@ func TestFullTypeNameSelectsOneObject(t *testing.T) {
 		g.InitialCleanup()
 		if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "one" {
 			t.Errorf("%s: kept %d objects", filter, len(g.Resources))
+		}
+	}
+}
+
+// A filter for a zone says nothing about devices.
+func TestFilterForAnotherServiceKeepsDevices(t *testing.T) {
+	const kind = "cloudflare_zero_trust_device_custom_profile"
+	for filter, want := range map[string]int{"cloudflare_zone=x": 1, "zone=x": 1, "zero_trust_dlp_settings=x": 0} {
+		g := &ZeroTrustDeviceDLPGenerator{}
+		g.SetProviderName("cloudflare")
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.runZeroTrustDeviceDLPDiscoveries([]zeroTrustDeviceDLPDiscovery{
+			{name: "profiles", resourceTypes: []string{kind}, resources: &g.Resources, discover: func() error {
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource("one", "one", kind, "cloudflare", nil))
+				return nil
+			}},
+			{name: "settings", resourceTypes: []string{"cloudflare_zero_trust_dlp_settings"}, resources: &g.Resources, discover: func() error { return nil }},
+		}, g.Filter); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Resources) != want {
+			t.Errorf("%s: got %d profiles, want %d", filter, len(g.Resources), want)
 		}
 	}
 }
@@ -60,6 +85,7 @@ func TestScopedImportIDSelectsOneObject(t *testing.T) {
 		t.Helper()
 		var skips importreport.Skips
 		g.CollectSkips(&skips)
+		g.SetProviderName("cloudflare")
 		if err := g.ParseFilters([]string{filter}); err != nil {
 			t.Fatal(err)
 		}

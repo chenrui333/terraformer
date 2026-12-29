@@ -419,7 +419,7 @@ def main():
                 raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
             types = types_for_version(pin, versions, version)
             primary = version == pin['version']
-            print(source, version, len(types), 'managed types', flush=True)
+            print(source, version, len(types), 'matrix rows', flush=True)
             state = {}
 
             def inspect(chosen, directory=args.state_report):

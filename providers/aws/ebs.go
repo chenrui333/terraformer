@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -50,93 +51,8 @@ func (g *EbsGenerator) InitResources() error {
 		return e
 	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
-	loadVolumes := g.shouldLoadEBSResource("ebs_volume")
-	loadVolumeAttachments := g.shouldLoadEBSResource("volume_attachment")
-	if loadVolumes || loadVolumeAttachments {
-		var filters []types.Filter
-		for _, filter := range g.Filter {
-			if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable("ebs_volume") {
-				filters = append(filters, types.Filter{
-					Name:   aws.String("tag:" + strings.TrimPrefix(filter.FieldPath, "tags.")),
-					Values: filter.AcceptableValues,
-				})
-			}
-		}
-		p := ec2.NewDescribeVolumesPaginator(svc, &ec2.DescribeVolumesInput{
-			Filters: filters,
-		})
-		for p.HasMorePages() {
-			page, e := p.NextPage(context.TODO())
-			if e != nil {
-				return e
-			}
-			for _, volume := range page.Volumes {
-				isRootDevice := false // Let's leave root device configuration to be done in ec2_instance resources
-
-				for _, attachment := range volume.Attachments {
-					//listcheck:allow NextToken selects one instance by ID
-					instances, err := svc.DescribeInstances(context.TODO(), &ec2.DescribeInstancesInput{
-						InstanceIds: []string{StringValue(attachment.InstanceId)},
-					})
-					if err != nil {
-						return fmt.Errorf(
-							"describe EC2 instance %s for EBS volume %s: %w",
-							StringValue(attachment.InstanceId),
-							StringValue(volume.VolumeId),
-							err,
-						)
-					}
-					for _, reservation := range instances.Reservations {
-						for _, instance := range reservation.Instances {
-							if StringValue(instance.RootDeviceName) == StringValue(attachment.Device) {
-								isRootDevice = true
-							}
-						}
-					}
-				}
-
-				if !isRootDevice {
-					if loadVolumes {
-						g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-							StringValue(volume.VolumeId),
-							StringValue(volume.VolumeId),
-							ebsVolumeResourceType,
-							"aws",
-							ebsAllowEmptyValues,
-						))
-					}
-
-					if loadVolumeAttachments {
-						for _, attachment := range volume.Attachments {
-							reason := awsStateReason(string(attachment.State))
-							if attachment.State == types.VolumeAttachmentStateBusy {
-								reason = importreport.ReasonDeleted // detaching, but still mounted
-							}
-							g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), reason)
-							if attachment.State == types.VolumeAttachmentStateAttached {
-								attachmentID := g.volumeAttachmentID(
-									StringValue(attachment.Device),
-									StringValue(attachment.VolumeId),
-									StringValue(attachment.InstanceId))
-								g.Resources = append(g.Resources, terraformutils.NewResource(
-									attachmentID,
-									StringValue(attachment.InstanceId)+":"+StringValue(attachment.Device),
-									ebsVolumeAttachmentResourceType,
-									"aws",
-									map[string]string{
-										"device_name": StringValue(attachment.Device),
-										"volume_id":   StringValue(attachment.VolumeId),
-										"instance_id": StringValue(attachment.InstanceId),
-									},
-									[]string{},
-									map[string]interface{}{},
-								))
-							}
-						}
-					}
-				}
-			}
-		}
+	if err := g.loadVolumes(svc); err != nil {
+		return err
 	}
 	if g.shouldLoadEBSResource("ebs_snapshot") {
 		if err := g.loadSnapshots(svc); err != nil {
@@ -154,18 +70,112 @@ func (g *EbsGenerator) InitResources() error {
 	return nil
 }
 
-func (g *EbsGenerator) loadSnapshots(svc *ec2SDKReader) error {
-	var filters []types.Filter
-	for _, filter := range g.Filter {
-		if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable("ebs_snapshot") {
-			filters = append(filters, types.Filter{
-				Name:   aws.String("tag:" + strings.TrimPrefix(filter.FieldPath, "tags.")),
-				Values: filter.AcceptableValues,
-			})
+func (g *EbsGenerator) loadVolumes(svc *ec2SDKReader) error {
+	loadVolumes := g.shouldLoadEBSResource("ebs_volume")
+	loadVolumeAttachments := g.shouldLoadEBSResource("volume_attachment")
+	if !loadVolumes && !loadVolumeAttachments {
+		return nil
+	}
+	filters := g.Filter
+	if loadVolumeAttachments {
+		// The tags that select volumes say nothing about selected attachments.
+		// A filter without a type applies to both.
+		filters = slices.DeleteFunc(slices.Clone(filters), func(filter terraformutils.ResourceFilter) bool { return filter.ServiceName != "" })
+	}
+	p := ec2.NewDescribeVolumesPaginator(svc, &ec2.DescribeVolumesInput{
+		Filters: awsTagFilters(filters, "ebs_volume"),
+	})
+	volumes, attachments := g.Selection(terraformutils.Kind{Name: "ebs_volume"}), g.Selection(terraformutils.Kind{Name: "volume_attachment"})
+	for p.HasMorePages() {
+		page, e := p.NextPage(context.TODO())
+		if e != nil {
+			return e
+		}
+		for _, volume := range page.Volumes {
+			keepVolume := loadVolumes && volumes.Emits(StringValue(volume.VolumeId)) && awsTagsMatch(g.Filter, "ebs_volume", volume.Tags)
+			var kept []types.VolumeAttachment
+			for _, attachment := range volume.Attachments {
+				if loadVolumeAttachments && attachments.Emits(g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId))) {
+					kept = append(kept, attachment)
+				}
+			}
+			if !keepVolume && len(kept) == 0 {
+				continue
+			}
+			isRootDevice := false // Let's leave root device configuration to be done in ec2_instance resources
+
+			attached := volume.Attachments
+			if aws.ToBool(volume.MultiAttachEnabled) {
+				attached = nil // It cannot be a root device.
+			}
+			for _, attachment := range attached {
+				//listcheck:allow NextToken selects one instance by ID
+				instances, err := svc.DescribeInstances(context.TODO(), &ec2.DescribeInstancesInput{
+					InstanceIds: []string{StringValue(attachment.InstanceId)},
+				})
+				if err != nil {
+					return fmt.Errorf(
+						"describe EC2 instance %s for EBS volume %s: %w",
+						StringValue(attachment.InstanceId),
+						StringValue(volume.VolumeId),
+						err,
+					)
+				}
+				for _, reservation := range instances.Reservations {
+					for _, instance := range reservation.Instances {
+						if StringValue(instance.RootDeviceName) == StringValue(attachment.Device) {
+							isRootDevice = true
+						}
+					}
+				}
+			}
+
+			if !isRootDevice {
+				if keepVolume {
+					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+						StringValue(volume.VolumeId),
+						StringValue(volume.VolumeId),
+						ebsVolumeResourceType,
+						"aws",
+						ebsAllowEmptyValues,
+					))
+				}
+
+				for _, attachment := range kept {
+					reason := awsStateReason(string(attachment.State))
+					if attachment.State == types.VolumeAttachmentStateBusy {
+						reason = importreport.ReasonDeleted // detaching, but still mounted
+					}
+					g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), reason)
+					if attachment.State == types.VolumeAttachmentStateAttached {
+						attachmentID := g.volumeAttachmentID(
+							StringValue(attachment.Device),
+							StringValue(attachment.VolumeId),
+							StringValue(attachment.InstanceId))
+						g.Resources = append(g.Resources, terraformutils.NewResource(
+							attachmentID,
+							StringValue(attachment.InstanceId)+":"+StringValue(attachment.Device),
+							ebsVolumeAttachmentResourceType,
+							"aws",
+							map[string]string{
+								"device_name": StringValue(attachment.Device),
+								"volume_id":   StringValue(attachment.VolumeId),
+								"instance_id": StringValue(attachment.InstanceId),
+							},
+							[]string{},
+							map[string]interface{}{},
+						))
+					}
+				}
+			}
 		}
 	}
+	return nil
+}
+
+func (g *EbsGenerator) loadSnapshots(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeSnapshotsPaginator(svc, &ec2.DescribeSnapshotsInput{
-		Filters:  filters,
+		Filters:  awsTagFilters(g.Filter, "ebs_snapshot"),
 		OwnerIds: []string{ebsSelfOwnerID},
 	})
 	for p.HasMorePages() {
@@ -246,7 +256,7 @@ func (g *EbsGenerator) loadAccountSettings(svc *ec2SDKReader, kmsSvc *kms.Client
 }
 
 func (g *EbsGenerator) shouldLoadEBSResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{"ebs_", "volume_attachment"}, serviceNames...)
 }
 
 func newEBSSnapshotResource(snapshot types.Snapshot) (terraformutils.Resource, bool) {

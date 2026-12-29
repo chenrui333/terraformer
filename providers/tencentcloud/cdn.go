@@ -58,35 +58,3 @@ func (g *CdnGenerator) InitResources() error {
 
 	return nil
 }
-
-func (g *CdnGenerator) PostConvertHook() error {
-	for _, resource := range g.Resources {
-		if resource.InstanceInfo.Type == "tencentcloud_cdn_domain" {
-			httpsConfigs, _ := resource.Item["https_config"].([]any)
-			if len(httpsConfigs) > 0 {
-				config := httpsConfigs[0].(map[string]interface{})
-				if config["https_switch"] == "on" &&
-					resource.InstanceState.Attributes["https_config.0.server_certificate_config.#"] == "1" {
-					serverCert := map[string]interface{}{
-						"certificate_content": "",
-						"private_key":         "",
-					}
-					serverCerts := make([]interface{}, 0, 1)
-					serverCerts = append(serverCerts, serverCert)
-					config["server_certificate_config"] = serverCerts
-				}
-				if config["verify_client"] == "on" {
-					clientCert := map[string]interface{}{
-						"certificate_content": "",
-					}
-					clientCerts := make([]interface{}, 0, 1)
-					clientCerts = append(clientCerts, clientCert)
-					config["client_certificate_config"] = clientCerts
-				}
-				httpsConfigs[0] = config
-			}
-			resource.Item["https_config"] = httpsConfigs
-		}
-	}
-	return nil
-}

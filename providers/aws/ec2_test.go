@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -18,6 +20,7 @@ type instancePages struct {
 	pages           int
 	missingID       bool
 	selected, reads []string
+	tags            map[string][]string
 	err             error
 }
 
@@ -27,6 +30,9 @@ func (p *instancePages) DescribeInstances(_ context.Context, in *ec2.DescribeIns
 		if aws.ToString(f.Name) == "instance-id" {
 			p.selected = f.Values
 		}
+		if name := aws.ToString(f.Name); strings.HasPrefix(name, "tag") {
+			p.tags = map[string][]string{name: f.Values}
+		}
 	}
 	id := "i-1"
 	out := &ec2.DescribeInstancesOutput{}
@@ -35,7 +41,11 @@ func (p *instancePages) DescribeInstances(_ context.Context, in *ec2.DescribeIns
 	} else {
 		id = "i-2"
 	}
-	out.Reservations = []types.Reservation{{Instances: []types.Instance{{InstanceId: &id}}}}
+	tag := types.Tag{Key: aws.String("env"), Value: aws.String("a")}
+	if id == "i-2" {
+		tag = types.Tag{Key: aws.String("environment"), Value: aws.String("a*")}
+	}
+	out.Reservations = []types.Reservation{{Instances: []types.Instance{{InstanceId: &id, Tags: []types.Tag{tag}}}}}
 	if p.missingID {
 		out.Reservations[0].Instances[0].InstanceId = nil
 	}
@@ -100,5 +110,36 @@ func TestEC2InstanceEnrichment(t *testing.T) {
 	p = &instancePages{err: errors.New("access denied")}
 	if err := g.loadInstances(t.Context(), p); !errors.Is(err, p.err) || len(g.Resources) != 0 {
 		t.Fatalf("unexpected enrichment success: %v", err)
+	}
+}
+
+// EC2 leaves out most instances without the tag, but it reads * and ? in a
+// filter as wildcards. Terraformer does not, so discovery must not read the
+// user data of an instance that only a wildcard matches.
+func TestEC2ReadsUserDataOnlyOfInstancesWithTheTag(t *testing.T) {
+	for _, tc := range []struct {
+		filter      string
+		tags        map[string][]string
+		reads, note string
+	}{
+		{"Name=tags.env", map[string][]string{"tag-key": {"env"}}, "i-1", ""},
+		{"Name=tags.env*", map[string][]string{"tag-key": {"env*"}}, "", "wildcard key"},
+		{"Type=aws_instance;Name=tags.env;Value=a:b", map[string][]string{"tag:env": {"a", "b"}}, "i-1", ""},
+		{"Name=tags.env;Value=?", map[string][]string{"tag:env": {"?"}}, "", "wildcard value"},
+		{"Name=tags.environment;Value=a*", map[string][]string{"tag:environment": {"a*"}}, "i-2", "a value with a star"},
+		{"Type=ebs_volume;Name=tags.env;Value=a", nil, "i-1 i-2", ""},
+	} {
+		var g Ec2Generator
+		g.SetProviderName("aws")
+		if err := g.ParseFilters([]string{tc.filter}); err != nil {
+			t.Fatal(err)
+		}
+		p := &instancePages{}
+		if err := g.loadInstances(t.Context(), p); err != nil || !reflect.DeepEqual(p.tags, tc.tags) {
+			t.Errorf("%s: EC2 gets the tags %v, want %v; %v", tc.filter, p.tags, tc.tags, err)
+		}
+		if got := strings.Join(p.reads, " "); got != tc.reads || len(g.Resources) != len(p.reads) {
+			t.Errorf("%s: reads the user data of %q, want %q (%s); %d resources", tc.filter, got, tc.reads, tc.note, len(g.Resources))
+		}
 	}
 }

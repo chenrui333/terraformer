@@ -541,7 +541,7 @@ func (g *AppConfigGenerator) shouldLoadApplicationChildResourceType(serviceName,
 		return g.applicationMatchesPreDiscoveryFilters(applicationID)
 	}
 	if hasTypedChildFilter && !g.hasIDFilterFor(serviceName) && !g.hasUntypedIDFilter() && g.hasTypedFilterFor(appConfigApplicationResourceType) {
-		return g.applicationMatchesPreDiscoveryFilters(applicationID)
+		return g.resourceMatchesInitialIDFilters(appConfigApplicationResourceType, newAppConfigApplicationResource(applicationID, applicationID))
 	}
 	return true
 }

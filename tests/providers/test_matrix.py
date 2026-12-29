@@ -75,6 +75,15 @@ class MatrixTest(unittest.TestCase):
             'test primary: lost its connection: the provider asks its API while it is configured'])
         self.assertEqual(list(matrix.compare(sample(), {})), ['test primary: not in the new matrix'])
 
+    def test_summary_counts_a_type_once_and_each_row(self):
+        one = sample()['test']['primary']
+        both = {'test': {'primary': one, 'legacy': {**one, 'version': '0.9.0'}}, 'test-beta': {'primary': one}}
+        text = matrix.summary(both)
+        self.assertTrue(text.startswith('8 unique types, 12 matrix rows, 3 provider versions. '), text)
+        self.assertIn('9 schema, ', text)
+        self.assertIn(' 3 refreshed, ', text)
+        self.assertTrue(text.endswith(' 3 untested variants.'), text)
+
     def test_command(self):
         def run(before, after):
             with tempfile.TemporaryDirectory() as work:

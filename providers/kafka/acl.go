@@ -67,7 +67,7 @@ func (g *ACLGenerator) ParseFilter(rawFilter string) ([]terraformutils.ResourceF
 		}
 		return []terraformutils.ResourceFilter{aclIDFilter(value)}, nil
 	}
-	filters, err := g.Service.ParseFilter(rawFilter)
+	filters, err := parseKafkaFilter(rawFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -92,15 +92,27 @@ func (g *ACLGenerator) ParseFilters(rawFilters []string) error {
 	return nil
 }
 
+// parseKafkaFilter accepts the names of services and full type names, too.
+func parseKafkaFilter(rawFilter string) ([]terraformutils.ResourceFilter, error) {
+	filters, err := terraformutils.ParseFilter(rawFilter)
+	terraformutils.ShortenFilterTypes(filters, "kafka")
+	for i := range filters {
+		switch filters[i].ServiceName {
+		case "topics":
+			filters[i].ServiceName = "topic"
+		case "acls":
+			filters[i].ServiceName = "acl"
+		}
+	}
+	return filters, err
+}
+
 func kafkaACLFilterValue(rawFilter string) (string, bool) {
-	for _, prefix := range []string{
-		"kafka_acl=",
-		"acls=",
-		"acl=",
-		"Type=acl;Name=id;Value=",
-	} {
-		if strings.HasPrefix(rawFilter, prefix) {
-			return strings.TrimPrefix(rawFilter, prefix), true
+	for _, name := range []string{"acl", "acls", "kafka_acl"} {
+		for _, prefix := range []string{name + "=", "Type=" + name + ";Name=id;Value="} {
+			if value, ok := strings.CutPrefix(rawFilter, prefix); ok {
+				return value, true
+			}
 		}
 	}
 	const untypedIDPrefix = "Name=id;Value="

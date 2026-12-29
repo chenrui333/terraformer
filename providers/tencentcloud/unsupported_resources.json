@@ -13,6 +13,18 @@
       ]
     },
     {
+      "resource": "tencentcloud_gaap_certificate",
+      "service_family": "gaap",
+      "reason": "The provider cannot read the content of a GAAP certificate, so Terraform would replace the live certificate.",
+      "evidence": "TencentCloud 1.83.49 has no importer for this type. It requires content and replaces the certificate when content or key changes, but its read sets neither. The API documents CertificateContent in DescribeCertificateDetail; the provider ignores it, for basic authentication it holds password hashes, and no document says that it equals the original input.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/tencentcloudstack/terraform-provider-tencentcloud/blob/v1.83.49/tencentcloud/services/gaap/resource_tc_gaap_certificate.go#L15-L47",
+        "https://github.com/tencentcloudstack/terraform-provider-tencentcloud/blob/v1.83.49/tencentcloud/services/gaap/resource_tc_gaap_certificate.go#L107-L155",
+        "https://www.tencentcloud.com/document/product/608/33116"
+      ]
+    },
+    {
       "resource": "tencentcloud_tcaplus_cluster",
       "service_family": "tcaplus",
       "reason": "An existing Tcaplus cluster password cannot be reconstructed from the cluster ID.",

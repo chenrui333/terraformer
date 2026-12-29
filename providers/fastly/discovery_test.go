@@ -127,6 +127,27 @@ func TestFastlyVersionedDiscovery(t *testing.T) {
 	}
 }
 
+// An import can select several services. A filter for one of them must not
+// empty the others.
+func TestFastlyFilterForAnotherService(t *testing.T) {
+	for _, tc := range []struct {
+		filter, kind string
+		want         bool
+	}{
+		{"user=x", "service_vcl", true}, {"fastly_service_vcl=x", "user", true}, {"tls_activation=x", "service_acl_entries", true},
+		{"service_vcl=x", "service_acl_entries", false}, {"tls_activation=x", "tls_subscription", false},
+	} {
+		s := &FastlyService{}
+		s.SetProviderName("fastly")
+		if err := s.ParseFilters([]string{tc.filter}); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.selected(tc.kind, ""); got != tc.want {
+			t.Errorf("%s: %s is selected = %t, want %t", tc.filter, tc.kind, got, tc.want)
+		}
+	}
+}
+
 func TestFastlyFilteredDiscovery(t *testing.T) {
 	for _, tt := range []struct{ filter, want string }{
 		{"service_v1=svc", "svc"},

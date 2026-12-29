@@ -90,7 +90,7 @@ def main():
         result, logs, *selectors = args
         if errors := list(problems(selectors, result, Path(logs))):
             raise SystemExit('\n'.join(errors))
-        print(f'All {len(functional.select(selectors))} selected cases passed once.')
+        print(f'All {len(functional.select(selectors))} selected executable cases passed once.')
     elif command == 'times':
         print(json.dumps(times(Path(log).read_text() for log in args), indent=2, sort_keys=True))
     else:

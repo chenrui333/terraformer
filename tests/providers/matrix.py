@@ -135,16 +135,14 @@ def stale(record, report):
 
 
 def summary(matrix):
-    counts = dict.fromkeys(STAGES, 0)
-    total = 0
-    for releases in matrix.values():
-        for item in releases.values():
-            total += len(item['types'])
-            for row in item['types'].values():
-                for stage in STAGES:
-                    counts[stage] += stage not in row
-    untested = sum(row.get('untested', 0) for releases in matrix.values() for item in releases.values() for row in item['types'].values())
-    return f'{total} types: ' + ', '.join(f'{counts[stage]} {stage}' for stage in STAGES) + f', {untested} untested variants'
+    """Count with the words of docs/provider-architecture.md, "What the numbers count"."""
+    versions = [(name, item['types']) for name, releases in matrix.items() for item in releases.values()]
+    unique = {(name, kind) for name, types in versions for kind in types}
+    rows = [row for _, types in versions for row in types.values()]
+    passed = ', '.join(f'{sum(stage not in row for row in rows)} {stage}' for stage in STAGES)
+    untested = sum(row.get('untested', 0) for row in rows)
+    return (f'{len(unique)} unique types, {len(rows)} matrix rows, {len(versions)} provider versions. '
+            f'Rows that pass each stage: {passed}. {untested} untested variants.')
 
 
 def main():

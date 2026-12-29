@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/digitalocean/godo"
 )
 
@@ -43,25 +44,36 @@ func (g CertificateGenerator) listCertificates(ctx context.Context, client *godo
 	return list, nil
 }
 
-func (g CertificateGenerator) createResources(certificateList []godo.Certificate) []terraformutils.Resource {
-	var resources []terraformutils.Resource
-	for _, certificate := range certificateList {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			certificate.ID,
+// createResources uses the name as ID, as the provider has done since 2.0.0.
+// The UUID changes when a Let's Encrypt certificate is renewed. The provider
+// takes the first certificate with the name, so a shared name identifies none.
+func (g *CertificateGenerator) createResources(certificates []godo.Certificate) error {
+	owners := make(map[string]int)
+	for _, certificate := range certificates {
+		owners[certificate.Name]++
+	}
+	for _, certificate := range certificates {
+		if owners[certificate.Name] > 1 {
+			if err := g.SkipResource(importreport.ReasonUnsupported, "digitalocean_certificate", certificate.Name,
+				"the provider finds certificates by name, and several have this one"); err != nil {
+				return err
+			}
+			continue
+		}
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			certificate.Name,
 			certificate.Name,
 			"digitalocean_certificate",
 			"digitalocean",
 			[]string{}))
 	}
-	return resources
+	return nil
 }
 
 func (g *CertificateGenerator) InitResources() error {
-	client := g.generateClient()
-	output, err := g.listCertificates(context.TODO(), client)
+	certificates, err := g.listCertificates(context.TODO(), g.generateClient())
 	if err != nil {
 		return err
 	}
-	g.Resources = g.createResources(output)
-	return nil
+	return g.createResources(certificates)
 }

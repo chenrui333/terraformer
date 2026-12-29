@@ -15,4 +15,5 @@ List of supported NS1 resources:
     * `ns1_team`
 *   `zone`
     * `ns1_zone`
-    * Filter by name, for example `--filter=zone=example.com`.
+    * `ns1_record`
+    * Filter zones by name or ID, for example `--filter=zone=example.com`, and records by ID.

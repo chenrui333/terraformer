@@ -23,15 +23,6 @@ type CloudflareService struct { //nolint
 	terraformutils.Service
 }
 
-// ParseFilters accepts full type names, as discovery does.
-func (s *CloudflareService) ParseFilters(raw []string) error {
-	if err := s.Service.ParseFilters(raw); err != nil {
-		return err
-	}
-	s.ShortenFilterTypes("cloudflare_")
-	return nil
-}
-
 func (s *CloudflareService) initializeAPI() (*cf.API, error) {
 	apiKey := os.Getenv("CLOUDFLARE_API_KEY")
 	apiEmail := os.Getenv("CLOUDFLARE_EMAIL")

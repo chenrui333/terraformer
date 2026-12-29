@@ -3,6 +3,7 @@ package ibm
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -506,23 +507,84 @@ func (g *ToolchainGenerator) updateRepos(i int, res terraformutils.Resource, rep
 	}
 }
 
-// skipOrphanedProperties drops properties of a trigger that is not imported. A
-// trigger property refers to its trigger, which can have a secret.
-func (g *ToolchainGenerator) skipOrphanedProperties() error {
-	const trigger, triggerProperty = "ibm_cd_tekton_pipeline_trigger", "ibm_cd_tekton_pipeline_trigger_property"
-	imported := map[string]bool{}
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type == trigger {
-			imported[r.InstanceState.Attributes["trigger_id"]] = true
+const (
+	pipelineTrigger         = "ibm_cd_tekton_pipeline_trigger"
+	pipelineTriggerProperty = "ibm_cd_tekton_pipeline_trigger_property"
+)
+
+// orphanedProperty finds the properties of triggers that are not imported. A
+// property refers to its trigger, which can have a secret.
+func orphanedProperty(resources ...[]terraformutils.Resource) func(*terraformutils.Resource) bool {
+	imported := map[triggerIdentity]bool{}
+	for _, rows := range resources {
+		for i := range rows {
+			if r := &rows[i]; r.InstanceInfo != nil && r.InstanceInfo.Type == pipelineTrigger && r.InstanceState != nil {
+				imported[triggerOf(r)] = true
+			}
 		}
 	}
-	return g.SkipRefreshed(importreport.ReasonCredential, triggerProperty, "its trigger is not imported", func(r *terraformutils.Resource) bool {
-		return !imported[r.InstanceState.Attributes["trigger_id"]]
-	})
+	return func(r *terraformutils.Resource) bool {
+		trigger := triggerOf(r)
+		return trigger == (triggerIdentity{}) || !imported[trigger]
+	}
+}
+
+type triggerIdentity struct {
+	Pipeline string `json:"pipeline_id"`
+	Trigger  string `json:"trigger_id"`
+}
+
+// triggerOf returns the trigger that a trigger or a property names, or none if
+// its ID, its typed and its flat state do not agree. The provider reads the ID.
+// Terraform publishes the typed state as it is. Older plans have only the flat
+// one, which gets the ID if it has none.
+func triggerOf(r *terraformutils.Resource) triggerIdentity {
+	id, attributes := r.InstanceState.ID, r.InstanceState.Attributes
+	if flatID, ok := attributes["id"]; ok && flatID != id {
+		return triggerIdentity{}
+	}
+	flat := triggerIdentity{attributes["pipeline_id"], attributes["trigger_id"]}
+	trigger := flat
+	if len(r.InstanceState.TypedAttributes) != 0 {
+		var typed struct {
+			triggerIdentity
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(r.InstanceState.TypedAttributes, &typed) != nil || typed.ID != id ||
+			flat != (triggerIdentity{}) && flat != typed.triggerIdentity {
+			return triggerIdentity{}
+		}
+		trigger = typed.triggerIdentity
+	}
+	name, ok := strings.CutPrefix(id, trigger.Pipeline+"/"+trigger.Trigger)
+	if r.InstanceInfo.Type == pipelineTriggerProperty {
+		ok = ok && len(name) > 1 && name[0] == '/'
+	} else {
+		ok = ok && name == ""
+	}
+	if !ok || trigger.Pipeline == "" || trigger.Trigger == "" {
+		return triggerIdentity{}
+	}
+	return trigger
+}
+
+// ValidateImportPlan refuses what PostConvertHook leaves out. A saved plan can
+// come from an earlier build, or can be edited.
+func (p *IBMProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
+	orphaned := orphanedProperty(slices.Collect(maps.Values(services))...)
+	for _, rows := range services {
+		for i := range rows {
+			r := &rows[i]
+			if r.InstanceInfo != nil && r.InstanceInfo.Type == pipelineTriggerProperty && r.InstanceState != nil && orphaned(r) {
+				return fmt.Errorf("cannot publish %s %q: the plan does not have its trigger; regenerate the plan in a new output directory", pipelineTriggerProperty, r.InstanceState.ID)
+			}
+		}
+	}
+	return nil
 }
 
 func (g *ToolchainGenerator) PostConvertHook() error {
-	if err := g.skipOrphanedProperties(); err != nil {
+	if err := g.SkipRefreshed(importreport.ReasonCredential, pipelineTriggerProperty, "its trigger is not imported", orphanedProperty(g.Resources)); err != nil {
 		return err
 	}
 	workerIDs := map[string]string{}

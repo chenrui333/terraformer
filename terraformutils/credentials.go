@@ -146,6 +146,7 @@ func (r *Resource) publicID(rule *credentials.Rule) string {
 
 func requestedID(filters []ResourceFilter, r *Resource) bool {
 	return slices.ContainsFunc(filters, func(filter ResourceFilter) bool {
-		return filter.FieldPath == "id" && filter.IsApplicable(r.ServiceName()) && slices.Contains(filter.AcceptableValues, r.InstanceState.ID)
+		_, short, _ := strings.Cut(r.InstanceInfo.Type, "_")
+		return filter.FieldPath == "id" && (filter.IsApplicable(short) || filter.IsApplicable(r.InstanceInfo.Type)) && slices.Contains(filter.AcceptableValues, r.InstanceState.ID)
 	})
 }

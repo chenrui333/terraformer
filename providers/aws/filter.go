@@ -26,23 +26,6 @@ func (s *AWSService) ParseFilter(rawFilter string) ([]terraformutils.ResourceFil
 	return filters, nil
 }
 
-func shouldLoadAWSResourceForTypedFilters(filters []terraformutils.ResourceFilter, serviceNames ...string) bool {
-	hasTypedFilter := false
-	for _, filter := range filters {
-		if filter.ServiceName == "" {
-			continue
-		}
-		hasTypedFilter = true
-		filterServiceName := normalizeAWSFilterServiceName(filter.ServiceName)
-		for _, serviceName := range serviceNames {
-			if filterServiceName == normalizeAWSFilterServiceName(serviceName) {
-				return true
-			}
-		}
-	}
-	return !hasTypedFilter
-}
-
 func normalizeAWSResourceFilters(filters []terraformutils.ResourceFilter) {
 	for i := range filters {
 		filters[i].ServiceName = normalizeAWSFilterServiceName(filters[i].ServiceName)
@@ -64,7 +47,7 @@ func selectsAWSResource(filters []terraformutils.ResourceFilter, family []string
 	restricted := false
 	for _, filter := range filters {
 		name := normalizeAWSFilterServiceName(filter.ServiceName)
-		if name == "" || slices.Contains(kinds, name) {
+		if name == "" || slices.ContainsFunc(kinds, func(kind string) bool { return normalizeAWSFilterServiceName(kind) == name }) {
 			return true
 		}
 		restricted = restricted || slices.ContainsFunc(family, func(prefix string) bool {
