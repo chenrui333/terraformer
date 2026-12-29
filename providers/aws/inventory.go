@@ -111,30 +111,21 @@ func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, ki
 			s.Provenance.ReadPermissions[k] = inventoryReads[k]
 		}
 		c := inventory.Collection{Type: k, Status: inventory.Complete, Resources: []inventory.Resource{}}
-		//listcheck:allow error the collection records the failure in its status
-		err := collectInventory(ctx, p.session.cfg, caller, &c)
-		if err == nil && enrich != nil && c.Status == inventory.Complete && len(c.Resources) != 0 {
-			//listcheck:allow error the collection records the failure in its status
-			err = enrich(ctx, p.session.cfg, caller.account, &c)
-		}
-		if ctx.Err() != nil {
-			return inventory.Snapshot{}, ctx.Err()
-		}
-		// Only first-request failures describe the whole collection.
-		if err != nil && c.Status == inventory.Complete {
-			switch {
-			case len(c.Resources) != 0 || awsCredentialRefreshFailed(err):
-				c.Status = inventory.Incomplete
-			case awsUnsupported(err), awsOperationDisabled(err):
-				c.Status = inventory.Unavailable
-			case awsDenied(err):
-				c.Status = inventory.Denied
-				c.Permission = inventoryReads[k]
-			default:
-				c.Status = inventory.Incomplete
-			}
+		if err := finishRead(ctx, &c, collectInventory(ctx, p.session.cfg, caller, &c)); err != nil {
+			return inventory.Snapshot{}, err
 		}
 		s.Collections = append(s.Collections, c)
+	}
+	// Only after all lists: a stack that was read before an object was listed
+	// does not show who created that object.
+	for i := range s.Collections {
+		c := &s.Collections[i]
+		if enrich == nil || c.Status != inventory.Complete || len(c.Resources) == 0 {
+			continue
+		}
+		if err := finishRead(ctx, c, enrich(ctx, p.session.cfg, caller.account, c)); err != nil {
+			return inventory.Snapshot{}, err
+		}
 	}
 	got, err := p.session.identity(ctx)
 	if err != nil {
@@ -150,6 +141,31 @@ func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, ki
 		return inventory.Snapshot{}, err
 	}
 	return s, nil
+}
+
+// finishRead records a failed read in the status of its collection. Only an
+// interruption stops the scan.
+//
+//listcheck:allow error the collection records the failure in its status
+func finishRead(ctx context.Context, c *inventory.Collection, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// Only first-request failures describe the whole collection.
+	if err != nil && c.Status == inventory.Complete {
+		switch {
+		case len(c.Resources) != 0 || awsCredentialRefreshFailed(err):
+			c.Status = inventory.Incomplete
+		case awsUnsupported(err), awsOperationDisabled(err):
+			c.Status = inventory.Unavailable
+		case awsDenied(err):
+			c.Status = inventory.Denied
+			c.Permission = inventoryReads[c.Type]
+		default:
+			c.Status = inventory.Incomplete
+		}
+	}
+	return nil
 }
 
 // Repeated cursors invalidate completeness even if a server returns an empty page.

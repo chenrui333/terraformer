@@ -14,16 +14,13 @@ import (
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
-func stackMember(id, status string) string {
-	return "<member><PhysicalResourceId>" + id + "</PhysicalResourceId><ResourceStatus>" + status + "</ResourceStatus></member>"
-}
-
 // CloudFormation left its tags out of older endpoints, so only the stack shows
 // who manages this one.
 func TestInventoryStacks(t *testing.T) {
+	const kind = "AWS::EC2::VPCEndpoint"
 	const endpoint = `<DescribeVpcEndpointsResponse><vpcEndpointSet><item><vpcEndpointId>vpce-12345678</vpcEndpointId><state>available</state><requesterManaged>false</requesterManaged><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId><tagSet/></item></vpcEndpointSet></DescribeVpcEndpointsResponse>`
 	token := func(action string) map[string]string {
-		answers := stackAnswers(stackMember("other", "CREATE_COMPLETE"))
+		answers := stackAnswers(stackMember(kind, "other", "CREATE_COMPLETE"))
 		answers[action] = strings.Replace(answers[action], "</"+action+"Result>", "<NextToken>same</NextToken></"+action+"Result>", 1)
 		return answers
 	}
@@ -37,17 +34,19 @@ func TestInventoryStacks(t *testing.T) {
 		status  string
 		member  bool
 	}{
-		"no stack has it":     {unrelatedStack, inventory.Complete, false},
-		"member":              {stackAnswers(stackMember("vpce-12345678", "CREATE_COMPLETE")), inventory.Complete, true},
-		"failed deletion":     {stackAnswers(stackMember("vpce-12345678", "DELETE_FAILED")), inventory.Complete, true},
-		"retained":            {stackAnswers(stackMember("vpce-12345678", "DELETE_SKIPPED")), inventory.Complete, false},
-		"never created":       {stackAnswers(stackMember("", "CREATE_FAILED")), inventory.Complete, false},
-		"still being created": {stackAnswers(stackMember("", "CREATE_IN_PROGRESS")), inventory.Incomplete, false},
-		"no stack list":       {bare("ListStacks", ""), inventory.Incomplete, false},
-		"no resource list":    {bare("ListStackResources", ""), inventory.Incomplete, false},
-		"repeated stacks":     {token("ListStacks"), inventory.Incomplete, false},
-		"repeated resources":  {token("ListStackResources"), inventory.Incomplete, false},
-		"denied":              {map[string]string{}, inventory.Incomplete, false},
+		"no stack has it":    {unrelatedStack, inventory.Complete, false},
+		"member":             {stackAnswers(stackMember(kind, "vpce-12345678", "CREATE_COMPLETE")), inventory.Complete, true},
+		"failed deletion":    {stackAnswers(stackMember(kind, "vpce-12345678", "DELETE_FAILED")), inventory.Complete, true},
+		"moved to a stack":   {stackAnswers(stackMember(kind, "vpce-12345678", "EXPORT_COMPLETE")), inventory.Complete, true},
+		"retained":           {stackAnswers(stackMember(kind, "vpce-12345678", "DELETE_SKIPPED")), inventory.Complete, false},
+		"never created":      {stackAnswers(stackMember(kind, "", "CREATE_FAILED")), inventory.Complete, false},
+		"no stack list":      {bare("ListStacks", ""), inventory.Incomplete, false},
+		"no resource list":   {bare("ListStackResources", ""), inventory.Incomplete, false},
+		"no resource type":   {stackAnswers(stackMember("", "other", "CREATE_COMPLETE")), inventory.Incomplete, false},
+		"no resource status": {stackAnswers(stackMember(kind, "other", "")), inventory.Incomplete, false},
+		"repeated stacks":    {token("ListStacks"), inventory.Incomplete, false},
+		"repeated resources": {token("ListStackResources"), inventory.Incomplete, false},
+		"denied":             {map[string]string{}, inventory.Incomplete, false},
 	} {
 		c := computeFixtureWithEnrichment(t, "aws_vpc_endpoint", inventoryManagers(), func(r *http.Request) (*http.Response, error) {
 			if err := r.ParseForm(); err != nil {
@@ -143,9 +142,9 @@ func TestStackPhysicalNames(t *testing.T) {
 			t.Errorf("%s: %q is not a key of this type", kind, tc.id)
 		}
 		vet := func(physical string) inventory.Resource {
-			members := stackMembers{}
-			for _, name := range physicalNames(physical) {
-				members[name] = true
+			members := stackMembers{ids: map[string]bool{}}
+			for _, name := range inventory.PhysicalNames(physical) {
+				members.ids[name] = true
 			}
 			r := inventory.Resource{ID: tc.id, Name: tc.name, Ownership: "account", Evidence: []string{"caller-account"}}
 			members.vet(kind, &r)
@@ -160,14 +159,18 @@ func TestStackPhysicalNames(t *testing.T) {
 			t.Errorf("%s: %+v", kind, r)
 		}
 	}
-	for kind := range stackNames {
+	for kind, types := range stackTypes {
 		if rows[kind].page == "" {
 			t.Errorf("%s: test the physical ID that CloudFormation documents", kind)
+		}
+		// The page name contains the type: rds-dbinstance is RDS::DBInstance.
+		if pages := strings.ToLower(strings.ReplaceAll(types, "::", "-")); !slices.Contains(strings.Split(pages, ","), rows[kind].page) {
+			t.Errorf("%s: %s is not the type of %s", kind, types, rows[kind].page)
 		}
 	}
 	for _, kind := range inventory.Kinds() {
 		spec, _ := inventory.Lookup(kind)
-		if canImport, canMove := adoption.ProposalEligibility(kind); (canImport || canMove) && !spec.Global && stackNames[kind] == nil {
+		if canImport, canMove := adoption.ProposalEligibility(kind); (canImport || canMove) && !spec.Global && stackTypes[kind] == "" {
 			t.Errorf("%s: a proposal needs the physical ID that CloudFormation documents", kind)
 		}
 	}
@@ -175,7 +178,7 @@ func TestStackPhysicalNames(t *testing.T) {
 	// Without a known name, no stack listing proves anything.
 	for kind, r := range map[string]inventory.Resource{"aws_db_instance": {ID: "db-ABCDEFGHIJKLMNOPQRSTUVWXYZ"}, "aws_sns_topic": {ID: "arn:aws:sns" + scoped + "orders"}} {
 		r.Ownership, r.Evidence = "account", []string{"caller-account"}
-		(stackMembers{"another": true}).vet(kind, &r)
+		(stackMembers{ids: map[string]bool{"another": true}}).vet(kind, &r)
 		if slices.Contains(r.Evidence, inventory.StacksInspected) {
 			t.Errorf("%s: %+v", kind, r)
 		}
