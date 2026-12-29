@@ -1,0 +1,84 @@
+docs/adoption.md
+  h_9df9c32c3f321d 78-79,191,248,258,263,517
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 605-608
+docs/ibmcloud.md
+  h_9df9c32c3f321d 19-44,94-96
+docs/inventory.md
+  h_9df9c32c3f321d 45-46,48-96,102,105-106,109-110,113
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 553-596
+internal/adoption/report.go
+  h_9df9c32c3f321d 264-266,429,554-555,583-585
+internal/adoption/state.go
+  h_9df9c32c3f321d 497-501,624-628
+internal/adoption/unsafe_test.go
+  h_9df9c32c3f321d 1-361
+internal/inventory/controllers.go
+  h_9df9c32c3f321d 62-74,78,88-113,138
+internal/inventory/controllers_test.go
+  h_9df9c32c3f321d 32
+providers/aws/inventory.go
+  h_9df9c32c3f321d 114-115,117-124,126-127,146-170
+providers/aws/inventory_managers_test.go
+  h_9df9c32c3f321d 1-421
+providers/aws/inventory_stacks.go
+  h_9df9c32c3f321d 10-11,18,22,25-84,86,92-93,96-98,100-103,108-110,113-152,155-164,173,180-184,186-193,195,198-213,216-236,238,245,252-254,256-263,265-266,270-272,275-304
+providers/aws/inventory_stacks_test.go
+  h_9df9c32c3f321d 20,23,37-49,145-147,162,166-169,173,181
+providers/aws/inventory_tags.go
+  h_9df9c32c3f321d 62,64,72-73,75-83,86-113
+providers/aws/inventory_tags_test.go
+  h_9df9c32c3f321d 63-64,114-117,119,123-124
+providers/aws/unsupported_resources.json
+  h_9df9c32c3f321d 3071
+providers/ibm/auth_test.go
+  h_9df9c32c3f321d 6-7,10,111-127,130-135,138-139,146-159,161
+providers/ibm/cis.go
+  h_9df9c32c3f321d 399
+providers/ibm/cos.go
+  h_9df9c32c3f321d 132-136
+providers/ibm/endpoints_test.go
+  h_9df9c32c3f321d 6-10,12,26,35,48-174
+providers/ibm/iam.go
+  h_9df9c32c3f321d 242-243,251,333,341
+providers/ibm/iam_test.go
+  h_9df9c32c3f321d 139
+providers/ibm/ibm_cd_toolchain.go
+  h_9df9c32c3f321d 197,206,277,280,406,416
+providers/ibm/ibm_dl.go
+  h_9df9c32c3f321d 65,107
+providers/ibm/ibm_is_virtual_endpoint_gateway_test.go
+  h_9df9c32c3f321d 66
+providers/ibm/ibm_kp.go
+  h_9df9c32c3f321d 10,91-95
+providers/ibm/ibm_private_dns.go
+  h_9df9c32c3f321d 156
+providers/ibm/ibm_provider.go
+  h_9df9c32c3f321d 71-73,75
+providers/ibm/ibm_tg.go
+  h_9df9c32c3f321d 61
+providers/ibm/instance_groups.go
+  h_9df9c32c3f321d 192
+providers/ibm/satellite_data_plane.go
+  h_9df9c32c3f321d 137
+providers/ibm/utils.go
+  h_9df9c32c3f321d 11,22-23,46-70,73,178
+renovate.json
+  h_9df9c32c3f321d 34-38,86
+tests/providers/aws_api.py
+  h_9df9c32c3f321d 86-88
+tests/providers/aws_eventbridge_case.py
+  h_9df9c32c3f321d 98-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b586d334338be6df42b030b5a7bd45cdada306bf",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
