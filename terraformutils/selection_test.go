@@ -23,7 +23,6 @@ var testKinds = Kind{Name: "zone", Below: []Kind{
 	{Name: "key"},
 }}
 
-func underTestPath(id string, path []string) bool {
 	return strings.HasPrefix(id, path[len(path)-1]+"/")
 }
 
