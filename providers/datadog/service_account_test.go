@@ -43,12 +43,15 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestedPaths = append(requestedPaths, r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
-		switch id := strings.TrimPrefix(r.URL.Path, "/api/v2/users/"); id {
-		case "sa-abc", "person":
-			fmt.Fprintf(w, `{"data":{"id":%q,"type":"users","attributes":{"service_account":%t}}}`, id, id == "sa-abc")
-		default:
+		body := map[string]string{
+			"/api/v2/users/sa-abc": `{"data":{"id":"sa-abc","type":"users","attributes":{"service_account":true}}}`,
+			"/api/v2/users/person": `{"data":{"id":"person","type":"users","attributes":{"service_account":false}}}`,
+		}[r.URL.Path]
+		if body == "" {
 			http.Error(w, `{"errors":["not found"]}`, http.StatusNotFound)
+			return
 		}
+		fmt.Fprint(w, body)
 	}))
 	defer server.Close()
 
