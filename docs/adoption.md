@@ -264,8 +264,8 @@ Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling,
 
 Some common tools leave no sign, so a scan cannot find them:
 
-- **Crossplane:** the [Upbound provider](https://github.com/crossplane-contrib/provider-upjet-aws/blob/v2.11.0/config/overrides.go) tags every object whose type has tags, unless it runs with `--skip-default-tags`. The classic [`provider-aws`](https://github.com/crossplane-contrib/provider-aws/tree/v0.60.0) adds no tag of its own to the types proposed here.
-- **ACK** tags all types proposed here that it manages, except KMS aliases.
+- **Crossplane:** the [Upbound provider](https://github.com/crossplane-contrib/provider-upjet-aws/blob/v2.11.0/config/overrides.go) tags objects whose Terraform type has a `tags` map, unless it runs with `--skip-default-tags`. An Auto Scaling group has none. The classic [`provider-aws`](https://github.com/crossplane-contrib/provider-aws/tree/v0.60.0) adds no tag of its own to the types proposed here.
+- **ACK** tags all types proposed here that it manages, except KMS aliases. An operator can replace these default tags with `resourceTags`. If yours does, check the controllers yourself.
 - **eksctl** creates clusters and node groups with a stack, but add-ons, [Fargate profiles](https://github.com/eksctl-io/eksctl/blob/main/pkg/fargate/create.go) and [pod identity associations](https://github.com/eksctl-io/eksctl/blob/main/pkg/actions/podidentityassociation/tasks.go) without a stack or a tag of its own.
 - **KMS aliases** have no tags, so no controller can mark one.
 
