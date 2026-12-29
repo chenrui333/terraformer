@@ -602,7 +602,10 @@ Other findings:
 - Dispatched qualification runs with the same commit and jobs cost 227 minutes.
 - Temporary probe workflows used 2,747 minutes, a fifth of everything.
 - Renovate rebased its open pull requests after each merge to `main`. The
-  repeated runs used 730 of the 1,172 minutes of its pull requests.
+  repeated runs used 730 of the 1,172 minutes of its pull requests. Now only
+  automerged updates do that. Over 14 days, 96 of 109 forced pushes to the
+  others changed no version and solved no conflict. They used 5,236 of all
+  64,641 runner minutes and found no problem that an update caused.
 - Hosted runners differ by up to 40%, more than the four functional runners
   differed in planned work. The cases mostly wait for their own steps: three at
   a time took as long per case as one at a time.

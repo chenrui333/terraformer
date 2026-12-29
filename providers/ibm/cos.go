@@ -129,7 +129,11 @@ func (g *COSGenerator) InitResources() error {
 	}
 	// COS lists all buckets for an instance through one public endpoint;
 	// the bucket's own location comes from the extended listing.
-	client, err := newCOSClient(bmxConfig.BluemixAPIKey, "https://s3.us-south.cloud-object-storage.appdomain.cloud")
+	endpoint := envFallBack([]string{"IBMCLOUD_COS_ENDPOINT"}, "s3.us-south.cloud-object-storage.appdomain.cloud")
+	if !strings.Contains(endpoint, "://") { // The provider accepts both forms.
+		endpoint = "https://" + endpoint
+	}
+	client, err := newCOSClient(bmxConfig.BluemixAPIKey, endpoint)
 	if err != nil {
 		return err
 	}

@@ -55,7 +55,7 @@ func TestLoadBalancerFilters(t *testing.T) {
 		}))
 		t.Setenv("IC_API_KEY", testAPIKey)
 		t.Setenv("IBMCLOUD_IAM_API_ENDPOINT", server.URL)
-		t.Setenv("IBMCLOUD_IS_API_ENDPOINT", server.URL)
+		t.Setenv("IBMCLOUD_IS_NG_API_ENDPOINT", server.URL)
 		p := &IBMProvider{Region: DefaultRegion}
 		if err := p.InitService("ibm_is_lb", false); err != nil {
 			t.Fatal(err)

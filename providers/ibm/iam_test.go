@@ -136,7 +136,7 @@ func newIAMSession(t *testing.T, routes map[string]http.HandlerFunc) *session.Se
 	}
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	for _, name := range []string{"IBMCLOUD_IAM_API_ENDPOINT", "IBMCLOUD_IAMPAP_API_ENDPOINT", "IBMCLOUD_USER_MANAGEMENT_ENDPOINT"} {
+	for _, name := range []string{"IBMCLOUD_IAM_API_ENDPOINT", "IBMCLOUD_USER_MANAGEMENT_ENDPOINT"} {
 		t.Setenv(name, server.URL)
 	}
 	sess, err := session.New(&bluemix.Config{BluemixAPIKey: testAPIKey})

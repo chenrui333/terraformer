@@ -185,10 +185,14 @@ func (g *InstanceGroupGenerator) InitResourcesContext(ctx context.Context) error
 		return fmt.Errorf("no API key set")
 	}
 
+	region := g.Args["region"].(string)
+
 	// Instantiate the service with an API key based IAM authenticator
 	sess, err := vpcv1.NewVpcV1(&vpcv1.VpcV1Options{
+		URL: GetVPCEndPoint(region),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 	})
 	if err != nil {
