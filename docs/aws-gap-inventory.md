@@ -8,23 +8,14 @@ import behavior.
 
 ## Generate Provider Schema Input
 
-Create a temporary Terraform configuration that only installs the AWS provider:
-
-~~~hcl
-terraform {
-  required_providers {
-    aws = {
-      source = "hashicorp/aws"
-    }
-  }
-}
-~~~
-
-Then generate the provider schema JSON:
+Do not start the provider yourself. The
+[qualification workflow](provider-architecture.md#isolation) exports its schema
+in isolation:
 
 ~~~bash
-terraform init
-terraform providers schema -json > aws-provider-schema.json
+gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref main -f provider=aws
+gh run download RUN_ID -R chenrui333/terraformer -n state-report
+mv schemas/aws-*.json aws-provider-schema.json
 ~~~
 
 ## Run The Inventory

@@ -125,5 +125,7 @@ mkdir -p "$fixture/.github/scripts"
 printf './first\n./last' > "$fixture/.github/scripts/pr-core-packages.txt"
 echo 0 > "$fixture/status"
 core_test="$PWD/.github/scripts/pr-core-test.sh"
+mkdir -p "$fixture/tests/isolation"
+cp tests/isolation/go-test.sh "$fixture/tests/isolation/"
 (cd "$fixture" && PATH="$fixture/bin:$PATH" bash "$core_test" > "$fixture/log")
-grep -Fxq 'test ./first ./last -count=1' "$fixture/args"
+grep -Fxq "test -exec '$(cd "$fixture" && pwd)/tests/isolation/run.py' --native -- ./first ./last -count=1" "$fixture/args"

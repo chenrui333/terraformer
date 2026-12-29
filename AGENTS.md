@@ -31,6 +31,20 @@
 - Import durable configuration metadata only. Classify high-cardinality row, item, event, or runtime data as unsupported or deferred unless provider read can reconstruct stable configuration.
 - Use unsupported metadata to bound future work and prevent repeated resource chasing; turn close-out findings into focused next lanes rather than another open-ended sweep.
 
+## Isolation of Providers (binding)
+
+On 2026-12-27, a test started provider plugins on a developer machine, with the
+keys of its shell and an open network. Requests reached real services. So:
+
+- NEVER start Terraform, OpenTofu, a provider plugin or `terraformer import` yourself, on any machine. Not with fake keys, not only for a schema, not with the built-in provider, and not from a new test or script.
+- Use this one command, which runs them on GitHub in containers without a network. Limit it to the affected providers:
+  `gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH -f functional=true -f provider=NAME`
+- New code that has to start one of them uses `tests/isolation/run.py`, and a Go test also calls `isolation.Require`. NEVER add a second launcher, a way to switch the check off, or a variable without need. A test rejects other launchers.
+- Run Go tests with `bash tests/isolation/go-test.sh PACKAGE`, on Linux or macOS, and not with plain `go test`. A test can miss its fake endpoint, for example after a change of an HTTP client or when a new test runs on old code. Then it has to fail instead of reaching a service.
+- NEVER run code of this repository against a real account. NEVER read, print or copy a real credential.
+
+[What starts where, and how it is isolated](docs/provider-architecture.md#isolation).
+
 ## Validation
 
 Use the narrowest validation that matches the change, and broaden it when touching shared behavior or dependencies.
@@ -39,7 +53,7 @@ Use the narrowest validation that matches the change, and broaden it when touchi
 - JSON config formatting: `jq . renovate.json`
 - Go module changes: `go mod tidy`
 - Build: `go build -v`
-- Tests: `go test ./...`
+- Tests: `bash tests/isolation/go-test.sh ./...`
 - Static diff check: `git diff --check`
 
 ## Merging and Hosted Runs

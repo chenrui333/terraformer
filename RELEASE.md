@@ -34,6 +34,9 @@ Use this checklist when cutting a new Terraformer release.
    ```sh
    MODE=release bash .github/scripts/provider-dependency-preflight.sh
    ```
+  It needs Linux with Docker and `sudo`, because it runs tests
+  [without a network](docs/provider-architecture.md#isolation). Elsewhere, use
+  the hosted snapshot of step 5.
   This verifies `go mod tidy` output, full build coverage, provider and command
   tests, `go vet`, provider/state compatibility scripts, blocking govulncheck
   source package scan, and GoReleaser config.

@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -21,6 +20,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/chenrui333/terraformer/tests/isolation"
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
 	"github.com/zclconf/go-cty/cty"
@@ -74,8 +74,12 @@ func (c *capture) GRPCServer(*plugin.GRPCBroker, *grpc.Server) error {
 	return errors.New("not a server")
 }
 
-// Start runs the plugin at path.
+// Start runs the plugin at path. A plugin can send requests, so this fails on a
+// machine that has any interface except loopback, or outside the harness.
 func Start(path, version string) (*Plugin, error) {
+	if err := isolation.Require(); err != nil {
+		return nil, err
+	}
 	p := &Plugin{path: path, version: version}
 	p.launch = p.start
 	return p, p.start()
@@ -92,7 +96,7 @@ func (p *Plugin) start() error {
 	}
 	cmd := exec.Command(p.path) //nolint:gosec // the caller installed this plugin
 	// The environment of the user can hold real credentials.
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.TempDir(), "TMPDIR=" + os.TempDir(), "AWS_EC2_METADATA_DISABLED=true", "CHECKPOINT_DISABLE=1"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir(), "AWS_EC2_METADATA_DISABLED=true", "CHECKPOINT_DISABLE=1"}
 	p.client = plugin.NewClient(&plugin.ClientConfig{
 		Cmd: cmd, SkipHostEnv: true, HandshakeConfig: providerproto.Handshake, VersionedPlugins: sets,
 		Logger: hclog.NewNullLogger(), AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC}, AutoMTLS: true,
@@ -131,12 +135,8 @@ func (p *Plugin) restart() error {
 
 // Configure passes synthetic settings to the provider. Many providers of the old
 // plugin SDK need them to plan. If the provider refuses them, it says why and
-// starts again without. A provider can send requests from here on, so this fails
-// on a machine that has any interface except loopback.
+// starts again without.
 func (p *Plugin) Configure(settings []byte) (refusal string, err error) {
-	if err := requireNoNetwork(interfaces()); err != nil {
-		return "", err
-	}
 	block := p.Schema().Provider.Block
 	value, err := ctyjson.Unmarshal(settings, block.ImpliedType())
 	if err != nil {
@@ -155,20 +155,6 @@ func (p *Plugin) Configure(settings []byte) (refusal string, err error) {
 		return reasonFor(err, "is configured"), p.restart()
 	}
 	return "", nil
-}
-
-var interfaces = net.Interfaces // Tests replace it.
-
-func requireNoNetwork(found []net.Interface, err error) error {
-	if err != nil {
-		return err
-	}
-	for _, i := range found {
-		if i.Flags&net.FlagLoopback == 0 {
-			return fmt.Errorf("interface %s could reach a network; run tests/providers/qualify.py", i.Name)
-		}
-	}
-	return nil
 }
 
 func (p *Plugin) configure() error {

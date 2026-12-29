@@ -5,13 +5,13 @@ package cmd
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
+	"github.com/chenrui333/terraformer/tests/isolation"
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/zclconf/go-cty/cty"
@@ -158,21 +158,8 @@ func checkRemoteState(t *testing.T, path, label, backend string, settings map[st
 
 func validateOffline(t *testing.T, path string) {
 	t.Helper()
-	var tools []string
-	if terraform, err := exec.LookPath("terraform"); err == nil {
-		tools = append(tools, terraform)
-	}
-	if os.Getenv("TERRAFORMER_TOFU_TEST") == "1" {
-		tools = append(tools, "tofu")
-	}
-	if len(tools) == 0 {
-		t.Skip("terraform CLI unavailable; skipping offline validation")
-	}
-	for _, tool := range tools {
-		cmd := exec.CommandContext(t.Context(), tool, "validate", "-no-color")
-		cmd.Dir = path
-		cmd.Env = append(os.Environ(), "CHECKPOINT_DISABLE=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
+	for _, tool := range isolation.Tools(t, "TF_BINARY", "TOFU_BINARY") {
+		if out, err := isolation.Command(t, path, tool, "validate", "-no-color").CombinedOutput(); err != nil {
 			t.Fatalf("%s validate: %v\n%s", tool, err, out)
 		}
 	}
