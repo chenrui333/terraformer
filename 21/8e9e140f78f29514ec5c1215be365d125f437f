@@ -1,0 +1,78 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 200-202
+cmd/adopt_test.go
+  h_9df9c32c3f321d 85
+docs/adoption.md
+  h_9df9c32c3f321d 263-274,281-282,506-539
+docs/datadog.md
+  h_9df9c32c3f321d 203,432
+docs/provider-architecture.md
+  h_9df9c32c3f321d 342,353
+internal/adoption/eligibility.go
+  h_9df9c32c3f321d 46-58
+internal/adoption/eligibility_test.go
+  h_9df9c32c3f321d 55
+internal/adoption/manager_test.go
+  h_9df9c32c3f321d 110-111
+internal/adoption/proposal_test.go
+  h_9df9c32c3f321d 68
+internal/adoption/regional_proposal_test.go
+  h_9df9c32c3f321d 205,209
+internal/adoption/report.go
+  h_9df9c32c3f321d 196,631-632,655-659
+internal/adoption/untagged_managers.json
+  h_9df9c32c3f321d 1-46
+internal/adoption/withheld_test.go
+  h_9df9c32c3f321d 96,160-242
+providers/aws/alb.go
+  h_9df9c32c3f321d 524-529
+providers/aws/alb_test.go
+  h_9df9c32c3f321d 12,402-424
+providers/datadog/definition_ownership.go
+  h_9df9c32c3f321d 6,13,26-41,131-146,160,173-175
+providers/datadog/definition_ownership_test.go
+  h_9df9c32c3f321d 12-13,143-187
+providers/datadog/downtime.go
+  h_9df9c32c3f321d 15,31-33,41-54,73,76,91-94,100
+providers/datadog/reliability_test.go
+  h_9df9c32c3f321d 12,14,18,91-165
+providers/datadog/service_account.go
+  h_9df9c32c3f321d 8,63-69,71-86,88-89
+providers/datadog/service_account_test.go
+  h_9df9c32c3f321d 10,45-54,62,75-103
+providers/datadog/user.go
+  h_9df9c32c3f321d 29-31,33
+providers/datadog/user_test.go
+  h_9df9c32c3f321d 1-30
+providers/gcp/cloudFunctions.go
+  h_9df9c32c3f321d 123-137
+providers/gcp/cloudFunctions_test.go
+  h_9df9c32c3f321d 62-78
+providers/ibm/cis_rulesets.go
+  h_9df9c32c3f321d 317-328
+providers/ibm/cis_test.go
+  h_9df9c32c3f321d 7-8,10,17,53-81
+tests/providers/aws_alb_case.py
+  h_9df9c32c3f321d 69
+tests/providers/datadog_downtime_case.py
+  h_9df9c32c3f321d 1-40
+tests/providers/datadog_user_case.py
+  h_9df9c32c3f321d 1-40
+tests/providers/ibm_cis_case.py
+  h_9df9c32c3f321d 8,101-106,110,152-155,162,170-171,310,314
+tests/providers/matrix.json
+  h_9df9c32c3f321d 1115,1196,1535
+tests/providers/pins.json
+  h_9df9c32c3f321d 454,469-470,647
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "218e9e140f78f29514ec5c1215be365d125f437f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
