@@ -4,7 +4,12 @@
 
 package cmd
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/chenrui333/terraformer/providers/kafka"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+)
 
 func TestKafkaProviderCommandRegistration(t *testing.T) {
 	provider := newKafkaProvider()
@@ -37,5 +42,24 @@ func TestKafkaProviderCommandRegistration(t *testing.T) {
 	generators := providerGenerators()
 	if _, ok := generators["kafka"]; !ok {
 		t.Fatal("kafka provider generator is not registered")
+	}
+}
+
+type emptyACLs struct{ kafka.ACLGenerator }
+
+func (*emptyACLs) InitResources() error { return nil }
+
+// The ID of an ACL can have a semicolon, which other filters cannot.
+func TestKafkaACLFilterReachesDiscovery(t *testing.T) {
+	const id = "User:producer|*|Read|Allow|Group|orders;archive|Literal"
+	for _, filter := range []string{"acl=" + id, "kafka_acl=" + id, "Type=kafka_acl;Name=id;Value=" + id} {
+		if err := validateImportFilters(newKafkaProvider(), []string{filter}, []string{"acls"}, nil); err != nil {
+			t.Errorf("%s: %v", filter, err)
+		}
+		provider := &testProvider{name: "kafka"}
+		provider.Service = &emptyACLs{}
+		if _, err := initServiceResources("acls", provider, ImportOptions{Filter: []string{filter}}, nil, importreport.New()); err != nil {
+			t.Errorf("%s: %v", filter, err)
+		}
 	}
 }

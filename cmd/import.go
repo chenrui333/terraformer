@@ -681,6 +681,7 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		log.Printf("%s error parsing filters for %s, err: %s\n", provider.GetName(), service, err)
 		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
 	}
+	filters := selected.GetFilters() // only the service knows its own syntax
 	check := terraformutils.NewFilterCheck(options.Filter, selected)
 	if service, ok := selected.(interface{ UseContext(context.Context) }); ok {
 		service.UseContext(options.context())
@@ -692,7 +693,7 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	if err := interruptible(options.context(), discover); err != nil {
 		return nil, importreport.ProviderFailure("resource discovery", err)
 	}
-	if err := checkDiscoveredFilters(provider.GetName(), options.Filter, selected.GetResources()); err != nil {
+	if err := terraformutils.CheckFilters(provider.GetName(), filters, terraformutils.ResourceTypes(selected.GetResources())); err != nil {
 		return nil, err
 	}
 	if configurer, ok := selected.(importProviderConfigurer); ok {
@@ -712,17 +713,6 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	log.Println(provider.GetName() + " done importing " + service)
 
 	return check, nil
-}
-
-func checkDiscoveredFilters(provider string, raw []string, resources []terraformutils.Resource) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	filters, err := terraformutils.ParseFilters(raw)
-	if err != nil {
-		return err
-	}
-	return terraformutils.CheckFilters(provider, filters, terraformutils.ResourceTypes(resources))
 }
 
 func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
