@@ -65,9 +65,11 @@ func (p *IBMProvider) ValidateImport(resources []string) error {
 		return errMissingICAPIKey
 	}
 	if serviceRequested(resources, "ibm_cd_toolchain") {
-		return validateCDToolchainTarget()
+		if err := validateCDToolchainTarget(); err != nil {
+			return err
+		}
 	}
-	return nil
+	return checkEndpointNames(resources)
 }
 
 func validateCDToolchainTarget() error {

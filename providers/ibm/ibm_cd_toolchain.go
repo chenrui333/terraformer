@@ -193,6 +193,7 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			cdTektonPipelineServiceOptions := &cdtektonpipelinev2.CdTektonPipelineV2Options{
 				Authenticator: &core.IamAuthenticator{
 					ApiKey: apiKey,
+					URL:    GetAuthEndPoint(),
 				},
 			}
 
@@ -271,9 +272,10 @@ func getS2SPolicies(sess *session.Session, targetTcID string) (map[string][]iamp
 	emptyPolicies := map[string][]iampolicymanagementv1.PolicyTemplateMetaData{}
 
 	iamPolicyOptions := &iampolicymanagementv1.IamPolicyManagementV1Options{
-		URL: "https://iam.cloud.ibm.com",
+		URL: envFallBack([]string{"IBMCLOUD_IAM_API_ENDPOINT"}, "https://iam.cloud.ibm.com"),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 	}
 
@@ -398,6 +400,7 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 			toolchainClientOptions := &cdtoolchainv2.CdToolchainV2Options{
 				Authenticator: &core.IamAuthenticator{
 					ApiKey: apiKey,
+					URL:    GetAuthEndPoint(),
 				},
 			}
 

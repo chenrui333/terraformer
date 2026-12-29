@@ -62,6 +62,7 @@ func (g *DLGenerator) InitResources() error {
 		URL: envFallBack([]string{"IBMCLOUD_DL_API_ENDPOINT"}, dlURL),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 		Version: CreateVersionDate(),
 	}
@@ -102,6 +103,7 @@ func (g *DLGenerator) InitResources() error {
 		URL: envFallBack([]string{"IBMCLOUD_DL_PROVIDER_API_ENDPOINT"}, dlproviderURL),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 		Version: CreateVersionDate(),
 	}
