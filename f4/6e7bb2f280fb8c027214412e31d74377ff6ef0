@@ -1,0 +1,14 @@
+.github/workflows/probe-tables-024.yml
+  h_9df9c32c3f321d 21,25,33-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f46e7bb2f280fb8c027214412e31d74377ff6ef0",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
