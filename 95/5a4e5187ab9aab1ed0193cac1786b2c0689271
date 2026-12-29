@@ -1,0 +1,20 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 66,86
+terraformutils/argument_defaults.json
+  h_9df9c32c3f321d 140,193
+tests/providers/empty_values.json
+  h_9df9c32c3f321d 5-6,153,206
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 42-50,52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "955a4e5187ab9aab1ed0193cac1786b2c0689271",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
