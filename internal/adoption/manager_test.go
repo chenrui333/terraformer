@@ -107,8 +107,8 @@ func TestProposalManagerEvidence(t *testing.T) {
 				t.Fatalf("proposed a member of a stack: %+v", f)
 			}
 			vetted.VetStacks(false)
-			if _, f := review(vetted); f.Block == "" || f.Note != "" {
-				t.Fatalf("inspected tags and stacks still need a note: %+v", f)
+			if _, f := review(vetted); f.Block == "" || (f.Note != "") != (untaggedType(kind) && !tc.move) {
+				t.Fatalf("wrong note after an inspection: %+v", f)
 			}
 			for _, tags := range []map[string]string{
 				{"aws:cloudformation:stack-id": "x"}, {"aws:servicecatalog:provisionedProductArn": "x"}, {"managed-by": "external-secrets"}, {"services.k8s.aws/namespace": "x"},

@@ -197,6 +197,9 @@ many more resource types.
 * `--inspect-managers` checks tags and the CloudFormation stacks of one region. It
   cannot see tools that leave neither. While a stack changes, objects of its types
   are `unknown`.
+* The classic Crossplane provider for AWS, and eksctl for some EKS objects, leave
+  no tag or stack. `adopt` cannot detect them, so imports of [31 types](docs/adoption.md)
+  carry a `manager_unverified` note. Check for these tools yourself.
 * Without `--team`, Heroku child filters work only below apps that you select.
 * If an assessment has a `previous` review, and any review of that series,
   including the current one, lists a state without a lineage, `assess` cannot

@@ -52,7 +52,7 @@ func TestCompareSnapshotProposals(t *testing.T) {
 				}
 				return r.Findings[0]
 			}
-			if f := compare(empty); tc.canImport && f.Block != fmt.Sprintf("import {\n  to = %s.new\n  id = %q\n}", tc.typ, tc.id) || !tc.canImport && (f.Withheld == "" || f.Block != "") {
+			if f := compare(empty); tc.canImport && f.Block != wantImport(tc.typ, tc.id) || !tc.canImport && (f.Withheld == "" || f.Block != "") {
 				t.Fatalf("wrong import: %+v", f)
 			}
 			if f := compare(owned); tc.canMove && f.Block != fmt.Sprintf("moved {\n  from = %[1]s.old\n  to   = %[1]s.new\n}", tc.typ) || !tc.canMove && (f.Withheld == "" || f.Block != "") {

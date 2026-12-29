@@ -82,6 +82,7 @@ func TestAdoptRawStates(t *testing.T) {
   from = module.env["prod"].module.net[0].aws_vpc.this["blue"]
   to   = module.new.aws_vpc.primary["blue"]
 }` || blocks[1] != `import {
+  # manager_unverified: Crossplane or eksctl can manage this object without a tag.
   to = aws_vpc.new
   id = "vpc-87654321"
 }` {
