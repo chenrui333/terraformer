@@ -308,6 +308,9 @@
     },
     "keycloak_openid_client": {
       "default client_authenticator_type": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "keycloak_realm": {
+      "default ssl_required": "the provider checks the realm before each update and refuses an empty value"
     }
   },
   "kubernetes": {
@@ -367,7 +370,6 @@
       "default spec.match_constraints.object_selector.label_selector.match_expressions.key": "the provider sends the empty value with a later update, and the API needs a text there",
       "default spec.match_constraints.object_selector.label_selector.match_expressions.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values",
       "default spec.match_constraints.resource_rules.scope": "the provider sends the empty value with a later update, and the API accepts only fixed values",
-      "default spec.validations.reason": "the provider sends the empty value with a later update, and the API accepts only fixed values",
       "default spec.variables.expression": "the provider sends the empty value with a later update, and the API needs a text there",
       "default spec.variables.name": "the provider sends the empty value with a later update, and the API needs a text there"
     },
@@ -390,6 +392,7 @@
   },
   "okta": {
     "okta_app_oauth": {
+      "default login_mode": "the provider refuses each update of an application without a login URI, except if the mode is DISABLED",
       "default token_endpoint_auth_method": "the provider sends the empty value with a later update, and the API accepts only fixed values"
     },
     "okta_app_saml": {
@@ -402,7 +405,20 @@
       "default permissions": "the provider sends an update with a permission that has no action"
     },
     "okta_event_hook": {
+      "default status": "the provider reads an empty status as a wish to activate the object, so an update of another argument can activate it",
       "untested service": "the service refuses the generated URL, because it could hold a credential"
+    },
+    "okta_group_rule": {
+      "default status": "the provider deactivates a rule before an update only if the status is ACTIVE, and the API refuses to update an active rule"
+    },
+    "okta_idp_oidc": {
+      "default status": "the provider reads an empty status as a wish to activate the object, so an update of another argument can activate it"
+    },
+    "okta_idp_saml": {
+      "default status": "the provider reads an empty status as a wish to activate the object, so an update of another argument can activate it"
+    },
+    "okta_idp_social": {
+      "default status": "the provider reads an empty status as a wish to activate the object, so an update of another argument can activate it"
     },
     "okta_network_zone": {
       "default usage": "the provider sends the empty value with a later update, and the API accepts only fixed values"
@@ -545,8 +561,14 @@
     }
   },
   "vault": {
+    "vault_aws_auth_backend_role": {
+      "default auth_type": "an update leaves out changed bound values if the type is empty"
+    },
     "vault_consul_secret_backend": {
       "default scheme": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "vault_token_auth_backend_role": {
+      "default token_type": "each update sends the empty value, and Vault refuses it"
     }
   }
 }

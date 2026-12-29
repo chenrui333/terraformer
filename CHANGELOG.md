@@ -62,10 +62,11 @@ many more resource types.
 
 * Imports write an empty value where the provider would set its default instead,
   for example the comment of a Route 53 zone. Before, the next plan changed or
-  replaced such objects. This applies to provider versions that were tested. It
-  leaves out 84 arguments, such as the path of an IAM group, for which the service
-  could refuse an empty value in a later update. The first plan can show the
-  default of the provider for them.
+  replaced such objects. This applies to provider versions that were tested and to
+  later patches of them. It leaves out 92 arguments, for which an empty value could
+  break a later update: a service could refuse it, such as an empty path of an IAM
+  group, or the provider itself could fail or send something else. The first plan
+  can show the default of the provider for them.
 * A saved plan remembers its provider version. `terraformer import plan` stops if
   another minor version or an earlier patch of the provider is installed or
   locked, or if it cannot tell which plugin Terraform would use.
