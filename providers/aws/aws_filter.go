@@ -196,8 +196,8 @@ func awsTagFilters(filters []terraformutils.ResourceFilter, kind string) []ec2ty
 	return tags
 }
 
-// awsTagsMatch applies the tag filters to an object that was listed for
-// another reason.
+// awsTagsMatch applies the tag filters to an object of a list, as the cleanup
+// does after the refresh.
 func awsTagsMatch(filters []terraformutils.ResourceFilter, kind string, tags []ec2types.Tag) bool {
 	return !slices.ContainsFunc(filters, func(filter terraformutils.ResourceFilter) bool {
 		key, ok := strings.CutPrefix(filter.FieldPath, "tags.")

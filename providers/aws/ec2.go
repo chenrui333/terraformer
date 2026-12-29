@@ -71,7 +71,8 @@ func (g *Ec2Generator) loadInstances(ctx context.Context, svc instanceReader) er
 				if id == "" {
 					return fmt.Errorf("missing instance ID in DescribeInstances response")
 				}
-				if ids != nil && !ids[id] {
+				// EC2 reads * and ? in a tag filter as wildcards.
+				if ids != nil && !ids[id] || !awsTagsMatch(g.Filter, "instance", instance.Tags) {
 					continue
 				}
 				if note := unreadInterfaces(&instance); note != "" {

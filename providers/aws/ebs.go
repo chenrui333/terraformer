@@ -93,15 +93,22 @@ func (g *EbsGenerator) loadVolumes(svc *ec2SDKReader) error {
 		}
 		for _, volume := range page.Volumes {
 			keepVolume := loadVolumes && volumes.Emits(StringValue(volume.VolumeId)) && awsTagsMatch(g.Filter, "ebs_volume", volume.Tags)
-			keepAttachments := loadVolumeAttachments && slices.ContainsFunc(volume.Attachments, func(a types.VolumeAttachment) bool {
-				return attachments.Emits(g.volumeAttachmentID(StringValue(a.Device), StringValue(a.VolumeId), StringValue(a.InstanceId)))
-			})
-			if !keepVolume && !keepAttachments {
+			var kept []types.VolumeAttachment
+			for _, attachment := range volume.Attachments {
+				if loadVolumeAttachments && attachments.Emits(g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId))) {
+					kept = append(kept, attachment)
+				}
+			}
+			if !keepVolume && len(kept) == 0 {
 				continue
 			}
 			isRootDevice := false // Let's leave root device configuration to be done in ec2_instance resources
 
-			for _, attachment := range volume.Attachments {
+			attached := volume.Attachments
+			if aws.ToBool(volume.MultiAttachEnabled) {
+				attached = nil // It cannot be a root device.
+			}
+			for _, attachment := range attached {
 				//listcheck:allow NextToken selects one instance by ID
 				instances, err := svc.DescribeInstances(context.TODO(), &ec2.DescribeInstancesInput{
 					InstanceIds: []string{StringValue(attachment.InstanceId)},
@@ -134,32 +141,30 @@ func (g *EbsGenerator) loadVolumes(svc *ec2SDKReader) error {
 					))
 				}
 
-				if keepAttachments {
-					for _, attachment := range volume.Attachments {
-						reason := awsStateReason(string(attachment.State))
-						if attachment.State == types.VolumeAttachmentStateBusy {
-							reason = importreport.ReasonDeleted // detaching, but still mounted
-						}
-						g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), reason)
-						if attachment.State == types.VolumeAttachmentStateAttached {
-							attachmentID := g.volumeAttachmentID(
-								StringValue(attachment.Device),
-								StringValue(attachment.VolumeId),
-								StringValue(attachment.InstanceId))
-							g.Resources = append(g.Resources, terraformutils.NewResource(
-								attachmentID,
-								StringValue(attachment.InstanceId)+":"+StringValue(attachment.Device),
-								ebsVolumeAttachmentResourceType,
-								"aws",
-								map[string]string{
-									"device_name": StringValue(attachment.Device),
-									"volume_id":   StringValue(attachment.VolumeId),
-									"instance_id": StringValue(attachment.InstanceId),
-								},
-								[]string{},
-								map[string]interface{}{},
-							))
-						}
+				for _, attachment := range kept {
+					reason := awsStateReason(string(attachment.State))
+					if attachment.State == types.VolumeAttachmentStateBusy {
+						reason = importreport.ReasonDeleted // detaching, but still mounted
+					}
+					g.countUnready(attachment.State == types.VolumeAttachmentStateAttached, ebsVolumeAttachmentResourceType, g.volumeAttachmentID(StringValue(attachment.Device), StringValue(attachment.VolumeId), StringValue(attachment.InstanceId)), reason)
+					if attachment.State == types.VolumeAttachmentStateAttached {
+						attachmentID := g.volumeAttachmentID(
+							StringValue(attachment.Device),
+							StringValue(attachment.VolumeId),
+							StringValue(attachment.InstanceId))
+						g.Resources = append(g.Resources, terraformutils.NewResource(
+							attachmentID,
+							StringValue(attachment.InstanceId)+":"+StringValue(attachment.Device),
+							ebsVolumeAttachmentResourceType,
+							"aws",
+							map[string]string{
+								"device_name": StringValue(attachment.Device),
+								"volume_id":   StringValue(attachment.VolumeId),
+								"instance_id": StringValue(attachment.InstanceId),
+							},
+							[]string{},
+							map[string]interface{}{},
+						))
 					}
 				}
 			}

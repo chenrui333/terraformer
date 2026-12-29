@@ -98,6 +98,95 @@ func TestVolumeDiscoveryReadsOnlyWhatIsSelected(t *testing.T) {
 	}
 }
 
+// A volume with Multi-Attach has several instances, and it is never a root
+// device. No instance has to be read for it.
+func TestMultiAttachVolumesNeedNoInstance(t *testing.T) {
+	first, second := (&EbsGenerator{}).volumeAttachmentID("/dev/m", "vol-m", "i-a"), (&EbsGenerator{}).volumeAttachmentID("/dev/m", "vol-m", "i-b")
+	for filter, want := range map[string]string{
+		"volume_attachment=" + first: first,
+		"ebs_volume=vol-m":           "vol-m",
+		"unrelated=x":                "vol-m " + first + " " + second,
+	} {
+		g := &EbsGenerator{AWSService: discoveryService(nil)}
+		g.SetProviderName("aws")
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := r.ParseForm(); err != nil {
+				t.Error(err)
+			}
+			if r.Form.Get("Action") != "DescribeVolumes" {
+				w.WriteHeader(http.StatusForbidden) // nobody may read the instances
+				return
+			}
+			_, _ = io.WriteString(w, `<DescribeVolumesResponse><volumeSet><item><volumeId>vol-m</volumeId><multiAttachEnabled>true</multiAttachEnabled><attachmentSet>
+				<item><volumeId>vol-m</volumeId><instanceId>i-a</instanceId><device>/dev/m</device><status>attached</status></item>
+				<item><volumeId>vol-m</volumeId><instanceId>i-b</instanceId><device>/dev/m</device><status>attached</status></item>
+			</attachmentSet></item></volumeSet></DescribeVolumesResponse>`)
+		}))
+		client := ec2.NewFromConfig(aws.Config{Region: "us-west-2", BaseEndpoint: aws.String(server.URL), RetryMaxAttempts: 1, Credentials: credentials.NewStaticCredentialsProvider("test", "test", "")})
+		if err := g.loadVolumes((*ec2SDKReader)(client)); err != nil {
+			t.Errorf("%s: %v", filter, err)
+		}
+		server.Close()
+		var found []string
+		for _, r := range g.Resources {
+			found = append(found, r.InstanceState.ID)
+		}
+		if got := strings.Join(found, " "); got != want {
+			t.Errorf("%s: found %s, want %s", filter, got, want)
+		}
+	}
+}
+
+// One request returns all policies of a queue. Each type has its own filters.
+func TestSqsFiltersEachPolicyOfAQueue(t *testing.T) {
+	const base = "https://sqs.us-east-1.amazonaws.com/123456789012/"
+	for _, tc := range []struct {
+		filters      []string
+		found, reads string
+	}{
+		{[]string{"sqs_queue='" + base + "a'", "sqs_queue_policy='" + base + "b'", "Type=sqs_queue_redrive_policy;Name=queue_url;Value='" + base + "b'"},
+			"queue=a queue_policy=b", "a b"},
+		{[]string{"sqs_queue='" + base + "a'", "sqs_queue_policy='" + base + "b'", "Type=sqs_queue_redrive_policy;Name=queue_url;Value='" + base + "a'"},
+			"queue=a queue_policy=b queue_redrive_policy=a", "a b"},
+		{[]string{"Name=id;Value='" + base + "a'", "sqs_queue_policy='" + base + "a':'" + base + "b'"}, "queue=a queue_policy=a", "a"},
+		{[]string{"sqs_queue='" + base + "a'"}, "queue=a queue_policy=a queue_redrive_policy=a", "a"},
+	} {
+		var reads, found []string
+		g := &SqsGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+			if r.Header.Get("X-Amz-Target") == "AmazonSQS.ListQueues" {
+				return sqsDiscoveryResponse(200, `{"QueueUrls":["`+base+`a","`+base+`b"]}`)
+			}
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				return nil, err
+			}
+			name := "a"
+			if strings.Contains(string(body), base+"b") {
+				name = "b"
+			}
+			reads = append(reads, name)
+			return sqsDiscoveryResponse(200, `{"Attributes":{"Policy":"{\"Version\":\"2012-10-17\"}","RedrivePolicy":"{\"maxReceiveCount\":5}"}}`)
+		})}
+		g.SetProviderName("aws")
+		if err := g.ParseFilters(tc.filters); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range g.Resources {
+			found = append(found, strings.TrimPrefix(r.InstanceInfo.Type, "aws_sqs_")+"="+strings.TrimPrefix(r.InstanceState.ID, base))
+		}
+		slices.Sort(found)
+		if got := strings.Join(found, " "); got != tc.found || strings.Join(reads, " ") != tc.reads {
+			t.Errorf("%v: found %s by reading %v, want %s and %s", tc.filters, got, reads, tc.found, tc.reads)
+		}
+	}
+}
+
 // "Name=tags.env" selects every object that has the tag.
 func TestTagFilterWithoutValue(t *testing.T) {
 	service := AWSService{}
