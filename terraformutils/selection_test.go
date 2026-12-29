@@ -23,9 +23,6 @@ var testKinds = Kind{Name: "zone", Below: []Kind{
 	{Name: "key"},
 }}
 
-	return strings.HasPrefix(id, path[len(path)-1]+"/")
-}
-
 // imported is the documented rule, for an object whose parents are known.
 func imported(filters []ResourceFilter, o *testObject) bool {
 	matches := func(kind, id string) bool {
