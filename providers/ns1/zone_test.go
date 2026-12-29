@@ -43,18 +43,17 @@ func TestZoneFilterKeepsNamedZone(t *testing.T) {
 
 // A record can be selected in a zone that is not selected itself.
 func TestRecordFilterReadsEveryZone(t *testing.T) {
+	responses := map[string]string{
+		"/v1/zones":                               `[{"id":"zone-1","zone":"one.example"},{"id":"zone-2","zone":"two.example"}]`,
+		"/v1/zones/one.example":                   `{"id":"zone-1","zone":"one.example","records":[{"id":"record-1","domain":"www.one.example","type":"A"}]}`,
+		"/v1/zones/two.example":                   `{"id":"zone-2","zone":"two.example","records":[{"id":"record-2","domain":"www.two.example","type":"A"}]}`,
+		"/v1/zones/one.example/www.one.example/A": `{"id":"record-1","zone":"one.example","domain":"www.one.example","type":"A"}`,
+		"/v1/zones/two.example/www.two.example/A": `{"id":"record-2","zone":"two.example","domain":"www.two.example","type":"A"}`,
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch path := strings.TrimPrefix(r.URL.Path, "/v1/"); path {
-		case "zones":
-			fmt.Fprint(w, `[{"id":"zone-1","zone":"one.example"},{"id":"zone-2","zone":"two.example"}]`)
-		case "zones/one.example", "zones/two.example":
-			name := strings.TrimPrefix(path, "zones/")
-			fmt.Fprintf(w, `{"id":"zone","zone":%q,"records":[{"id":"r","domain":%q,"type":"A"}]}`, name, "www."+name)
-		case "zones/one.example/www.one.example/A":
-			fmt.Fprint(w, `{"id":"record-1","zone":"one.example","domain":"www.one.example","type":"A"}`)
-		case "zones/two.example/www.two.example/A":
-			fmt.Fprint(w, `{"id":"record-2","zone":"two.example","domain":"www.two.example","type":"A"}`)
-		default:
+		if body, ok := responses[r.URL.Path]; ok {
+			fmt.Fprint(w, body)
+		} else {
 			http.NotFound(w, r)
 		}
 	}))
