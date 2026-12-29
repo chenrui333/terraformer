@@ -1,0 +1,16 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 86
+tests/providers/matrix.json
+  h_9df9c32c3f321d 1698,1749,1867,1884,1888-1891,2203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb24462d8b4293821f3a4e119a8d27ef443789bf",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
