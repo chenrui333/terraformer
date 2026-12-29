@@ -1,0 +1,18 @@
+internal/statecompat/repair.go
+  h_9df9c32c3f321d 280-281
+internal/statecompat/repair_test.go
+  h_9df9c32c3f321d 271-297
+tests/providers/matrix.py
+  h_9df9c32c3f321d 11-12,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "48170dac1de64648e49579ec306dd9ab3d29a4eb",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
