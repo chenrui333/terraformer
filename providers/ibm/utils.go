@@ -8,6 +8,7 @@ import (
 	gohttp "net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,8 @@ import (
 	"github.com/IBM-Cloud/bluemix-go/rest"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // UserConfig ...
@@ -40,9 +43,29 @@ func envFallBack(envs []string, defaultValue string) string {
 	return defaultValue
 }
 
+// checkEndpointNames refuses variables that the provider plugin does not read.
+// Discovery and refresh must use the same endpoint.
+func checkEndpointNames(resources []string) error {
+	for _, variable := range []struct {
+		old, name string
+		usedBy    func(service string) bool
+	}{
+		{"IBMCLOUD_IS_API_ENDPOINT", "IBMCLOUD_IS_NG_API_ENDPOINT", func(service string) bool {
+			return strings.HasPrefix(service, "ibm_is_") || service == "ibm_vpe_gateway"
+		}},
+		{"IBMCLOUD_IAMPAP_API_ENDPOINT", "IBMCLOUD_IAM_API_ENDPOINT", func(service string) bool { return service == "ibm_iam" }},
+	} {
+		used := slices.Contains(resources, "*") || slices.ContainsFunc(resources, variable.usedBy)
+		if used && os.Getenv(variable.old) != "" && os.Getenv(variable.name) == "" {
+			return importreport.Guidance("the IBM Cloud provider does not read " + variable.old + "; set " + variable.name + " instead")
+		}
+	}
+	return nil
+}
+
 // useRegion selects the endpoint of a client. The variable of the Terraform
-// provider wins, then what the SDK read from its own configuration. Only then
-// does the region have to be one that the SDK knows.
+// provider wins. The plugin does not know the configuration of the SDK, so an
+// endpoint from there is refused. The region has to be one that the SDK knows.
 func useRegion(client interface {
 	GetServiceURL() string
 	SetServiceURL(url string) error
@@ -50,7 +73,7 @@ func useRegion(client interface {
 	url := os.Getenv(variable)
 	if url == "" {
 		if client.GetServiceURL() != defaultURL {
-			return nil
+			return importreport.Guidance("the IBM Cloud provider does not read the service URL from the configuration of the SDK; set " + variable + " instead")
 		}
 		var err error
 		if url, err = lookup(region); err != nil {
@@ -154,12 +177,7 @@ func GetResourceGroupID(apiKey, name, region string) (string, error) {
 
 func GetVPCEndPoint(region string) string {
 	isURL := fmt.Sprintf("https://%s.iaas.cloud.ibm.com/v1", region)
-	isAPIEndpoint := os.Getenv("IBMCLOUD_IS_API_ENDPOINT")
-	if isAPIEndpoint != "" {
-		isURL = isAPIEndpoint
-	}
-
-	return isURL
+	return envFallBack([]string{"IBMCLOUD_IS_NG_API_ENDPOINT"}, isURL)
 }
 
 func GetAuthEndPoint() string {

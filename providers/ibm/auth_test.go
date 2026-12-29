@@ -135,7 +135,7 @@ func importRegion(t *testing.T, region, service, iamURL, vpcURL string) error {
 	refuseNames(t)
 	t.Setenv("IC_API_KEY", testAPIKey)
 	t.Setenv("IBMCLOUD_IAM_API_ENDPOINT", iamURL)
-	t.Setenv("IBMCLOUD_IS_API_ENDPOINT", vpcURL)
+	t.Setenv("IBMCLOUD_IS_NG_API_ENDPOINT", vpcURL)
 	p := &IBMProvider{Region: region}
 	if err := p.InitService(service, false); err != nil {
 		t.Fatal(err)
