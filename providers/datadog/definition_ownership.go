@@ -3,12 +3,14 @@
 package datadog
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 // Each family uses one API inventory. Order determines the wildcard default.
@@ -19,6 +21,22 @@ var definitionFamilies = [][]string{
 	{"monitor", "monitor_json"},
 	{"downtime_schedule", "downtime"},
 	{"powerpack", "powerpack_v2"},
+}
+
+// These services list the same API, but never the same object. Each one belongs
+// into a wildcard import.
+var sharedInventories = [][]string{
+	{"user", "service_account"},
+}
+
+// ownerFamily lists the services whose IDs must not overlap.
+func ownerFamily(name string) []string {
+	for _, family := range sharedInventories {
+		if slices.Contains(family, name) {
+			return family
+		}
+	}
+	return definitionFamily(name)
 }
 
 func definitionFamily(name string) []string {
@@ -110,6 +128,22 @@ func (*DatadogProvider) ValidateImport(resources []string) error {
 	return nil
 }
 
+// publishesOwnID compares the ID with the state. Terraform publishes the typed
+// state as it is. Older plans have only the flat one, which gets the ID if it has
+// none.
+func publishesOwnID(state *tfcompat.InstanceState) bool {
+	if id, ok := state.Attributes["id"]; ok && id != state.ID {
+		return false
+	}
+	if len(state.TypedAttributes) == 0 {
+		return true
+	}
+	var typed struct {
+		ID string `json:"id"`
+	}
+	return json.Unmarshal(state.TypedAttributes, &typed) == nil && typed.ID == state.ID
+}
+
 // ValidateImportPlan checks the refreshed identities, including edited plans.
 // Different representations may coexist only for disjoint sets of IDs.
 func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
@@ -123,7 +157,7 @@ func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.
 				continue // common plan validation reports incomplete rows
 			}
 			name := strings.TrimPrefix(r.InstanceInfo.Type, "datadog_")
-			family := definitionFamily(name)
+			family := ownerFamily(name)
 			if family == nil {
 				continue
 			}
@@ -135,6 +169,9 @@ func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.
 					return errDowntimeOwners
 				}
 				downtimes = name
+			}
+			if !publishesOwnID(r.InstanceState) {
+				return fmt.Errorf("datadog: the state of a %s has another ID than the plan", name)
 			}
 			key := identity{family[0], r.InstanceState.ID}
 			if old, exists := owners[key]; exists && old != name {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,16 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 	requestedPaths := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestedPaths = append(requestedPaths, r.URL.Path)
-		http.Error(w, "unexpected request", http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		body := map[string]string{
+			"/api/v2/users/sa-abc": `{"data":{"id":"sa-abc","type":"users","attributes":{"service_account":true}}}`,
+			"/api/v2/users/person": `{"data":{"id":"person","type":"users","attributes":{"service_account":false}}}`,
+		}[r.URL.Path]
+		if body == "" {
+			http.Error(w, `{"errors":["not found"]}`, http.StatusNotFound)
+			return
+		}
+		fmt.Fprint(w, body)
 	}))
 	defer server.Close()
 
@@ -49,7 +59,7 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 		{
 			ServiceName:      "service_account",
 			FieldPath:        "id",
-			AcceptableValues: []string{"sa-abc"},
+			AcceptableValues: []string{"sa-abc", "person", "missing"}, // The service user imports the person.
 		},
 	})
 
@@ -62,8 +72,35 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 	if generator.Resources[0].InstanceState.ID != "sa-abc" {
 		t.Fatalf("expected resource ID sa-abc, got %s", generator.Resources[0].InstanceState.ID)
 	}
-	if len(requestedPaths) != 0 {
-		t.Fatalf("expected no API requests for ID filter, got %v", requestedPaths)
+	if want := []string{"/api/v2/users/sa-abc", "/api/v2/users/person", "/api/v2/users/missing"}; !slices.Equal(requestedPaths, want) {
+		t.Fatalf("requests = %v, want %v", requestedPaths, want)
+	}
+}
+
+// Several filters have to agree, so an ID in only one of them needs no request.
+func TestServiceAccountFiltersIntersect(t *testing.T) {
+	for filters, want := range map[string]string{
+		"service_account=a:b Name=id;Value=b:c": "/api/v2/users/b",
+		"service_account=b:b":                   "/api/v2/users/b",
+		"service_account=a service_account=b":   "",
+	} {
+		var requests []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests = append(requests, r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"data":{"id":"b","type":"users","attributes":{"service_account":true}}}`)
+		}))
+		defer server.Close()
+		generator := newServiceAccountTestGenerator(server, nil)
+		if err := generator.ParseFilters(strings.Fields(filters)); err != nil {
+			t.Fatal(err)
+		}
+		if err := generator.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(requests, " "); got != want || len(generator.Resources) != len(requests) {
+			t.Errorf("%s: %d accounts, requests %q, want %q", filters, len(generator.Resources), got, want)
+		}
 	}
 }
 

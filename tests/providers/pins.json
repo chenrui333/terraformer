@@ -451,6 +451,7 @@
     "families": {
       "datadog_api_key": "P",
       "datadog_dashboard": "P",
+      "datadog_downtime": "P",
       "datadog_downtime_schedule": "P",
       "datadog_incident_notification_rule": "P",
       "datadog_incident_notification_template": "P",
@@ -465,7 +466,8 @@
       "datadog_service_level_objective": "P",
       "datadog_slo_correction": "P",
       "datadog_synthetics_test": "P",
-      "datadog_team_permission_setting": "P"
+      "datadog_team_permission_setting": "P",
+      "datadog_user": "P"
     }
   },
   "digitalocean": {
@@ -642,6 +644,7 @@
       "ibm_cis": "P",
       "ibm_cis_domain": "P",
       "ibm_cis_filter": "P",
+      "ibm_cis_global_load_balancer": "P",
       "ibm_cis_ruleset": "P",
       "ibm_cis_ruleset_entrypoint_version": "P",
       "ibm_cis_ruleset_rule": "P",
