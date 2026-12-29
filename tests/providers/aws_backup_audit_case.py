@@ -97,10 +97,22 @@ def case(key):
         run(root, "terraformer", "plan", *args[2:], "--path-output=saved")
         plan, = (root / "saved").rglob("plan.json")
         run(root, "terraformer", "import", "plan", str(plan))
-        direct, replayed = ({path.relative_to(root / output): path.read_bytes() for path in (root / output).rglob("*")
-                             if path.suffix in (".tf", ".tfstate") and ".terraform" not in path.parts} for output in ("generated", "saved"))
-        if not direct or direct != replayed:
-            raise RuntimeError(f"a saved plan changed {sorted(str(path) for path in direct.keys() | replayed.keys() if direct.get(path) != replayed.get(path))}")
+        # Plans can be edited, so they leave out what only the provider may write.
+        private = {"private", "identity", "identity_schema_version"}
+
+        def output(name):
+            files = {}
+            for path in (root / name).rglob("*"):
+                if ".terraform" not in path.parts and path.suffix == ".tf":
+                    files[str(path.relative_to(root / name))] = path.read_text()
+                elif path.name == "terraform.tfstate":
+                    files["state"] = [[row["type"], row["name"], {key: value for key, value in instance.items() if key not in private}]
+                                      for row in json.loads(path.read_text())["resources"] for instance in row["instances"]]
+            return files
+
+        direct, replayed = output("generated"), output("saved")
+        if not direct.get("state") or direct != replayed:
+            raise RuntimeError(f"a saved plan changed the output: {json.dumps(direct)} {json.dumps(replayed)}")
         print("REPLAY", len(replayed), "files", flush=True)
 
     result = api_case(
