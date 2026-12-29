@@ -3,9 +3,6 @@
 package adoption
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -41,7 +38,7 @@ func TestCompetingDatabaseOwners(t *testing.T) {
 			r := inventory.Resource{ID: "orders", Name: "orders", Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}, Config: map[string]string{"engine": "aurora-mysql"}}
 			s := identitySnapshot(t, "us-east-1", append([]inventory.Collection{{Type: tc.kind, Status: inventory.Complete, Resources: []inventory.Resource{r}}}, tc.scans...)...)
 			binding := "aws:" + testAccount + ":us-east-1"
-			other := relineage(t, identityState(t, "", tc.other))
+			other := lineageState(t, "other", "", tc.other)
 			target := []string{"1:" + tc.kind + ".new=orders"}
 			for _, states := range [][]string{
 				{identityState(t, "", tc.owner, tc.other)},
@@ -95,7 +92,7 @@ func TestUnprovenDatabaseOwners(t *testing.T) {
 			s := identitySnapshot(t, "us-east-1", inventory.Collection{Type: tc.kind, Status: inventory.Complete, Resources: []inventory.Resource{r}})
 			states := []string{identityState(t, "", tc.first...)}
 			if tc.second != nil {
-				states = append(states, relineage(t, identityState(t, "", tc.second...)))
+				states = append(states, lineageState(t, "other", "", tc.second...))
 			}
 			out, err := CompareSnapshot(s, states, []string{"1:aws:" + testAccount + ":us-east-1"}, []string{"1:" + tc.kind + ".new=orders"}, "")
 			if err != nil {
@@ -106,17 +103,4 @@ func TestUnprovenDatabaseOwners(t *testing.T) {
 			}
 		})
 	}
-}
-
-func relineage(t *testing.T, path string) string {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path = filepath.Join(t.TempDir(), "other.json")
-	if err := os.WriteFile(path, bytes.Replace(raw, []byte(`"fixture"`), []byte(`"other"`), 1), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
