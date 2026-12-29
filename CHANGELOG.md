@@ -87,8 +87,8 @@ many more resource types.
 ### AWS
 
 * Plans accept imported HTTPS listeners of Application Load Balancers again. The
-  output had `ignore_client_certificate_expiry` without mutual TLS, which the
-  provider refuses.
+  output had `ignore_client_certificate_expiry` although the mode of mutual TLS
+  was not `verify`, which the provider refuses.
 * `adopt` proposes imports for 44 types and moves for 48, up from 12 and 13. Most
   need a scan with `--inspect-managers`, which reads CloudFormation stacks and
   missing tags. It needs [a few more permissions](docs/inventory.md), such as
@@ -126,15 +126,16 @@ many more resource types.
   managed network need firewall access and a Synapse role that can read these
   endpoints. AzureAD discovery follows `ARM_ENVIRONMENT`.
 * **Datadog:** imports wait and retry when Datadog limits the request rate. Users
-  without a role are imported again, and their names contain the user ID. Only
-  `service_account` imports service accounts. Canceled downtimes are left out.
-* **Google:** second-generation functions keep an on-deploy update policy. Before,
-  a plan removed it.
+  without a role are imported, too. Before, they were missing. Only
+  `service_account` imports service accounts. `downtime` reports canceled
+  downtimes as deleted, not as missing.
+* **Google:** Cloud Functions of both generations keep an on-deploy update policy.
+  Before, a plan removed it.
 * **IBM Cloud:** `ibm_is_instance_group` reads the region in `--region`. Before, it
   always read `us-south`. `ibm_kp` reads the selected region only, too. Public
   images are left out. Discovery uses the same endpoint variables as the provider.
-  CIS global load balancers keep their `ttl`. Without it, the next apply set 60
-  seconds.
+  CIS global load balancers that are not proxied keep their `ttl`. Without it, the
+  next apply set 60 seconds.
 * **DigitalOcean:** certificates are imported by name. Before, one certificate
   stopped the import. Certificates that share a name are skipped.
 * **Heroku:** with `--team`, certificates that Heroku manages are left out.
@@ -181,8 +182,9 @@ many more resource types.
 9. **Datadog:** select `powerpack` or `powerpack_v2`, not both. `--resources='*'`
    now imports only `powerpack`.
 10. In older output, remove `partition_index` from Glue tables and
-    `ignore_client_certificate_expiry` from listeners without mutual TLS. Add the
-    live `ttl` to IBM CIS global load balancers before you apply.
+    `ignore_client_certificate_expiry` from listeners unless `mode` is `verify`. In
+    IBM CIS global load balancers with `proxied = false`, replace that line with
+    the live `ttl` before you apply. Do not add a `ttl` if `proxied` is `true`.
 11. **New Relic:** scripted monitors have a new type and ID. Import into a new
     directory and read [the guide](docs/relic.md).
 12. **IBM Cloud:** if only `IBMCLOUD_IS_API_ENDPOINT`,
