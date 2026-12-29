@@ -62,7 +62,11 @@ many more resource types.
 
 * Imports write an empty value where the provider would set its default instead,
   for example the comment of a Route 53 zone. Before, the next plan changed or
-  replaced such objects. This applies to provider versions that were tested.
+  replaced such objects. This applies to provider versions that were tested and to
+  later patches of them. It leaves out 62 arguments, for which an empty value could
+  break a later update: a service could refuse it, such as an empty path of an IAM
+  group, or the provider itself could fail or send something else. The first plan
+  can show the default of the provider for them.
 * A saved plan remembers its provider version. `terraformer import plan` stops if
   another minor version or an earlier patch of the provider is installed or
   locked, or if it cannot tell which plugin Terraform would use.
@@ -79,8 +83,9 @@ many more resource types.
 * A plan no longer shows an update for the credentials that Terraformer removes
   from Heroku apps, Heroku add-ons and DigitalOcean Kubernetes clusters.
 * An offline check now plans 1,322 of 2,033 resource types with the real
-  provider plugins. None of these plans shows a change, but they do not cover
-  every block and empty value. The tests with synthetic services come on top. A
+  provider plugins. 1,299 of these plans show no change. The other 23 can replace
+  an empty value by the default of the provider. The plans do not cover every
+  block. The tests with synthetic services come on top. A
   [matrix](tests/providers/matrix.json) gives a reason for every type that the
   check does not plan.
 
@@ -146,8 +151,8 @@ many more resource types.
 
 ### Smaller binaries
 
-* The Linux binary with all providers shrinks from 175 to 165 MiB and AWS from 84
-  to 81 MiB. The offline review binary is about 0.35 MiB smaller, although it has a
+* The Linux binary with all providers shrinks from 175 to 166 MiB and AWS from 84
+  to 81 MiB. The offline review binary is about 0.3 MiB smaller, although it has a
   new command.
 
 ### Removed
