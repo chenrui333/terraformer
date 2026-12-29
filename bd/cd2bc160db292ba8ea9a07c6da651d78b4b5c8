@@ -1,0 +1,24 @@
+providers/datadog/definition_ownership.go
+  h_9df9c32c3f321d 6,13,131-146,173-175
+providers/datadog/definition_ownership_test.go
+  h_9df9c32c3f321d 164-178
+providers/datadog/downtime.go
+  h_9df9c32c3f321d 31,41,43,48-52,91
+providers/datadog/reliability_test.go
+  h_9df9c32c3f321d 14,115-162
+providers/datadog/service_account.go
+  h_9df9c32c3f321d 8,68-83
+providers/datadog/service_account_test.go
+  h_9df9c32c3f321d 10,45-51,59,72-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bdcd2bc160db292ba8ea9a07c6da651d78b4b5c8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
