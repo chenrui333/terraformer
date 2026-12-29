@@ -15,7 +15,7 @@ def case(key):
                     certificate(2, 'shop', 'custom', ['shop.example.com']),
                     certificate(3, 'shared', 'custom', ['a.example.com']),
                     certificate(4, 'shared', 'custom', ['b.example.com'])]
-    names = ['web', 'shop']
+    names = ['shop', 'web']
 
     # Discovery lists all certificates. The provider lists by name.
     def request_name(host, path, query):

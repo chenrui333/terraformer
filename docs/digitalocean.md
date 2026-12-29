@@ -65,7 +65,9 @@ a Let's Encrypt certificate is renewed. Filter by the name:
 
 This needs provider 2.0.0 or later. The provider takes the first certificate that
 has the name, so certificates that share a name are skipped, or rejected if
-selected by that name. Rename them first.
+selected by that name. DigitalOcean cannot rename a certificate. To import one,
+first replace it with a certificate that has its own name, move its load balancers
+and CDN endpoints, and delete the old one.
 
 The provider does not read the content of a custom certificate. **Do not add
 `private_key`, `leaf_certificate` or `certificate_chain` to an imported one**:
