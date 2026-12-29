@@ -18,6 +18,7 @@ var definitionFamilies = [][]string{
 	{"dashboard", "dashboard_v2", "dashboard_json"},
 	{"monitor", "monitor_json"},
 	{"downtime_schedule", "downtime"},
+	{"powerpack", "powerpack_v2"},
 }
 
 func definitionFamily(name string) []string {

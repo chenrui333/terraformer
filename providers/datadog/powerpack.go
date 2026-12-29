@@ -122,23 +122,10 @@ func initPowerpackResources(
 	auth := service.Args["auth"].(context.Context)
 	api := datadogV2.NewPowerpackApi(datadogClient)
 
-	resources := []terraformutils.Resource{}
-	hasAnyIDFilter := false
-	hasApplicableIDFilter := false
-	for _, filter := range service.Filter {
-		// Both services import the same powerpacks. A filter for one leaves out
-		// the other, but filters for other types do not.
-		if filter.FieldPath != "id" || filter.ServiceName != "" && filter.ServiceName != "powerpack" && filter.ServiceName != "powerpack_v2" {
-			continue
-		}
-		hasAnyIDFilter = true
-		if !filter.IsApplicable(serviceName) {
-			continue
-		}
-		hasApplicableIDFilter = true
-
-		for _, value := range filter.AcceptableValues {
-			powerpack, err := getPowerpack(auth, api, value)
+	if ids := definitionIDs(service.Filter, serviceName); ids != nil {
+		service.Resources = make([]terraformutils.Resource, 0, len(ids))
+		for _, id := range ids {
+			powerpack, err := getPowerpack(auth, api, id)
 			if err != nil {
 				return err
 			}
@@ -146,17 +133,8 @@ func initPowerpackResources(
 			if err != nil {
 				return err
 			}
-			resources = append(resources, resource)
+			service.Resources = append(service.Resources, resource)
 		}
-	}
-
-	if hasAnyIDFilter && !hasApplicableIDFilter {
-		service.Resources = resources
-		return nil
-	}
-
-	if len(resources) > 0 {
-		service.Resources = resources
 		return nil
 	}
 
@@ -164,7 +142,7 @@ func initPowerpackResources(
 	if err != nil {
 		return err
 	}
-	resources, err = createResources(powerpacks)
+	resources, err := createResources(powerpacks)
 	if err != nil {
 		return err
 	}

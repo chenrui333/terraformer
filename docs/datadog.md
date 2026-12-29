@@ -46,8 +46,9 @@ export DATADOG_APP_KEY=Datadog APP key. More information on this at https://docs
 You can also specify only certain kinds of resources to import as well, i.e. `--resources=dashboard`.
 
 `dashboard`, `dashboard_v2` and `dashboard_json` discover the same dashboards;
-`monitor` and `monitor_json` discover the same monitors. `--resources='*'`
-defaults to `dashboard` and `monitor`. To choose another representation,
+`monitor` and `monitor_json` discover the same monitors; `powerpack` and
+`powerpack_v2` discover the same powerpacks. `--resources='*'` defaults to
+`dashboard`, `monitor` and `powerpack`. To choose another representation,
 name it alongside `*` or give it a typed filter. If you exclude the default,
 the first remaining representation in the order above is used unless you
 explicitly select another. Exclude the entire family to skip it.
@@ -316,11 +317,11 @@ For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches
         * **_NOTE:_** Singleton-like. Lists org(s) via V1 API and imports each by public ID.
 *   `powerpack`
     * `datadog_powerpack`
-        * **_NOTE:_** Discovers the same powerpack IDs as `powerpack_v2`; select one powerpack resource representation for each imported powerpack to avoid duplicate Terraform ownership.
+        * **_NOTE:_** Discovers the same powerpacks as `powerpack_v2`; Terraformer rejects two owners of the same ID.
 *   `powerpack_v2`
     * `datadog_powerpack_v2`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
-        * **_NOTE:_** Discovers the same powerpack IDs as `powerpack`; select one powerpack resource representation for each imported powerpack to avoid duplicate Terraform ownership.
+        * **_NOTE:_** Discovers the same powerpacks as `powerpack`; Terraformer rejects two owners of the same ID.
 *   `reference_table`
     * `datadog_reference_table`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
