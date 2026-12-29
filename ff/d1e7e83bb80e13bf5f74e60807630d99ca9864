@@ -1,0 +1,18 @@
+internal/statecompat/check.go
+  h_9df9c32c3f321d 123-124,132-134
+internal/upgrade/replacements/aws.go
+  h_9df9c32c3f321d 303
+tests/providers/matrix.json
+  h_9df9c32c3f321d 333,427,764,793
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ffd1e7e83bb80e13bf5f74e60807630d99ca9864",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
