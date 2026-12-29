@@ -1,0 +1,14 @@
+probe/test.sh
+  h_9df9c32c3f321d 10-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2f6d6c3c5f6e29bdf21f99e56d780a2f441760f9",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
