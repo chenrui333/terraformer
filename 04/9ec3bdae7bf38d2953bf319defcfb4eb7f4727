@@ -1,0 +1,40 @@
+internal/adoption/composite.go
+  h_9df9c32c3f321d 77-78
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 21-22,699-700
+internal/adoption/state.go
+  h_9df9c32c3f321d 175
+internal/assurance/assess.go
+  h_9df9c32c3f321d 264-265,270
+internal/assurance/history.go
+  h_9df9c32c3f321d 43,305-306
+internal/comparison/compare.go
+  h_9df9c32c3f321d 362
+internal/document/document.go
+  h_9df9c32c3f321d 126-127
+internal/migration/claims.go
+  h_9df9c32c3f321d 81
+internal/migration/review.go
+  h_9df9c32c3f321d 72-73
+internal/migration/sequence.go
+  h_9df9c32c3f321d 283-284
+internal/upgrade/config.go
+  h_9df9c32c3f321d 165,533
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 471
+terraformutils/tfcompat/providerproto/client.go
+  h_9df9c32c3f321d 338
+terraformutils/tfcompat/providerproto/provider.go
+  h_9df9c32c3f321d 347
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "049ec3bdae7bf38d2953bf319defcfb4eb7f4727",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
