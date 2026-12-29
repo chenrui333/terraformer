@@ -163,6 +163,7 @@ var conditional = map[string]struct{ unsafe, safe []object }{
 	"tencentcloud_cdn_domain": {
 		unsafe: []object{
 			{"https_config": blocks{object{"https_switch": "on", "verify_client": "on", "server_certificate_config": blocks{object{"certificate_id": "one"}}}}},
+			{"https_config": blocks{object{"https_switch": "on", "server_certificate_config": blocks{object{"certificate_id": "one", "private_key": Canary}}}}},
 			{"https_config": blocks{object{"https_switch": "off", "client_certificate_config": blocks{object{"certificate_name": "ca"}}}}},
 			{"https_config": blocks{object{"https_switch": "on", "verify_client": "off"}}},
 			{"https_config": blocks{object{"https_switch": "off", "server_certificate_config": blocks{object{"certificate_name": "shop"}}}}},

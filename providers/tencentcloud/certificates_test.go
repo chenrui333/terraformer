@@ -98,6 +98,7 @@ func TestCDNCertificates(t *testing.T) {
 		{"off", map[string]any{"https_switch": "off", "verify_client": "off"}, true},
 		{"server certificate", map[string]any{"https_switch": "on", "verify_client": "off", "server_certificate_config": []any{block{"certificate_id": "cert-a", "message": "shop"}}}, true},
 		{"server certificate without an ID", map[string]any{"https_switch": "on", "server_certificate_config": []any{block{"certificate_name": "shop"}}}, false},
+		{"server certificate with its key", map[string]any{"https_switch": "on", "server_certificate_config": []any{block{"certificate_id": "cert-a", "private_key": "hunter2"}}}, false},
 		{"unknown server certificate", map[string]any{"https_switch": "on"}, false},
 		{"client certificate", map[string]any{"https_switch": "off", "client_certificate_config": []any{block{"certificate_name": "ca", "certificate_content": ""}}}, false},
 		// The provider reads the block only if the certificate has a name.
