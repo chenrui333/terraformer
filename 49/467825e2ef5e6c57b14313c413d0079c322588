@@ -1,0 +1,20 @@
+.github/probe.json
+  h_9df9c32c3f321d 1
+.github/workflows/probe-state.yml
+  h_9df9c32c3f321d 1-77
+internal/statecompat/repair.go
+  h_9df9c32c3f321d 8,89,182,835-850
+internal/statecompat/replacements.go
+  h_9df9c32c3f321d 7,78-81,136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "49467825e2ef5e6c57b14313c413d0079c322588",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
