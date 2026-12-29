@@ -7,9 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/chenrui333/terraformer/tests/isolation"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -273,27 +274,14 @@ func TestConvertTypedStatePreservesCurrentTypedAttributes(t *testing.T) {
 }
 
 func TestPrintTfStateCanBeListedByTerraformCLI(t *testing.T) {
-	var tools []string
-	if terraformPath, err := exec.LookPath("terraform"); err == nil {
-		tools = append(tools, terraformPath)
-	}
-	if os.Getenv("TERRAFORMER_TOFU_TEST") == "1" {
-		tools = append(tools, "tofu")
-	}
-	if len(tools) == 0 {
-		t.Skip("terraform CLI not found")
-	}
-
+	tools := isolation.Tools(t, "TF_BINARY", "TOFU_BINARY")
 	statePath := filepath.Join(t.TempDir(), "terraform.tfstate")
 	if err := os.WriteFile(statePath, testStateBytes(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, tool := range tools {
-		cmd := exec.CommandContext(t.Context(), tool, "state", "list", "-state="+statePath)
-		cmd.Dir = filepath.Dir(statePath)
-		cmd.Env = append(os.Environ(), "CHECKPOINT_DISABLE=1")
-		out, err := cmd.CombinedOutput()
+		out, err := isolation.Command(t, filepath.Dir(statePath), tool, "state", "list", "-state="+statePath).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s state list failed: %s\n%s", tool, err, out)
 		}
@@ -304,13 +292,7 @@ func TestPrintTfStateCanBeListedByTerraformCLI(t *testing.T) {
 }
 
 func TestPrintTfStateCanPlanWithTerraformCLI(t *testing.T) {
-	if os.Getenv("TERRAFORMER_TFSTATE_PLAN_TEST") == "" {
-		t.Skip("set TERRAFORMER_TFSTATE_PLAN_TEST to run provider-backed plan check")
-	}
-	terraformPath, err := exec.LookPath("terraform")
-	if err != nil {
-		t.Skip("terraform CLI not found")
-	}
+	terraform := isolation.Tools(t, "TF_BINARY")[0]
 
 	resource := NewResource(
 		"kind-lemur",
@@ -357,13 +339,20 @@ resource "random_pet" "tfer--example" {
 		t.Fatal(err)
 	}
 
-	initOut, err := exec.Command(terraformPath, "-chdir="+testDir, "init", "-backend=false", "-input=false", "-no-color").CombinedOutput()
-	if err != nil {
-		t.Fatalf("terraform init failed: %s\n%s", err, initOut)
+	config := filepath.Join(t.TempDir(), "terraform.rc")
+	mirror := fmt.Sprintf("provider_installation {\n  filesystem_mirror { path = %q }\n}\n", os.Getenv("TFM_PROVIDER_MIRROR"))
+	if err := os.WriteFile(config, []byte(mirror), 0o600); err != nil { //nolint:gosec // in a folder of this test
+		t.Fatal(err)
 	}
-	planOut, err := exec.Command(terraformPath, "-chdir="+testDir, "plan", "-refresh=false", "-input=false", "-no-color", "-detailed-exitcode").CombinedOutput()
-	if err != nil {
-		t.Fatalf("terraform plan failed: %s\n%s", err, planOut)
+	for _, args := range [][]string{
+		{"init", "-backend=false", "-input=false", "-no-color"},
+		{"plan", "-refresh=false", "-input=false", "-no-color", "-detailed-exitcode"},
+	} {
+		cmd := isolation.Command(t, testDir, terraform, args...)
+		cmd.Env = append(cmd.Env, "TF_CLI_CONFIG_FILE="+config)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("terraform %s failed: %s\n%s", args[0], err, out)
+		}
 	}
 }
 

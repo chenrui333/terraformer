@@ -238,8 +238,8 @@ type canaryRun struct {
 
 func newCanaryRun(t *testing.T) canaryRun {
 	t.Helper()
-	// The plugin socket has a short limit for its path.
-	temp, err := os.MkdirTemp("/tmp", "canary")
+	// Without the name of the test: the plugin socket has a short limit for its path.
+	temp, err := os.MkdirTemp("", "canary")
 	if err != nil {
 		t.Fatal(err)
 	}

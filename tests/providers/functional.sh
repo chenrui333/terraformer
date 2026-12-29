@@ -6,7 +6,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/functional.XXXXXXXX")
-trap 'rm -rf "$work"' EXIT
+child=
+# Also after a signal. The child removes its containers before it ends.
+cleanup() {
+  if [[ -n $child ]] && kill "$child" 2>/dev/null; then wait "$child" || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+# No settings, proxies or keys of the user.
+fetch() { env -i PATH="$PATH" HOME=/nonexistent curl -q --fail --silent --show-error --location --retry 3 "$@"; }
 mkdir "$work/mirror"
 export GOWORK=off CGO_ENABLED=0 PYTHONDONTWRITEBYTECODE=1
 # --upgrade compares the output of older releases with this source instead.
@@ -50,7 +58,7 @@ if [[ $driver == upgrade.py ]]; then
   for name in "${!plugins[@]}"; do
     for version in "${versions[@]}"; do
       file=$version/terraformer-$name-linux-amd64
-      curl --fail --silent --show-error --location --retry 3 --create-dirs \
+      fetch --create-dirs \
         "https://github.com/chenrui333/terraformer/releases/download/$file" -o "$work/$file"
       (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
       chmod +x "$work/$file"
@@ -58,13 +66,14 @@ if [[ $driver == upgrade.py ]]; then
   done
 fi
 for name in "${!plugins[@]}"; do
-  python3 - "$name" "$work" "${cases[@]}" <<'PY'
+  python3 -B - "$name" "$work" "${cases[@]}" <<'PY' &
 import json
 import shutil
 import sys
 from pathlib import Path
 sys.path.insert(0, 'tests/providers')
-from qualify import exported_schema, version_for_case, PINS
+from qualify import exported_schema, isolation, version_for_case, PINS
+isolation.exit_on_signals()
 pin = json.loads(PINS.read_text())[sys.argv[1]]
 own = [case for case in sys.argv[3:] if case.split('_')[0] == sys.argv[1]]
 # Terraformer rejects two versions in one mirror, so opt-in cases have their own.
@@ -72,6 +81,9 @@ for version in {version_for_case(pin, case) for case in own} or {pin['version']}
     mirror = 'mirror' if version == pin['version'] else 'mirror-opt-in'
     exported_schema(shutil.which('terraform'), pin['source'], version, Path(sys.argv[2]) / mirror)
 PY
+  child=$!
+  wait "$child"
+  child=
 done
 # OpenTofu's mirror walk requires a real registry directory, not a symlink.
 for mirror in "$work"/mirror*; do
@@ -93,18 +105,15 @@ san=DNS:localhost
 while read -r name; do
   [[ $name =~ ^[[:alnum:].-]+$ ]] || exit 2
   san+=",DNS:$name"
-  hosts+=(--add-host "$name:127.0.0.1")
+  hosts+=(--host "$name")
 done < "$work/hosts"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext "subjectAltName=$san" \
   -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
 
 # No credentials, Docker socket, home directory or external network interface.
-run=(docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only
-  --user "$(id -u):$(id -g)" --tmpfs "/tmp:rw,exec,nosuid,size=512m"
-  -v "$work:/tools:ro" -v "$PWD/tests/providers:/src/tests/providers:ro" "${hosts[@]}"
-  -e TFM_BINARY=/tools/terraformer -e TFM_PROVIDER_MIRROR=/tools/mirror
-  -e TF_BINARY=/tools/terraform -e TOFU_BINARY=/tools/tofu
-  python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3)
+run=(python3 -B tests/isolation/run.py --mount "$work:/tools" --mount "$PWD/tests/providers:/src/tests/providers" "${hosts[@]}"
+  --env TFM_BINARY=/tools/terraformer --env TFM_PROVIDER_MIRROR=/tools/mirror
+  --env TF_BINARY=/tools/terraform --env TOFU_BINARY=/tools/tofu --)
 # Each case gets its own container, and with it its own ports and hosts. The
 # steps of a case wait for each other, so a runner has room for three cases.
 if $cluster; then cases+=(kubernetes); fi
@@ -113,4 +122,6 @@ python3 tests/providers/parallel.py 3 "${cases[@]}" -- "${run[@]}" sh -c '
   if [ "$1" = kubernetes ]; then
     exec /tools/kube.test -test.v -test.run "^TestKubernetesAndHelmImport$"
   fi
-  exec python3 -B "/src/tests/providers/$0" "$1"' "$driver"
+  exec python3 -B "/src/tests/providers/$0" "$1"' "$driver" &
+child=$!
+wait "$child"

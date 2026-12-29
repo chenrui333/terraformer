@@ -51,9 +51,11 @@ jobs:
     - name: Test core packages
       run: bash .github/scripts/pr-core-test.sh
     - name: Test the qualification harness and its evidence claims
-      run: python3 -m unittest discover -s tests/providers -p 'test_*.py'
+      run: |
+        python3 -m unittest discover -s tests/isolation -v
+        python3 -B tests/isolation/run.py --native -- python3 -B -m unittest discover -s tests/providers -p 'test_*.py'
     - name: Exercise release-profile storage, provider transport and HCL scanner
-      run: go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto ./internal/hcltoken ./internal/upgrade -count=1
+      run: bash tests/isolation/go-test.sh -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto ./internal/hcltoken ./internal/upgrade -count=1
     - name: Check fixture allocation budgets
       run: python3 .github/scripts/build-metrics.py allocations
 
@@ -98,7 +100,7 @@ jobs:
         BASE_REF: ${{ github.event.pull_request.base.sha }}
       run: |
         if ! git diff --quiet "$BASE_REF" HEAD -- tools/aws-gap-inventory providers/aws docs/aws.md; then
-          go test ./tools/aws-gap-inventory -count=1
+          bash tests/isolation/go-test.sh ./tools/aws-gap-inventory -count=1
         fi
         if ! git diff --quiet "$BASE_REF" HEAD -- build terraformutils/terraformoutput \
           cmd/root.go cmd/import.go cmd/plan.go cmd/publication_test.go cmd/operations_profile_test.go \
@@ -326,22 +328,22 @@ jobs:
     - name: Build
       run: python3 .github/scripts/build-metrics.py build bash .github/scripts/build-full.sh
     - name: Test
-      run: python3 .github/scripts/build-metrics.py test go test ./... -count=1
+      run: python3 .github/scripts/build-metrics.py test bash tests/isolation/go-test.sh ./... -count=1
     - name: Vet
       run: python3 .github/scripts/build-metrics.py vet go vet ./...
     - name: Test selected local-only profile
       if: runner.os == 'Linux'
-      run: go test -tags=tfm_select,tfm_github,tfm_local ./cmd ./terraformutils/terraformoutput -count=1
+      run: bash tests/isolation/go-test.sh -tags=tfm_select,tfm_github,tfm_local ./cmd ./terraformutils/terraformoutput -count=1
 
     - name: Exercise release-profile storage, provider transport and HCL scanner
       if: runner.os == 'Linux'
-      run: go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto ./internal/hcltoken ./internal/upgrade -count=1
+      run: bash tests/isolation/go-test.sh -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto ./internal/hcltoken ./internal/upgrade -count=1
 
     - name: Record fixture benchmarks
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        go test ./terraformutils ./providers/aws ./cmd -run '^$' -bench . -benchmem \
+        bash tests/isolation/go-test.sh ./terraformutils ./providers/aws ./cmd -run '^$' -bench . -benchmem \
           -benchtime=250ms -count=5 -cpu=2 | tee "$RUNNER_TEMP/benchmarks.txt"
         grep -q '^Benchmark' "$RUNNER_TEMP/benchmarks.txt"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
