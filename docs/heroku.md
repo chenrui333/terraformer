@@ -41,7 +41,7 @@ To move a config var from `config_vars` to `sensitive_config_vars`, delete it fr
 An app of a team gets an `organization` block with the name of the team, `locked` and `personal`:
 
 * `locked` is the setting of the live app. If you change it, Terraform locks or unlocks the app.
-* **Do not change `personal`.** Heroku does not return this setting, so it is always `false` after an import. Another value makes Terraform delete the app and create a new one.
+* **Do not change `personal`.** Heroku does not return this setting, so it is always `false` after an import. Another value makes Terraform delete the app with its add-ons, such as databases, and create new ones.
 
 #### Builds
 

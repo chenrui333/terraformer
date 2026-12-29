@@ -44,5 +44,6 @@ def case(key):
                 discovery=['/teams/fixture-team/apps', *(path for path in base['discovery'] if path != root)],
                 reads=[*base['reads'], team_app],
                 # Heroku does not return "personal", so the provider always reads false.
+                # Another value replaces the app, and with it the add-on of the app.
                 old_states={'unlocked': (edit(r'(locked\s*= "?)true', r'\1false'), 'Plan: 0 to add, 1 to change, 0 to destroy.'),
-                            'personal': (edit(r'(personal\s*= "?)false', r'\1true'), 'Plan: 1 to add, 0 to change, 1 to destroy.')})
+                            'personal': (edit(r'(personal\s*= "?)false', r'\1true'), 'Plan: 2 to add, 0 to change, 2 to destroy.')})
