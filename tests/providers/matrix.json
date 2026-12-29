@@ -1843,6 +1843,7 @@
 "ns1": {
   "primary": {"version": "2.9.0", "connection": "", "types": {
     "ns1_monitoringjob": {"refreshed": "no functional case reads it from an API"},
+    "ns1_record": {"refreshed": "no functional case reads it from an API"},
     "ns1_team": {},
     "ns1_zone": {"refreshed": "no functional case reads it from an API"}
   }}
