@@ -7,86 +7,161 @@ package aws
 import (
 	"context"
 	"errors"
+	"log"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
+	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
-// stackMembers holds the physical IDs of all stack resources in a region.
+// stackMembers holds what the stacks of a region say about their resources.
 // CloudFormation did not always put its tags on every type, so an object
 // without them can still belong to a stack.
-type stackMembers map[string]bool
+type stackMembers struct {
+	ids map[string]bool // In both forms of inventory.PhysicalNames.
+	// unsettled has the CloudFormation types of which a stack can have an
+	// object that it does not list.
+	unsettled map[string]bool
+}
 
-// stackNames gives the physical ID that CloudFormation documents for each type,
-// as the return value of Ref, up to the differences that physicalNames covers.
-// A type that is not listed gets no proof, because its key can hide a stack.
-var stackNames = func() map[string]func(*inventory.Resource) []string {
-	names := map[string]func(*inventory.Resource) []string{
-		// The key is the immutable resource ID.
-		"aws_db_instance": func(r *inventory.Resource) []string { return []string{r.Name} },
-		"aws_eks_pod_identity_association": func(r *inventory.Resource) []string {
-			_, id, _ := strings.Cut(r.ID, ",")
-			return []string{id}
-		},
-		// A template without a VPC gets the name.
-		"aws_security_group": func(r *inventory.Resource) []string { return []string{r.ID, r.Name} },
+// stackTypes names the CloudFormation types that create each type, without the
+// AWS prefix. A type that is not listed gets no proof: nobody has checked that
+// its key shows the physical ID that CloudFormation documents.
+var stackTypes = func() map[string]string {
+	fields := strings.Fields(`
+		aws_api_gateway_rest_api ApiGateway::RestApi
+		aws_apigatewayv2_api ApiGatewayV2::Api
+		aws_autoscaling_group AutoScaling::AutoScalingGroup
+		aws_backup_plan Backup::BackupPlan
+		aws_backup_vault Backup::BackupVault
+		aws_cloudwatch_event_bus Events::EventBus
+		aws_cloudwatch_event_rule Events::Rule
+		aws_db_instance RDS::DBInstance
+		aws_db_parameter_group RDS::DBParameterGroup
+		aws_ec2_managed_prefix_list EC2::PrefixList
+		aws_ec2_transit_gateway EC2::TransitGateway
+		aws_ec2_transit_gateway_peering_attachment EC2::TransitGatewayPeeringAttachment
+		aws_ec2_transit_gateway_route_table EC2::TransitGatewayRouteTable
+		aws_ec2_transit_gateway_vpc_attachment EC2::TransitGatewayVpcAttachment,EC2::TransitGatewayAttachment
+		aws_ecs_capacity_provider ECS::CapacityProvider
+		aws_ecs_cluster ECS::Cluster
+		aws_efs_access_point EFS::AccessPoint
+		aws_efs_file_system EFS::FileSystem
+		aws_egress_only_internet_gateway EC2::EgressOnlyInternetGateway
+		aws_eks_cluster EKS::Cluster
+		aws_eks_fargate_profile EKS::FargateProfile
+		aws_eks_node_group EKS::Nodegroup
+		aws_eks_pod_identity_association EKS::PodIdentityAssociation
+		aws_flow_log EC2::FlowLog
+		aws_internet_gateway EC2::InternetGateway
+		aws_kms_alias KMS::Alias
+		aws_lb ElasticLoadBalancingV2::LoadBalancer
+		aws_nat_gateway EC2::NatGateway
+		aws_network_acl EC2::NetworkAcl
+		aws_networkfirewall_firewall NetworkFirewall::Firewall
+		aws_networkfirewall_firewall_policy NetworkFirewall::FirewallPolicy
+		aws_rds_cluster RDS::DBCluster
+		aws_rds_cluster_instance RDS::DBInstance
+		aws_rds_cluster_parameter_group RDS::DBClusterParameterGroup
+		aws_route_table EC2::RouteTable
+		aws_s3_bucket S3::Bucket
+		aws_scheduler_schedule_group Scheduler::ScheduleGroup
+		aws_secretsmanager_secret SecretsManager::Secret
+		aws_security_group EC2::SecurityGroup
+		aws_subnet EC2::Subnet
+		aws_vpc EC2::VPC
+		aws_vpc_dhcp_options EC2::DHCPOptions
+		aws_vpc_endpoint EC2::VPCEndpoint
+		aws_vpc_endpoint_service EC2::VPCEndpointService
+		aws_vpc_peering_connection EC2::VPCPeeringConnection`)
+	types := make(map[string]string, len(fields)/2)
+	for i := 0; i < len(fields); i += 2 {
+		types[fields[i]] = fields[i+1]
 	}
-	for _, kind := range []string{
-		"aws_vpc", "aws_subnet", "aws_rds_cluster", "aws_kms_alias",
-		"aws_internet_gateway", "aws_secretsmanager_secret", "aws_efs_file_system",
-		"aws_vpc_endpoint", "aws_vpc_endpoint_service", "aws_network_acl", "aws_route_table", "aws_vpc_dhcp_options", "aws_vpc_peering_connection",
-		"aws_nat_gateway", "aws_egress_only_internet_gateway", "aws_flow_log", "aws_ec2_managed_prefix_list",
-		"aws_ec2_transit_gateway", "aws_ec2_transit_gateway_route_table", "aws_ec2_transit_gateway_vpc_attachment", "aws_ec2_transit_gateway_peering_attachment",
-		"aws_networkfirewall_firewall", "aws_networkfirewall_firewall_policy",
-		"aws_lb", "aws_autoscaling_group", "aws_rds_cluster_instance", "aws_efs_access_point",
-		"aws_eks_cluster", "aws_eks_node_group", "aws_eks_fargate_profile",
-		"aws_api_gateway_rest_api", "aws_apigatewayv2_api",
-		"aws_s3_bucket", "aws_ecs_cluster", "aws_ecs_capacity_provider", "aws_backup_vault", "aws_backup_plan",
-		"aws_db_parameter_group", "aws_rds_cluster_parameter_group",
-		"aws_cloudwatch_event_bus", "aws_cloudwatch_event_rule", "aws_scheduler_schedule_group",
-	} {
-		names[kind] = func(r *inventory.Resource) []string { return []string{r.ID} }
-	}
-	return names
+	return types
 }()
 
 // vet records a stack member, or that no stack has the object. Without a
 // documented name it records nothing.
 func (m stackMembers) vet(kind string, r *inventory.Resource) {
-	form := stackNames[kind]
-	if form == nil {
+	types := stackTypes[kind]
+	if types == "" {
 		return
 	}
-	names := form(r)
-	if slices.ContainsFunc(names, m.contain) {
+	names := inventory.PhysicalIDs(kind, r)
+	switch {
+	case slices.ContainsFunc(names, m.contain):
 		r.VetStacks(true)
-	} else if !slices.Contains(names, "") {
+	case slices.Contains(names, ""):
+	case slices.ContainsFunc(strings.Split(types, ","), func(t string) bool { return m.unsettled["AWS::"+t] }):
+		r.DoubtStacks()
+	default:
 		r.VetStacks(false)
 	}
 }
 
-// physicalNames returns the whole ID and its last part: a stack can record a
-// name where a scan has an ARN, and join a compound key in another way.
-func physicalNames(id string) [2]string {
-	id = strings.ToLower(id)
-	return [2]string{id, id[strings.LastIndexAny(id, "/:|")+1:]}
-}
-
-// contain prefers a false match over a missed one. Two objects of different
-// types can share a name.
 func (m stackMembers) contain(id string) bool {
-	names := physicalNames(id)
-	return m[names[0]] || m[names[1]]
+	names := inventory.PhysicalNames(id)
+	return m.ids[names[0]] || m.ids[names[1]]
 }
 
-// readStackMembers fails unless it read every resource of every stack.
-func readStackMembers(ctx context.Context, cfg aws.Config) (stackMembers, error) {
-	client := (*cloudformationSDKReader)(cloudformation.NewFromConfig(cfg))
-	members := stackMembers{}
+var errStackList = errors.New("incomplete list of CloudFormation stacks or their resources")
+
+// readStackMembers fails unless it read every resource of every stack. The
+// list has nested stacks and the stacks of stack sets too.
+func readStackMembers(ctx context.Context, cfg aws.Config, account string) (stackMembers, error) {
+	// One throttled request would waste the thousands before it.
+	client := (*cloudformationSDKReader)(cloudformation.NewFromConfig(cfg, func(o *cloudformation.Options) {
+		o.RetryMaxAttempts = max(o.RetryMaxAttempts, 10)
+	}))
+	members := stackMembers{map[string]bool{}, map[string]bool{}}
+	before, err := listStacks(ctx, client, cfg.Region, account)
+	if err != nil {
+		return members, err
+	}
+	for id, stack := range before {
+		if stack.status != cfntypes.StackStatusDeleteComplete {
+			if err := members.read(ctx, client, id, stack.status, stack.changed); err != nil {
+				return members, err
+			}
+		}
+	}
+	// An update can start after the list and end before its stack is read. Only
+	// a second list shows that.
+	after, err := listStacks(ctx, client, cfg.Region, account)
+	if err != nil {
+		return members, err
+	}
+	for id, stack := range before {
+		if _, ok := after[id]; !ok && stack.status != cfntypes.StackStatusDeleteComplete {
+			return members, errStackList
+		}
+	}
+	for id, stack := range after {
+		if stack != before[id] && stack.status != cfntypes.StackStatusDeleteComplete {
+			if err := members.read(ctx, client, id, stack.status, true); err != nil {
+				return members, err
+			}
+		}
+	}
+	return members, nil
+}
+
+// stackVersion changes with every operation of a stack.
+type stackVersion struct {
+	status  cfntypes.StackStatus
+	updated int64
+	changed bool // One list has two versions of the stack.
+}
+
+// listStacks returns all stacks by ARN, also the deleted ones.
+func listStacks(ctx context.Context, client *cloudformationSDKReader, region, account string) (map[string]stackVersion, error) {
+	list := map[string]stackVersion{}
 	seen := awsPageTokens{}
 	stacks := cloudformation.NewListStacksPaginator(client, &cloudformation.ListStacksInput{})
 	for stacks.HasMorePages() {
@@ -95,58 +170,135 @@ func readStackMembers(ctx context.Context, cfg aws.Config) (stackMembers, error)
 			return nil, err
 		}
 		if page.StackSummaries == nil {
-			return nil, errors.New("incomplete list of CloudFormation stacks")
+			return nil, errStackList
 		}
 		if err := seen.check("ListStacks", page.NextToken, false); err != nil {
 			return nil, err
 		}
 		for i := range page.StackSummaries {
 			stack := &page.StackSummaries[i]
-			if stack.StackStatus == cfntypes.StackStatusDeleteComplete {
-				continue
+			id := aws.ToString(stack.StackId)
+			// A stack of another account or region, even a deleted one, shows
+			// that this is the wrong list.
+			if !strings.HasPrefix(computeARN(id, "cloudformation", region, account), "stack/") || stack.StackStatus == "" {
+				return nil, errStackList
 			}
-			if aws.ToString(stack.StackId) == "" || stack.StackStatus == "" {
-				return nil, errors.New("incomplete list of CloudFormation stacks")
+			version := stackVersion{status: stack.StackStatus, updated: aws.ToTime(stack.LastUpdatedTime).UnixMilli()}
+			// A stack can move to a later page while it changes. Its resources
+			// count if one version still exists.
+			if other, ok := list[id]; ok && other != version {
+				if version.status == cfntypes.StackStatusDeleteComplete {
+					version = other
+				}
+				version.changed = true
 			}
-			if err := members.read(ctx, client, stack.StackId); err != nil {
-				return nil, err
-			}
+			list[id] = version
 		}
 	}
-	return members, nil
+	return list, nil
 }
 
-func (m stackMembers) read(ctx context.Context, client *cloudformationSDKReader, stack *string) error {
+// stackSettled reports whether a stack lists all its objects. An update that
+// replaces an object lists only the new one. CloudFormation deletes the old one
+// at the end, or never if the update or its rollback fails.
+func stackSettled(status cfntypes.StackStatus) bool {
+	switch status {
+	case cfntypes.StackStatusCreateInProgress, cfntypes.StackStatusCreateFailed, cfntypes.StackStatusCreateComplete,
+		cfntypes.StackStatusRollbackInProgress, cfntypes.StackStatusRollbackFailed, cfntypes.StackStatusRollbackComplete,
+		cfntypes.StackStatusDeleteInProgress, cfntypes.StackStatusDeleteFailed, cfntypes.StackStatusReviewInProgress,
+		cfntypes.StackStatusUpdateComplete, cfntypes.StackStatusUpdateRollbackComplete,
+		cfntypes.StackStatusImportComplete, cfntypes.StackStatusImportRollbackComplete:
+		return true
+	}
+	return false
+}
+
+// resourceContradicts reports whether a resource shows a later operation than
+// the status of its stack, or an update that did not reach its end.
+func resourceContradicts(stack cfntypes.StackStatus, resource cfntypes.ResourceStatus) bool {
+	of, status := string(stack), string(resource)
+	operation, _, _ := strings.Cut(status, "_")
+	switch {
+	case !slices.Contains(resource.Values(), resource):
+		return true
+	case strings.HasSuffix(status, "_IN_PROGRESS") && !strings.HasSuffix(of, "_IN_PROGRESS"):
+		return true
+	case operation == "UPDATE" && (strings.HasPrefix(of, "CREATE_") || strings.HasPrefix(of, "ROLLBACK_") || strings.HasPrefix(of, "REVIEW_")):
+		return true
+	}
+	return (operation == "UPDATE" || operation == "IMPORT" || operation == "EXPORT") && !strings.HasSuffix(status, "_COMPLETE")
+}
+
+// read adds the resources of a stack. If the stack changed during the scan, or
+// one resource contradicts its status, all its types are unsettled.
+func (m stackMembers) read(ctx context.Context, client *cloudformationSDKReader, stack string, status cfntypes.StackStatus, changed bool) error {
+	unsettled := changed || !stackSettled(status)
+	kinds := map[string]bool{}
 	seen := awsPageTokens{}
-	resources := cloudformation.NewListStackResourcesPaginator(client, &cloudformation.ListStackResourcesInput{StackName: stack})
+	resources := cloudformation.NewListStackResourcesPaginator(client, &cloudformation.ListStackResourcesInput{StackName: &stack})
 	for resources.HasMorePages() {
 		page, err := resources.NextPage(ctx)
 		if err != nil {
 			return err
 		}
 		if page.StackResourceSummaries == nil {
-			return errors.New("incomplete list of CloudFormation stack resources")
+			return errStackList
 		}
 		if err := seen.check("ListStackResources", page.NextToken, false); err != nil {
 			return err
 		}
 		for i := range page.StackResourceSummaries {
 			r := &page.StackResourceSummaries[i]
-			if r.ResourceStatus == cfntypes.ResourceStatusDeleteComplete || r.ResourceStatus == cfntypes.ResourceStatusDeleteSkipped {
+			kind, id := aws.ToString(r.ResourceType), aws.ToString(r.PhysicalResourceId)
+			if kind == "" || r.ResourceStatus == "" {
+				return errStackList
+			}
+			kinds[kind] = true
+			unsettled = unsettled || resourceContradicts(status, r.ResourceStatus)
+			// The object can already exist while its stack creates it.
+			if id == "" && r.ResourceStatus != cfntypes.ResourceStatusCreateFailed && r.ResourceStatus != cfntypes.ResourceStatusDeleteComplete {
+				m.unsettled[kind] = true
+			}
+			if id == "" || r.ResourceStatus == cfntypes.ResourceStatusDeleteComplete || r.ResourceStatus == cfntypes.ResourceStatusDeleteSkipped {
 				continue
 			}
-			id := aws.ToString(r.PhysicalResourceId)
-			if id == "" {
-				if r.ResourceStatus == cfntypes.ResourceStatusCreateFailed {
-					continue // Never created.
-				}
-				// The object can already exist while its stack is created.
-				return errors.New("a CloudFormation stack resource has no physical ID yet; scan again after the stack operation")
-			}
-			for _, name := range physicalNames(id) {
-				m[name] = true
+			for _, name := range inventory.PhysicalNames(id) {
+				m.ids[name] = true
 			}
 		}
 	}
+	if unsettled {
+		maps.Copy(m.unsettled, kinds)
+	}
 	return nil
+}
+
+// inspectStacks reads the stacks at most once for all collections of a scan,
+// also if that fails, and only if a collection has an object to vet.
+func inspectStacks() inventoryRead {
+	var members stackMembers
+	var failed error
+	return func(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+		if stackTypes[c.Type] == "" || !slices.ContainsFunc(c.Resources, func(r inventory.Resource) bool { return r.Vettable() }) {
+			return nil
+		}
+		if members.ids == nil {
+			if members, failed = readStackMembers(ctx, cfg, account); failed != nil {
+				reason := errStackList.Error()
+				var api smithy.APIError
+				if errors.As(failed, &api) {
+					reason = api.ErrorCode()
+				}
+				log.Printf("--inspect-managers could not read every CloudFormation stack: %s", reason)
+			}
+		}
+		if failed != nil {
+			c.Status = inventory.Incomplete
+			return failed
+		}
+		for i := range c.Resources {
+			members.vet(c.Type, &c.Resources[i])
+		}
+		return nil
+	}
 }

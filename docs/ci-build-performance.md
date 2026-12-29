@@ -79,11 +79,6 @@ A macOS job can wait up to an hour, and GitHub drops it when no runner comes.
 | Native snapshot | Release binaries on Intel and ARM |
 | Tag | None. `release-evidence.py` requires all of the above for the exact commit |
 
-The macOS full suite builds every package, but it links only programs that we
-ship. The seven programs under `tests/` need a live account, and each contains
-the same commands as the main program. Linux links them, and `go vet`
-type-checks them on macOS.
-
 Lint is the longest pull request job without saved facts. A push to a
 development branch saves them. GitHub lets a pull request restore caches from
 its base branch, so lint then analyzes little more than the change.
@@ -100,6 +95,16 @@ bash .github/scripts/rerun-unstarted.sh RUN_ID
 
 The script reads GitHub's annotation on each job. It leaves alone jobs that ran
 and failed, and jobs that a person or a newer run cancelled.
+
+### Go tests without a network
+
+Linux and macOS jobs run Go tests with `tests/isolation/go-test.sh`. Go compiles
+with a network, then each test binary runs [without one](provider-architecture.md#isolation).
+Windows jobs cannot do this. Their tests also run on Linux.
+The cost is lost in the difference between runners: the tests of the full Linux
+suite took 262 seconds [with it](https://github.com/chenrui333/terraformer/actions/runs/52395563736)
+and 306 [without](https://github.com/chenrui333/terraformer/actions/runs/52357546553).
+The tests of the launcher itself add 33 seconds to `test (ubuntu-latest)`.
 
 ## Current PR Job Graph
 
@@ -189,7 +194,7 @@ The Ubuntu/macOS full-suite matrix uses `CGO_ENABLED=0`, matching the published
 provider and all-in-one binaries. `go build -p=2 ./cmd` warms the provider
 graph without linking an executable. `.github/scripts/build-full.sh`
 builds the `./...` package set with serial links. macOS uses `-s -w`
-throughout and leaves out the programs under [`tests/`](#macos). Linux builds every buildable non-root package with `-s -w`, then links
+throughout. Linux builds every buildable non-root package with `-s -w`, then links
 the root CLI once with the release tags and `-w` so the reader check
 can inspect its symbols before cleanup. Linux Build metrics include this
 inspection. Keep
@@ -410,7 +415,7 @@ paginator can retain hundreds of unrelated methods if reflection becomes
 reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
 at that boundary; do not embed the full client. After changing SDK operation
 inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
-`go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
+`bash tests/isolation/go-test.sh ./providers/aws/internal/genreaders -count=1` regenerates in memory
 and compares bytes without changing the checkout. This runs in
 `provider dependency tests` and the full provider tests.
 

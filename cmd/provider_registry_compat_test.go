@@ -4,28 +4,16 @@ package cmd
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
-	"sort"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
-
-const (
-	registryCompatibilityMaxAttempts = 3
-	registryCompatibilityMaxParallel = 8
-	registryCompatibilityUserAgent   = "terraformer-provider-compat-test/1.0"
-)
-
-type registryVersionsResponse struct {
-	Versions []registryProviderVersion `json:"versions"`
-}
 
 type registryProviderVersion struct {
 	Version   string                     `json:"version"`
@@ -38,40 +26,37 @@ type registryProviderPlatform struct {
 	Arch string `json:"arch"`
 }
 
+// TestProviderRegistryCompatibility reads what tests/isolation/fetch.py downloaded.
 func TestProviderRegistryCompatibility(t *testing.T) {
-	if os.Getenv("TERRAFORMER_PROVIDER_COMPAT_TEST") == "" {
-		t.Skip("set TERRAFORMER_PROVIDER_COMPAT_TEST to audit Terraform Registry provider compatibility")
+	path := os.Getenv("TERRAFORMER_REGISTRY_VERSIONS")
+	if path == "" {
+		t.Skip("run .github/scripts/terraform-provider-compat.sh")
 	}
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	requiredPlatforms := requiredRegistryPlatforms()
-	providers := registryAuditProviderSources()
-	names := make([]string, 0, len(providers))
-	for name := range providers {
-		names = append(names, name)
+	data, err := os.ReadFile(path) //nolint:gosec // the script sets this path
+	if err != nil {
+		t.Fatal(err)
 	}
-	sort.Strings(names)
-	semaphore := make(chan struct{}, registryCompatibilityMaxParallel)
-
-	for _, name := range names {
+	published := map[string][]registryProviderVersion{}
+	if err := json.Unmarshal(data, &published); err != nil {
+		t.Fatal(err)
+	}
+	platforms, err := requiredRegistryPlatforms(os.Getenv("TERRAFORMER_PROVIDER_COMPAT_PLATFORMS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, source := range registryAuditProviderSources() {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			semaphore <- struct{}{}
-			defer func() { <-semaphore }()
-
-			source := providers[name]
-			version, err := fetchLatestStableRegistryProviderVersion(client, source)
-			if err != nil {
-				t.Fatal(err)
+			version, ok := latestStableRegistryProviderVersion(published[strings.ToLower(source)])
+			if !ok {
+				t.Fatalf("registry.terraform.io/%s has no stable semver versions", source)
 			}
 			if !supportsTerraform1ProviderProtocol(version.Protocols) {
 				t.Fatalf("registry.terraform.io/%s latest stable version %s protocols = %v, want protocol 5.x or 6.x", source, version.Version, version.Protocols)
 			}
-			missingPlatforms := missingRegistryPlatforms(version.Platforms, requiredPlatforms)
-			if len(missingPlatforms) > 0 {
-				t.Fatalf("registry.terraform.io/%s latest stable version %s missing platforms %v", source, version.Version, missingPlatforms)
+			if missing := missingRegistryPlatforms(version.Platforms, platforms); len(missing) > 0 {
+				t.Fatalf("registry.terraform.io/%s latest stable version %s missing platforms %v", source, version.Version, missing)
 			}
-			t.Logf("registry.terraform.io/%s version %s protocols=%v", source, version.Version, version.Protocols)
+			t.Logf("registry.terraform.io/%s version %s protocols=%v platforms=%v", source, version.Version, version.Protocols, platforms)
 		})
 	}
 }
@@ -86,66 +71,6 @@ func registryAuditProviderSources() map[string]string {
 		sources["google-beta"] = terraformutils.ProviderSource("google-beta")
 	}
 	return sources
-}
-
-func fetchLatestStableRegistryProviderVersion(client *http.Client, source string) (registryProviderVersion, error) {
-	var lastErr error
-	for attempt := 1; attempt <= registryCompatibilityMaxAttempts; attempt++ {
-		version, err := fetchLatestStableRegistryProviderVersionOnce(client, source)
-		if err == nil {
-			return version, nil
-		}
-		lastErr = err
-
-		var httpErr registryHTTPError
-		if !errors.As(err, &httpErr) || !httpErr.retryable() {
-			return registryProviderVersion{}, err
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
-	return registryProviderVersion{}, fmt.Errorf("failed to fetch registry.terraform.io/%s after %d attempts: %w", source, registryCompatibilityMaxAttempts, lastErr)
-}
-
-func fetchLatestStableRegistryProviderVersionOnce(client *http.Client, source string) (registryProviderVersion, error) {
-	url := fmt.Sprintf("https://registry.terraform.io/v1/providers/%s/versions", source)
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return registryProviderVersion{}, err
-	}
-	req.Header.Set("User-Agent", registryCompatibilityUserAgent)
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return registryProviderVersion{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return registryProviderVersion{}, registryHTTPError{url: url, statusCode: resp.StatusCode, status: resp.Status}
-	}
-
-	var payload registryVersionsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return registryProviderVersion{}, err
-	}
-	version, ok := latestStableRegistryProviderVersion(payload.Versions)
-	if !ok {
-		return registryProviderVersion{}, fmt.Errorf("registry.terraform.io/%s has no stable semver versions", source)
-	}
-	return version, nil
-}
-
-type registryHTTPError struct {
-	url        string
-	statusCode int
-	status     string
-}
-
-func (e registryHTTPError) Error() string {
-	return fmt.Sprintf("%s returned %s", e.url, e.status)
-}
-
-func (e registryHTTPError) retryable() bool {
-	return e.statusCode == http.StatusTooManyRequests || e.statusCode >= http.StatusInternalServerError
 }
 
 func latestStableRegistryProviderVersion(versions []registryProviderVersion) (registryProviderVersion, bool) {
@@ -215,14 +140,32 @@ func supportsTerraform1ProviderProtocol(protocols []string) bool {
 	return false
 }
 
-func requiredRegistryPlatforms() []string {
-	platforms := strings.FieldsFunc(os.Getenv("TERRAFORMER_PROVIDER_COMPAT_PLATFORMS"), func(r rune) bool {
+var registryPlatform = regexp.MustCompile(`^[a-z0-9]+_[a-z0-9]+$`)
+
+func requiredRegistryPlatforms(list string) ([]string, error) {
+	platforms := strings.FieldsFunc(list, func(r rune) bool {
 		return r == ',' || r == ' ' || r == '\n' || r == '\t'
 	})
-	if len(platforms) == 0 {
-		return []string{"linux_amd64", "darwin_arm64"}
+	for _, platform := range platforms {
+		if !registryPlatform.MatchString(platform) {
+			return nil, fmt.Errorf("TERRAFORMER_PROVIDER_COMPAT_PLATFORMS: %q is not a platform such as windows_amd64", platform)
+		}
 	}
-	return platforms
+	if len(platforms) == 0 {
+		return []string{"linux_amd64", "darwin_arm64"}, nil
+	}
+	return platforms, nil
+}
+
+func TestRequiredRegistryPlatforms(t *testing.T) {
+	for list, want := range map[string][]string{
+		"": {"linux_amd64", "darwin_arm64"}, "windows_amd64, linux_arm64\n": {"windows_amd64", "linux_arm64"},
+		"windows": nil, "linux_amd64;x": nil,
+	} {
+		if got, err := requiredRegistryPlatforms(list); !slices.Equal(got, want) || (err == nil) != (want != nil) {
+			t.Errorf("%q: got %v, %v", list, got, err)
+		}
+	}
 }
 
 func missingRegistryPlatforms(platforms []registryProviderPlatform, requiredPlatforms []string) []string {

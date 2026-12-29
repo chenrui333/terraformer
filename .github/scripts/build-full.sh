@@ -12,10 +12,6 @@ while IFS= read -r package; do
   case "$package" in
     # Linux links the root CLI once below, with its symbols for the reader check.
     "$root") [[ "$RUNNER_OS" == Linux ]] || others+=("$package") ;;
-    # Programs under tests/ need a live account and are never shipped. Linux
-    # links them. On macOS each link takes about two minutes and finds nothing
-    # that the link of the root CLI does not; go vet still type-checks them.
-    "$root"/tests/*) [[ "$RUNNER_OS" != Linux ]] || others+=("$package") ;;
     *) others+=("$package") ;;
   esac
 done <<< "$packages"

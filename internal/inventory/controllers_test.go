@@ -29,6 +29,7 @@ func TestVetControllers(t *testing.T) {
 		{"Data Lifecycle Manager", "external", map[string]string{"aws:dlm:lifecycle-policy-id": "policy-1"}, []string{"aws-service-tag"}},
 		{"Cluster Autoscaler", "account", map[string]string{"k8s.io/cluster-autoscaler/enabled": "true", "k8s.io/cluster-autoscaler/prod": "owned"}, []string{"caller-account"}},
 		{"SageMaker domain", "external", map[string]string{"ManagedByAmazonSageMakerResource": "x"}, []string{"aws-service-tag"}},
+		{"GuardDuty", "external", map[string]string{"GuardDutyManaged": "true"}, []string{"aws-service-tag"}},
 		{"Terragrunt", "account", map[string]string{"ManagedBy": "terragrunt"}, []string{"caller-account", TagsInspected}},
 		{"reserved origin", "account", map[string]string{"aws:backup:source-resource": "x"}, []string{"caller-account"}},
 		{"CloudFormation", "external", map[string]string{"aws:cloudformation:stack-id": "x", "aws:cloudformation:logical-id": "y"}, []string{"cloudformation-stack-tag"}},

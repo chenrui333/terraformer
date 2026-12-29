@@ -3068,7 +3068,7 @@
       "resource": "aws_vpc_endpoint_service_allowed_principal",
       "service_family": "vpc_endpoint",
       "reason": "Allowed principals cannot be imported, and aws_vpc_endpoint_service can own them.",
-      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpc_endpoint_service_allowed_principal.go.",
+      "evidence": "AWS provider v6.75.0 defines no importer and no resource identity for this type in internal/service/ec2/vpc_endpoint_service_allowed_principal.go. The state ID is the permission ID, but the read needs vpc_endpoint_service_id and principal_arn from the state and fails if a service has two permissions for the principal. DescribeVpcEndpointServicePermissions returns the permission ID, principal and service, but not which resource granted it: aws_vpc_endpoint_service reads all of them into its optional and computed allowed_principals.",
       "status": "not-importable",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",

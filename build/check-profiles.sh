@@ -6,6 +6,7 @@ export CGO_ENABLED=0 GOWORK=off GOFLAGS=-p=2
 work=$(mktemp -d)
 trap 'rm -f "$work/cli" "$work/again"; rmdir "$work"' EXIT
 go version
+isolated=(python3 -B tests/isolation/run.py --native --)
 measure() {
   local profile=$1 expected=$2 tags size
   shift 2
@@ -17,16 +18,16 @@ measure() {
   # Verify a second link with a different output path, not just a tag list.
   go run ./build "${args[@]}" -o "$work/again"
   cmp "$work/cli" "$work/again"
-  "$work/cli" version
+  "${isolated[@]}" "$work/cli" version
   tags=$(go version -m "$work/cli" | sed -n 's/^[[:space:]]*build[[:space:]]*-tags=//p')
   [[ ,$tags, == *,tfm_local,* && ,$tags, == *,tfm_select,* ]]
   if [[ $profile == infra-core ]]; then
     [[ ,$tags, == *,tfm_aws_core,* ]]
-    "$work/cli" import aws list
+    "${isolated[@]}" "$work/cli" import aws list
   else
     [[ ,$tags, != *,tfm_aws_core,* ]]
   fi
-  TERRAFORMER_TEST_PROVIDERS="$expected" go test -trimpath -tags="$tags" -count=1 \
+  TERRAFORMER_TEST_PROVIDERS="$expected" bash tests/isolation/go-test.sh -trimpath -tags="$tags" -count=1 \
     -run '^(TestOperationsProfile|TestLocalOnly.*|TestPlanOwnershipAndReservation|TestAWS.*)$' ./cmd ./terraformutils/terraformoutput
   if [[ ${PROFILE_LINK_REPORT:-} == 1 ]]; then
     bash build/profile-linkage.sh "$profile" "$tags"

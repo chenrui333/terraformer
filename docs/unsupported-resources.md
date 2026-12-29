@@ -79,7 +79,7 @@ Examples in this repository:
 Run the shared validation with:
 
 ```sh
-go test ./providers
+bash tests/isolation/go-test.sh ./providers
 ```
 
 The repo-wide test discovers every `providers/*/unsupported_resources.json` file and validates JSON decoding, schema version, required fields, non-empty references, allowed statuses, and duplicate resources. It also parses the status table above and requires an exact match with the machine allowlist. Provider-local tests may still add provider-specific assertions, such as expected Kubernetes skip-policy coverage, without maintaining a separate general status allowlist.
