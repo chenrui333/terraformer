@@ -1,0 +1,32 @@
+internal/statecompat/repair_test.go
+  h_9df9c32c3f321d 271,273-280,282-286
+internal/upgrade/replacements/aws.go
+  h_9df9c32c3f321d 65,76,140,163,184,220,233,249-251,271,324,336,389,405,420,435,458,474,514,548,557,593,627,685,693,697,716
+internal/upgrade/replacements/azurerm.go
+  h_9df9c32c3f321d 77,115,124
+internal/upgrade/replacements/gitlab.go
+  h_9df9c32c3f321d 13
+internal/upgrade/replacements/google.go
+  h_9df9c32c3f321d 54
+internal/upgrade/replacements/honeycombio.go
+  h_9df9c32c3f321d 16
+internal/upgrade/replacements/ibm.go
+  h_9df9c32c3f321d 51-52,64
+internal/upgrade/replacements/keycloak.go
+  h_9df9c32c3f321d 10-44,46-48
+internal/upgrade/replacements/tencentcloud.go
+  h_9df9c32c3f321d 25
+tests/providers/matrix.json
+  h_9df9c32c3f321d 438,468,472,764-765
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "757c6a6008e1c42cca1f8dff1144aaeaa9cf5481",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
