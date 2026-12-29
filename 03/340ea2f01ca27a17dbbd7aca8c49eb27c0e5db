@@ -1,0 +1,24 @@
+internal/adoption/partial.go
+  h_9df9c32c3f321d 25-26
+internal/assurance/assess.go
+  h_9df9c32c3f321d 290
+internal/assurance/history.go
+  h_9df9c32c3f321d 81-82
+internal/upgrade/config.go
+  h_9df9c32c3f321d 716
+internal/upgrade/values.go
+  h_9df9c32c3f321d 358-359
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 661
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "03340ea2f01ca27a17dbbd7aca8c49eb27c0e5db",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
