@@ -170,9 +170,10 @@ class IsolationTest(ParentTest):
 
     @hosted
     def test_a_folder_on_another_disk(self):
-        folder = Path(f'/mnt/{MARK}')
-        subprocess.run(['sudo', '-n', 'install', '-d', '-o', str(os.getuid()), str(folder)], check=True)
+        made = subprocess.check_output(['sudo', '-n', 'mktemp', '--directory', '/mnt/isolated-test-XXXXXXXXXX'], text=True)
+        folder = Path(made.strip())
         self.addCleanup(subprocess.run, ['sudo', '-n', 'rm', '-r', str(folder)], check=True)
+        subprocess.run(['sudo', '-n', 'chown', str(os.getuid()), str(folder)], check=True)
         (folder / 'file').write_text('content')
         for mount in ([], ['--mount', str(folder / 'file')]):
             with self.subTest(mount=mount):

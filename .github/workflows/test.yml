@@ -318,6 +318,9 @@ jobs:
       run: go mod tidy
     - name: Check go.mod and go.sum
       run: git diff --exit-code -- go.mod go.sum
+    # Pull requests do this only on Linux.
+    - name: Test the launcher that isolates the tests
+      run: python3 -m unittest discover -s tests/isolation -v
     # cmd is a library. Compile its SDK graph two packages at a time before
     # linking the CLI and every fixture serially. Linux retains CLI symbols for nm.
     - name: Compile provider graph
