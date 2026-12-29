@@ -1,0 +1,22 @@
+internal/statecompat/repair.go
+  h_9df9c32c3f321d 188,330-336
+internal/statecompat/replacements.go
+  h_9df9c32c3f321d 28,50-54,66-67,71-88,94-127
+terraformutils/argument_defaults.json
+  h_9df9c32c3f321d 34-35
+tests/providers/matrix.json
+  h_9df9c32c3f321d 199,278,323,328,438,453,468,472,764-765,793,833,842,1556,1583
+tests/providers/matrix.py
+  h_9df9c32c3f321d 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f05f4ba56936414afba3a3bfe1627f03f64c2ec9",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
