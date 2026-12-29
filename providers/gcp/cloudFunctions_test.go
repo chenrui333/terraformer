@@ -59,6 +59,23 @@ func newTestCloudFunctionsService(ctx context.Context, t *testing.T, endpoint st
 	return cloudFunctionsService
 }
 
+func TestSecondGenerationUpdatePolicyWithoutArguments(t *testing.T) {
+	for count, want := range map[string]any{"1": []any{map[string]any{}}, "0": nil} {
+		r := terraformutils.NewSimpleResource("orders", "orders", "google_cloudfunctions2_function", "google", nil)
+		r.InstanceState.Attributes["build_config.0.on_deploy_update_policy.#"] = count
+		build := map[string]any{"runtime": "go125"}
+		r.Item = map[string]any{"name": "orders", "build_config": []any{build}}
+		g := &CloudFunctionsGenerator{}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if got := build["on_deploy_update_policy"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s blocks: got %v, want %v", count, got, want)
+		}
+	}
+}
+
 func TestCloudFunctionUpdatePolicyWithoutArguments(t *testing.T) {
 	for count, want := range map[string]any{"1": []any{map[string]any{}}, "0": nil} {
 		r := terraformutils.NewSimpleResource("orders", "orders", "google_cloudfunctions_function", "google", nil)
