@@ -233,7 +233,7 @@ def native(command, mounts=()):
     if sys.platform == 'darwin':
         # git and python3 in /usr/bin only look for these, and want a cache in a hidden folder.
         found = subprocess.run(['xcode-select', '--print-path'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
-        programs += [f'{found.stdout.strip()}/usr/bin'] if found.returncode == 0 else []
+        programs += ['/opt/homebrew/bin'] + ([f'{found.stdout.strip()}/usr/bin'] if found.returncode == 0 else [])
     # Short, because the path of a socket has a limit. Others see only that it exists.
     with tempfile.TemporaryDirectory(prefix=f'isolated-{os.getpid()}-', dir=os.path.realpath('/tmp')) as work:
         for name in ('home', 'tmp'):
