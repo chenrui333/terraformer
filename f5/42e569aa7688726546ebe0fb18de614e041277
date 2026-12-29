@@ -1,0 +1,20 @@
+docs/keycloak.md
+  h_9df9c32c3f321d 23-26
+docs/provider-architecture.md
+  h_9df9c32c3f321d 367
+providers/keycloak/generator.go
+  h_9df9c32c3f321d 9,386-394
+providers/keycloak/hook_test.go
+  h_9df9c32c3f321d 10,23,38-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f542e569aa7688726546ebe0fb18de614e041277",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
