@@ -74,6 +74,33 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 	}
 }
 
+// Several filters have to agree, so an ID in only one of them needs no request.
+func TestServiceAccountFiltersIntersect(t *testing.T) {
+	for filters, want := range map[string]string{
+		"service_account=a:b Name=id;Value=b:c": "/api/v2/users/b",
+		"service_account=b:b":                   "/api/v2/users/b",
+		"service_account=a service_account=b":   "",
+	} {
+		var requests []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests = append(requests, r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"data":{"id":"b","type":"users","attributes":{"service_account":true}}}`)
+		}))
+		defer server.Close()
+		generator := newServiceAccountTestGenerator(server, nil)
+		if err := generator.ParseFilters(strings.Fields(filters)); err != nil {
+			t.Fatal(err)
+		}
+		if err := generator.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(requests, " "); got != want || len(generator.Resources) != len(requests) {
+			t.Errorf("%s: %d accounts, requests %q, want %q", filters, len(generator.Resources), got, want)
+		}
+	}
+}
+
 func TestServiceAccountInitResourcesList(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
