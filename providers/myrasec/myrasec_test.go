@@ -725,6 +725,12 @@ func TestSavedSettingsHaveOnlyWhatTheLevelStores(t *testing.T) {
 		{"not stored, flat", "", map[string]string{"available_attributes.#": "0"}, map[string]any{"only_https": "false"}, true},
 		{"empty pair", `{"available_attributes":["myra_ssl_certificate"],"myra_ssl_certificate":[]}`, nil, map[string]any{"myra_ssl_certificate": []any{}}, true},
 		{"unknown", `{}`, nil, map[string]any{"only_https": "false"}, true},
+		{"unknown, flat has the list", `{}`, map[string]string{"available_attributes.#": "1", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, true},
+		{"same list in both states", `{"available_attributes":["only_https"]}`, map[string]string{"available_attributes.#": "1", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, false},
+		// Terraform publishes the typed state. The flat one can be stale.
+		{"only flat state stores it", `{"available_attributes":[]}`, map[string]string{"available_attributes.#": "1", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, true},
+		{"flat state is stale", `{"available_attributes":["only_https"]}`, map[string]string{"available_attributes.#": "0"}, map[string]any{"only_https": "false"}, true},
+		{"flat count is wrong", "", map[string]string{"available_attributes.#": "0", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := terraformutils.NewResource("8", "www", "myrasec_settings", "myrasec", tc.flat, nil, nil)
@@ -738,6 +744,15 @@ func TestSavedSettingsHaveOnlyWhatTheLevelStores(t *testing.T) {
 				t.Errorf("error = %v, want a refusal %t", err, tc.refused)
 			}
 		})
+	}
+}
+
+// The check for all providers names an incomplete row. It runs later.
+func TestSavedSettingsWithoutState(t *testing.T) {
+	r := terraformutils.NewResource("8", "www", "myrasec_settings", "myrasec", nil, nil, nil)
+	r.InstanceState, r.Item = nil, map[string]any{"only_https": "false"}
+	if err := (&MyrasecProvider{}).ValidateImportPlan(map[string][]terraformutils.Resource{"settings": {r}}); err != nil {
+		t.Error(err)
 	}
 }
 

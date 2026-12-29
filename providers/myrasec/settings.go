@@ -76,8 +76,8 @@ func (p *MyrasecProvider) ValidateImportPlan(services map[string][]terraformutil
 	for _, rows := range services {
 		for i := range rows {
 			r := &rows[i]
-			if r.InstanceInfo == nil || r.InstanceInfo.Type != "myrasec_settings" {
-				continue
+			if r.InstanceInfo == nil || r.InstanceState == nil || r.InstanceInfo.Type != "myrasec_settings" {
+				continue // The check for all providers reports incomplete rows.
 			}
 			if name := overridden(r); name != "" {
 				return fmt.Errorf("cannot publish myrasec_settings %q: its state does not show that this level stores %s, and the configuration would override an inherited value; regenerate the plan in a new output directory", r.InstanceState.ID, name)
@@ -106,31 +106,40 @@ func overrides(stored map[string]bool, name string, value any) bool {
 }
 
 // storedSettings reads available_attributes, in which the provider lists the
-// settings that the level stores. It is nil if the state does not have the list.
+// settings that the level stores. It is nil if the state does not have the
+// list, or if the typed and the flat state have different ones.
 func storedSettings(r *terraformutils.Resource) map[string]bool {
-	if r.InstanceState == nil {
-		return nil
+	flat := r.InstanceState.Attributes
+	size, listed := flat["available_attributes.#"]
+	var stored map[string]bool
+	if listed {
+		stored = make(map[string]bool)
+		for key, name := range flat {
+			if strings.HasPrefix(key, "available_attributes.") && !strings.HasSuffix(key, "#") {
+				stored[name] = true
+			}
+		}
+		if strconv.Itoa(len(stored)) != size {
+			return nil
+		}
+	}
+	if len(r.InstanceState.TypedAttributes) == 0 {
+		return stored
 	}
 	var state struct {
 		Stored []string `json:"available_attributes"`
 	}
-	if len(r.InstanceState.TypedAttributes) > 0 {
-		if json.Unmarshal(r.InstanceState.TypedAttributes, &state) != nil || state.Stored == nil {
-			return nil
-		}
-	} else if _, ok := r.InstanceState.Attributes["available_attributes.#"]; !ok {
+	if json.Unmarshal(r.InstanceState.TypedAttributes, &state) != nil || state.Stored == nil {
 		return nil
 	}
-	stored := make(map[string]bool)
+	typed := make(map[string]bool)
 	for _, name := range state.Stored {
-		stored[name] = true
+		typed[name] = true
 	}
-	for key, name := range r.InstanceState.Attributes {
-		if strings.HasPrefix(key, "available_attributes.") && !strings.HasSuffix(key, "#") {
-			stored[name] = true
-		}
+	if listed && !maps.Equal(typed, stored) {
+		return nil
 	}
-	return stored
+	return typed
 }
 
 // InitResources

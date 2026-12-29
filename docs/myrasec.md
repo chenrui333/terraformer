@@ -37,6 +37,7 @@ List of supported Myra Security services:
   * `myrasec_redirect`
 * `settings`
   * `myrasec_settings`
-  * Settings with a CSP nonce key or a private key are skipped, or rejected if selected by exact ID, because Myra returns it.
+  * Settings with a CSP nonce key are skipped, or rejected if selected by exact ID, because Myra returns the key.
+  * Provider 1.87.0 never reads the private key of a certificate. State of an earlier provider can have it: such settings are skipped, too, and a saved plan with them is refused.
 * `waf_rule`
   * `myrasec_waf_rule`
