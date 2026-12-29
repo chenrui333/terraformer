@@ -1,0 +1,14 @@
+.github/workflows/probe-replay-speed-024.yml
+  h_9df9c32c3f321d 15,17-21,25,32-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "09cbc350e513efff8e1fb89e2106741fe145d37b",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
