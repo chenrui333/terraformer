@@ -1,0 +1,36 @@
+internal/statecompat/repair.go
+  h_9df9c32c3f321d 406-410
+internal/statecompat/repair_test.go
+  h_9df9c32c3f321d 241-266
+internal/statecompat/replacements.go
+  h_9df9c32c3f321d 46-48
+internal/statecompat/settle.go
+  h_9df9c32c3f321d 360
+internal/upgrade/replacements/aws.go
+  h_9df9c32c3f321d 113,155,241,262,350,376,417,478,490,499,531,588,595,603
+internal/upgrade/replacements/azurerm.go
+  h_9df9c32c3f321d 57,86,124
+internal/upgrade/replacements/google.go
+  h_9df9c32c3f321d 12,70-71
+internal/upgrade/replacements/ibm.go
+  h_9df9c32c3f321d 15,52-53
+internal/upgrade/replacements/kubernetes.go
+  h_9df9c32c3f321d 17,19,21,29,39,41,50
+internal/upgrade/replacements/linode.go
+  h_9df9c32c3f321d 13,17
+tests/providers/matrix.json
+  h_9df9c32c3f321d 323
+tests/providers/matrix.py
+  h_9df9c32c3f321d 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "62c139217ee5a2dc78317c7c73f92c89bf643183",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
