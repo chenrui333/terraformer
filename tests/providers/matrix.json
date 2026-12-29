@@ -1695,7 +1695,7 @@
     "keycloak_openid_user_property_protocol_mapper": {"refreshed": "no functional case reads it from an API"},
     "keycloak_openid_user_realm_role_protocol_mapper": {"refreshed": "no functional case reads it from an API"},
     "keycloak_openid_user_session_note_protocol_mapper": {"refreshed": "no functional case reads it from an API"},
-    "keycloak_realm": {"built": "untested: discovery decides about some arguments, and it does not run here", "decoded": "untested: discovery decides about some arguments, and it does not run here", "valid": "untested: with otp_policy: too many combinations", "refreshed": "no functional case reads it from an API", "planned": "untested: with otp_policy: too many combinations", "unchanged": "with an empty ssl_required: update ssl_required", "untested": 5, "findings": ["default ssl_required: with an empty ssl_required: update ssl_required"]},
+    "keycloak_realm": {"built": "untested: discovery decides about some arguments, and it does not run here", "decoded": "untested: discovery decides about some arguments, and it does not run here", "valid": "untested: with otp_policy: too many combinations", "refreshed": "no functional case reads it from an API", "planned": "untested: with otp_policy: too many combinations", "unchanged": "untested: with otp_policy: too many combinations", "untested": 5},
     "keycloak_required_action": {"refreshed": "no functional case reads it from an API"},
     "keycloak_role": {"built": "untested: discovery decides about some arguments, and it does not run here", "decoded": "untested: discovery decides about some arguments, and it does not run here", "valid": "untested: discovery decides about some arguments, and it does not run here", "planned": "untested: discovery decides about some arguments, and it does not run here", "unchanged": "untested: discovery decides about some arguments, and it does not run here"},
     "keycloak_user": {}
@@ -1889,7 +1889,7 @@
     "okta_idp_oidc": {"refreshed": "no functional case reads it from an API"},
     "okta_idp_saml": {},
     "okta_idp_social": {"refreshed": "no functional case reads it from an API"},
-    "okta_network_zone": {"refreshed": "no functional case reads it from an API", "unchanged": "with an empty usage: update usage", "findings": ["default usage: with an empty usage: update usage"]},
+    "okta_network_zone": {"refreshed": "no functional case reads it from an API"},
     "okta_policy_mfa": {"refreshed": "no functional case reads it from an API"},
     "okta_policy_mfa_default": {"refreshed": "no functional case reads it from an API"},
     "okta_policy_password": {"unchanged": "with an empty auth_provider: update auth_provider", "findings": ["default auth_provider: with an empty auth_provider: update auth_provider", "default call_recovery: with an empty call_recovery: update call_recovery", "default sms_recovery: with an empty sms_recovery: update sms_recovery"]},

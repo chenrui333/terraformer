@@ -306,9 +306,6 @@
     },
     "keycloak_openid_client": {
       "default client_authenticator_type": "the provider sends the empty value with a later update, and the API accepts only fixed values"
-    },
-    "keycloak_realm": {
-      "default ssl_required": "the provider checks the realm before each update and refuses an empty value"
     }
   },
   "kubernetes": {
@@ -398,9 +395,6 @@
     },
     "okta_event_hook": {
       "untested service": "the service refuses the generated URL, because it could hold a credential"
-    },
-    "okta_network_zone": {
-      "default usage": "the provider sends the empty value with a later update, and the API accepts only fixed values"
     },
     "okta_policy_password": {
       "default auth_provider": "the provider sends the empty value with a later update, and the API accepts only fixed values",
