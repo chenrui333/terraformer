@@ -213,16 +213,10 @@ var versionSuffix = lazyregexp.New(`_v[0-9]+$`)
 
 // class returns one name for all types that can stand for the same object.
 func class(typ string) string {
+	if class := adoption.DatabaseClass(typ); class != "" {
+		return class
+	}
 	switch typ {
-	// DocumentDB and Neptune use the RDS API and share its names and ARNs.
-	case "aws_docdb_cluster", "aws_neptune_cluster":
-		return "aws_rds_cluster"
-	case "aws_docdb_cluster_instance", "aws_neptune_cluster_instance", "aws_rds_cluster_instance":
-		return "aws_db_instance"
-	case "aws_docdb_cluster_parameter_group", "aws_neptune_cluster_parameter_group":
-		return "aws_rds_cluster_parameter_group"
-	case "aws_neptune_parameter_group":
-		return "aws_db_parameter_group"
 	case "aws_docdb_event_subscription", "aws_neptune_event_subscription":
 		return "aws_db_event_subscription"
 	case "aws_neptune_cluster_endpoint":

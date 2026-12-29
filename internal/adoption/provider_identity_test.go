@@ -386,6 +386,9 @@ func TestEquivalentOwnerTypes(t *testing.T) {
 	for _, tc := range []struct{ kind, owner, id string }{
 		{"aws_db_subnet_group", "aws_docdb_subnet_group", "data"},
 		{"aws_db_subnet_group", "aws_neptune_subnet_group", "data"},
+		{"aws_rds_cluster_parameter_group", "aws_docdb_cluster_parameter_group", "tuned"},
+		{"aws_rds_cluster_parameter_group", "aws_neptune_cluster_parameter_group", "tuned"},
+		{"aws_db_parameter_group", "aws_neptune_parameter_group", "tuned"},
 		{"aws_kms_key", "aws_kms_replica_key", multiRegion},
 		{"aws_kms_key", "aws_kms_external_key", multiRegion},
 		{"aws_kms_key", "aws_kms_replica_external_key", multiRegion},
