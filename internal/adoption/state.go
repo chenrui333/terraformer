@@ -494,6 +494,11 @@ func (c *comparison) addState(data []byte, n int) error {
 		if legacyRule {
 			typ = groupRuleTypes["ingress"] // Each instance names its direction.
 		}
+		if strings.HasPrefix(r.Type, "awscc_") || r.Type == "aws_cloudcontrolapi_resource" {
+			for _, raw := range r.Instances {
+				c.recordControl(slot{n, strings.TrimPrefix(r.Module+"."+r.Type+"."+r.Name, ".")}, raw)
+			}
+		}
 		spec, ok := inventory.Lookup(typ)
 		if !ok || spec.StateID == nil {
 			c.report.Unsupported += len(r.Instances)
@@ -616,6 +621,11 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			if s != current {
 				c.report.OutOfScope++
+				// A partition has one bucket of a name, so this state is wrong
+				// about its scope or owns the observed bucket.
+				if typ == "aws_s3_bucket" && inventory.AWSPartition(s.Region) == inventory.AWSPartition(current.Region) && c.observes(identity(typ, stateID)) {
+					c.unresolve(resourceSlot(owner.State, owner.Address), partial{current, typ, hint("id", stateID)})
+				}
 			}
 			// Both verified identities belong to the same provider scope.
 			// Count the instance once, even when it claims two observations.
