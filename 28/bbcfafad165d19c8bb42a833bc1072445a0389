@@ -1,0 +1,16 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 421-425
+docs/okta.md
+  h_9df9c32c3f321d 55-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "28bbcfafad165d19c8bb42a833bc1072445a0389",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
