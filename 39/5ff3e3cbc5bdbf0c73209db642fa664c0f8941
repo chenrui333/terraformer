@@ -1,0 +1,20 @@
+internal/statecompat/cause.go
+  h_9df9c32c3f321d 130-134,148,153-158,163-166,168-169,172
+internal/statecompat/cause_test.go
+  h_9df9c32c3f321d 32-34
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 548-558
+internal/statecompat/settle.go
+  h_9df9c32c3f321d 526,566,642-646
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "395ff3e3cbc5bdbf0c73209db642fa664c0f8941",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
