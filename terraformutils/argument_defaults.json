@@ -265,7 +265,7 @@
 "tencentcloud_vpn_gateway": {"1.83.49": ["charge_type", "prepaid_renew_flag"]},
 "vault_alicloud_auth_backend_role": {"5.14.0": ["backend", "token_type"]},
 "vault_approle_auth_backend_role": {"5.14.0": ["backend", "token_type"]},
-"vault_aws_auth_backend_role": {"5.14.0": ["backend", "token_type"]},
+"vault_aws_auth_backend_role": {"5.14.0": ["auth_type", "backend", "token_type"]},
 "vault_aws_secret_backend": {"5.14.0": ["path"]},
 "vault_azure_auth_backend_role": {"5.14.0": ["backend", "token_type"]},
 "vault_azure_secret_backend": {"5.14.0": ["environment", "path"]},

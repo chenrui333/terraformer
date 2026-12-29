@@ -561,9 +561,6 @@
     }
   },
   "vault": {
-    "vault_aws_auth_backend_role": {
-      "default auth_type": "an update leaves out changed bound values if the type is empty"
-    },
     "vault_consul_secret_backend": {
       "default scheme": "the provider sends the empty value with a later update, and the API accepts only fixed values"
     },
