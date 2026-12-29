@@ -221,6 +221,11 @@ many more resource types.
 * The classic Crossplane provider for AWS, and eksctl for some EKS objects, leave
   no tag or stack. `adopt` cannot detect them, so imports of [31 types](docs/adoption.md)
   carry a `manager_unverified` note. Check for these tools yourself.
+* The Okta provider does not read the `status` of OIDC and social identity
+  providers. An import writes an empty value, also for an inactive one, and
+  changes nothing. Do not remove that argument: the provider would then use its
+  default `ACTIVE`. Files from earlier versions can lack it, and their plan then
+  shows a change to `ACTIVE`.
 * Without `--team`, Heroku child filters work only below apps that you select.
 * If an assessment has a `previous` review, and any review of that series,
   including the current one, lists a state without a lineage, `assess` cannot
