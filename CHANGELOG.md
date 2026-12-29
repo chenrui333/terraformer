@@ -78,7 +78,7 @@ many more resource types.
   inheritance from the parent.
 * A plan no longer shows an update for the credentials that Terraformer removes
   from Heroku apps, Heroku add-ons and DigitalOcean Kubernetes clusters.
-* An offline check now plans 1,321 of 2,032 resource types with the real
+* An offline check now plans 1,322 of 2,033 resource types with the real
   provider plugins. None of these plans shows a change, but they do not cover
   every block and empty value. The tests with synthetic services come on top. A
   [matrix](tests/providers/matrix.json) gives a reason for every type that the
