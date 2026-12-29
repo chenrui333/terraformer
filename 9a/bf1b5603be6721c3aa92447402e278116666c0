@@ -1,0 +1,38 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 65-69,86-88,154-155
+docs/provider-architecture.md
+  h_9df9c32c3f321d 154,336,430,436-437,601,604,607-630,711-712,715-716
+internal/argumentdefaults/datadog.go
+  h_9df9c32c3f321d 10
+internal/argumentdefaults/google.go
+  h_9df9c32c3f321d 57,69
+internal/argumentdefaults/kubernetes.go
+  h_9df9c32c3f321d 11,18,32,36
+internal/argumentdefaults/okta.go
+  h_9df9c32c3f321d 13-14,36-37,39,43-44
+internal/argumentdefaults/panos.go
+  h_9df9c32c3f321d 21,32,45
+internal/argumentdefaults/tencentcloud.go
+  h_9df9c32c3f321d 11
+internal/argumentdefaults/vault.go
+  h_9df9c32c3f321d 30
+tests/providers/empty_values.json
+  h_9df9c32c3f321d 1-311
+tests/providers/matrix.json
+  h_9df9c32c3f321d 74,97,115,249,272,352,382,404,415,504,1178,1186,1218,1327,1339,1415,1427,1540,1569-1570,1573-1574,1672,1678,1683,1712,1720,1729,1744,1749-1750,1797,1821,1867-1868,1895-1896,1898,1904-1905,2007,2020,2051,2060,2133,2136,2203
+tests/providers/state.json
+  h_9df9c32c3f321d 9-14,21-23,33-38,54-62,66-68,84-86,186-188,192-197,205-209,224-226,229-231,235-237,240-242,276-293,300-308,318-320,330-332,340-342,355-357,360-372,376-378,383-387,389-395,398-415,432-437,455-460,500-510
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 24-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9abf1b5603be6721c3aa92447402e278116666c0",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
