@@ -66,6 +66,7 @@ def case(key):
             return f"""<Listeners><member><ListenerArn>{listener}</ListenerArn><LoadBalancerArn>{lb}</LoadBalancerArn>
               <Protocol>HTTPS</Protocol><Port>443</Port><SslPolicy>ELBSecurityPolicy-TLS13-1-2-2021-06</SslPolicy>
               <Certificates><member><CertificateArn>{default}</CertificateArn></member></Certificates>
+              <MutualAuthentication><Mode>off</Mode></MutualAuthentication>
               <DefaultActions><member><Type>forward</Type><Order>1</Order><TargetGroupArn>{target}</TargetGroupArn>
               <ForwardConfig><TargetGroups><member><TargetGroupArn>{target}</TargetGroupArn><Weight>1</Weight></member>
               </TargetGroups></ForwardConfig></member></DefaultActions></member></Listeners>"""

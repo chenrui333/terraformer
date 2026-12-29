@@ -25,13 +25,19 @@ const (
 
 func identityState(t *testing.T, provider string, instances ...string) string {
 	t.Helper()
+	return lineageState(t, "fixture", provider, instances...)
+}
+
+// Two states of one review need different lineages.
+func lineageState(t *testing.T, lineage, provider string, instances ...string) string {
+	t.Helper()
 	resources := make([]string, 0, len(instances))
 	for n, raw := range instances {
 		kind, body, _ := strings.Cut(raw, " ")
 		resources = append(resources, fmt.Sprintf(`{"mode":"managed","type":%q,"name":"old%d","provider":%q,"instances":[{%s}]}`, kind, n, `provider["registry.terraform.io/hashicorp/aws"]`+provider, body))
 	}
 	path := filepath.Join(t.TempDir(), "state.json")
-	data := `{"version":4,"lineage":"fixture","resources":[` + strings.Join(resources, ",") + `]}`
+	data := `{"version":4,"lineage":"` + lineage + `","resources":[` + strings.Join(resources, ",") + `]}`
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +392,9 @@ func TestEquivalentOwnerTypes(t *testing.T) {
 	for _, tc := range []struct{ kind, owner, id string }{
 		{"aws_db_subnet_group", "aws_docdb_subnet_group", "data"},
 		{"aws_db_subnet_group", "aws_neptune_subnet_group", "data"},
+		{"aws_rds_cluster_parameter_group", "aws_docdb_cluster_parameter_group", "tuned"},
+		{"aws_rds_cluster_parameter_group", "aws_neptune_cluster_parameter_group", "tuned"},
+		{"aws_db_parameter_group", "aws_neptune_parameter_group", "tuned"},
 		{"aws_kms_key", "aws_kms_replica_key", multiRegion},
 		{"aws_kms_key", "aws_kms_external_key", multiRegion},
 		{"aws_kms_key", "aws_kms_replica_external_key", multiRegion},

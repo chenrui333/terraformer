@@ -521,6 +521,12 @@ func (g *AlbGenerator) PostConvertHook() error {
 		if r.InstanceInfo.Type != "aws_lb_listener" {
 			continue
 		}
+		// The provider refuses to plan an unset value of another mode, too.
+		if blocks, _ := r.Item["mutual_authentication"].([]any); len(blocks) == 1 && r.InstanceState.Attributes["mutual_authentication.0.mode"] != "verify" {
+			if block, _ := blocks[0].(map[string]any); block != nil {
+				delete(block, "ignore_client_certificate_expiry")
+			}
+		}
 		if r.InstanceState.Attributes["default_action.0.order"] == "0" {
 			delete(r.Item["default_action"].([]interface{})[0].(map[string]interface{}), "order")
 		}

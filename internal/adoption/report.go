@@ -193,7 +193,7 @@ func (r Report) Human(w io.Writer) error {
 			fmt.Fprintf(&out, "  withheld: %s\n", f.Withheld)
 		}
 		if f.Note != "" {
-			fmt.Fprintf(&out, "  %s: discovery did not rule out another manager; check for a CloudFormation stack or controller before using this block\n", f.Note)
+			fmt.Fprintf(&out, "  %s: discovery did not rule out another manager; check for a CloudFormation stack or a controller, such as Crossplane, before using this block\n", f.Note)
 		}
 		if f.Block != "" {
 			fmt.Fprintf(&out, "  review for state %d:\n%s\n", f.TargetState, f.Block)
@@ -628,7 +628,8 @@ const managerUnverified = "manager_unverified"
 func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
 	defer func() {
-		if f.Block != "" && !managersInspected(r) {
+		// A move keeps the owner, so a manager without a sign matters only for imports.
+		if f.Block != "" && (!managersInspected(r) || f.Status == "unmanaged" && untaggedType(f.Type)) {
 			f.Note = managerUnverified
 		}
 	}()
@@ -651,7 +652,11 @@ func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, o
 			f.Withheld = "unproven_import_id"
 			return
 		}
-		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, importID(f.Type, r.ID))
+		warning := ""
+		if untaggedType(f.Type) {
+			warning = "  # manager_unverified: Crossplane or eksctl can manage this object without a tag.\n"
+		}
+		f.Block = fmt.Sprintf("import {\n%s  to = %s\n  id = %q\n}", warning, t.address, importID(f.Type, r.ID))
 	case canMove && f.Status == "managed" && len(f.Owners) == 1:
 		o := f.Owners[0]
 		source := address.FindStringSubmatch(o.Address)

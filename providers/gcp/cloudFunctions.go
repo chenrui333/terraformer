@@ -120,8 +120,21 @@ func (g *CloudFunctionsGenerator) InitResources() error {
 // shared code leaves such a block out, because the provider computes its content.
 func (g *CloudFunctionsGenerator) PostConvertHook() error {
 	for _, r := range g.Resources {
-		if r.InstanceInfo.Type == "google_cloudfunctions_function" && r.InstanceState.Attributes["on_deploy_update_policy.#"] == "1" {
-			r.Item["on_deploy_update_policy"] = []any{map[string]any{}}
+		item, path := r.Item, "on_deploy_update_policy.#"
+		switch r.InstanceInfo.Type {
+		case "google_cloudfunctions_function":
+		case "google_cloudfunctions2_function":
+			blocks, _ := item["build_config"].([]any)
+			if len(blocks) != 1 {
+				continue
+			}
+			item, _ = blocks[0].(map[string]any)
+			path = "build_config.0." + path
+		default:
+			continue
+		}
+		if item != nil && r.InstanceState.Attributes[path] == "1" {
+			item["on_deploy_update_policy"] = []any{map[string]any{}}
 		}
 	}
 	return nil

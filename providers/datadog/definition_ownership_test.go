@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -136,5 +138,50 @@ func TestDowntimeServicesAreExclusive(t *testing.T) {
 	delete(plan, "downtime")
 	if err := p.ValidateImportPlan(plan); err != nil {
 		t.Error(err)
+	}
+}
+
+// Both services list the same API. A plan from an older version can have an
+// account in both.
+func TestServiceAccountHasOneOwner(t *testing.T) {
+	account := datadogV2.NewUser()
+	account.SetId("account")
+	account.SetAttributes(datadogV2.UserAttributes{ServiceAccount: datadog.PtrBool(true)})
+	person := datadogV2.NewUser()
+	person.SetId("person")
+	users := (&UserGenerator{}).createResources([]datadogV2.User{*account, *person})
+	if len(users) != 1 || users[0].InstanceState.ID != "person" {
+		t.Errorf("users = %v", users)
+	}
+	plan := map[string][]terraformutils.Resource{
+		"user":            {terraformutils.NewSimpleResource("account", "a", "datadog_user", "datadog", nil)},
+		"service_account": {terraformutils.NewSimpleResource("account", "b", "datadog_service_account", "datadog", nil)},
+	}
+	p := &DatadogProvider{}
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted two owners of one account")
+	}
+	// Terraform publishes the state, not the ID that the check reads first.
+	flat, typed := plan["user"][0].InstanceState, plan["service_account"][0].InstanceState
+	flat.ID, typed.ID, flat.Attributes["id"] = "other", "account", "account"
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted another ID in the flat state")
+	}
+	flat.ID, typed.ID, typed.TypedAttributes = "account", "other", []byte(`{"id":"account"}`)
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted another ID in the typed state")
+	}
+	typed.ID, typed.TypedAttributes = "robot", []byte(`{"id":"robot"}`)
+	typed.Attributes["id"] = "robot"
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
+	}
+	plan["user"] = users
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
+	}
+	// Both stay in a wildcard import.
+	if got := WildcardServices([]string{"service_account", "user"}, nil, nil, nil); len(got) != 2 {
+		t.Errorf("wildcard services = %v", got)
 	}
 }

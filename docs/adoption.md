@@ -260,14 +260,26 @@ A snapshot without this scan, also one from an earlier release, gives no suggest
 | `aws_kms_alias` | None: `ListAliases` has no tags | `alias/aws/` | Unchanged, always with a note |
 | `aws_route53_zone` | None: `ListHostedZones` has no tags | Linked services, private zones | Unchanged, always with a note |
 
-Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling, load balancer and other Kubernetes controllers, ACK, Cluster API, Crossplane, Karpenter, the EFS CSI driver, External Secrets, SageMaker domains, AWS Batch, Firewall Manager, GuardDuty, Data Lifecycle Manager, Network Firewall endpoints, and `managed-by` tags naming Pulumi, Helm or the CDK. A `managed-by` tag is compatible with a proposal only if its whole value names Terraform, OpenTofu, Terragrunt, HCP Terraform, Terraform Cloud or Terraform Enterprise. The object becomes `external` and **no block is proposed**, including for types that earlier releases proposed regardless of tags. If the manager no longer exists, remove its tags and scan again. Reserved `aws:` tags cannot be removed by hand; detach the resource from its stack first.
+Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling, load balancer and other Kubernetes controllers, ACK, Cluster API, the Upbound provider of Crossplane, Karpenter, the EFS CSI driver, External Secrets, SageMaker domains, AWS Batch, Firewall Manager, GuardDuty, Data Lifecycle Manager, Network Firewall endpoints, and `managed-by` tags naming Pulumi, Helm or the CDK. A `managed-by` tag is compatible with a proposal only if its whole value names Terraform, OpenTofu, Terragrunt, HCP Terraform, Terraform Cloud or Terraform Enterprise. The object becomes `external` and **no block is proposed**, including for types that earlier releases proposed regardless of tags. If the manager no longer exists, remove its tags and scan again. Reserved `aws:` tags cannot be removed by hand; detach the resource from its stack first.
+
+Some common tools leave no sign, so a scan cannot find them:
+
+- **Crossplane:** the [Upbound provider](https://github.com/crossplane-contrib/provider-upjet-aws/blob/v2.11.0/config/overrides.go) tags objects whose Terraform type has a `tags` map, unless it runs with `--skip-default-tags`. An Auto Scaling group has none. The classic [`provider-aws`](https://github.com/crossplane-contrib/provider-aws/tree/v0.60.0) adds no tag of its own to the types proposed here.
+- **ACK** tags all types proposed here that it manages, except KMS aliases. An operator can replace these default tags with `resourceTags`. If yours does, check the controllers yourself.
+- **eksctl** creates clusters and node groups with a stack, but add-ons, [Fargate profiles](https://github.com/eksctl-io/eksctl/blob/main/pkg/fargate/create.go) and [pod identity associations](https://github.com/eksctl-io/eksctl/blob/main/pkg/actions/podidentityassociation/tasks.go) without a stack or a tag of its own.
+- **KMS aliases** have no tags, so no controller can mark one.
+
+[A table below](#why-other-types-are-withheld) lists the types that such a tool can manage. **Every import of these types carries the note `manager_unverified`**, also after `--inspect-managers`, and a comment in the `import` block repeats it. Ask the owners of your Kubernetes clusters before you use the block. This reason does not apply to a move, which stays in the state that already owns the object.
+
+The rule for new types: if the classic Crossplane provider is the only common tool without a sign, the import is proposed with the note. If a second common tool leaves no sign either, the import is withheld. `aws_eks_fargate_profile` had its proposal before this rule and keeps it, with the note.
 
 `note: manager_unverified` accompanies every other proposal for which discovery did not rule out a manager, which needs `--inspect-managers`. The text output prints it before the block. Before using the block, check for a CloudFormation stack or controller that owns the object. The note appears when:
 
 - the API does not report tags. These proposals existed before and have a stable identity and their own service exclusions, so they remain available. One extra call per role, policy, alias or zone would need new permissions for every scan;
 - the scan did not read the CloudFormation stacks. Scan again with `--inspect-managers`;
 - the response omitted the tag list or contained a tag without a key or the same key twice, or the snapshot predates this check. Scan again. Types marked **required** have no such exception and are withheld instead;
-- a tag hints at a manager without identifying one, such as `managed-by=platform-team`, `kubernetes.io/cluster/…=owned` (which Terraform modules also set) or an unfamiliar `aws:` tag.
+- a tag hints at a manager without identifying one, such as `managed-by=platform-team`, `kubernetes.io/cluster/…=owned` (which Terraform modules also set) or an unfamiliar `aws:` tag;
+- the proposal is an import of a type that a common tool can manage without a sign.
 
 Inspected tags never establish the owner. Every proposal with recorded evidence also needs `caller-account`. Management without tags, for example by a script, cannot be detected. An omitted tag list on a secret is not treated as "no tags": the [Secrets Manager API reference](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretListEntry.html) makes the field optional without defining its absence.
 
@@ -281,6 +293,8 @@ The reservation covers every module instance at the same configuration address, 
 An exact state match alone is not enough. Defaults, service-linked and Identity Center reserved roles, cluster-managed DB instances, DocumentDB and Neptune engines, and conflicting controller evidence preclude proposals. For IAM roles and RDS clusters, verify that the named object has not been replaced or renamed since discovery. No other catalog type gains import or move support just because its state ID is also a valid importer ID.
 
 Other `withheld` reasons are `unverified_ownership_or_coverage`, `unproven_import_id`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block. `ambiguous_state_ownership` also applies to an object with a proved owner, if another state object could be the same one.
+
+RDS, DocumentDB and Neptune types can name the same database, cluster or parameter group. If any state holds the object under another of these types, neither an import nor a move is proposed.
 
 ### Why other types are withheld
 
@@ -490,6 +504,40 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_vpc_endpoint` | `AWS::EC2::VPCEndpoint` | `ec2/vpc_endpoint` |
 | `aws_vpc_endpoint_service` | `AWS::EC2::VPCEndpointService` | `ec2/vpc_endpoint_service_configuration` |
 | `aws_vpc_peering_connection` | `AWS::EC2::VPCPeeringConnection` | `ec2/vpc_peering_connection` |
+
+| Type with an import proposal and a note | Classic Crossplane controller | eksctl source |
+| --- | --- | --- |
+| `aws_api_gateway_rest_api` | `apigateway/restapi` | none |
+| `aws_apigatewayv2_api` | `apigatewayv2/api` | none |
+| `aws_db_parameter_group` | `rds/dbparametergroup` | none |
+| `aws_ec2_transit_gateway` | `ec2/transitgateway` | none |
+| `aws_ec2_transit_gateway_route_table` | `ec2/transitgatewayroutetable` | none |
+| `aws_ec2_transit_gateway_vpc_attachment` | `ec2/transitgatewayvpcattachment` | none |
+| `aws_ecs_cluster` | `ecs/cluster` | none |
+| `aws_efs_access_point` | `efs/accesspoint` | none |
+| `aws_efs_file_system` | `efs/filesystem` | none |
+| `aws_eks_fargate_profile` | `eks/fargateprofile` | `pkg/fargate/create.go` |
+| `aws_eks_node_group` | `eks/nodegroup` | none |
+| `aws_eks_pod_identity_association` | none | `pkg/actions/podidentityassociation/tasks.go` |
+| `aws_flow_log` | `ec2/flowlog` | none |
+| `aws_iam_policy` | `iam/policy` | none |
+| `aws_iam_role` | `iam/role` | none |
+| `aws_internet_gateway` | `ec2/internetgateway` | none |
+| `aws_kms_alias` | `kms/alias` | none |
+| `aws_lb` | `elbv2/loadbalancer` | none |
+| `aws_nat_gateway` | `ec2/natgateway` | none |
+| `aws_rds_cluster_instance` | `rds/dbinstance` | none |
+| `aws_rds_cluster_parameter_group` | `rds/dbclusterparametergroup` | none |
+| `aws_route53_zone` | `route53/hostedzone` | none |
+| `aws_route_table` | `ec2/routetable` | none |
+| `aws_s3_bucket` | `s3/bucket` | none |
+| `aws_secretsmanager_secret` | `secretsmanager/secret` | none |
+| `aws_security_group` | `ec2/securitygroup` | none |
+| `aws_subnet` | `ec2/subnet` | none |
+| `aws_vpc` | `ec2/vpc` | none |
+| `aws_vpc_endpoint` | `ec2/vpcendpoint` | none |
+| `aws_vpc_endpoint_service` | `ec2/vpcendpointserviceconfiguration` | none |
+| `aws_vpc_peering_connection` | `ec2/vpcpeeringconnection` | none |
 
 <!-- end of withheld proposals -->
 

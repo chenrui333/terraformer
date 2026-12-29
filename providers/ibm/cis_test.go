@@ -4,13 +4,17 @@ package ibm
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"testing"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/zclconf/go-cty/cty"
 )
 
 func TestCISPlanFeatures(t *testing.T) {
@@ -43,6 +47,35 @@ func TestCISPlanFeatures(t *testing.T) {
 		}
 		if got := skips.All(); !slices.Equal(got, want) {
 			t.Errorf("%s: counted %v, want %v", tc.name, got, want)
+		}
+	}
+}
+
+// Without its TTL, a balancer that is not proxied would change to the default of
+// the provider in the next plan. The provider accepts only one of both arguments.
+func TestGlobalBalancerKeepsItsTTL(t *testing.T) {
+	kind := cty.Object(map[string]cty.Type{"id": cty.String, "name": cty.String, "proxied": cty.Bool, "ttl": cty.Number})
+	for proxied, want := range map[string]map[string]any{
+		"false": {"name": "www", "ttl": "120"},
+		"true":  {"name": "www", "proxied": "true"},
+	} {
+		g := &CISGenerator{}
+		r := g.loadGlobalBalancer("crn", "domain", "balancer", nil)
+		maps.Copy(r.InstanceState.Attributes, map[string]string{"name": "www", "proxied": proxied, "ttl": "120"})
+		var ignore []*regexp.Regexp
+		for _, key := range r.IgnoreKeys {
+			ignore = append(ignore, regexp.MustCompile(key))
+		}
+		if err := r.ParseTFstate(terraformutils.NewFlatmapParser(r.InstanceState.Attributes, ignore, nil), kind); err != nil {
+			t.Fatal(err)
+		}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		delete(r.Item, "depends_on")
+		if got := fmt.Sprint(r.Item); got != fmt.Sprint(want) {
+			t.Errorf("proxied = %s: got %v, want %v", proxied, got, want)
 		}
 	}
 }

@@ -5,6 +5,7 @@ The case also changes rules behind Terraform's back, as a user of the console
 does, and applies old configuration to the synthetic API."""
 from copy import deepcopy
 import json
+import re
 import shutil
 
 from ibm_case import case as vpc_case
@@ -97,10 +98,16 @@ def case(key):
         writes.append((method, path, body))
         return answer(target)
 
+    # Not proxied, so the provider would replace a missing TTL by its default.
+    balancer = {'id': 'c' * 32, 'name': 'www.example.test', 'description': 'Web', 'enabled': True, 'proxied': False, 'ttl': 120, 'fallback_pool': 'd' * 32,
+                'default_pools': ['d' * 32], 'region_pools': {}, 'pop_pools': {}, 'session_affinity': 'none', 'steering_policy': 'off',
+                'created_on': created, 'modified_on': created}
+    balancers = f'{domain}/load_balancers'
+
     waf = f'{domain}/firewall/waf/packages'
     empty = [f'{api}/load_balancers/pools', f'{api}/load_balancers/monitors', f'{api}/workers/scripts', f'{api}/custom_pages',
              *(f'{domain}/{path}' for path in ('dns_records', 'rate_limits', 'firewall/lockdowns', 'firewall/access_rules/rules', 'firewall/ua_rules',
-                                               'range/apps', 'pagerules', 'ssl/certificate_packs', 'load_balancers'))]
+                                               'range/apps', 'pagerules', 'ssl/certificate_packs'))]
     lists = {(catalog, '/api/v1/'): {'offset': 0, 'count': 1, 'resource_count': 1,
                                      'resources': [{'id': service_id, 'name': 'internet-svcs', 'kind': 'service'}]},
              (controller, '/v2/resource_instances'): {'rows_count': 1, 'resources': [instance]}}
@@ -142,12 +149,17 @@ def case(key):
             return listed(filters)
         if path == filter_path:
             return answer(filters[1])
+        if path == balancers:
+            return listed([balancer])
+        if path == f'{balancers}/{balancer["id"]}':
+            return answer(balancer)
         return listed([]) if path in empty else None
 
     expected = {
         'ibm_cis': [crn],
         'ibm_cis_domain': [f'{zone}:{crn}'],
         'ibm_cis_filter': [f'unused:{zone}:{crn}'],
+        'ibm_cis_global_load_balancer': [f'{balancer["id"]}:{zone}:{crn}'],
         'ibm_cis_ruleset': [f'{shared["id"]}:{zone}:{crn}'],
         'ibm_cis_ruleset_entrypoint_version': sorted([f'{custom["phase"]}:{zone}:{crn}', f'{managed["phase"]}:{zone}:{crn}', f'ddos_l7::{crn}']),
         'ibm_cis_ruleset_rule': [f'{item["id"]}:{limits["id"]}:{zone}:{crn}' for item in limits['rules'][:2]],
@@ -155,6 +167,8 @@ def case(key):
 
     def check_hcl(files):
         text = '\n'.join(files.values())
+        if not re.search(r'ttl\s+= "?120', text) or 'proxied' in text:
+            raise RuntimeError('the load balancer lost its TTL')
         for part in ('/admin', 'application/json', 'score_threshold', 'requests_per_period', 'counting_expression', 'managed_challenge', 'ibm_cis_domain.'):
             if part not in text:
                 raise RuntimeError(f'configuration lacks {part}')
@@ -293,10 +307,10 @@ def case(key):
         'strict_exempt': {'not-found': 'the filters leave domain settings out with IDs that do not exist'},
         'hosts': [*base['hosts'], catalog, controller, search, cis],
         'discovery': [*(path for _, path in lists), f'{api}/zones', f'{api}/rulesets', f'{domain}/rulesets', *rulesets, waf, f'{domain}/filters',
-                      f'{domain}/routing/smart_routing', *empty],
+                      f'{domain}/routing/smart_routing', balancers, *empty],
         'deny_exempt': {path: optional for path in (f'{api}/rulesets', f'{domain}/rulesets', *rulesets, waf, f'{domain}/filters',
                                                    f'{domain}/routing/smart_routing', f'{domain}/rate_limits', f'{domain}/range/apps')},
         # The provider does not read single rules.
-        'reads': [*(path for _, path in reads), domain, filter_path, *entries, f'{domain}/rulesets/{shared["id"]}'],
+        'reads': [*(path for _, path in reads), domain, filter_path, *entries, f'{domain}/rulesets/{shared["id"]}', f'{balancers}/{balancer["id"]}'],
         'expected': expected, 'route': route, 'check_hcl': check_hcl, 'check_changes': check_changes,
     }

@@ -314,6 +314,18 @@ func (g *CISGenerator) addRuleset(kind, id, name string, attributes map[string]s
 // PostConvertHook warns once if the output has rules. A plan without changes
 // proves little about them, because the provider keeps the rules of the state.
 func (g *CISGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type != "ibm_cis_global_load_balancer" {
+			continue
+		}
+		// The provider accepts only one of both, also if proxied is false. Without
+		// the TTL it would set 60 seconds.
+		if r.InstanceState.Attributes["proxied"] == "true" {
+			delete(r.Item, "ttl")
+		} else {
+			delete(r.Item, "proxied")
+		}
+	}
 	if slices.ContainsFunc(g.Resources, func(r terraformutils.Resource) bool {
 		return slices.Contains(cisRulesetTypes, strings.TrimPrefix(r.InstanceInfo.Type, "ibm_"))
 	}) {
