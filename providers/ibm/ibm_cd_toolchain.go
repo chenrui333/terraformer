@@ -3,6 +3,7 @@ package ibm
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -503,23 +504,56 @@ func (g *ToolchainGenerator) updateRepos(i int, res terraformutils.Resource, rep
 	}
 }
 
-// skipOrphanedProperties drops properties of a trigger that is not imported. A
-// trigger property refers to its trigger, which can have a secret.
-func (g *ToolchainGenerator) skipOrphanedProperties() error {
-	const trigger, triggerProperty = "ibm_cd_tekton_pipeline_trigger", "ibm_cd_tekton_pipeline_trigger_property"
+const (
+	pipelineTrigger         = "ibm_cd_tekton_pipeline_trigger"
+	pipelineTriggerProperty = "ibm_cd_tekton_pipeline_trigger_property"
+)
+
+// orphanedProperty finds the properties of triggers that are not imported. A
+// property refers to its trigger, which can have a secret.
+func orphanedProperty(resources ...[]terraformutils.Resource) func(*terraformutils.Resource) bool {
 	imported := map[string]bool{}
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type == trigger {
-			imported[r.InstanceState.Attributes["trigger_id"]] = true
+	for _, rows := range resources {
+		for i := range rows {
+			if r := &rows[i]; r.InstanceInfo != nil && r.InstanceInfo.Type == pipelineTrigger && r.InstanceState != nil {
+				imported[triggerID(r)] = true
+			}
 		}
 	}
-	return g.SkipRefreshed(importreport.ReasonCredential, triggerProperty, "its trigger is not imported", func(r *terraformutils.Resource) bool {
-		return !imported[r.InstanceState.Attributes["trigger_id"]]
-	})
+	return func(r *terraformutils.Resource) bool {
+		id := triggerID(r)
+		return id == "" || !imported[id]
+	}
+}
+
+func triggerID(r *terraformutils.Resource) string {
+	var state struct {
+		ID string `json:"trigger_id"`
+	}
+	// The typed state is what Terraform publishes. Older plans have only the flat one.
+	if len(r.InstanceState.TypedAttributes) == 0 || json.Unmarshal(r.InstanceState.TypedAttributes, &state) != nil {
+		return r.InstanceState.Attributes["trigger_id"]
+	}
+	return state.ID
+}
+
+// ValidateImportPlan refuses what PostConvertHook leaves out. A saved plan can
+// come from an earlier build, or can be edited.
+func (p *IBMProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
+	orphaned := orphanedProperty(slices.Collect(maps.Values(services))...)
+	for _, rows := range services {
+		for i := range rows {
+			r := &rows[i]
+			if r.InstanceInfo != nil && r.InstanceInfo.Type == pipelineTriggerProperty && r.InstanceState != nil && orphaned(r) {
+				return fmt.Errorf("cannot publish %s %q: its trigger is not in the plan; regenerate the plan in a new output directory", pipelineTriggerProperty, r.InstanceState.ID)
+			}
+		}
+	}
+	return nil
 }
 
 func (g *ToolchainGenerator) PostConvertHook() error {
-	if err := g.skipOrphanedProperties(); err != nil {
+	if err := g.SkipRefreshed(importreport.ReasonCredential, pipelineTriggerProperty, "its trigger is not imported", orphanedProperty(g.Resources)); err != nil {
 		return err
 	}
 	workerIDs := map[string]string{}
