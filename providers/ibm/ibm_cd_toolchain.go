@@ -535,20 +535,23 @@ type triggerIdentity struct {
 }
 
 // triggerOf returns the trigger that a trigger or a property names, or none if
-// its ID, its typed and its flat state do not agree. Terraform publishes the
-// typed state. Older plans have only the flat one. The provider reads the ID.
+// its ID, its typed and its flat state do not agree. The provider reads the ID.
+// Terraform publishes the typed state as it is. Older plans have only the flat
+// one, which gets the ID if it has none.
 func triggerOf(r *terraformutils.Resource) triggerIdentity {
-	type identity struct {
-		triggerIdentity
-		ID string `json:"id"`
-	}
 	id, attributes := r.InstanceState.ID, r.InstanceState.Attributes
-	flat := identity{triggerIdentity{attributes["pipeline_id"], attributes["trigger_id"]}, attributes["id"]}
-	trigger := flat.triggerIdentity
+	if flatID, ok := attributes["id"]; ok && flatID != id {
+		return triggerIdentity{}
+	}
+	flat := triggerIdentity{attributes["pipeline_id"], attributes["trigger_id"]}
+	trigger := flat
 	if len(r.InstanceState.TypedAttributes) != 0 {
-		var typed identity
-		if json.Unmarshal(r.InstanceState.TypedAttributes, &typed) != nil || typed.ID != "" && typed.ID != id ||
-			trigger != (triggerIdentity{}) && trigger != typed.triggerIdentity {
+		var typed struct {
+			triggerIdentity
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(r.InstanceState.TypedAttributes, &typed) != nil || typed.ID != id ||
+			flat != (triggerIdentity{}) && flat != typed.triggerIdentity {
 			return triggerIdentity{}
 		}
 		trigger = typed.triggerIdentity
@@ -559,7 +562,7 @@ func triggerOf(r *terraformutils.Resource) triggerIdentity {
 	} else {
 		ok = ok && name == ""
 	}
-	if !ok || flat.ID != "" && flat.ID != id || trigger.Pipeline == "" || trigger.Trigger == "" {
+	if !ok || trigger.Pipeline == "" || trigger.Trigger == "" {
 		return triggerIdentity{}
 	}
 	return trigger

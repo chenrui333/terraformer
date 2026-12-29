@@ -26,6 +26,9 @@ func TestSavedTriggerPropertyNeedsItsTrigger(t *testing.T) {
 		}
 		r := terraformutils.NewResource(id, kind, kind, "ibm", flat, nil, nil)
 		if attributes != "" {
+			if !strings.Contains(attributes, `"id"`) {
+				attributes = `{"id":"` + id + `",` + attributes[1:]
+			}
 			r.InstanceState.TypedAttributes = json.RawMessage(attributes)
 		}
 		return r
@@ -35,7 +38,14 @@ func TestSavedTriggerPropertyNeedsItsTrigger(t *testing.T) {
 		return map[string]string{"pipeline_id": pipeline, "trigger_id": id}
 	}
 	withID := func(id string, r terraformutils.Resource) terraformutils.Resource {
+		if typed := r.InstanceState.TypedAttributes; typed != nil {
+			r.InstanceState.TypedAttributes = json.RawMessage(strings.Replace(string(typed), `"`+r.InstanceState.ID+`"`, `"`+id+`"`, 1))
+		}
 		r.InstanceState.ID = id
+		return r
+	}
+	withoutID := func(typed string, r terraformutils.Resource) terraformutils.Resource {
+		r.InstanceState.TypedAttributes = json.RawMessage(typed)
 		return r
 	}
 	const one, two = `{"pipeline_id":"p","trigger_id":"one"}`, `{"pipeline_id":"p","trigger_id":"two"}`
@@ -58,6 +68,12 @@ func TestSavedTriggerPropertyNeedsItsTrigger(t *testing.T) {
 		{"property without a name in the ID", []terraformutils.Resource{withID("p/one", row(property, one, nil)), row(trigger, one, nil)}, true},
 		{"trigger with the ID of another one", []terraformutils.Resource{row(property, one, nil), withID("p/two", row(trigger, one, flat("p", "one")))}, true},
 		{"typed state with another ID", []terraformutils.Resource{row(property, `{"id":"q/two/env","pipeline_id":"p","trigger_id":"one"}`, nil), row(trigger, one, nil)}, true},
+		// The typed state is published as it is. A flat one gets a missing ID.
+		{"typed state without an ID", []terraformutils.Resource{withoutID(one, row(property, one, nil)), row(trigger, one, nil)}, true},
+		{"typed state with an empty ID", []terraformutils.Resource{row(property, `{"id":null,"pipeline_id":"p","trigger_id":"one"}`, nil), row(trigger, one, nil)}, true},
+		{"typed trigger without an ID", []terraformutils.Resource{row(property, one, nil), withoutID(one, row(trigger, one, nil))}, true},
+		{"flat state with an empty ID", []terraformutils.Resource{row(property, "", map[string]string{"id": "", "pipeline_id": "p", "trigger_id": "one"}), row(trigger, one, nil)}, true},
+		{"flat state with its ID", []terraformutils.Resource{row(property, "", map[string]string{"id": "p/one/env", "pipeline_id": "p", "trigger_id": "one"}), row(trigger, one, nil)}, false},
 		{"flat state with another ID", []terraformutils.Resource{row(property, "", map[string]string{"id": "q/two/env", "pipeline_id": "p", "trigger_id": "one"}), row(trigger, one, nil)}, true},
 		{"incomplete row", []terraformutils.Resource{{InstanceInfo: row(property, "", nil).InstanceInfo}}, false},
 	} {
