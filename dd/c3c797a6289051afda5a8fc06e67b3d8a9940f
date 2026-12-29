@@ -1,0 +1,34 @@
+docs/okta.md
+  h_9df9c32c3f321d 54-57
+providers/okta/event_hook.go
+  h_9df9c32c3f321d 37,45
+providers/okta/group_rule.go
+  h_9df9c32c3f321d 17,22-26
+providers/okta/idp_oidc.go
+  h_9df9c32c3f321d 19,24-28
+providers/okta/idp_saml.go
+  h_9df9c32c3f321d 19,24-28
+providers/okta/idp_social.go
+  h_9df9c32c3f321d 19,24-28
+providers/okta/okta_discovery_test.go
+  h_9df9c32c3f321d 89,91-93,127-154,179-180,230,394,396,414-415,443,526
+providers/okta/okta_service.go
+  h_9df9c32c3f321d 8,11,20-37
+tests/providers/okta_access_case.py
+  h_9df9c32c3f321d 24
+tests/providers/okta_idp_case.py
+  h_9df9c32c3f321d 2-4,13,31-48,58-59,66-76
+tests/providers/pins.json
+  h_9df9c32c3f321d 821
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ddc3c797a6289051afda5a8fc06e67b3d8a9940f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
