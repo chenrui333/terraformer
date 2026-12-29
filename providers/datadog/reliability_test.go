@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestSLOAndSyntheticsReadEveryPage(t *testing.T) {
@@ -88,7 +90,9 @@ func TestFinishedDowntimesAreNotImported(t *testing.T) {
 func TestCanceledDowntimesAreNotImported(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `[{"id":1,"canceled":null},{"id":2,"canceled":1893450000},{"id":3}]`)
+		fmt.Fprint(w, `[{"id":1,"canceled":null},{"id":2,"canceled":1893450000},{"id":3},
+			{"id":4,"canceled":1893450000,"active_child":{"id":40,"canceled":null}},
+			{"id":5,"canceled":null,"active_child":{"id":50,"canceled":1893450000}}]`)
 	}))
 	defer server.Close()
 	g := &DowntimeGenerator{DatadogService: DatadogService{Service: terraformutils.Service{Args: map[string]interface{}{
@@ -97,8 +101,40 @@ func TestCanceledDowntimesAreNotImported(t *testing.T) {
 	if err := g.InitResources(); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "1" || g.Resources[1].InstanceState.ID != "3" {
-		t.Fatalf("imported canceled downtimes: %v", g.Resources)
+	var ids []string
+	for _, r := range g.Resources {
+		ids = append(ids, r.InstanceState.ID)
+	}
+	// The provider reads the active child of a recurring downtime first.
+	if want := []string{"1", "3", "4"}; !slices.Equal(ids, want) {
+		t.Fatalf("got the downtimes %v, want %v", ids, want)
+	}
+}
+
+func TestCanceledDowntimeSelectedByID(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":2,"canceled":1893450000}`)
+	}))
+	defer server.Close()
+	g := &DowntimeGenerator{DatadogService: DatadogService{Service: terraformutils.Service{Name: "downtime", Args: map[string]interface{}{
+		"auth": context.Background(), "datadogClient": newTeamRelationshipTestClient(server),
+	}}}}
+	if err := g.ParseFilters([]string{"downtime=2"}); err != nil {
+		t.Fatal(err)
+	}
+	skips := new(importreport.Skips)
+	g.CollectSkips(skips)
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 0 || !slices.Equal(requests, []string{"/api/v1/downtime/2"}) {
+		t.Errorf("got %v with the requests %v", g.Resources, requests)
+	}
+	if all := skips.All(); len(all) != 1 || all[0].Reason != importreport.ReasonDeleted {
+		t.Errorf("skips = %+v", all)
 	}
 }
 

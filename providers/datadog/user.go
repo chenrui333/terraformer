@@ -26,6 +26,10 @@ type UserGenerator struct {
 func (g *UserGenerator) createResources(users []datadogV2.User) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, user := range users {
+		attributes := user.GetAttributes()
+		if attributes.GetServiceAccount() {
+			continue // The service service_account imports it.
+		}
 		// The provider reads each user by its ID, also one without roles.
 		resources = append(resources, g.createResource(user.GetId()))
 	}

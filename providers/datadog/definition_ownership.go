@@ -21,6 +21,22 @@ var definitionFamilies = [][]string{
 	{"powerpack", "powerpack_v2"},
 }
 
+// These services list the same API, but never the same object. Each one belongs
+// into a wildcard import.
+var sharedInventories = [][]string{
+	{"user", "service_account"},
+}
+
+// ownerFamily lists the services whose IDs must not overlap.
+func ownerFamily(name string) []string {
+	for _, family := range sharedInventories {
+		if slices.Contains(family, name) {
+			return family
+		}
+	}
+	return definitionFamily(name)
+}
+
 func definitionFamily(name string) []string {
 	for _, family := range definitionFamilies {
 		if slices.Contains(family, name) {
@@ -123,7 +139,7 @@ func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.
 				continue // common plan validation reports incomplete rows
 			}
 			name := strings.TrimPrefix(r.InstanceInfo.Type, "datadog_")
-			family := definitionFamily(name)
+			family := ownerFamily(name)
 			if family == nil {
 				continue
 			}

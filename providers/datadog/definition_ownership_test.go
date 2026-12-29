@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -136,5 +138,35 @@ func TestDowntimeServicesAreExclusive(t *testing.T) {
 	delete(plan, "downtime")
 	if err := p.ValidateImportPlan(plan); err != nil {
 		t.Error(err)
+	}
+}
+
+// Both services list the same API. A plan from an older version can have an
+// account in both.
+func TestServiceAccountHasOneOwner(t *testing.T) {
+	account := datadogV2.NewUser()
+	account.SetId("account")
+	account.SetAttributes(datadogV2.UserAttributes{ServiceAccount: datadog.PtrBool(true)})
+	person := datadogV2.NewUser()
+	person.SetId("person")
+	users := (&UserGenerator{}).createResources([]datadogV2.User{*account, *person})
+	if len(users) != 1 || users[0].InstanceState.ID != "person" {
+		t.Errorf("users = %v", users)
+	}
+	plan := map[string][]terraformutils.Resource{
+		"user":            {terraformutils.NewSimpleResource("account", "a", "datadog_user", "datadog", nil)},
+		"service_account": {terraformutils.NewSimpleResource("account", "b", "datadog_service_account", "datadog", nil)},
+	}
+	p := &DatadogProvider{}
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted two owners of one account")
+	}
+	plan["user"] = users
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
+	}
+	// Both stay in a wildcard import.
+	if got := WildcardServices([]string{"service_account", "user"}, nil, nil, nil); len(got) != 2 {
+		t.Errorf("wildcard services = %v", got)
 	}
 }
