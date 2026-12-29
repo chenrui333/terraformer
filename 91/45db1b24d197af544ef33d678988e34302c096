@@ -1,0 +1,18 @@
+cmd/replay_publication_test.go
+  h_9df9c32c3f321d 85-86,118-124,127-168
+docs/publication.md
+  h_9df9c32c3f321d 61,80-82
+terraformutils/terraformoutput/preflight.go
+  h_9df9c32c3f321d 12,42,44,56-68,98-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9145db1b24d197af544ef33d678988e34302c096",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
