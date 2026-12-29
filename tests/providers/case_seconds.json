@@ -11,6 +11,7 @@
   "aws_appautoscaling": 22,
   "aws_autoscaling": 27,
   "aws_backup": 47,
+  "aws_backup_audit": 30,
   "aws_backup_plans": 45,
   "aws_budgets": 14,
   "aws_cloudfront": 24,

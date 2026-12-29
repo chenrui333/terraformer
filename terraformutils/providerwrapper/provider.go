@@ -313,7 +313,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	next.Private = result.Private
 	next.Identity = result.Identity
 	preserveKubernetesManifestID(info.Type, next, state)
-	preservePriorStateID(next, state)
+	preservePriorStateID(next, state, resourceSchema.Block)
 	preserveImportID(next, state)
 	if next.ID == "" {
 		return nil, fmt.Errorf("refresh %s: provider read returned no resource ID", info.Type)
@@ -469,12 +469,14 @@ func preserveKubernetesManifestID(resourceType string, next *tfcompat.InstanceSt
 	next.ID = previous.ID
 }
 
-func preservePriorStateID(next *tfcompat.InstanceState, previous *tfcompat.InstanceState) {
-	if next == nil || next.ID != "" || previous == nil || previous.ID == "" || previous.Meta == nil {
+// A type without an id attribute cannot return an ID. For other types, a missing
+// ID is an error unless discovery marked the state.
+func preservePriorStateID(next, previous *tfcompat.InstanceState, block *configschema.Block) {
+	if next == nil || next.ID != "" || previous == nil || previous.ID == "" {
 		return
 	}
 	preserveID, _ := previous.Meta[tfcompat.MetaKeyPreserveIDAfterRefresh].(bool)
-	if !preserveID {
+	if _, hasID := block.Attributes["id"]; hasID && !preserveID {
 		return
 	}
 	next.ID = previous.ID
