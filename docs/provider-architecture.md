@@ -604,6 +604,31 @@ if another configuration would avoid it:
   of this file, which comes only from the answers of the plugins. The run fails
   if the two differ.
 
+A provider can send such an empty value with a later update, and an API can refuse
+it. The check does not see that. So each argument in that file needs a review of
+the provider source and of the API model. `tests/providers/empty_values.json` has
+the result for each one, and a test fails for an argument without one:
+
+1. Read the update function and all functions that it calls. Does the provider
+   check the value itself, or use it to decide what to send? Then an empty value
+   can stop each update, or leave out a part of it.
+2. Does the provider send the value with an update of another argument? It does not
+   if it asks whether this argument changed, or if it leaves out empty values.
+   Check that for each type. Two types that share a function can use it in
+   different ways, and one of them can fill the request always.
+3. If it does, does the API accept an empty value? Look for a minimum length, a
+   pattern or a list of values.
+4. If the provider or the API refuses it, add a `default` exception with the reason
+   to `state.json`. Do the same if you cannot tell and the value looks like a fixed
+   word, a version, an ARN, a name or an ID. The next plan then shows the default of
+   the provider as a change.
+5. If a change of the argument needs a new object, make no exception. A refused
+   update is better than a plan that replaces the object.
+6. Look at the default, too. An exception puts it into the next plan. So make none
+   if the default activates, enables or allows something, or shows more than before.
+   For example, the default of a status is often `ACTIVE`. A test looks for names of
+   such arguments.
+
 `tests/providers/matrix.json` records the result. It has one line per type, which
 names the stages that the type does not pass and the reason for each:
 
