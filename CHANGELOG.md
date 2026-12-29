@@ -93,6 +93,8 @@ many more resource types.
   need a scan with `--inspect-managers`, which reads CloudFormation stacks and
   missing tags. It needs [a few more permissions](docs/inventory.md), such as
   `events:DescribeRule`. Every withheld type has a [reason](docs/adoption.md).
+* `adopt` proposes nothing for an RDS cluster, instance or parameter group that a
+  state already holds as a DocumentDB or Neptune type.
 * `import aws` no longer fails for types without an ID in the provider. One AWS
   Backup restore testing plan was enough to stop it. This also applied to
   CloudWatch log deliveries, Notifications settings and Rekognition stream

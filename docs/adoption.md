@@ -294,6 +294,8 @@ An exact state match alone is not enough. Defaults, service-linked and Identity 
 
 Other `withheld` reasons are `unverified_ownership_or_coverage`, `unproven_import_id`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block. `ambiguous_state_ownership` also applies to an object with a proved owner, if another state object could be the same one.
 
+RDS, DocumentDB and Neptune types can name the same database, cluster or parameter group. If any state holds the object under another of these types, neither an import nor a move is proposed.
+
 ### Why other types are withheld
 
 Each inventory type without a proposal has at least one of these reasons. The list is also available as [JSON](../internal/adoption/withheld.json), and a test compares it with the code.
