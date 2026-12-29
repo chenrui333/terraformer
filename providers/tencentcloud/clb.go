@@ -3,6 +3,9 @@
 package tencentcloud
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	clb "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb/v20180317"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
@@ -11,6 +14,24 @@ import (
 type ClbGenerator struct {
 	TencentCloudService
 }
+
+// The ID of an attachment has the parts in the opposite order: rule, listener,
+// load balancer. The rule is empty for a listener.
+func attachmentUnder(id string, path []string) bool {
+	parts := strings.Split(path[len(path)-1], "#")
+	slices.Reverse(parts)
+	parent := strings.Join(parts, "#")
+	return id == parent || strings.HasSuffix(id, "#"+parent)
+}
+
+var balancerKinds = terraformutils.Kind{Name: "clb_instance", Below: []terraformutils.Kind{
+	{Name: "clb_listener", Under: terraformutils.IDsStartWithParent("#"), Below: []terraformutils.Kind{
+		{Name: "clb_attachment", Under: attachmentUnder},
+		{Name: "clb_listener_rule", Under: terraformutils.IDsStartWithParent("#"), Below: []terraformutils.Kind{
+			{Name: "clb_attachment", Under: attachmentUnder},
+		}},
+	}},
+}}
 
 func (g *ClbGenerator) InitResources() error {
 	args := g.GetArgs()
@@ -22,8 +43,14 @@ func (g *ClbGenerator) InitResources() error {
 		return err
 	}
 
+	balancers := g.Selection(balancerKinds)
+	if !balancers.Reads() {
+		return nil
+	}
 	request := clb.NewDescribeLoadBalancersRequest()
-	request.LoadBalancerIds = common.StringPtrs(g.SelectedIDs("clb_instance", "clb_listener", "clb_listener_rule", "clb_attachment"))
+	if ids, all := balancers.IDs(); !all {
+		request.LoadBalancerIds = common.StringPtrs(ids)
+	}
 
 	var offset int64
 	var pageSize int64 = 50
@@ -54,9 +81,12 @@ func (g *ClbGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(balancers, resource)
 
-		if err := g.loadListener(client, *instance.LoadBalancerId, resource.ResourceName); err != nil {
+		if !balancers.Visits(*instance.LoadBalancerId) {
+			continue
+		}
+		if err := g.loadListener(client, balancers.Below("clb_listener", *instance.LoadBalancerId), *instance.LoadBalancerId, resource.ResourceName); err != nil {
 			return err
 		}
 	}
@@ -64,7 +94,7 @@ func (g *ClbGenerator) InitResources() error {
 	return nil
 }
 
-func (g *ClbGenerator) loadListener(client *clb.Client, loadBalancerID, resourceName string) error {
+func (g *ClbGenerator) loadListener(client *clb.Client, listeners terraformutils.Selection, loadBalancerID, resourceName string) error {
 	request := clb.NewDescribeTargetsRequest()
 	request.LoadBalancerId = &loadBalancerID
 	response, err := client.DescribeTargets(request)
@@ -85,7 +115,9 @@ func (g *ClbGenerator) loadListener(client *clb.Client, loadBalancerID, resource
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["clb_id"] = "${tencentcloud_clb_instance." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(listeners, resource)
+		attachments := listeners.Below("clb_attachment", resource.InstanceState.ID)
+		rules := listeners.Below("clb_listener_rule", resource.InstanceState.ID)
 		if len(listener.Targets) > 0 {
 			attachmentResource := terraformutils.NewResource(
 				"#"+*listener.ListenerId+"#"+loadBalancerID,
@@ -98,7 +130,7 @@ func (g *ClbGenerator) loadListener(client *clb.Client, loadBalancerID, resource
 			)
 			attachmentResource.AdditionalFields["clb_id"] = "${tencentcloud_clb_instance." + resourceName + ".id}"
 			attachmentResource.AdditionalFields["listener_id"] = "${tencentcloud_clb_listener." + resource.ResourceName + ".listener_id}"
-			g.Resources = append(g.Resources, attachmentResource)
+			g.Emit(attachments, attachmentResource)
 		}
 
 		for _, rule := range listener.Rules {
@@ -113,7 +145,7 @@ func (g *ClbGenerator) loadListener(client *clb.Client, loadBalancerID, resource
 			)
 			ruleResource.AdditionalFields["clb_id"] = "${tencentcloud_clb_instance." + resourceName + ".id}"
 			ruleResource.AdditionalFields["listener_id"] = "${tencentcloud_clb_listener." + resource.ResourceName + ".listener_id}"
-			g.Resources = append(g.Resources, ruleResource)
+			g.Emit(rules, ruleResource)
 
 			if len(rule.Targets) > 0 {
 				attachmentResource := terraformutils.NewResource(
@@ -128,7 +160,7 @@ func (g *ClbGenerator) loadListener(client *clb.Client, loadBalancerID, resource
 				attachmentResource.AdditionalFields["clb_id"] = "${tencentcloud_clb_instance." + resourceName + ".id}"
 				attachmentResource.AdditionalFields["listener_id"] = "${tencentcloud_clb_listener." + resource.ResourceName + ".listener_id}"
 				attachmentResource.AdditionalFields["rule_id"] = "${tencentcloud_clb_listener_rule." + ruleResource.ResourceName + ".rule_id}"
-				g.Resources = append(g.Resources, attachmentResource)
+				g.Emit(rules.Below("clb_attachment", ruleResource.InstanceState.ID), attachmentResource)
 			}
 		}
 	}

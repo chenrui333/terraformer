@@ -22,8 +22,16 @@ func (g *ACLGenerator) InitResources() error {
 		return err
 	}
 
+	acls := g.Selection(terraformutils.Kind{Name: "vpc_acl", Below: []terraformutils.Kind{
+		{Name: "vpc_acl_attachment", Under: terraformutils.IDsStartWithParent("#")},
+	}})
+	if !acls.Reads() {
+		return nil
+	}
 	request := vpc.NewDescribeNetworkAclsRequest()
-	request.NetworkAclIds = common.StringPtrs(g.SelectedIDs("vpc_acl", "vpc_acl_attachment"))
+	if ids, all := acls.IDs(); !all {
+		request.NetworkAclIds = common.StringPtrs(ids)
+	}
 
 	var offset uint64
 	var pageSize uint64 = 50
@@ -54,7 +62,8 @@ func (g *ACLGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(acls, resource)
+		attachments := acls.Below("vpc_acl_attachment", *instance.NetworkAclId)
 
 		for _, subnet := range instance.SubnetSet {
 			attachment := terraformutils.NewResource(
@@ -67,7 +76,7 @@ func (g *ACLGenerator) InitResources() error {
 				map[string]interface{}{},
 			)
 			attachment.AdditionalFields["acl_id"] = "${tencentcloud_vpc_acl." + resource.ResourceName + ".id}"
-			g.Resources = append(g.Resources, attachment)
+			g.Emit(attachments, attachment)
 		}
 	}
 

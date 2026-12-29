@@ -6,7 +6,7 @@ Heroku organizes itself by apps. This importer tool is designed to capture compl
 
 #### Apps by ID, Not Name
 
-Apps must be identified by ID (UUID). Even though some resources may import successfully when filtering by app name, apps themselves must be identified by ID. To get an app ID, use Heroku CLI to get the top-level `id` property:
+Identify apps by ID (UUID), because names can change. To get an app ID, use Heroku CLI to get the top-level `id` property:
 
 ```
 heroku apps:info --json --app=<NAME>

@@ -168,6 +168,16 @@ terraformer import aws --resources=vpc,subnet --filter=vpc=myvpcid --regions=eu-
 ```
 Will only import the vpc with id `myvpcid`. This form of filters can help when it's necessary to select resources by its identifiers.
 
+If you repeat a filter for the same type, a resource must match all of them. To select several resources, put their identifiers in one filter.
+
+In Heroku apps, IBM Cloud load balancers, NS1 zones and Tencent Cloud, some resources belong to a parent, such as the listeners of a load balancer. These rules apply there:
+
+* An ID filter for the parent also leaves out what belongs to other parents.
+* If a type has a filter of its own, only this filter selects its resources, below any parent.
+* A filter for another field of the parent, such as its name, selects only parents.
+
+For example, `--filter=clb_instance=lb-a --filter=clb_listener=lb-b#lbl-1` imports load balancer `lb-a`, only listener `lbl-1` of `lb-b`, and the rules and attachments of this listener.
+
 ##### Field name only
 
 It is possible to filter by specific field name only. It can be used e.g. when you want to retrieve resources only with a specific tag key.

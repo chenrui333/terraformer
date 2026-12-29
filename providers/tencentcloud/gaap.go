@@ -4,6 +4,7 @@ package tencentcloud
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -14,6 +15,16 @@ import (
 type GaapGenerator struct {
 	TencentCloudService
 }
+
+// Only the ID of a domain names its listener. No ID names the proxy.
+var proxyKinds = terraformutils.Kind{Name: "gaap_proxy", Below: []terraformutils.Kind{
+	{Name: "gaap_layer4_listener"},
+	{Name: "gaap_layer7_listener", Below: []terraformutils.Kind{
+		{Name: "gaap_http_domain", Below: []terraformutils.Kind{{Name: "gaap_http_rule"}}, Under: func(id string, path []string) bool {
+			return len(path) == 1 || strings.HasPrefix(id, path[1]+"+")
+		}},
+	}},
+}}
 
 func (g *GaapGenerator) InitResources() error {
 	args := g.GetArgs()
@@ -39,8 +50,14 @@ func (g *GaapGenerator) InitResources() error {
 }
 
 func (g *GaapGenerator) loadProxy(client *gaap.Client) error {
+	proxies := g.Selection(proxyKinds)
+	if !proxies.Reads() {
+		return nil
+	}
 	request := gaap.NewDescribeProxiesRequest()
-	request.InstanceIds = common.StringPtrs(g.SelectedIDs("gaap_proxy", "gaap_http_domain", "gaap_http_rule", "gaap_layer4_listener", "gaap_layer7_listener"))
+	if ids, all := proxies.IDs(); !all {
+		request.InstanceIds = common.StringPtrs(ids)
+	}
 
 	var offset uint64
 	var pageSize uint64 = 50
@@ -71,19 +88,23 @@ func (g *GaapGenerator) loadProxy(client *gaap.Client) error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(proxies, resource)
 
-		if err := g.loadHTTPListener(client, *instance.ProxyId, resource.ResourceName); err != nil {
-			return err
+		if listeners := proxies.Below("gaap_layer7_listener", *instance.ProxyId); listeners.Reads() {
+			if err := g.loadHTTPListener(client, listeners, *instance.ProxyId, resource.ResourceName); err != nil {
+				return err
+			}
+			if err := g.loadHTTPSListener(client, listeners, *instance.ProxyId, resource.ResourceName); err != nil {
+				return err
+			}
 		}
-		if err := g.loadHTTPSListener(client, *instance.ProxyId, resource.ResourceName); err != nil {
-			return err
-		}
-		if err := g.loadTCPListener(client, *instance.ProxyId, resource.ResourceName); err != nil {
-			return err
-		}
-		if err := g.loadUDPListener(client, *instance.ProxyId, resource.ResourceName); err != nil {
-			return err
+		if listeners := proxies.Below("gaap_layer4_listener", *instance.ProxyId); listeners.Reads() {
+			if err := g.loadTCPListener(client, listeners, *instance.ProxyId, resource.ResourceName); err != nil {
+				return err
+			}
+			if err := g.loadUDPListener(client, listeners, *instance.ProxyId, resource.ResourceName); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -91,6 +112,10 @@ func (g *GaapGenerator) loadProxy(client *gaap.Client) error {
 }
 
 func (g *GaapGenerator) loadRealServer(client *gaap.Client) error {
+	servers := g.Selection(terraformutils.Kind{Name: "gaap_realserver"})
+	if !servers.Reads() {
+		return nil
+	}
 	request := gaap.NewDescribeRealServersRequest()
 	var projectID int64 = -1
 	request.ProjectId = &projectID
@@ -124,13 +149,13 @@ func (g *GaapGenerator) loadRealServer(client *gaap.Client) error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(servers, resource)
 	}
 
 	return nil
 }
 
-func (g *GaapGenerator) loadHTTPListener(client *gaap.Client, proxyID, resourceName string) error {
+func (g *GaapGenerator) loadHTTPListener(client *gaap.Client, listeners terraformutils.Selection, proxyID, resourceName string) error {
 	request := gaap.NewDescribeHTTPListenersRequest()
 	request.ProxyId = &proxyID
 	var offset uint64
@@ -163,16 +188,19 @@ func (g *GaapGenerator) loadHTTPListener(client *gaap.Client, proxyID, resourceN
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["proxy_id"] = "${tencentcloud_gaap_proxy." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(listeners, resource)
 
-		if err := g.loadDomain(client, *instance.ListenerId, "HTTP", resource.ResourceName); err != nil {
+		if !listeners.Visits(*instance.ListenerId) {
+			continue
+		}
+		if err := g.loadDomain(client, listeners.Below("gaap_http_domain", *instance.ListenerId), *instance.ListenerId, "HTTP", resource.ResourceName); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (g *GaapGenerator) loadHTTPSListener(client *gaap.Client, proxyID, resourceName string) error {
+func (g *GaapGenerator) loadHTTPSListener(client *gaap.Client, listeners terraformutils.Selection, proxyID, resourceName string) error {
 	request := gaap.NewDescribeHTTPSListenersRequest()
 	request.ProxyId = &proxyID
 	var offset uint64
@@ -205,16 +233,19 @@ func (g *GaapGenerator) loadHTTPSListener(client *gaap.Client, proxyID, resource
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["proxy_id"] = "${tencentcloud_gaap_proxy." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(listeners, resource)
 
-		if err := g.loadDomain(client, *instance.ListenerId, "HTTPS", resource.ResourceName); err != nil {
+		if !listeners.Visits(*instance.ListenerId) {
+			continue
+		}
+		if err := g.loadDomain(client, listeners.Below("gaap_http_domain", *instance.ListenerId), *instance.ListenerId, "HTTPS", resource.ResourceName); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (g *GaapGenerator) loadTCPListener(client *gaap.Client, proxyID, resourceName string) error {
+func (g *GaapGenerator) loadTCPListener(client *gaap.Client, listeners terraformutils.Selection, proxyID, resourceName string) error {
 	request := gaap.NewDescribeTCPListenersRequest()
 	request.ProxyId = &proxyID
 	var offset uint64
@@ -247,12 +278,12 @@ func (g *GaapGenerator) loadTCPListener(client *gaap.Client, proxyID, resourceNa
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["proxy_id"] = "${tencentcloud_gaap_proxy." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(listeners, resource)
 	}
 	return nil
 }
 
-func (g *GaapGenerator) loadUDPListener(client *gaap.Client, proxyID, resourceName string) error {
+func (g *GaapGenerator) loadUDPListener(client *gaap.Client, listeners terraformutils.Selection, proxyID, resourceName string) error {
 	request := gaap.NewDescribeUDPListenersRequest()
 	request.ProxyId = &proxyID
 	var offset uint64
@@ -285,12 +316,12 @@ func (g *GaapGenerator) loadUDPListener(client *gaap.Client, proxyID, resourceNa
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["proxy_id"] = "${tencentcloud_gaap_proxy." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(listeners, resource)
 	}
 	return nil
 }
 
-func (g *GaapGenerator) loadDomain(client *gaap.Client, listenerID, protocol, resourceName string) error {
+func (g *GaapGenerator) loadDomain(client *gaap.Client, domains terraformutils.Selection, listenerID, protocol, resourceName string) error {
 	request := gaap.NewDescribeRulesRequest()
 	request.ListenerId = &listenerID
 	response, err := client.DescribeRules(request)
@@ -309,7 +340,8 @@ func (g *GaapGenerator) loadDomain(client *gaap.Client, listenerID, protocol, re
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["listener_id"] = "${tencentcloud_gaap_layer7_listener." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(domains, resource)
+		rules := domains.Below("gaap_http_rule", resource.InstanceState.ID)
 
 		for _, rule := range domain.RuleSet {
 			ruleResource := terraformutils.NewResource(
@@ -323,7 +355,7 @@ func (g *GaapGenerator) loadDomain(client *gaap.Client, listenerID, protocol, re
 			)
 			ruleResource.AdditionalFields["listener_id"] = "${tencentcloud_gaap_layer7_listener." + resourceName + ".id}"
 			ruleResource.AdditionalFields["domain"] = "${tencentcloud_gaap_http_domain." + resource.ResourceName + ".domain}"
-			g.Resources = append(g.Resources, ruleResource)
+			g.Emit(rules, ruleResource)
 		}
 	}
 	return nil

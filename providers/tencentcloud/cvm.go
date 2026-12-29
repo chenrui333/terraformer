@@ -22,8 +22,14 @@ func (g *CvmGenerator) InitResources() error {
 		return err
 	}
 
+	instances := g.Selection(terraformutils.Kind{Name: "instance"})
+	if !instances.Reads() {
+		return nil
+	}
 	request := cvm.NewDescribeInstancesRequest()
-	request.InstanceIds = common.StringPtrs(g.SelectedIDs("instance"))
+	if ids, all := instances.IDs(); !all {
+		request.InstanceIds = common.StringPtrs(ids)
+	}
 
 	var offset int64
 	var pageSize int64 = 50
@@ -59,7 +65,7 @@ func (g *CvmGenerator) InitResources() error {
 			map[string]interface{}{},
 		)
 		// Do not collect keys with CVM cause there can be keys not belong to any of them
-		g.Resources = append(g.Resources, resource)
+		g.Emit(instances, resource)
 	}
 
 	return nil

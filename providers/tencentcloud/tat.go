@@ -25,8 +25,14 @@ func (g *TatGenerator) InitResources() error {
 	return g.DescribeCommands(client)
 }
 func (g *TatGenerator) DescribeCommands(client *tat.Client) error {
+	commands := g.Selection(terraformutils.Kind{Name: "tat_command", Below: []terraformutils.Kind{{Name: "tat_invoker"}}})
+	if !commands.Reads() {
+		return nil
+	}
 	request := tat.NewDescribeCommandsRequest()
-	request.CommandIds = common.StringPtrs(g.SelectedIDs("tat_command", "tat_invoker"))
+	if ids, all := commands.IDs(); !all {
+		request.CommandIds = common.StringPtrs(ids)
+	}
 
 	var offset uint64
 	var limit uint64 = 50
@@ -56,15 +62,19 @@ func (g *TatGenerator) DescribeCommands(client *tat.Client) error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
-		if err := g.DescribeInvokers(client, *instance.CommandId, resource.ResourceName); err != nil {
+		g.Emit(commands, resource)
+		if !commands.Visits(*instance.CommandId) {
+			continue
+		}
+		invokers := commands.Below("tat_invoker", *instance.CommandId)
+		if err := g.describeInvokers(client, invokers, *instance.CommandId, resource.ResourceName); err != nil {
 			return err
 		}
 	}
 
 	return nil
 }
-func (g *TatGenerator) DescribeInvokers(client *tat.Client, commandID, resourceName string) error {
+func (g *TatGenerator) describeInvokers(client *tat.Client, invokers terraformutils.Selection, commandID, resourceName string) error {
 	request := tat.NewDescribeInvokersRequest()
 	request.Filters = []*tat.Filter{
 		{
@@ -101,7 +111,7 @@ func (g *TatGenerator) DescribeInvokers(client *tat.Client, commandID, resourceN
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["command_id"] = "${tencentcloud_tat_command." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(invokers, resource)
 	}
 
 	return nil

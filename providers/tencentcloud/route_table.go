@@ -5,6 +5,7 @@ package tencentcloud
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
@@ -25,9 +26,17 @@ func (g *RouteTableGenerator) InitResources() error {
 		return err
 	}
 
+	tables := g.Selection(terraformutils.Kind{Name: "route_table", Below: []terraformutils.Kind{
+		{Name: "route_table_entry", Under: func(id string, path []string) bool { return strings.HasSuffix(id, "."+path[len(path)-1]) }},
+	}})
+	if !tables.Reads() {
+		return nil
+	}
 	request := vpc.NewDescribeRouteTablesRequest()
 
-	request.RouteTableIds = common.StringPtrs(g.SelectedIDs("route_table", "route_table_entry"))
+	if ids, all := tables.IDs(); !all {
+		request.RouteTableIds = common.StringPtrs(ids)
+	}
 
 	offset := 0
 	pageSize := 50
@@ -60,7 +69,8 @@ func (g *RouteTableGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(tables, resource)
+		entries := tables.Below("route_table_entry", *instance.RouteTableId)
 
 		for _, entry := range instance.RouteSet {
 			entryID := fmt.Sprintf("%d.%s", *entry.RouteId, *instance.RouteTableId)
@@ -75,7 +85,7 @@ func (g *RouteTableGenerator) InitResources() error {
 				map[string]interface{}{},
 			)
 			// Route table id could be connected
-			g.Resources = append(g.Resources, entryResource)
+			g.Emit(entries, entryResource)
 		}
 	}
 

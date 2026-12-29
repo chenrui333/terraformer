@@ -25,8 +25,14 @@ func (g *PtsGenerator) InitResources() error {
 	return g.DescribeProjects(client)
 }
 func (g *PtsGenerator) DescribeProjects(client *pts.Client) error {
+	projects := g.Selection(terraformutils.Kind{Name: "pts_project"})
+	if !projects.Reads() {
+		return nil
+	}
 	request := pts.NewDescribeProjectsRequest()
-	request.ProjectIds = common.StringPtrs(g.SelectedIDs("pts_project"))
+	if ids, all := projects.IDs(); !all {
+		request.ProjectIds = common.StringPtrs(ids)
+	}
 
 	var offset int64
 	var limit int64 = 50
@@ -56,7 +62,7 @@ func (g *PtsGenerator) DescribeProjects(client *pts.Client) error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(projects, resource)
 	}
 
 	return nil

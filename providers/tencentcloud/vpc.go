@@ -24,8 +24,14 @@ func (g *VpcGenerator) InitResources() error {
 		return err
 	}
 
+	vpcs := g.Selection(terraformutils.Kind{Name: "vpc"})
+	if !vpcs.Reads() {
+		return nil
+	}
 	request := vpc.NewDescribeVpcsRequest()
-	request.VpcIds = common.StringPtrs(g.SelectedIDs("vpc"))
+	if ids, all := vpcs.IDs(); !all {
+		request.VpcIds = common.StringPtrs(ids)
+	}
 
 	offset := 0
 	pageSize := 50
@@ -58,7 +64,7 @@ func (g *VpcGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(vpcs, resource)
 	}
 
 	return nil

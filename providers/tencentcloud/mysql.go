@@ -23,10 +23,15 @@ func (g *MysqlGenerator) InitResources() error {
 	}
 
 	request := cdb.NewDescribeDBInstancesRequest()
-	// One list has both types, so both need an ID to ask for less.
-	primaries, replicas := g.SelectedIDs("mysql_instance"), g.SelectedIDs("mysql_readonly_instance")
-	if len(primaries) != 0 && len(replicas) != 0 {
-		request.InstanceIds = common.StringPtrs(append(primaries, replicas...))
+	// One list has both types, so both need IDs to ask for less.
+	primaries, replicas := g.Selection(terraformutils.Kind{Name: "mysql_instance"}), g.Selection(terraformutils.Kind{Name: "mysql_readonly_instance"})
+	if !primaries.Reads() && !replicas.Reads() {
+		return nil
+	}
+	primaryIDs, allPrimaries := primaries.IDs()
+	replicaIDs, allReplicas := replicas.IDs()
+	if !allPrimaries && !allReplicas {
+		request.InstanceIds = common.StringPtrs(append(primaryIDs, replicaIDs...))
 	}
 
 	var offset uint64
@@ -63,7 +68,7 @@ func (g *MysqlGenerator) InitResources() error {
 				[]string{},
 				map[string]interface{}{},
 			)
-			g.Resources = append(g.Resources, resource)
+			g.Emit(primaries, resource)
 		case 3:
 			resource := terraformutils.NewResource(
 				*instance.InstanceId,
@@ -77,7 +82,7 @@ func (g *MysqlGenerator) InitResources() error {
 				[]string{},
 				map[string]interface{}{},
 			)
-			g.Resources = append(g.Resources, resource)
+			g.Emit(replicas, resource)
 		}
 	}
 

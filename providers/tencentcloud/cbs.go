@@ -12,6 +12,9 @@ type CbsGenerator struct {
 	TencentCloudService
 }
 
+// sameID is for a type that has the ID of its parent.
+func sameID(id string, path []string) bool { return id == path[len(path)-1] }
+
 func (g *CbsGenerator) InitResources() error {
 	args := g.GetArgs()
 	region := args["region"].(string)
@@ -22,9 +25,17 @@ func (g *CbsGenerator) InitResources() error {
 		return err
 	}
 
+	disks := g.Selection(terraformutils.Kind{Name: "cbs_storage", Below: []terraformutils.Kind{
+		{Name: "cbs_storage_attachment", Under: sameID},
+	}})
+	if !disks.Reads() {
+		return nil
+	}
 	request := cbs.NewDescribeDisksRequest()
 
-	request.DiskIds = common.StringPtrs(g.SelectedIDs("cbs_storage", "cbs_storage_attachment"))
+	if ids, all := disks.IDs(); !all {
+		request.DiskIds = common.StringPtrs(ids)
+	}
 
 	var offset uint64
 	var pageSize uint64 = 50
@@ -55,7 +66,7 @@ func (g *CbsGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(disks, resource)
 
 		if *instance.Attached {
 			attachment := terraformutils.NewResource(
@@ -68,7 +79,7 @@ func (g *CbsGenerator) InitResources() error {
 				map[string]interface{}{},
 			)
 			attachment.AdditionalFields["storage_id"] = "${tencentcloud_cbs_storage." + resource.ResourceName + ".id}"
-			g.Resources = append(g.Resources, attachment)
+			g.Emit(disks.Below("cbs_storage_attachment", *instance.DiskId), attachment)
 		}
 	}
 
