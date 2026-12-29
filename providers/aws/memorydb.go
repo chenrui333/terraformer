@@ -203,7 +203,7 @@ func newMemoryDBSubnetGroupResource(subnetGroup memorydbtypes.SubnetGroup) (terr
 }
 
 func (g *MemoryDBGenerator) shouldLoadMemoryDBResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{"memorydb_"}, serviceNames...)
 }
 
 func memoryDBClusterStatusImportable(status string) bool {

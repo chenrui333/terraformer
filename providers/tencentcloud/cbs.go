@@ -24,15 +24,7 @@ func (g *CbsGenerator) InitResources() error {
 
 	request := cbs.NewDescribeDisksRequest()
 
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("cbs_storage") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.DiskIds = append(request.DiskIds, &filters[i])
-	}
+	request.DiskIds = common.StringPtrs(g.SelectedIDs("cbs_storage", "cbs_storage_attachment"))
 
 	var offset uint64
 	var pageSize uint64 = 50

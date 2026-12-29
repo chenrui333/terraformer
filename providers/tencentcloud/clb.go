@@ -23,15 +23,7 @@ func (g *ClbGenerator) InitResources() error {
 	}
 
 	request := clb.NewDescribeLoadBalancersRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("clb_instance") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.LoadBalancerIds = append(request.LoadBalancerIds, &filters[i])
-	}
+	request.LoadBalancerIds = common.StringPtrs(g.SelectedIDs("clb_instance", "clb_listener", "clb_listener_rule", "clb_attachment"))
 
 	var offset int64
 	var pageSize int64 = 50

@@ -23,14 +23,10 @@ func (g *MysqlGenerator) InitResources() error {
 	}
 
 	request := cdb.NewDescribeDBInstancesRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("mysql_instance") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.InstanceIds = append(request.InstanceIds, &filters[i])
+	// One list has both types, so both need an ID to ask for less.
+	primaries, replicas := g.SelectedIDs("mysql_instance"), g.SelectedIDs("mysql_readonly_instance")
+	if len(primaries) != 0 && len(replicas) != 0 {
+		request.InstanceIds = common.StringPtrs(append(primaries, replicas...))
 	}
 
 	var offset uint64

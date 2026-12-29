@@ -26,16 +26,7 @@ func (g *PtsGenerator) InitResources() error {
 }
 func (g *PtsGenerator) DescribeProjects(client *pts.Client) error {
 	request := pts.NewDescribeProjectsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("pts_project") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-
-	for i := range filters {
-		request.ProjectIds = append(request.ProjectIds, &filters[i])
-	}
+	request.ProjectIds = common.StringPtrs(g.SelectedIDs("pts_project"))
 
 	var offset int64
 	var limit int64 = 50

@@ -35,18 +35,19 @@ func (g *AppGenerator) InitResources() error {
 	var output []heroku.App
 	var hasRequiredFilter bool
 
-	if len(g.Filter) > 0 {
-		for _, filter := range g.Filter {
-			if filter.IsApplicable("app") {
-				hasRequiredFilter = true
-				for _, appID := range filter.AcceptableValues {
-					app, err := svc.AppInfo(ctx, appID)
-					if err != nil {
-						return fmt.Errorf("Error filtering apps by app '%s': %w", appID, err)
-					}
-					output = append(output, *app)
-				}
+	for _, filter := range g.Filter {
+		// In the apps of a team, an ID without a type can belong to a resource
+		// of an app. Without a team, only an app is found by its ID alone.
+		if filter.FieldPath != "id" || !filter.IsApplicable("app") || filter.ServiceName == "" && team != "" {
+			continue
+		}
+		hasRequiredFilter = true
+		for _, appID := range filter.AcceptableValues {
+			app, err := svc.AppInfo(ctx, appID)
+			if err != nil {
+				return fmt.Errorf("Error filtering apps by app '%s': %w", appID, err)
 			}
+			output = append(output, *app)
 		}
 	}
 

@@ -23,15 +23,7 @@ func (g *CvmGenerator) InitResources() error {
 	}
 
 	request := cvm.NewDescribeInstancesRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("instance") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.InstanceIds = append(request.InstanceIds, &filters[i])
-	}
+	request.InstanceIds = common.StringPtrs(g.SelectedIDs("instance"))
 
 	var offset int64
 	var pageSize int64 = 50

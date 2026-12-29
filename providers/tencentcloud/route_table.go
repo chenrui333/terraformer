@@ -27,15 +27,7 @@ func (g *RouteTableGenerator) InitResources() error {
 
 	request := vpc.NewDescribeRouteTablesRequest()
 
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("route_table") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.RouteTableIds = append(request.RouteTableIds, &filters[i])
-	}
+	request.RouteTableIds = common.StringPtrs(g.SelectedIDs("route_table", "route_table_entry"))
 
 	offset := 0
 	pageSize := 50

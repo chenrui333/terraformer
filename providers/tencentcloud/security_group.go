@@ -25,15 +25,7 @@ func (g *SecurityGroupGenerator) InitResources() error {
 	}
 
 	request := vpc.NewDescribeSecurityGroupsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("security_group") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.SecurityGroupIds = append(request.SecurityGroupIds, &filters[i])
-	}
+	request.SecurityGroupIds = common.StringPtrs(g.SelectedIDs("security_group", "security_group_lite_rule"))
 
 	var offset int64
 	var pageSize int64 = 50

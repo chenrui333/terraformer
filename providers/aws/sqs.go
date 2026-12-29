@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -165,13 +166,12 @@ func (g *SqsGenerator) shouldAppendQueueResource(queueResource terraformutils.Re
 }
 
 func (g *SqsGenerator) shouldLoadQueueAttributeResources(queueResource terraformutils.Resource) bool {
-	if !g.queueMatchesInitialIDFilters(queueResource) {
-		return false
-	}
+	matches := g.queueMatchesInitialIDFilters(queueResource)
 	if !g.hasTypedSqsChildFilter() {
-		return !g.hasTypedNonIDQueueFilter()
+		return matches && !g.hasTypedNonIDQueueFilter()
 	}
-	return g.queueMatchesAnySqsChildInitialFilter(queueResource)
+	// The ID of a child selects it, even if its queue is not selected.
+	return (matches || g.hasTypedSqsChildIDFilter()) && g.queueMatchesAnySqsChildInitialFilter(queueResource)
 }
 
 func (g *SqsGenerator) shouldAppendQueueAttributeResource(resource sqsQueueAttributeResource, queueAttributeResource terraformutils.Resource) bool {
@@ -245,6 +245,12 @@ func (g *SqsGenerator) hasTypedFilterFor(serviceName string) bool {
 		}
 	}
 	return false
+}
+
+func (g *SqsGenerator) hasTypedSqsChildIDFilter() bool {
+	return slices.ContainsFunc(sqsQueueAttributeResources, func(resource sqsQueueAttributeResource) bool {
+		return len(awsTypedIDFilterValues(g.Filter, resource.serviceName)) != 0
+	})
 }
 
 func (g *SqsGenerator) hasTypedNonIDQueueFilter() bool {

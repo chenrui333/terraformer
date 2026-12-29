@@ -40,15 +40,7 @@ func (g *GaapGenerator) InitResources() error {
 
 func (g *GaapGenerator) loadProxy(client *gaap.Client) error {
 	request := gaap.NewDescribeProxiesRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("gaap_proxy") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.InstanceIds = append(request.InstanceIds, &filters[i])
-	}
+	request.InstanceIds = common.StringPtrs(g.SelectedIDs("gaap_proxy", "gaap_http_domain", "gaap_http_rule", "gaap_layer4_listener", "gaap_layer7_listener"))
 
 	var offset uint64
 	var pageSize uint64 = 50
@@ -81,18 +73,6 @@ func (g *GaapGenerator) loadProxy(client *gaap.Client) error {
 		)
 		g.Resources = append(g.Resources, resource)
 
-		if len(g.Filter) > 0 {
-			match := false
-			for _, filter := range g.Filter {
-				if filter.Filter(resource) {
-					match = true
-					break
-				}
-			}
-			if !match {
-				continue
-			}
-		}
 		if err := g.loadHTTPListener(client, *instance.ProxyId, resource.ResourceName); err != nil {
 			return err
 		}

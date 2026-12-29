@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
@@ -77,6 +78,12 @@ func zeroTrustDeviceDLPResourceType(resource zeroTrustDeviceDLPRawResource) stri
 }
 
 func (s *CloudflareService) runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery, filters []terraformutils.ResourceFilter) error {
+	// Filters for other services do not restrict this one.
+	filters = slices.DeleteFunc(slices.Clone(filters), func(filter terraformutils.ResourceFilter) bool {
+		return filter.ServiceName != "" && !slices.ContainsFunc(discoveries, func(discovery zeroTrustDeviceDLPDiscovery) bool {
+			return slices.Contains(discovery.resourceTypes, "cloudflare_"+strings.TrimPrefix(filter.ServiceName, "cloudflare_"))
+		})
+	})
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue

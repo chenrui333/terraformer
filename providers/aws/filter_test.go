@@ -62,7 +62,7 @@ func TestAWSServiceParseFiltersNormalizesTransitGatewayServiceName(t *testing.T)
 	}
 }
 
-func TestShouldLoadAWSResourceForTypedFilters(t *testing.T) {
+func TestSelectsAWSResourceWithinAService(t *testing.T) {
 	tests := []struct {
 		name         string
 		filters      []terraformutils.ResourceFilter
@@ -110,6 +110,16 @@ func TestShouldLoadAWSResourceForTypedFilters(t *testing.T) {
 			want:         false,
 		},
 		{
+			name: "typed filter for another service loads resource",
+			filters: []terraformutils.ResourceFilter{{
+				ServiceName:      "vpc",
+				FieldPath:        "id",
+				AcceptableValues: []string{"vpc-123"},
+			}},
+			serviceNames: []string{"ebs_snapshot"},
+			want:         true,
+		},
+		{
 			name: "any matching typed filter loads resource",
 			filters: []terraformutils.ResourceFilter{
 				{
@@ -130,8 +140,8 @@ func TestShouldLoadAWSResourceForTypedFilters(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shouldLoadAWSResourceForTypedFilters(tt.filters, tt.serviceNames...); got != tt.want {
-				t.Fatalf("shouldLoadAWSResourceForTypedFilters() = %t, want %t", got, tt.want)
+			if got := selectsAWSResource(tt.filters, []string{"ebs_"}, tt.serviceNames...); got != tt.want {
+				t.Fatalf("selectsAWSResource() = %t, want %t", got, tt.want)
 			}
 		})
 	}

@@ -4,6 +4,7 @@ package terraformutils
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -255,7 +256,28 @@ func ShortenFilterTypes(filters []ResourceFilter, provider string) {
 func (s *Service) GetFilters() []ResourceFilter { return s.Filter }
 
 func (s *Service) ParseFilter(rawFilter string) ([]ResourceFilter, error) {
-	return ParseFilter(rawFilter)
+	filters, err := ParseFilter(rawFilter)
+	ShortenFilterTypes(filters, s.ProviderName)
+	return filters, err
+}
+
+// SelectedIDs returns the IDs that discovery can ask for instead of the whole
+// list of a type, or none if it needs the list. Name the types that are found
+// only through this one, without the provider prefix: a filter for such a child
+// can select one below a parent that is not selected. A filter without a type
+// can do so, too. The cleanup still intersects repeated filters.
+func (s *Service) SelectedIDs(kind string, children ...string) []string {
+	var ids []string
+	for _, filter := range s.Filter {
+		id := filter.FieldPath == "id" && filter.AcceptableValues != nil
+		switch {
+		case slices.Contains(children, filter.ServiceName), id && filter.ServiceName == "":
+			return nil
+		case id && filter.ServiceName == kind:
+			ids = append(ids, filter.AcceptableValues...)
+		}
+	}
+	return ids
 }
 
 func (s *Service) SetName(name string) {

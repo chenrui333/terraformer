@@ -660,7 +660,7 @@ func (g *AppSyncGenerator) shouldLoadAPIChildResourceType(serviceName, apiID str
 		return g.graphQLAPIMatchesPreDiscoveryFilters(apiID)
 	}
 	if hasTypedChildFilter && !g.hasIDFilterFor(serviceName) && !g.hasUntypedIDFilter() && g.hasTypedFilterFor(appSyncGraphQLAPIResourceType) {
-		return g.graphQLAPIMatchesPreDiscoveryFilters(apiID)
+		return g.resourceMatchesInitialIDFilters(appSyncGraphQLAPIResourceType, newAppSyncGraphQLAPIResource(apiID, apiID))
 	}
 	return true
 }

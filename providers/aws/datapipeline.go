@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/datapipeline"
@@ -209,6 +210,12 @@ func dataPipelineDefinitionPipelineID(resource terraformutils.Resource) string {
 }
 
 func dataPipelinePipelineIDFilter(filters []terraformutils.ResourceFilter) map[string]bool {
+	definition := strings.TrimPrefix(dataPipelinePipelineDefinitionResourceType, "aws_")
+	if slices.ContainsFunc(filters, func(filter terraformutils.ResourceFilter) bool {
+		return filter.ServiceName == definition && filter.FieldPath != "id" && filter.FieldPath != "pipeline_id"
+	}) {
+		return nil // Any pipeline can have such a definition.
+	}
 	pipelineIDs := awsTypedIDFilterValues(filters, dataPipelinePipelineResourceType)
 	if len(pipelineIDs) == 0 && awsHasApplicableNonIDFilter(filters, dataPipelinePipelineResourceType) {
 		return nil

@@ -5,6 +5,7 @@ package ibm
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/IBM/go-sdk-core/v5/core"
@@ -122,8 +123,6 @@ func (g *LBGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	var allrecs []vpcv1.LoadBalancer
-
 	lbs, err := cursorPages(func(start *string) (page[vpcv1.LoadBalancer], error) {
 		list, _, err := vpcclient.ListLoadBalancers(&vpcv1.ListLoadBalancersOptions{Start: start})
 		if err != nil || list == nil {
@@ -134,25 +133,7 @@ func (g *LBGenerator) InitResources() error {
 	if err != nil {
 		return fmt.Errorf("error fetching load balancers: %w", err)
 	}
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("is_lb") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	if len(filters) > 0 {
-		for _, filter := range filters {
-			for _, lb := range lbs {
-				if *lb.ID == filter {
-					allrecs = append(allrecs, lb)
-				}
-			}
-		}
-	} else {
-		allrecs = lbs
-	}
-
-	for _, lb := range allrecs {
+	for _, lb := range g.selectedLBs(lbs) {
 		g.Resources = append(g.Resources, g.createLBResources(*lb.ID, *lb.Name))
 
 		listLoadBalancerPoolsOptions := &vpcv1.ListLoadBalancerPoolsOptions{
@@ -212,6 +193,15 @@ func (g *LBGenerator) InitResources() error {
 		}
 	}
 	return g.finishInventory()
+}
+
+// selectedLBs limits the reads below load balancers to those that can matter.
+func (g *LBGenerator) selectedLBs(lbs []vpcv1.LoadBalancer) []vpcv1.LoadBalancer {
+	ids := g.SelectedIDs("is_lb", "is_lb_listener", "is_lb_listener_policy", "is_lb_listener_policy_rule", "is_lb_pool", "is_lb_pool_member")
+	if len(ids) == 0 {
+		return lbs
+	}
+	return slices.DeleteFunc(lbs, func(lb vpcv1.LoadBalancer) bool { return !slices.Contains(ids, *lb.ID) })
 }
 
 func (g *LBGenerator) PostConvertHook() error {

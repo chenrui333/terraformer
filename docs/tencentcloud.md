@@ -8,6 +8,14 @@ for discovery and Terraform refresh. Supply at least one region:
 terraformer import tencentcloud --resources=cvm,cbs --regions=ap-guangzhou
 ```
 
+#### Filters
+
+Types work with or without the `tencentcloud_` prefix. An ID filter for a type such
+as `route_table` or `clb_instance` also leaves out what belongs to other route tables
+or load balancers. If you filter a dependent type, too, for example
+`route_table_entry`, all of them are listed first, and each filter then selects only
+its own type.
+
 #### Database credentials
 
 `mongodb` and `mysql` omit the optional `password` and `root_password` fields.

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -63,14 +62,7 @@ func (g *EcsGenerator) loadECS() error {
 	}
 	svc := (*ecsSDKReader)(ecs.NewFromConfig(config))
 
-	// Every service receives the full filter list. Only ECS selectors can
-	// narrow the set of ECS resource types discovered in a multi-service run.
-	typedECS := slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
-		return strings.HasPrefix(normalizeAWSFilterServiceName(filter.ServiceName), "ecs_")
-	})
-	load := func(types ...string) bool {
-		return !typedECS || shouldLoadAWSResourceForTypedFilters(g.Filter, types...)
-	}
+	load := func(types ...string) bool { return selectsAWSResource(g.Filter, []string{"ecs_"}, types...) }
 	daemonIDs := awsTypedIDFilterValues(g.Filter, "ecs_daemon")
 	if len(daemonIDs) == 0 {
 		daemonIDs = awsTypedFilterValues(g.Filter, "ecs_daemon", "arn")

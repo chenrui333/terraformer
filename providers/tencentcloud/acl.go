@@ -23,15 +23,7 @@ func (g *ACLGenerator) InitResources() error {
 	}
 
 	request := vpc.NewDescribeNetworkAclsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("vpc_acl") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.NetworkAclIds = append(request.NetworkAclIds, &filters[i])
-	}
+	request.NetworkAclIds = common.StringPtrs(g.SelectedIDs("vpc_acl", "vpc_acl_attachment"))
 
 	var offset uint64
 	var pageSize uint64 = 50

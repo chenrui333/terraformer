@@ -26,16 +26,7 @@ func (g *TatGenerator) InitResources() error {
 }
 func (g *TatGenerator) DescribeCommands(client *tat.Client) error {
 	request := tat.NewDescribeCommandsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tat_command") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-
-	for i := range filters {
-		request.CommandIds = append(request.CommandIds, &filters[i])
-	}
+	request.CommandIds = common.StringPtrs(g.SelectedIDs("tat_command", "tat_invoker"))
 
 	var offset uint64
 	var limit uint64 = 50

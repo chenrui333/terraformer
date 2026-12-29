@@ -26,19 +26,7 @@ func (g *VpcGenerator) InitResources() error {
 	}
 
 	request := vpc.NewDescribeVpcsRequest()
-	request.Filters = make([]*vpc.Filter, 0)
-	vpcIds := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("vpc") {
-			vpcIds = append(vpcIds, filter.AcceptableValues...)
-		}
-	}
-	if len(vpcIds) > 0 {
-		request.VpcIds = make([]*string, 0, len(vpcIds))
-		for i := range vpcIds {
-			request.VpcIds = append(request.VpcIds, &vpcIds[i])
-		}
-	}
+	request.VpcIds = common.StringPtrs(g.SelectedIDs("vpc"))
 
 	offset := 0
 	pageSize := 50

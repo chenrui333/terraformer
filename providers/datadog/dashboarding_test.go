@@ -253,6 +253,18 @@ func TestPowerpackV2InitResourcesFiltersByID(t *testing.T) {
 	}
 }
 
+func TestPowerpackFilterForAnotherService(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"data":[{"id":"powerpack-1","type":"powerpack"}]}`)
+	}))
+	defer server.Close()
+	generator := newPowerpackTestGenerator(server, []terraformutils.ResourceFilter{{ServiceName: "monitor", FieldPath: "id", AcceptableValues: []string{"1"}}})
+	if err := generator.InitResources(); err != nil || len(generator.Resources) != 1 {
+		t.Errorf("got %d powerpacks, error = %v", len(generator.Resources), err)
+	}
+}
+
 func TestPowerpackInitResourcesSkipsListForSiblingIDFilter(t *testing.T) {
 	tests := []struct {
 		name          string

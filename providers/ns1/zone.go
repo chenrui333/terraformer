@@ -96,13 +96,7 @@ func (g *ZoneGenerator) createZoneResources(client *ns1.Client, includeZones []s
 // loadZones reads the zones that filters select by name, or all of them. The
 // API looks up a zone by name, but cleanup compares the ID in state.
 func (g *ZoneGenerator) loadZones(client *ns1.Client) error {
-	var names []string
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("zone") {
-			names = append(names, filter.AcceptableValues...)
-		}
-	}
-	if err := g.createZoneResources(client, names); err != nil {
+	if err := g.createZoneResources(client, g.SelectedIDs("zone", "record")); err != nil {
 		return err
 	}
 	ids := map[string]string{}

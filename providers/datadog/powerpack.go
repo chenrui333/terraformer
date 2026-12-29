@@ -126,7 +126,9 @@ func initPowerpackResources(
 	hasAnyIDFilter := false
 	hasApplicableIDFilter := false
 	for _, filter := range service.Filter {
-		if filter.FieldPath != "id" {
+		// Both services import the same powerpacks. A filter for one leaves out
+		// the other, but filters for other types do not.
+		if filter.FieldPath != "id" || filter.ServiceName != "" && filter.ServiceName != "powerpack" && filter.ServiceName != "powerpack_v2" {
 			continue
 		}
 		hasAnyIDFilter = true

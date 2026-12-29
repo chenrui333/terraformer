@@ -60,7 +60,7 @@ func (g *IPAMGenerator) InitResources() error {
 
 func (g *IPAMGenerator) loadIPAMs(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamsPaginator(svc, &ec2.DescribeIpamsInput{
-		Filters: g.ipamTagFilters("vpc_ipam"),
+		Filters: awsTagFilters(g.Filter, "vpc_ipam"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -79,7 +79,7 @@ func (g *IPAMGenerator) loadIPAMs(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMScopes(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamScopesPaginator(svc, &ec2.DescribeIpamScopesInput{
-		Filters: g.ipamTagFilters("vpc_ipam_scope"),
+		Filters: awsTagFilters(g.Filter, "vpc_ipam_scope"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -98,7 +98,7 @@ func (g *IPAMGenerator) loadIPAMScopes(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMPools(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamPoolsPaginator(svc, &ec2.DescribeIpamPoolsInput{
-		Filters: g.ipamTagFilters("vpc_ipam_pool"),
+		Filters: awsTagFilters(g.Filter, "vpc_ipam_pool"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -117,7 +117,7 @@ func (g *IPAMGenerator) loadIPAMPools(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMPoolCIDRs(svc *ec2SDKReader) error {
 	pools := ec2.NewDescribeIpamPoolsPaginator(svc, &ec2.DescribeIpamPoolsInput{
-		Filters: g.ipamTagFilters("vpc_ipam_pool"),
+		Filters: awsTagFilters(g.Filter, "vpc_ipam_pool"),
 	})
 	for pools.HasMorePages() {
 		page, err := pools.NextPage(context.TODO())
@@ -160,7 +160,7 @@ func (g *IPAMGenerator) loadIPAMPoolCIDRsForPool(svc *ec2SDKReader, poolID strin
 
 func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamResourceDiscoveriesPaginator(svc, &ec2.DescribeIpamResourceDiscoveriesInput{
-		Filters: g.ipamTagFilters("vpc_ipam_resource_discovery"),
+		Filters: awsTagFilters(g.Filter, "vpc_ipam_resource_discovery"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -179,7 +179,7 @@ func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2SDKReader) error {
 
 func (g *IPAMGenerator) loadIPAMResourceDiscoveryAssociations(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamResourceDiscoveryAssociationsPaginator(svc, &ec2.DescribeIpamResourceDiscoveryAssociationsInput{
-		Filters: g.ipamTagFilters("vpc_ipam_resource_discovery_association"),
+		Filters: awsTagFilters(g.Filter, "vpc_ipam_resource_discovery_association"),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -196,21 +196,8 @@ func (g *IPAMGenerator) loadIPAMResourceDiscoveryAssociations(svc *ec2SDKReader)
 	return nil
 }
 
-func (g *IPAMGenerator) ipamTagFilters(resourceName string) []types.Filter {
-	var filters []types.Filter
-	for _, filter := range g.Filter {
-		if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable(resourceName) {
-			filters = append(filters, types.Filter{
-				Name:   aws.String("tag:" + strings.TrimPrefix(filter.FieldPath, "tags.")),
-				Values: filter.AcceptableValues,
-			})
-		}
-	}
-	return filters
-}
-
 func (g *IPAMGenerator) shouldLoadIPAMResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{"vpc_ipam"}, serviceNames...)
 }
 
 func newIPAMResource(ipam types.Ipam) (terraformutils.Resource, bool) {

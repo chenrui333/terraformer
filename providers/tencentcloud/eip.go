@@ -26,15 +26,7 @@ func (g *EipGenerator) InitResources() error {
 	var pageSize int64 = 50
 	allInstances := make([]*vpc.Address, 0)
 	request := vpc.NewDescribeAddressesRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("eip") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.AddressIds = append(request.AddressIds, &filters[i])
-	}
+	request.AddressIds = common.StringPtrs(g.SelectedIDs("eip", "eip_association"))
 
 	for {
 		request.Offset = &offset
