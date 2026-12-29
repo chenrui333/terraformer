@@ -93,7 +93,7 @@ func TestWithheldProposals(t *testing.T) {
 	if !begun || !ended {
 		t.Fatal("docs/adoption.md has no place for the withheld proposals")
 	}
-	want := withheld.markdown() + tagEvidence(t)
+	want := withheld.markdown() + tagEvidence(t) + untaggedManagers(t)
 	if *updateDocs {
 		if err := os.WriteFile(withheldDocs, []byte(before+withheldBegin+want+withheldEnd+after), 0o600); err != nil { //nolint:gosec // a constant path
 			t.Fatal(err)
@@ -156,4 +156,87 @@ func (w withheldProposals) markdown() string {
 	}
 	out.WriteString("\n| Type | Import | Move |\n| --- | --- | --- |\n" + rows.String() + "\n")
 	return out.String()
+}
+
+// untagged_managers.json names, for every type with an import proposal, the
+// common controllers that manage it without a tag or stack. An empty entry
+// means that somebody looked and found none. crossplane is the directory below
+// pkg/controller of crossplane-contrib/provider-aws v0.60.0, and eksctl a file
+// of its main branch. Both were read on 2026-12-29.
+func untaggedManagers(t *testing.T) string {
+	data, err := os.ReadFile("untagged_managers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types map[string]struct{ Crossplane, Eksctl string }
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&types); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range inventory.Kinds() {
+		canImport, _ := ProposalEligibility(kind)
+		row, listed := types[kind]
+		if listed != canImport {
+			t.Errorf("%s: look for controllers that leave no tag, exactly for types with an import proposal", kind)
+		}
+		if untaggedType(kind) != (row.Crossplane != "" || row.Eksctl != "") {
+			t.Errorf("%s: untaggedTypes does not match untagged_managers.json", kind)
+		}
+	}
+	var out strings.Builder
+	out.WriteString("| Type with an import proposal and a note | Classic Crossplane controller | eksctl source |\n| --- | --- | --- |\n")
+	for _, kind := range slices.Sorted(maps.Keys(types)) {
+		if row := types[kind]; untaggedType(kind) {
+			cell := func(value string) string {
+				if value == "" {
+					return "none"
+				}
+				return "`" + value + "`"
+			}
+			fmt.Fprintf(&out, "| `%s` | %s | %s |\n", kind, cell(row.Crossplane), cell(row.Eksctl))
+		}
+	}
+	out.WriteString("\n")
+	return out.String()
+}
+
+func wantImport(typ, id string) string {
+	warning := ""
+	if untaggedType(typ) {
+		warning = "  # manager_unverified: Crossplane or eksctl can manage this object without a tag.\n"
+	}
+	return fmt.Sprintf("import {\n%s  to = %s.new\n  id = %q\n}", warning, typ, id)
+}
+
+// The classic Crossplane provider manages VPCs and has no controller for network ACLs.
+func TestImportNote(t *testing.T) {
+	const comment = "# manager_unverified: "
+	for kind, id := range map[string]string{"aws_vpc": "vpc-0123456789abcdef0", "aws_network_acl": "acl-0123456789abcdef0"} {
+		r := inventory.Resource{ID: id, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}
+		c := inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{r}}
+		for _, move := range []bool{false, true} {
+			state := identityState(t, "")
+			if move {
+				state = identityState(t, "", kind+` "attributes":{"id":"`+id+`"}`)
+			}
+			report, err := CompareSnapshot(identitySnapshot(t, "us-east-1", c), []string{state}, []string{"1:aws:" + testAccount + ":us-east-1"}, []string{"1:" + kind + ".new=" + id}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var human bytes.Buffer
+			if err := report.Human(&human); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := kind == "aws_vpc" && !move
+			f := report.Findings[0]
+			if f.Block == "" || strings.Contains(f.Block, comment) != want || strings.Contains(human.String(), "  manager_unverified: ") != want || strings.Contains(string(raw), `"note":"manager_unverified"`) != want {
+				t.Errorf("%s, move %t: %+v\n%s", kind, move, f, &human)
+			}
+		}
+	}
 }

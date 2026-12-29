@@ -202,11 +202,11 @@ func TestVettedProposalProof(t *testing.T) {
 			if tc.importID != "" {
 				id = tc.importID
 			}
-			want := fmt.Sprintf("import {\n  to = %s.new\n  id = %q\n}", tc.kind, id)
+			want := wantImport(tc.kind, id)
 			if tc.moveOnly {
 				want = ""
 			}
-			if f := review(empty, resource, inventory.Complete, parents, target); f.Block != want || tc.moveOnly && f.Withheld != "unproven_import_id" || f.Note != "" {
+			if f := review(empty, resource, inventory.Complete, parents, target); f.Block != want || tc.moveOnly && f.Withheld != "unproven_import_id" || (f.Note != "") != (untaggedType(tc.kind) && !tc.moveOnly) {
 				t.Fatalf("wrong import: %+v", f)
 			}
 			if f := review(owned, resource, inventory.Complete, parents, target); f.Block != fmt.Sprintf("moved {\n  from = %[1]s.old0\n  to   = %[1]s.new\n}", tc.kind) {

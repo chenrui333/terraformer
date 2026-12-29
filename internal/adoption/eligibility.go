@@ -43,6 +43,19 @@ var vettedTypes = []string{
 	"aws_cloudwatch_event_bus", "aws_cloudwatch_event_rule", "aws_scheduler_schedule_group",
 }
 
+// untaggedTypes lists the import proposals whose object a common controller can
+// manage without a tag or stack. untagged_managers.json names the controllers.
+var untaggedTypes = []string{
+	"aws_api_gateway_rest_api", "aws_apigatewayv2_api", "aws_db_parameter_group", "aws_ec2_transit_gateway", "aws_ec2_transit_gateway_route_table",
+	"aws_ec2_transit_gateway_vpc_attachment", "aws_ecs_cluster", "aws_efs_access_point", "aws_efs_file_system", "aws_eks_fargate_profile",
+	"aws_eks_node_group", "aws_eks_pod_identity_association", "aws_flow_log", "aws_iam_policy", "aws_iam_role", "aws_internet_gateway", "aws_kms_alias",
+	"aws_lb", "aws_nat_gateway", "aws_rds_cluster_instance", "aws_rds_cluster_parameter_group", "aws_route53_zone", "aws_route_table", "aws_s3_bucket",
+	"aws_secretsmanager_secret", "aws_security_group", "aws_subnet", "aws_vpc", "aws_vpc_endpoint", "aws_vpc_endpoint_service",
+	"aws_vpc_peering_connection",
+}
+
+func untaggedType(typ string) bool { return slices.Contains(untaggedTypes, typ) }
+
 func vettedType(typ string) bool { return slices.Contains(vettedTypes, typ) }
 
 // reviewable reports whether the snapshot can support a proposal at all.

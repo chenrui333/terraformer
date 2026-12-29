@@ -65,7 +65,7 @@ func TestGlobalProposalProof(t *testing.T) {
 			}
 			check(empty, nil, "")
 			check(owned, nil, "")
-			check(empty, target, fmt.Sprintf("import {\n  to = %s.new\n  id = %q\n}", tc.kind, tc.id))
+			check(empty, target, wantImport(tc.kind, tc.id))
 			check(owned, target, fmt.Sprintf("moved {\n  from = %[1]s.original\n  to   = %[1]s.new\n}", tc.kind))
 			for _, change := range []func(*inventory.Resource){
 				func(v *inventory.Resource) { v.Evidence = nil },
