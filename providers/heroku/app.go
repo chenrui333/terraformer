@@ -86,6 +86,17 @@ func (g *AppGenerator) InitResources() error {
 
 	selection := g.Selection(appKinds)
 	for _, app := range apps {
+		if !selection.Emits(app.ID) && !selection.Visits(app.ID) {
+			continue
+		}
+		if team != "" {
+			// The list does not say whether Heroku manages the certificate.
+			info, err := svc.AppInfo(ctx, app.ID)
+			if err != nil {
+				return fmt.Errorf("Error reading app '%s' of team '%s': %w", app.ID, team, err)
+			}
+			app = *info
+		}
 		g.Emit(selection, terraformutils.NewSimpleResource(app.ID, app.Name, "heroku_app", "heroku", []string{}))
 		for _, below := range []struct {
 			kind string

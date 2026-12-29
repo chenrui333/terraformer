@@ -12,7 +12,8 @@ import (
 )
 
 // recorder answers for two apps of a team, each with an add-on, a domain and a
-// drain. Nobody may read the drains of the second app.
+// drain. Heroku manages the certificate of the second app, which only the
+// details of the app say. Nobody may read its certificates or drains.
 type recorder struct{ paths []string }
 
 func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -28,6 +29,8 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 		body = `[{"id":"app-1","name":"one"},{"id":"app-2","name":"two"}]`
 	case path == "/apps/app-1", path == "/apps/one":
 		body = `{"id":"app-1","name":"one"}`
+	case path == "/apps/app-2":
+		body = `{"id":"app-2","name":"two","acm":true}`
 	case path == "/apps/app-9":
 		body = `{"id":"app-9","name":"nine","team":{"id":"team-9","name":"other"}}`
 	case strings.HasPrefix(path, "/teams/"):
@@ -39,8 +42,10 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 		body = fmt.Sprintf(`[{"id":"attachment-%s","name":"DB","app":{"id":"app-%[1]s"},"addon":{"id":"addon-%[1]s"}}]`, addon)
 	case list == "domains":
 		body = fmt.Sprintf(`[{"id":"domain-%s","hostname":"www.example.com"}]`, app)
-	case list == "log-drains" && app == "2":
+	case (list == "log-drains" || list == "sni-endpoints") && app == "2":
 		status = http.StatusForbidden
+	case list == "sni-endpoints":
+		body = fmt.Sprintf(`[{"id":"ssl-%s","name":"cert","domains":["domain-%[1]s"]}]`, app)
 	case list == "log-drains":
 		body = `[{"id":"d"}]`
 	}
@@ -51,8 +56,9 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 // only the list of the team says which apps there are. Another field needs the
 // refreshed app, and an ID without a type can belong to one of its resources.
 func TestAppFilters(t *testing.T) {
-	const all1 = "addon=addon-1 addon_attachment=attachment-1 app=app-1 domain=domain-1 drain=app-1:d"
+	const all1 = "addon=addon-1 addon_attachment=attachment-1 app=app-1 domain=domain-1 drain=app-1:d ssl=ssl-1"
 	const team = "teams/fixture/apps"
+	const one = team + " apps/app-1"
 	for _, tc := range []struct {
 		team, filters string
 		found         string // empty if the import must fail, "-" for nothing
@@ -68,21 +74,25 @@ func TestAppFilters(t *testing.T) {
 		{"", "Type=app;Name=region;Value=us", "", ""},
 		{"", "heroku_domain=domain-1", "", ""},
 		{"", "", "", ""},
-		{"fixture", "heroku_app=app-1", all1, team},
-		{"fixture", "app=one", all1, team},
-		{"fixture", "app=app-1:app-9 app=one", all1, team},
+		{"fixture", "heroku_app=app-1", all1, one},
+		{"fixture", "app=one", all1, one},
+		{"fixture", "app=app-1:app-9 app=one", all1, one},
 		{"fixture", "app=app-9", "-", team}, // an app of another team
 		{"fixture", "app=nine", "-", team},
 		{"missing", "app=app-1", "", "teams/missing/apps"},
-		{"fixture", "app=app-1 domain=domain-2", "addon=addon-1 addon_attachment=attachment-1 app=app-1 domain=domain-2 drain=app-1:d",
-			team + " apps/app-2/domains"},
-		{"fixture", "app=app-1 addon=addon-2", "addon=addon-2 addon_attachment=attachment-2 app=app-1 domain=domain-1 drain=app-1:d",
-			team + " apps/app-2/addons"},
-		{"fixture", "app=app-1 drain='app-1:d'", all1, team},
-		{"fixture", "Type=heroku_app;Name=region;Value=us drain='app-1:d'", "addon=addon-1 addon=addon-2 addon_attachment=attachment-1 addon_attachment=attachment-2 app=app-1 app=app-2 domain=domain-1 domain=domain-2 drain=app-1:d",
-			team + " apps/app-2/features apps/app-2/addons apps/app-2/webhooks apps/app-2/sni-endpoints apps/app-2/domains apps/app-2/formation"},
+		{"fixture", "app=app-1 domain=domain-2", "addon=addon-1 addon_attachment=attachment-1 app=app-1 domain=domain-2 drain=app-1:d ssl=ssl-1",
+			one + " apps/app-2" + " apps/app-2/domains"},
+		{"fixture", "app=app-1 addon=addon-2", "addon=addon-2 addon_attachment=attachment-2 app=app-1 domain=domain-1 drain=app-1:d ssl=ssl-1",
+			one + " apps/app-2" + " apps/app-2/addons"},
+		{"fixture", "app=app-1 drain='app-1:d'", all1, one},
+		{"fixture", "Type=heroku_app;Name=region;Value=us drain='app-1:d'", "addon=addon-1 addon=addon-2 addon_attachment=attachment-1 addon_attachment=attachment-2 app=app-1 app=app-2 domain=domain-1 domain=domain-2 drain=app-1:d ssl=ssl-1",
+			one + " apps/app-2" + " apps/app-2/features apps/app-2/addons apps/app-2/webhooks apps/app-2/domains apps/app-2/formation"},
 		{"fixture", "Name=id;Value=domain-2 drain=none addon=none", "domain=domain-2",
-			team + " apps/app-2/addons apps/app-2/webhooks apps/app-2/sni-endpoints apps/app-2/domains apps/app-2/formation"},
+			one + " apps/app-2 apps/app-2/addons apps/app-2/webhooks apps/app-2/domains apps/app-2/formation"},
+		{"fixture", "app=two drain=none", "addon=addon-2 addon_attachment=attachment-2 app=app-2 domain=domain-2",
+			team + " apps/app-2 apps/app-2/features apps/app-2/addons apps/app-2/webhooks apps/app-2/domains apps/app-2/formation"},
+		{"", "app=app-2 drain=none", "addon=addon-2 addon_attachment=attachment-2 app=app-2 domain=domain-2",
+			"apps/app-2 apps/app-2/features apps/app-2/addons apps/app-2/webhooks apps/app-2/domains apps/app-2/formation"},
 	} {
 		t.Run(tc.team+" "+tc.filters, func(t *testing.T) {
 			requests := &recorder{}

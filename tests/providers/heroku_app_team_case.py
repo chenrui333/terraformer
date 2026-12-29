@@ -41,7 +41,7 @@ def case(key):
             raise RuntimeError('the app is not locked')
 
     return dict(base, args=[key, '--resources=app', '--team=fixture-team'], route=route, check_hcl=check_hcl,
-                discovery=['/teams/fixture-team/apps', *(path for path in base['discovery'] if path != root)],
+                discovery=['/teams/fixture-team/apps', *base['discovery']],
                 reads=[*base['reads'], team_app],
                 # Heroku does not return "personal", so the provider always reads false.
                 # Another value replaces the app, and with it the add-on of the app.

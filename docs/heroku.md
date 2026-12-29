@@ -6,7 +6,7 @@ Heroku organizes itself by apps. This importer tool is designed to capture compl
 
 #### Apps by ID or Name
 
-An app filter can use the ID (UUID) or the name. Prefer the ID, because names can change. With `--team`, a filter selects only among the apps of this team. To get an app ID, use Heroku CLI to get the top-level `id` property:
+An app filter can use the ID (UUID) or the name. Prefer the ID, because names can change. With `--team`, a filter selects only among the apps of this team, and Terraformer sends one more request for each app that it reads. The list of the team does not say whether Heroku manages the certificate of an app; such certificates are not imported. To get an app ID, use Heroku CLI to get the top-level `id` property:
 
 ```
 heroku apps:info --json --app=<NAME>
