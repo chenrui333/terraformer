@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -232,6 +233,10 @@ func newCI(t *testing.T) *ci {
 }
 
 func (c *ci) script(dir, name, content string) {
+	// A process that another test starts now would inherit the open file, and
+	// Linux does not run a file that is open for writing.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	evidence{c.t, dir}.write(name, content)
 	if err := os.Chmod(filepath.Join(dir, name), 0o700); err != nil {
 		c.t.Fatal(err)
