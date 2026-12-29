@@ -12,7 +12,7 @@ export MYRASEC_API_KEY=[MYRASEC_API_KEY]
 
 A domain or subdomain inherits each setting that it does not store itself. An import writes only the settings that it stores, also if the value is `false` or `0`. Inherited settings stay out of the configuration. A saved plan with any other setting is refused: add your own settings after the import.
 
-Terraformer 0.22.0 and earlier wrote every unset switch as `false` and every unset number as `0`. Do not apply such files: they would stop the inheritance. If you already use one, compare it with a new import and with the settings in Myra. Remove only the values that you know are invented, such as `false` or `0` for a setting that nobody set.
+Terraformer 0.22.0 and earlier could write an unset switch as `false` and an unset number as `0`. Do not apply such files: they would stop the inheritance. If you already use one, compare it with a new import and with the settings in Myra. Remove only the values that you know are invented, such as `false` or `0` for a setting that nobody set.
 
 A new import does not have every setting that you manage. Keep these in your configuration:
 
