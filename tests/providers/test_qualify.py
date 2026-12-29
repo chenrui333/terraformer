@@ -20,6 +20,15 @@ def schema(block):
 
 
 class DriftTest(unittest.TestCase):
+    def test_each_default_was_reviewed(self):
+        # An import writes these empty values, so a later update must not fail because of one.
+        table = json.loads(qualify.DEFAULTS.read_text())
+        record = json.loads(qualify.DEFAULTS.parents[1].joinpath('tests/providers/empty_values.json').read_text())
+        used = {(kind, path) for kind, versions in table.items() for paths in versions.values() for path in paths}
+        reviewed = {(kind, path): reason for kind, paths in record['types'].items() for path, reason in paths.items()}
+        self.assertEqual(sorted(used ^ set(reviewed)), [])
+        self.assertEqual(sorted(set(reviewed.values()) - set(record['reasons'])), [])
+
     def test_shared_schema_required_on_both_versions(self):
         pin = {'opt_in': {'version': '2', 'shared_types': ['test_group']}}
         inventory = {'test_group': '1', 'test_old': '1', 'test_new': '2'}
