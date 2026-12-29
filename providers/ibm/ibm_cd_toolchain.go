@@ -512,29 +512,41 @@ const (
 // orphanedProperty finds the properties of triggers that are not imported. A
 // property refers to its trigger, which can have a secret.
 func orphanedProperty(resources ...[]terraformutils.Resource) func(*terraformutils.Resource) bool {
-	imported := map[string]bool{}
+	imported := map[triggerIdentity]bool{}
 	for _, rows := range resources {
 		for i := range rows {
 			if r := &rows[i]; r.InstanceInfo != nil && r.InstanceInfo.Type == pipelineTrigger && r.InstanceState != nil {
-				imported[triggerID(r)] = true
+				imported[triggerOf(r)] = true
 			}
 		}
 	}
 	return func(r *terraformutils.Resource) bool {
-		id := triggerID(r)
-		return id == "" || !imported[id]
+		trigger := triggerOf(r)
+		return trigger == (triggerIdentity{}) || !imported[trigger]
 	}
 }
 
-func triggerID(r *terraformutils.Resource) string {
-	var state struct {
-		ID string `json:"trigger_id"`
+type triggerIdentity struct {
+	Pipeline string `json:"pipeline_id"`
+	Trigger  string `json:"trigger_id"`
+}
+
+// triggerOf returns the trigger that a state names, or none if a part is
+// missing, or if the typed and the flat state differ. Terraform publishes the
+// typed state. Older plans have only the flat one.
+func triggerOf(r *terraformutils.Resource) triggerIdentity {
+	flat := triggerIdentity{r.InstanceState.Attributes["pipeline_id"], r.InstanceState.Attributes["trigger_id"]}
+	trigger := flat
+	if len(r.InstanceState.TypedAttributes) != 0 {
+		trigger = triggerIdentity{}
+		if json.Unmarshal(r.InstanceState.TypedAttributes, &trigger) != nil || flat != (triggerIdentity{}) && flat != trigger {
+			return triggerIdentity{}
+		}
 	}
-	// The typed state is what Terraform publishes. Older plans have only the flat one.
-	if len(r.InstanceState.TypedAttributes) == 0 || json.Unmarshal(r.InstanceState.TypedAttributes, &state) != nil {
-		return r.InstanceState.Attributes["trigger_id"]
+	if trigger.Pipeline == "" || trigger.Trigger == "" {
+		return triggerIdentity{}
 	}
-	return state.ID
+	return trigger
 }
 
 // ValidateImportPlan refuses what PostConvertHook leaves out. A saved plan can
@@ -545,7 +557,7 @@ func (p *IBMProvider) ValidateImportPlan(services map[string][]terraformutils.Re
 		for i := range rows {
 			r := &rows[i]
 			if r.InstanceInfo != nil && r.InstanceInfo.Type == pipelineTriggerProperty && r.InstanceState != nil && orphaned(r) {
-				return fmt.Errorf("cannot publish %s %q: its trigger is not in the plan; regenerate the plan in a new output directory", pipelineTriggerProperty, r.InstanceState.ID)
+				return fmt.Errorf("cannot publish %s %q: the plan does not have its trigger; regenerate the plan in a new output directory", pipelineTriggerProperty, r.InstanceState.ID)
 			}
 		}
 	}
