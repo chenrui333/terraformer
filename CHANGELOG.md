@@ -23,7 +23,8 @@ many more resource types.
   Cloud, NS1 zones, IBM load balancers, SQS and AppSync. Before, the child was
   lost. In Heroku apps, IBM load balancers, NS1 zones and Tencent Cloud, a child
   type without its own filter follows the ID filter of its parent. In most AWS
-  services, a filter for one type still leaves out the other types.
+  services, a filter for one type still leaves out the other types of that
+  service.
 * Repeated ID filters for one type must all match. A tag filter with `*` or `?`
   matches these characters literally.
 * With `--team`, a Heroku app filter selects only among the apps of that team, by
@@ -78,9 +79,8 @@ many more resource types.
 * A plan no longer shows an update for the credentials that Terraformer removes
   from Heroku apps, Heroku add-ons and DigitalOcean Kubernetes clusters.
 * An offline check now plans 1,321 of 2,032 resource types with the real
-  provider plugins, up from about 180. None of these plans shows a change,
-  but they do not cover every block and empty value. The tests with synthetic
-  services come on top. A
+  provider plugins. None of these plans shows a change, but they do not cover
+  every block and empty value. The tests with synthetic services come on top. A
   [matrix](tests/providers/matrix.json) gives a reason for every type that the
   check does not plan.
 
