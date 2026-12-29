@@ -1,0 +1,48 @@
+docs/keycloak.md
+  h_9df9c32c3f321d 23-26
+docs/okta.md
+  h_9df9c32c3f321d 54-58
+providers/keycloak/generator.go
+  h_9df9c32c3f321d 9,386-394
+providers/keycloak/hook_test.go
+  h_9df9c32c3f321d 10,23,38-60
+providers/okta/event_hook.go
+  h_9df9c32c3f321d 37,45
+providers/okta/group_rule.go
+  h_9df9c32c3f321d 17,22-26
+providers/okta/idp_oidc.go
+  h_9df9c32c3f321d 19,24-28
+providers/okta/idp_saml.go
+  h_9df9c32c3f321d 19,24-28
+providers/okta/idp_social.go
+  h_9df9c32c3f321d 19,24-28
+providers/okta/okta_discovery_test.go
+  h_9df9c32c3f321d 89,91-93,127-204,229-230,280,444,446,464-465,493,576
+providers/okta/okta_service.go
+  h_9df9c32c3f321d 9,12-13,33-54
+terraformutils/providerwrapper/provider.go
+  h_9df9c32c3f321d 312
+terraformutils/tfcompat/providerproto/refresh_test.go
+  h_9df9c32c3f321d 170-200,608-609
+terraformutils/tfcompat/state.go
+  h_9df9c32c3f321d 24-27,103-122
+tests/providers/empty_values.json
+  h_9df9c32c3f321d 6-7
+tests/providers/matrix.json
+  h_9df9c32c3f321d 1698,1884,1888-1891
+tests/providers/okta_access_case.py
+  h_9df9c32c3f321d 24
+tests/providers/okta_idp_case.py
+  h_9df9c32c3f321d 2-4,13,31,49-55,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e15577fc006e6760d5e8da0db5d993af4d38e9e",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
