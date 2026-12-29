@@ -44,7 +44,10 @@ func reviewObjects() (databaseObjects, all []reviewObject) {
 			objects = append(objects, reviewObject{kind: tc.kind, id: tc.resource.ID, arn: tc.arn})
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(objects), func(o reviewObject) bool { return DatabaseClass(o.kind) == "" }), objects
+	return slices.DeleteFunc(slices.Clone(objects), func(o reviewObject) bool {
+		_, canMove := ProposalEligibility(o.kind)
+		return !canMove || DatabaseClass(o.kind) == ""
+	}), objects
 }
 
 func pick[T any](r *rand.Rand, values ...T) T { return values[r.IntN(len(values))] }
@@ -80,6 +83,9 @@ func randomState(t *testing.T, r *rand.Rand, objects []reviewObject, lineage str
 			id, attributes["id"] = "", ""
 		case 1:
 			id, attributes["id"] = "a,b", "a,b"
+		}
+		if DatabaseClass(kind) != "" && id == "orders" && r.IntN(8) == 0 {
+			attributes["id"] = o.arn // The provider accepts it, too.
 		}
 		if o.arn != "" && r.IntN(2) == 0 {
 			attributes["arn"] = o.arn

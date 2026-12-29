@@ -65,6 +65,7 @@ func TestCompetingDatabaseOwners(t *testing.T) {
 // Such an owner still blocks the move.
 func TestUnprovenDatabaseOwners(t *testing.T) {
 	vpc := `aws_vpc "attributes":{"id":"vpc-0123456789abcdef0","arn":"arn:aws:ec2:us-east-1:` + testAccount + `:vpc/vpc-0123456789abcdef0"}`
+	const arn = "arn:aws:rds:us-east-1:" + testAccount + ":cluster:"
 	const keyed = ` "index_key":"a,b","attributes":{"id":"orders","dbi_resource_id":"db-ABCDEFGHIJKLMNOPQRSTUVWXYZ"}`
 	member := func(kind, id string) string {
 		return kind + ` "attributes":{"id":"` + id + `","identifier":"` + id + `","arn":"arn:aws:rds:us-east-1:` + testAccount + `:db:` + id + `"}`
@@ -76,6 +77,11 @@ func TestUnprovenDatabaseOwners(t *testing.T) {
 		moves      bool
 	}{
 		{name: "keyed cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, "aws_neptune_cluster" + keyed}},
+		{name: "ARN of another cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, `aws_neptune_cluster "attributes":{"id":"` + arn + `reports","arn":"` + arn + `reports"}`}, moves: true},
+		{name: "unbound ARN of another cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_docdb_cluster "attributes":{"id":"` + arn + `reports"}`}, moves: true},
+		{name: "ARN of the cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, `aws_neptune_cluster "attributes":{"id":"` + arn + `orders"}`}},
+		{name: "unbound ARN of the cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_neptune_cluster "attributes":{"id":"` + arn + `orders"}`}},
+		{name: "ARN of a snapshot", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, `aws_neptune_cluster "attributes":{"id":"arn:aws:rds:us-east-1:` + testAccount + `:cluster-snapshot:reports"}`}},
 		{name: "keyed member alone", kind: "aws_rds_cluster_instance", first: []string{"aws_neptune_cluster_instance" + keyed}},
 		{name: "keyed member", kind: "aws_rds_cluster_instance", first: []string{member("aws_rds_cluster_instance", "orders"), "aws_docdb_cluster_instance" + keyed}},
 		{name: "unbound member", kind: "aws_rds_cluster_instance", first: []string{member("aws_rds_cluster_instance", "orders")}, second: []string{vpc, member("aws_neptune_cluster_instance", "orders")}},

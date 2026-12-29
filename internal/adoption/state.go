@@ -394,12 +394,20 @@ func DatabaseClass(typ string) string {
 // so that no move ignores it. An unproven owner, whose address or scope the
 // report cannot use, only makes the row uncertain. claimMember follows
 // standalone instances, whose name in state can be old.
-func (c *comparison) claimDatabase(typ, name, resourceID string, owner Owner, proven bool) {
+func (c *comparison) claimDatabase(typ, name string, i *instance, owner Owner, proven bool) {
 	class := DatabaseClass(typ)
 	if class == "" || typ == "aws_db_instance" {
 		return
 	}
 	current, at := snapshotScope(&c.snapshot), resourceSlot(owner.State, owner.Address)
+	resourceID, prefix := i.Attributes.DBIResourceID, current.arn("rds")+"cluster:"
+	if class == "aws_db_instance" {
+		prefix = current.arn("rds") + "db:"
+	}
+	// The provider also accepts the ARN as the ID, and keeps it.
+	if id, ok := strings.CutPrefix(name, prefix); ok && !conflicts(i.Attributes.ARN, name) {
+		name = id
+	}
 	for n := range c.snapshot.Collections {
 		col := &c.snapshot.Collections[n]
 		if col.Type == typ || DatabaseClass(col.Type) != class || typ == "aws_rds_cluster_instance" && col.Type == "aws_db_instance" {
@@ -666,7 +674,7 @@ func (c *comparison) addState(data []byte, n int) error {
 				}
 				// Adding a catalog type must not break existing ARN-only
 				// reviews or let an unverified instance establish scope.
-				c.claimDatabase(r.Type, stateID, i.Attributes.DBIResourceID, owner, false)
+				c.claimDatabase(r.Type, stateID, &i, owner, false)
 				c.report.Unsupported++
 				continue
 			}
@@ -701,7 +709,7 @@ func (c *comparison) addState(data []byte, n int) error {
 				if r.Type == "aws_rds_cluster_instance" {
 					name = i.Attributes.Identifier
 				}
-				c.claimDatabase(r.Type, name, i.Attributes.DBIResourceID, owner, printable)
+				c.claimDatabase(r.Type, name, &i, owner, printable)
 			}
 			if i.variants != nil {
 				if s == current {
