@@ -451,6 +451,7 @@
     "families": {
       "datadog_api_key": "P",
       "datadog_dashboard": "P",
+      "datadog_downtime": "P",
       "datadog_downtime_schedule": "P",
       "datadog_incident_notification_rule": "P",
       "datadog_incident_notification_template": "P",

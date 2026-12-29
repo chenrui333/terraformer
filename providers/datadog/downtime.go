@@ -27,6 +27,9 @@ type DowntimeGenerator struct {
 func (g *DowntimeGenerator) createResources(downtimes []datadogV1.Downtime) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, downtime := range downtimes {
+		if canceled, _ := downtime.GetCanceledOk(); canceled != nil {
+			continue // The listing keeps it as history, and the provider reads none.
+		}
 		resourceName := strconv.FormatInt(downtime.GetId(), 10)
 		resources = append(resources, g.createResource(resourceName))
 	}

@@ -85,6 +85,23 @@ func TestFinishedDowntimesAreNotImported(t *testing.T) {
 	}
 }
 
+func TestCanceledDowntimesAreNotImported(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":1,"canceled":null},{"id":2,"canceled":1893450000},{"id":3}]`)
+	}))
+	defer server.Close()
+	g := &DowntimeGenerator{DatadogService: DatadogService{Service: terraformutils.Service{Args: map[string]interface{}{
+		"auth": context.Background(), "datadogClient": newTeamRelationshipTestClient(server),
+	}}}}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "1" || g.Resources[1].InstanceState.ID != "3" {
+		t.Fatalf("imported canceled downtimes: %v", g.Resources)
+	}
+}
+
 func TestUnsetLimitsAreOmitted(t *testing.T) {
 	index := terraformutils.NewSimpleResource("main", "main", "datadog_logs_index", "datadog", nil)
 	index.Item = map[string]interface{}{"daily_limit": "0", "daily_limit_warning_threshold_percentage": "0", "retention_days": "15"}

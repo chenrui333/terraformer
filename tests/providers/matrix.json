@@ -1112,7 +1112,7 @@
     "datadog_datastore": {"refreshed": "no functional case reads it from an API"},
     "datadog_deployment_gate": {"refreshed": "no functional case reads it from an API"},
     "datadog_domain_allowlist": {"refreshed": "no functional case reads it from an API"},
-    "datadog_downtime": {"built": "untested: discovery decides about some arguments, and it does not run here", "decoded": "untested: discovery decides about some arguments, and it does not run here", "valid": "untested: with recurrence: the check finds no valid configuration", "refreshed": "no functional case reads it from an API", "planned": "untested: with recurrence: the check finds no valid configuration", "unchanged": "untested: with recurrence: the check finds no valid configuration", "untested": 1},
+    "datadog_downtime": {"built": "untested: discovery decides about some arguments, and it does not run here", "decoded": "untested: discovery decides about some arguments, and it does not run here", "valid": "untested: with recurrence: the check finds no valid configuration", "planned": "untested: with recurrence: the check finds no valid configuration", "unchanged": "untested: with recurrence: the check finds no valid configuration", "untested": 1},
     "datadog_downtime_schedule": {},
     "datadog_gcp_uc_config": {"refreshed": "no functional case reads it from an API"},
     "datadog_incident_notification_rule": {},
