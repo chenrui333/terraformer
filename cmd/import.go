@@ -319,7 +319,7 @@ func refreshScope(ctx context.Context, mapping *terraformutils.ProvidersMapping,
 }
 
 func validateImportFilters(provider terraformutils.ProviderGenerator, filters, resources, excludes []string) error {
-	parsed, err := terraformutils.ParseFilters(filters)
+	parsed, err := parseFilters(provider, filters)
 	if err == nil {
 		if err := terraformutils.CheckFilters(provider.GetName(), parsed, nil); err != nil {
 			return err
@@ -681,7 +681,10 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		log.Printf("%s error parsing filters for %s, err: %s\n", provider.GetName(), service, err)
 		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
 	}
-	filters := selected.GetFilters() // only the service knows its own syntax
+	filters, err := parseFilters(provider, options.Filter)
+	if err != nil {
+		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
+	}
 	check := terraformutils.NewFilterCheck(options.Filter, selected)
 	if service, ok := selected.(interface{ UseContext(context.Context) }); ok {
 		service.UseContext(options.context())
@@ -709,7 +712,7 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		return nil, importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), fmt.Errorf("read %s schema: %w", service, err))
 	}
 	report.Requested(service, withFullTypes(check.Requests(), provider.GetName(), providerWrapper), check.Types())
-	report.ServiceDiscovered(service, requestedIDs(options.Filter, service, selected.GetResources()), len(selected.GetResources()))
+	report.ServiceDiscovered(service, requestedIDs(filters, service, selected.GetResources()), len(selected.GetResources()))
 	log.Println(provider.GetName() + " done importing " + service)
 
 	return check, nil

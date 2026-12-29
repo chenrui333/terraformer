@@ -1569,7 +1569,10 @@ func TestPublicLabels(t *testing.T) {
 		t.Error("printed a region that no provider confirmed")
 	}
 	r := terraformutils.NewSimpleResource("one", "one", "sample_disk", "sample", nil)
-	filters := []string{"disk=one:two", "sample_disk=two", "other=three", "Name=id;Value=four", "Type=disk;Name=size;Value=1"}
+	filters, err := terraformutils.ParseFilters([]string{"disk=one:two", "sample_disk=two", "other=three", "Name=id;Value=four", "Type=disk;Name=size;Value=1"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := requestedIDs(filters, "disks", []terraformutils.Resource{r}); got != 4 {
 		t.Errorf("requested %d IDs, want 4", got)
 	}

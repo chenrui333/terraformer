@@ -45,21 +45,35 @@ func TestKafkaProviderCommandRegistration(t *testing.T) {
 	}
 }
 
+// offlineKafka is the real provider with a broker that has no ACLs.
+type offlineKafka struct{ kafka.Provider }
+
 type emptyACLs struct{ kafka.ACLGenerator }
 
 func (*emptyACLs) InitResources() error { return nil }
 
-// The ID of an ACL can have a semicolon, which other filters cannot.
+func (p *offlineKafka) InitService(string, bool) error {
+	p.Service = &emptyACLs{}
+	return nil
+}
+
+// The ID of an ACL can have a semicolon and a colon, which separate the parts
+// and the values of other filters. It still names one object.
 func TestKafkaACLFilterReachesDiscovery(t *testing.T) {
-	const id = "User:producer|*|Read|Allow|Group|orders;archive|Literal"
-	for _, filter := range []string{"acl=" + id, "kafka_acl=" + id, "Type=kafka_acl;Name=id;Value=" + id} {
-		if err := validateImportFilters(newKafkaProvider(), []string{filter}, []string{"acls"}, nil); err != nil {
-			t.Errorf("%s: %v", filter, err)
-		}
-		provider := &testProvider{name: "kafka"}
-		provider.Service = &emptyACLs{}
-		if _, err := initServiceResources("acls", provider, ImportOptions{Filter: []string{filter}}, nil, importreport.New()); err != nil {
-			t.Errorf("%s: %v", filter, err)
+	for _, id := range []string{"User:producer|*|Read|Allow|Group|orders;archive|Literal", "User:producer|*|Read|Allow|Group|orders|Literal"} {
+		for _, name := range []string{"acl=", "acls=", "kafka_acl=", "Type=kafka_acl;Name=id;Value=", "Name=id;Value="} {
+			provider, options, report := &offlineKafka{}, ImportOptions{Filter: []string{name + id}}, importreport.New()
+			if err := validateImportFilters(provider, options.Filter, []string{"acls"}, nil); err != nil {
+				t.Errorf("%s%s: %v", name, id, err)
+			}
+			options.beginScope(report, provider)
+			if _, err := initServiceResources("acls", provider, options, nil, report); err != nil {
+				t.Errorf("%s%s: %v", name, id, err)
+			}
+			scope := report.Outcome(importreport.Options{}).Scopes[0]
+			if scope.Counts.Requested != 1 || len(scope.Services) != 1 || scope.Services[0].Counts.Requested != 1 {
+				t.Errorf("%s%s names one ACL, but the outcome counts %+v", name, id, scope)
+			}
 		}
 	}
 }
