@@ -341,7 +341,7 @@ func TestS3TablesPostConvertHookWrapsPolicy(t *testing.T) {
 	if err := generator.PostConvertHook(); err != nil {
 		t.Fatalf("PostConvertHook() error = %v", err)
 	}
-	want := "<<POLICY\n{\"Resource\":\"$" + "$" + "{aws:username}\"}\nPOLICY"
+	want := "{\"Resource\":\"$" + "$" + "{aws:username}\"}"
 	for _, resource := range generator.Resources {
 		if got := resource.Item["resource_policy"]; got != want {
 			t.Fatalf("resource_policy = %q, want %q", got, want)

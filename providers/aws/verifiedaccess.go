@@ -55,7 +55,7 @@ func (g *VerifiedAccessGenerator) InitResources() error {
 }
 
 func (g *VerifiedAccessGenerator) shouldLoadVerifiedAccessResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{"verifiedaccess_"}, serviceNames...)
 }
 
 func (g *VerifiedAccessGenerator) loadVerifiedAccessInstances(svc *ec2SDKReader) error {

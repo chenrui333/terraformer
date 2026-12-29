@@ -30,18 +30,15 @@ Use this checklist when cutting a new Terraformer release.
      -f target_commitish=main \
      -f previous_tag_name="$PREVIOUS_VERSION"
    ```
-3. Run the provider dependency and release preflight:
-   ```sh
-   MODE=release bash .github/scripts/provider-dependency-preflight.sh
-   ```
-  This verifies `go mod tidy` output, full build coverage, provider and command
-  tests, `go vet`, provider/state compatibility scripts, blocking govulncheck
-  source package scan, and GoReleaser config.
-  `MODE=full` intentionally excludes govulncheck by default because source
-  package scanning is handled by the dedicated govulncheck workflow and release
-  mode. Set `GOVULNCHECK_SCAN_LEVEL=symbol` when a deeper local symbol scan is
-  needed and the runtime cost is acceptable. Set `RUN_GORELEASER_SNAPSHOT=1`
-  only when a local monolithic snapshot is practical.
+3. Let the hosted runners do the provider dependency and release preflight. Do
+   not run its script by hand: it starts interpreters and plugins
+   ([isolation](docs/provider-architecture.md#isolation)). The native snapshot of
+   step 5 runs it with `MODE=release`. To find problems earlier, dispatch the
+   snapshot on a development branch.
+   It verifies `go mod tidy` output, full build coverage, provider and command
+   tests, `go vet`, provider/state compatibility scripts, blocking govulncheck
+   source package scan, and GoReleaser config. `MODE=full`, which the `tests`
+   workflow uses, leaves out govulncheck, because the dedicated workflow runs it.
 4. Qualify the exact commit of `main` that you will tag. The merge starts the
    full suites, the scans and the affected functional cases. Start only what is
    missing:
@@ -58,8 +55,7 @@ Use this checklist when cutting a new Terraformer release.
    and `review_binaries` enabled, is one of these checks. Every `Execute
    snapshot` job must succeed on its hosted platform; a local run does not
    replace one.
-   The native snapshot runs `MODE=release` on the hosted Linux runner, so
-   you can use it for step 3 without compiling the provider graph locally.
+   The native snapshot runs `MODE=release` on the hosted Linux runner.
    - To find problems earlier, dispatch the same snapshot on a development
      branch. It cannot publish: a draft needs a pushed tag, or a `release_tag`
      dispatched from `main`. It does not replace the snapshot on `main`.

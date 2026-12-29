@@ -732,7 +732,7 @@ func TestKinesisPostConvertHookWrapsResourcePolicy(t *testing.T) {
 		t.Fatalf("PostConvertHook() error = %v", err)
 	}
 
-	want := "<<POLICY\n{\"Resource\":\"$" + "$" + "{aws:kinesis}\"}\nPOLICY"
+	want := "{\"Resource\":\"$" + "$" + "{aws:kinesis}\"}"
 	if got := g.Resources[0].Item["policy"]; got != want {
 		t.Fatalf("policy = %q, want %q", got, want)
 	}

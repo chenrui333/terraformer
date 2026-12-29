@@ -109,7 +109,7 @@ func TestTriggerPropertiesNeedTheirTrigger(t *testing.T) {
 	const trigger, property = "ibm_cd_tekton_pipeline_trigger", "ibm_cd_tekton_pipeline_trigger_property"
 	resource := func(kind, id, trigger string, item map[string]any) terraformutils.Resource {
 		r := terraformutils.NewSimpleResource(id, id, kind, "ibm", nil)
-		r.InstanceState.Attributes["trigger_id"] = trigger
+		r.InstanceState.Attributes["pipeline_id"], r.InstanceState.Attributes["trigger_id"] = "pipe", trigger
 		r.Item = item
 		return r
 	}

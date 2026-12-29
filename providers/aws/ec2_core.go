@@ -296,16 +296,7 @@ func (g *EC2CoreGenerator) ec2CoreTagFilters(resourceName string) []types.Filter
 	if !ec2CoreSupportsTagFilters(resourceName) {
 		return nil
 	}
-	var filters []types.Filter
-	for _, filter := range g.Filter {
-		if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable(resourceName) {
-			filters = append(filters, types.Filter{
-				Name:   aws.String("tag:" + strings.TrimPrefix(filter.FieldPath, "tags.")),
-				Values: filter.AcceptableValues,
-			})
-		}
-	}
-	return filters
+	return awsTagFilters(g.Filter, resourceName)
 }
 
 func ec2CoreSupportsTagFilters(resourceName string) bool {
@@ -314,7 +305,9 @@ func ec2CoreSupportsTagFilters(resourceName string) bool {
 }
 
 func (g *EC2CoreGenerator) shouldLoadEC2CoreResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{
+		"placement_group", "ec2_instance_connect_endpoint", "ec2_capacity_reservation", "ec2_fleet", "ec2_host", "ec2_network_insights_path", "ec2_traffic_mirror_",
+	}, serviceNames...)
 }
 
 func newEC2PlacementGroupResource(placementGroup types.PlacementGroup) (terraformutils.Resource, bool) {

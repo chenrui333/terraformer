@@ -193,7 +193,7 @@ func (g *APIGatewayGenerator) shouldFilterRestAPI(restAPI types.RestApi) bool {
 		if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable("api_gateway_rest_api") {
 			tagName := strings.Replace(filter.FieldPath, "tags.", "", 1)
 			if val, ok := restAPI.Tags[tagName]; ok {
-				if !terraformerstring.ContainsString(filter.AcceptableValues, val) {
+				if filter.AcceptableValues != nil && !terraformerstring.ContainsString(filter.AcceptableValues, val) {
 					return true
 				}
 			} else {

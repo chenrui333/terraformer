@@ -1251,6 +1251,8 @@ This command imports ec2 instance having instance-id as i-0xxxxxxxxx.
 
 Due to fact API Gateway generates a lot of resources, it's possible to issue a filtering query to retrieve resources related to a given REST API by tags. To fetch resources related to a REST API resource with a tag `STAGE` and value `dev`, add parameter `--filter="Type=api_gateway_rest_api;Name=tags.STAGE;Value=dev"`.
 
+If a service imports several types, a filter for one of them usually leaves out the types that no filter names. If you select a Data Pipeline definition or an SQS queue policy by its ID, a filter for the pipeline or the queue does not hide it. In AppConfig, AppSync and SQS, a filter for another field of a dependent type selects only below the applications, APIs or queues that their own ID filter selects.
+
 #### SQS queues retrieval
 
 Terraformer follows all [ListQueues](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_ListQueues.html) pages in each selected region, up to 1,000 queues per page. To limit discovery to queue names starting with a specific prefix, set the optional `SQS_PREFIX` environment variable.

@@ -396,7 +396,7 @@ func (g *CISGenerator) InitResources() error {
 		return err
 	}
 
-	return g.addInstances("https://api.cis.cloud.ibm.com", bluemixToken, cisInstances)
+	return g.addInstances(envFallBack([]string{"IBMCLOUD_CIS_API_ENDPOINT"}, "https://api.cis.cloud.ibm.com"), bluemixToken, cisInstances)
 }
 
 func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances []models.ServiceInstanceV2) error {

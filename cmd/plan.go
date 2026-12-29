@@ -19,13 +19,25 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
+	goversion "github.com/hashicorp/go-version"
 	"github.com/spf13/cobra"
 )
+
+var errProviderVersion = errors.New("invalid provider version in the plan; regenerate the plan")
+
+// releaseVersion accepts only the full and usual form of a version, with the
+// parser that Terraform uses for constraints. Its input can be an edited plan.
+// That parser allows a tilde, but the configuration does not.
+func releaseVersion(text string) bool {
+	v, err := goversion.NewSemver(text)
+	return err == nil && len(v.Segments()) == 3 && v.Metadata() == "" && v.String() == text && !strings.Contains(text, "~")
+}
 
 type ImportPlan struct {
 	Version          string
 	Provider         string
 	ProviderSource   string `json:",omitempty"`
+	ProviderVersion  string `json:",omitempty"` // of the plugin that converted the resources
 	VerifiedScope    string `json:",omitempty"`
 	Options          ImportOptions
 	Args             []string
@@ -201,6 +213,7 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 	// JSON null decoded directly into a string becomes "", which can select
 	// a different provider variant or fall back to environment credentials.
 	var args []*string
+	versioned := false
 	plan := &ImportPlan{decoded: true}
 	dec := json.NewDecoder(input)
 	dec.UseNumber()
@@ -228,6 +241,16 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 			dst = &plan.Provider
 		case strings.EqualFold(name, "ProviderSource"):
 			dst = &plan.ProviderSource
+		case strings.EqualFold(name, "ProviderVersion"):
+			if versioned {
+				return nil, errProviderVersion
+			}
+			var value *string // Only an older plan has no version at all.
+			if err := dec.Decode(&value); err != nil || value == nil || !releaseVersion(*value) {
+				return nil, errProviderVersion
+			}
+			versioned, plan.ProviderVersion = true, *value
+			continue
 		case strings.EqualFold(name, "VerifiedScope"):
 			dst = &plan.VerifiedScope
 		case strings.EqualFold(name, "Options"):
@@ -354,6 +377,9 @@ func (plan *ImportPlan) checkCompatibility() error {
 	want := terraformutils.ProviderSource(plan.Provider)
 	if (requiresSource || plan.ProviderSource != "") && !strings.EqualFold(plan.ProviderSource, want) {
 		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
+	}
+	if plan.ProviderVersion != "" && !releaseVersion(plan.ProviderVersion) {
+		return errProviderVersion
 	}
 	if plan.Version != terraformerVersion.Version {
 		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)

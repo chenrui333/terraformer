@@ -49,7 +49,7 @@ func (g *S3TablesGenerator) PostConvertHook() error {
 		}
 		if g.Resources[i].InstanceInfo.Type == s3TablesTableBucketPolicyResourceType ||
 			g.Resources[i].InstanceInfo.Type == s3TablesTablePolicyResourceType {
-			wrapS3TablesPolicyHeredoc(g, &g.Resources[i])
+			escapeS3TablesPolicy(g, &g.Resources[i])
 		}
 	}
 	return nil
@@ -452,7 +452,9 @@ func setS3TablesPreserveIDAfterRefresh(resource *terraformutils.Resource) {
 	resource.InstanceState.Meta[tfcompat.MetaKeyPreserveIDAfterRefresh] = true
 }
 
-func wrapS3TablesPolicyHeredoc(g *S3TablesGenerator, resource *terraformutils.Resource) {
+// escapeS3TablesPolicy keeps the exact text, which the provider compares. A
+// heredoc would add a line break.
+func escapeS3TablesPolicy(g *S3TablesGenerator, resource *terraformutils.Resource) {
 	if resource == nil || resource.Item == nil {
 		return
 	}
@@ -460,5 +462,5 @@ func wrapS3TablesPolicyHeredoc(g *S3TablesGenerator, resource *terraformutils.Re
 	if !ok || policy == "" {
 		return
 	}
-	resource.Item["resource_policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(policy))
+	resource.Item["resource_policy"] = g.escapeAwsInterpolation(policy)
 }

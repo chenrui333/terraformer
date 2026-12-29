@@ -6,6 +6,7 @@ package heroku
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -16,125 +17,120 @@ type AppGenerator struct {
 	HerokuService
 }
 
+// The IDs of features and drains start with the ID of the app.
+var appKinds = terraformutils.Kind{Name: "app", Below: []terraformutils.Kind{
+	{Name: "app_feature", Under: terraformutils.IDsStartWithParent(":")},
+	{Name: "addon", Below: []terraformutils.Kind{{Name: "addon_attachment"}}},
+	{Name: "app_webhook"},
+	{Name: "ssl"},
+	{Name: "domain"},
+	{Name: "drain", Under: terraformutils.IDsStartWithParent(":")},
+	{Name: "formation"},
+}}
+
 // The config vars of an app often hold secrets, and Heroku does not tell which.
 // They are optional and computed, so leaving them out plans no change, even if
 // earlier state has them. docs/heroku.md explains how to manage them.
-func (g AppGenerator) createResources(appList []heroku.App) []terraformutils.Resource {
-	var resources []terraformutils.Resource
-	for _, app := range appList {
-		resources = append(resources, terraformutils.NewSimpleResource(app.ID, app.Name, "heroku_app", "heroku", []string{}))
-	}
-	return resources
-}
-
 func (g *AppGenerator) InitResources() error {
 	svc := g.generateService()
 	ctx := context.Background()
 	team := g.GetArgs()["team"].(string)
 
-	var output []heroku.App
-	var hasRequiredFilter bool
-
-	if len(g.Filter) > 0 {
+	var apps []heroku.App
+	add := func(app heroku.App) {
+		if !slices.ContainsFunc(apps, func(known heroku.App) bool { return known.ID == app.ID }) {
+			apps = append(apps, app)
+		}
+	}
+	if team != "" {
+		// Only this list says which apps the team has.
+		teamApps, err := svc.TeamAppListByTeam(ctx, team, &heroku.ListRange{Field: "id", Max: 1000})
+		if err != nil {
+			return fmt.Errorf("Error querying apps by team '%s': %w", team, err)
+		}
+		ids := map[string]string{}
+		for _, app := range teamApps {
+			ids[app.Name] = app.ID
+			add(heroku.App{ID: app.ID, Name: app.Name})
+		}
 		for _, filter := range g.Filter {
-			if filter.IsApplicable("app") {
-				hasRequiredFilter = true
-				for _, appID := range filter.AcceptableValues {
-					app, err := svc.AppInfo(ctx, appID)
-					if err != nil {
-						return fmt.Errorf("Error filtering apps by app '%s': %w", appID, err)
-					}
-					output = append(output, *app)
+			if filter.FieldPath != "id" || filter.ServiceName != "app" {
+				continue
+			}
+			for i, name := range filter.AcceptableValues {
+				if id := ids[name]; id != "" {
+					filter.AcceptableValues[i] = id
+				}
+			}
+		}
+	} else {
+		scoped := false
+		for _, filter := range g.Filter {
+			if filter.FieldPath != "id" || !filter.IsApplicable("app") {
+				continue
+			}
+			scoped = true
+			for i, appID := range filter.AcceptableValues {
+				app, err := svc.AppInfo(ctx, appID)
+				if err != nil {
+					return fmt.Errorf("Error filtering apps by app '%s': %w", appID, err)
+				}
+				filter.AcceptableValues[i] = app.ID // It can be a name.
+				add(*app)
+			}
+		}
+		if !scoped {
+			return fmt.Errorf("Heroku Apps must be scoped by team or filtered by app: --team=<name> or --filter=app=<ID>")
+		}
+	}
+
+	selection := g.Selection(appKinds)
+	for _, app := range apps {
+		if !selection.Emits(app.ID) && !selection.Visits(app.ID) {
+			continue
+		}
+		if team != "" {
+			// The list does not say whether Heroku manages the certificate.
+			info, err := svc.AppInfo(ctx, app.ID)
+			if err != nil {
+				return fmt.Errorf("Error reading app '%s' of team '%s': %w", app.ID, team, err)
+			}
+			app = *info
+		}
+		g.Emit(selection, terraformutils.NewSimpleResource(app.ID, app.Name, "heroku_app", "heroku", []string{}))
+		for _, below := range []struct {
+			kind string
+			load func(context.Context, *heroku.Service, terraformutils.Selection, heroku.App) error
+		}{
+			{"app_feature", g.loadAppFeatures},
+			{"addon", g.loadAddons},
+			{"app_webhook", g.loadAppWebhooks},
+			{"ssl", g.loadSsl},
+			{"domain", g.loadDomains},
+			{"drain", g.loadDrains},
+			{"formation", g.loadFormations},
+		} {
+			if from := selection.Below(below.kind, app.ID); from.Reads() {
+				if err := below.load(ctx, svc, from, app); err != nil {
+					return err
 				}
 			}
 		}
 	}
 
-	if team != "" {
-		hasRequiredFilter = true
-		teamApps, err := svc.TeamAppListByTeam(ctx, team, &heroku.ListRange{Field: "id", Max: 1000})
-		if err != nil {
-			return fmt.Errorf("Error querying apps by team '%s': %w", team, err)
-		}
-		for _, app := range teamApps {
-			output = append(output, heroku.App{ID: app.ID, Name: app.Name})
-		}
-	}
-
-	if !hasRequiredFilter {
-		return fmt.Errorf("Heroku Apps must be scoped by team or filtered by app: --team=<name> or --filter=app=<ID>")
-	}
-
-	g.Resources = g.createResources(output)
-
-	for _, app := range output {
-		appFeatures, err := g.createAppFeatureResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating app feature resources: %w", err)
-		}
-		g.Resources = append(g.Resources, appFeatures...)
-
-		addons, err := g.createAddonResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating app addon resources: %w", err)
-		}
-		g.Resources = append(g.Resources, addons...)
-
-		addonAttachments, err := g.createAddonAttachmentResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating app addon attachment resources: %w", err)
-		}
-		g.Resources = append(g.Resources, addonAttachments...)
-
-		appWebooks, err := g.createAppWebhookResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating app webhook resources: %w", err)
-		}
-		g.Resources = append(g.Resources, appWebooks...)
-
-		ssls, err := g.createSslResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating SSL resources: %w", err)
-		}
-		g.Resources = append(g.Resources, ssls...)
-
-		domains, err := g.createDomainResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating domain resources: %w", err)
-		}
-		g.Resources = append(g.Resources, domains...)
-
-		drains, err := g.createDrainResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating drain resources: %w", err)
-		}
-		g.Resources = append(g.Resources, drains...)
-
-		formations, err := g.createFormationResources(ctx, svc, app)
-		if err != nil {
-			return fmt.Errorf("Error creating formation resources: %w", err)
-		}
-		g.Resources = append(g.Resources, formations...)
-	}
-
 	return nil
 }
 
-func (g AppGenerator) createAppFeatureResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
-	list := []heroku.AppFeature{}
-
+func (g *AppGenerator) loadAppFeatures(ctx context.Context, svc *heroku.Service, from terraformutils.Selection, app heroku.App) error {
 	appFeatures, err := svc.AppFeatureList(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		return []terraformutils.Resource{}, fmt.Errorf("Error listing for features for app '%s': %w", app.ID, err)
+		return fmt.Errorf("Error listing for features for app '%s': %w", app.ID, err)
 	}
 	for _, appFeature := range appFeatures {
-		if appFeature.Enabled {
-			list = append(list, appFeature)
+		if !appFeature.Enabled {
+			continue
 		}
-	}
-	var resources []terraformutils.Resource
-	for _, appFeature := range list {
-		resources = append(resources, terraformutils.NewResource(
+		g.Emit(from, terraformutils.NewResource(
 			fmt.Sprintf("%s:%s", app.ID, appFeature.Name),
 			fmt.Sprintf("%s-%s", app.Name, appFeature.Name),
 			"heroku_app_feature",
@@ -145,24 +141,18 @@ func (g AppGenerator) createAppFeatureResources(ctx context.Context, svc *heroku
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
 	}
-	return resources, nil
+	return nil
 }
 
-func (g AppGenerator) createAddonResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
-	list := []heroku.AddOn{}
-
-	appAddons, err := svc.AddOnListByApp(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
+func (g *AppGenerator) loadAddons(ctx context.Context, svc *heroku.Service, from terraformutils.Selection, app heroku.App) error {
+	addons, err := svc.AddOnListByApp(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		return []terraformutils.Resource{}, fmt.Errorf("Error listing addons by app '%s': %w", app.ID, err)
+		return fmt.Errorf("Error listing addons by app '%s': %w", app.ID, err)
 	}
-	for _, addOn := range appAddons {
-		list = append(list, addOn)
-	}
-	var resources []terraformutils.Resource
-	for _, addOn := range list {
-		resources = append(resources, terraformutils.NewResource(
-			addOn.ID,
-			addOn.Name,
+	for _, addon := range addons {
+		g.Emit(from, terraformutils.NewResource(
+			addon.ID,
+			addon.Name,
 			"heroku_addon",
 			"heroku",
 			map[string]string{"app_id": app.ID},
@@ -170,54 +160,40 @@ func (g AppGenerator) createAddonResources(ctx context.Context, svc *heroku.Serv
 			map[string]interface{}{
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
-	}
-	return resources, nil
-}
-
-func (g AppGenerator) createAddonAttachmentResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
-	list := []heroku.AddOnAttachment{}
-
-	appAddons, err := svc.AddOnListByApp(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
-	if err != nil {
-		return []terraformutils.Resource{}, fmt.Errorf("Error listing addons by app '%s': %w", app.ID, err)
-	}
-	for _, addOn := range appAddons {
-		addonAttachments, err := svc.AddOnAttachmentListByAddOn(ctx, addOn.ID, &heroku.ListRange{Field: "id", Max: 1000})
+		if !from.Visits(addon.ID) {
+			continue
+		}
+		attachments, err := svc.AddOnAttachmentListByAddOn(ctx, addon.ID, &heroku.ListRange{Field: "id", Max: 1000})
 		if err != nil {
-			return []terraformutils.Resource{}, fmt.Errorf("Error listing addon attachments by addon '%s': %w", addOn.Name, err)
+			return fmt.Errorf("Error listing addon attachments by addon '%s': %w", addon.Name, err)
 		}
-		for _, attachment := range addonAttachments {
-			list = append(list, attachment)
+		for _, attachment := range attachments {
+			g.Emit(from.Below("addon_attachment", addon.ID), terraformutils.NewResource(
+				attachment.ID,
+				fmt.Sprintf("%s-%s", attachment.App.Name, attachment.Name),
+				"heroku_addon_attachment",
+				"heroku",
+				map[string]string{
+					"app_id":   attachment.App.ID,
+					"addon_id": attachment.Addon.ID,
+				},
+				[]string{},
+				map[string]interface{}{
+					"app_id":   fmt.Sprintf("${heroku_app.tfer--%s.id}", attachment.App.Name),
+					"addon_id": fmt.Sprintf("${heroku_addon.tfer--%s.id}", attachment.Addon.Name),
+				}))
 		}
 	}
-	var resources []terraformutils.Resource
-	for _, addOnAttachment := range list {
-		resources = append(resources, terraformutils.NewResource(
-			addOnAttachment.ID,
-			fmt.Sprintf("%s-%s", addOnAttachment.App.Name, addOnAttachment.Name),
-			"heroku_addon_attachment",
-			"heroku",
-			map[string]string{
-				"app_id":   addOnAttachment.App.ID,
-				"addon_id": addOnAttachment.Addon.ID,
-			},
-			[]string{},
-			map[string]interface{}{
-				"app_id":   fmt.Sprintf("${heroku_app.tfer--%s.id}", addOnAttachment.App.Name),
-				"addon_id": fmt.Sprintf("${heroku_addon.tfer--%s.id}", addOnAttachment.Addon.Name),
-			}))
-	}
-	return resources, nil
+	return nil
 }
 
-func (g AppGenerator) createAppWebhookResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
+func (g *AppGenerator) loadAppWebhooks(ctx context.Context, svc *heroku.Service, from terraformutils.Selection, app heroku.App) error {
 	appWebhooks, err := svc.AppWebhookList(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		return []terraformutils.Resource{}, fmt.Errorf("Error listing webhooks for app '%s': %w", app.ID, err)
+		return fmt.Errorf("Error listing webhooks for app '%s': %w", app.ID, err)
 	}
-	var resources []terraformutils.Resource
 	for _, appWebhook := range appWebhooks {
-		resources = append(resources, terraformutils.NewResource(
+		g.Emit(from, terraformutils.NewResource(
 			appWebhook.ID,
 			appWebhook.ID,
 			"heroku_app_webhook",
@@ -228,25 +204,24 @@ func (g AppGenerator) createAppWebhookResources(ctx context.Context, svc *heroku
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
 	}
-	return resources, nil
+	return nil
 }
 
-func (g AppGenerator) createSslResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
+func (g *AppGenerator) loadSsl(ctx context.Context, svc *heroku.Service, from terraformutils.Selection, app heroku.App) error {
 	// When app is using automated certificate management, do not import this resource.
 	if app.Acm {
-		return []terraformutils.Resource{}, nil
+		return nil
 	}
 	sniEnpoints, err := svc.SniEndpointList(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		return []terraformutils.Resource{}, fmt.Errorf("Error listing SNI endpoints (SSL) for app '%s': %w", app.ID, err)
+		return fmt.Errorf("Error listing SNI endpoints (SSL) for app '%s': %w", app.ID, err)
 	}
-	var resources []terraformutils.Resource
 	for _, sniEndpoint := range sniEnpoints {
 		// Empty domains indicates inactive endpoint, such as expired/past ACM cert
 		if len(sniEndpoint.Domains) < 1 {
 			continue
 		}
-		resources = append(resources, terraformutils.NewResource(
+		g.Emit(from, terraformutils.NewResource(
 			sniEndpoint.ID,
 			sniEndpoint.Name,
 			"heroku_ssl",
@@ -257,20 +232,19 @@ func (g AppGenerator) createSslResources(ctx context.Context, svc *heroku.Servic
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
 	}
-	return resources, nil
+	return nil
 }
 
-func (g AppGenerator) createDomainResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
+func (g *AppGenerator) loadDomains(ctx context.Context, svc *heroku.Service, from terraformutils.Selection, app heroku.App) error {
 	domains, err := svc.DomainList(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		return []terraformutils.Resource{}, fmt.Errorf("Error listing domains for app '%s': %w", app.ID, err)
+		return fmt.Errorf("Error listing domains for app '%s': %w", app.ID, err)
 	}
-	var resources []terraformutils.Resource
 	for _, domain := range domains {
 		if strings.HasSuffix(domain.Hostname, "herokuapp.com") {
 			continue
 		}
-		resources = append(resources, terraformutils.NewResource(
+		g.Emit(from, terraformutils.NewResource(
 			domain.ID,
 			strings.ReplaceAll(domain.Hostname, ".", "-"),
 			"heroku_domain",
@@ -281,17 +255,16 @@ func (g AppGenerator) createDomainResources(ctx context.Context, svc *heroku.Ser
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
 	}
-	return resources, nil
+	return nil
 }
 
-func (g AppGenerator) createDrainResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
+func (g *AppGenerator) loadDrains(ctx context.Context, svc *heroku.Service, from terraformutils.Selection, app heroku.App) error {
 	drains, err := svc.LogDrainList(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		return nil, fmt.Errorf("Error listing log drains by app '%s': %w", app.ID, err)
+		return fmt.Errorf("Error listing log drains by app '%s': %w", app.ID, err)
 	}
-	var resources []terraformutils.Resource
 	for _, drain := range drains {
-		resources = append(resources, terraformutils.NewResource(
+		g.Emit(from, terraformutils.NewResource(
 			fmt.Sprintf("%s:%s", app.ID, drain.ID),
 			fmt.Sprintf("%s-%s", app.Name, drain.ID),
 			"heroku_drain",
@@ -302,17 +275,16 @@ func (g AppGenerator) createDrainResources(ctx context.Context, svc *heroku.Serv
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
 	}
-	return resources, nil
+	return nil
 }
 
-func (g AppGenerator) createFormationResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
+func (g *AppGenerator) loadFormations(ctx context.Context, svc *heroku.Service, from terraformutils.Selection, app heroku.App) error {
 	formations, err := svc.FormationList(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		return []terraformutils.Resource{}, fmt.Errorf("Error listing formations for app '%s': %w", app.ID, err)
+		return fmt.Errorf("Error listing formations for app '%s': %w", app.ID, err)
 	}
-	var resources []terraformutils.Resource
 	for _, formation := range formations {
-		resources = append(resources, terraformutils.NewResource(
+		g.Emit(from, terraformutils.NewResource(
 			formation.ID,
 			fmt.Sprintf("%s-%s", app.Name, formation.Type),
 			"heroku_formation",
@@ -323,5 +295,5 @@ func (g AppGenerator) createFormationResources(ctx context.Context, svc *heroku.
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
 	}
-	return resources, nil
+	return nil
 }

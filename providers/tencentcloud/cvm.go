@@ -22,15 +22,13 @@ func (g *CvmGenerator) InitResources() error {
 		return err
 	}
 
-	request := cvm.NewDescribeInstancesRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_instance") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
+	instances := g.Selection(terraformutils.Kind{Name: "instance"})
+	if !instances.Reads() {
+		return nil
 	}
-	for i := range filters {
-		request.InstanceIds = append(request.InstanceIds, &filters[i])
+	request := cvm.NewDescribeInstancesRequest()
+	if ids, all := instances.IDs(); !all {
+		request.InstanceIds = common.StringPtrs(ids)
 	}
 
 	var offset int64
@@ -67,7 +65,7 @@ func (g *CvmGenerator) InitResources() error {
 			map[string]interface{}{},
 		)
 		// Do not collect keys with CVM cause there can be keys not belong to any of them
-		g.Resources = append(g.Resources, resource)
+		g.Emit(instances, resource)
 	}
 
 	return nil

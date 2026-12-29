@@ -140,7 +140,7 @@ Filters are a way to choose which resources `terraformer` imports. It's possible
 
 Terraformer validates every supplied filter before initializing the provider. A malformed filter, including one with an unbalanced quote or an empty required component, aborts the entire import instead of falling back to an unfiltered import.
 
-Use `Type` when you need to filter only one of several types of resources. Multiple filters can be combined when importing different resource types. An example would be importing all AWS security groups from a specific AWS VPC:
+Use `Type` when you need to filter only one of several types of resources. The type can have the prefix of the provider or not: `aws_vpc=VPC_ID` and `vpc=VPC_ID` are the same. Multiple filters can be combined when importing different resource types. An example would be importing all AWS security groups from a specific AWS VPC:
 ```
 terraformer import aws -r sg,vpc --filter Type=sg;Name=vpc_id;Value=VPC_ID --filter Type=vpc;Name=id;Value=VPC_ID
 ```
@@ -167,6 +167,16 @@ Example usage:
 terraformer import aws --resources=vpc,subnet --filter=vpc=myvpcid --regions=eu-west-1
 ```
 Will only import the vpc with id `myvpcid`. This form of filters can help when it's necessary to select resources by its identifiers.
+
+If you repeat a filter for the same type, a resource must match all of them. To select several resources, put their identifiers in one filter.
+
+In Heroku apps, IBM Cloud load balancers, NS1 zones and Tencent Cloud, some resources belong to a parent, such as the listeners of a load balancer. These rules apply there:
+
+* An ID filter for the parent also leaves out what belongs to other parents.
+* If a type has a filter of its own, only this filter selects its resources, below any parent that is read. Heroku without `--team` reads only the apps that a filter names.
+* A filter for another field of the parent, such as its name, selects only parents.
+
+For example, `--filter=clb_instance=lb-a --filter=clb_listener=lb-b#lbl-1` imports load balancer `lb-a`, only listener `lbl-1` of `lb-b`, and the rules and attachments of this listener.
 
 ##### Field name only
 
@@ -245,6 +255,14 @@ After reviewing/customizing the planfile, begin the import by running `import pl
 ```
 $ terraformer import plan generated/google/my-project/terraformer/global/plan.json
 ```
+
+A planfile records the provider version that converted its resources, because
+some arguments depend on the defaults of that version. `import plan` writes this
+version as the constraint. It stops if another minor version or an earlier patch
+of the provider is installed or locked, or if it cannot tell which plugin
+Terraform would use. A prerelease has to match exactly. Older planfiles do not have the version. For them
+the constraint still comes from the installed provider, or is left out if there
+is none.
 
 ### Resource structure
 

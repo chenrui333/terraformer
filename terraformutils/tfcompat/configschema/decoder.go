@@ -14,6 +14,12 @@ import (
 // DecodeResource reads the only resource block of a configuration, without the
 // arguments that belong to Terraform. References have unknown values.
 func DecodeResource(source []byte, spec hcldec.Spec) (cty.Value, hcl.Diagnostics) {
+	return DecodeResourceAs(source, spec, "", "")
+}
+
+// DecodeResourceAs also refuses a reference of the resource to itself, as
+// Terraform does.
+func DecodeResourceAs(source []byte, spec hcldec.Spec, kind, name string) (cty.Value, hcl.Diagnostics) {
 	file, diags := hclsyntax.ParseConfig(source, "resource.tf", hcl.InitialPos)
 	if diags.HasErrors() {
 		return cty.NilVal, diags
@@ -25,9 +31,19 @@ func DecodeResource(source []byte, spec hcldec.Spec) (cty.Value, hcl.Diagnostics
 	body.Blocks = slices.DeleteFunc(body.Blocks, func(b *hclsyntax.Block) bool { return b.Type == "lifecycle" })
 	unknown := make(map[string]cty.Value)
 	for _, reference := range hcldec.Variables(body, spec) {
+		if step, ok := second(reference).(hcl.TraverseAttr); ok && reference.RootName() == kind && step.Name == name {
+			return cty.NilVal, hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "Self-referential block", Detail: "a resource cannot refer to itself"}}
+		}
 		unknown[reference.RootName()] = cty.DynamicVal
 	}
 	return hcldec.Decode(body, spec, &hcl.EvalContext{Variables: unknown})
+}
+
+func second(reference hcl.Traversal) hcl.Traverser {
+	if len(reference) < 2 {
+		return nil
+	}
+	return reference[1]
 }
 
 // DecoderSpec reads a configuration like Terraform does with the same schema.

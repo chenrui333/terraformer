@@ -3,8 +3,13 @@
 package terraformutils
 
 import (
+	_ "embed"
+	"encoding/json"
 	"strconv"
+	"strings"
+	"sync"
 
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -29,8 +34,47 @@ func treatsEmptyAsUnset(block *configschema.Block) bool {
 	return id != nil && id.Optional && id.Computed
 }
 
-func blockRules(block *configschema.Block) *argumentRules {
-	return newArgumentRules(block.Attributes, block.BlockTypes, !treatsEmptyAsUnset(block))
+func blockRules(name, version string, block *configschema.Block) *argumentRules {
+	rules := newArgumentRules(block.Attributes, block.BlockTypes, !treatsEmptyAsUnset(block))
+	for tested, paths := range argumentDefaults()[name] {
+		// Generated files accept later patches of the installed provider, but no
+		// other minor version. Only those have the defaults that the check found.
+		if providerwrapper.Accepts(tested, version) {
+			for _, path := range paths {
+				rules.keepAt(path)
+			}
+		}
+	}
+	return rules
+}
+
+// The old plugin SDK gives an argument that is left out its default, so an empty
+// value has to be written. The schema does not contain defaults. This file lists
+// the arguments that the check in internal/statecompat found, by type and version.
+//
+//go:embed argument_defaults.json
+var argumentDefaultsFile []byte
+
+var argumentDefaults = sync.OnceValue(func() map[string]map[string][]string {
+	var defaults map[string]map[string][]string
+	if err := json.Unmarshal(argumentDefaultsFile, &defaults); err != nil {
+		panic(err) // A test reads the file, too.
+	}
+	return defaults
+})
+
+// keepAt changes the rule for a path without indexes. Another version of the
+// provider might not have the argument.
+func (r *argumentRules) keepAt(path string) {
+	parent, name, nested := strings.Cut(path, ".")
+	rule := r.argument(parent)
+	switch {
+	case rule == nil:
+	case nested:
+		rule.inside.keepAt(name)
+	default:
+		rule.keep = true
+	}
 }
 
 func newArgumentRules(attributes map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock, exact bool) *argumentRules {

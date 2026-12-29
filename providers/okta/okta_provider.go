@@ -19,11 +19,14 @@ type OktaProvider struct { //nolint
 	apiToken string
 }
 
-func (p *OktaProvider) GetProviderData(_ ...string) map[string]interface{} {
+func (p *OktaProvider) GetProviderData(version ...string) map[string]interface{} {
+	if len(version) == 0 {
+		version = []string{providerwrapper.GetProviderVersion(p.GetName())}
+	}
 	return map[string]interface{}{
 		"provider": map[string]interface{}{
 			"okta": map[string]interface{}{
-				"version": providerwrapper.GetProviderVersion(p.GetName()),
+				"version": version[0],
 			},
 		},
 	}

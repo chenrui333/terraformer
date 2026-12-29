@@ -22,15 +22,15 @@ func (g *ACLGenerator) InitResources() error {
 		return err
 	}
 
-	request := vpc.NewDescribeNetworkAclsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_vpc_acl") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
+	acls := g.Selection(terraformutils.Kind{Name: "vpc_acl", Below: []terraformutils.Kind{
+		{Name: "vpc_acl_attachment", Under: terraformutils.IDsStartWithParent("#")},
+	}})
+	if !acls.Reads() {
+		return nil
 	}
-	for i := range filters {
-		request.NetworkAclIds = append(request.NetworkAclIds, &filters[i])
+	request := vpc.NewDescribeNetworkAclsRequest()
+	if ids, all := acls.IDs(); !all {
+		request.NetworkAclIds = common.StringPtrs(ids)
 	}
 
 	var offset uint64
@@ -62,7 +62,8 @@ func (g *ACLGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(acls, resource)
+		attachments := acls.Below("vpc_acl_attachment", *instance.NetworkAclId)
 
 		for _, subnet := range instance.SubnetSet {
 			attachment := terraformutils.NewResource(
@@ -75,7 +76,7 @@ func (g *ACLGenerator) InitResources() error {
 				map[string]interface{}{},
 			)
 			attachment.AdditionalFields["acl_id"] = "${tencentcloud_vpc_acl." + resource.ResourceName + ".id}"
-			g.Resources = append(g.Resources, attachment)
+			g.Emit(attachments, attachment)
 		}
 	}
 

@@ -4,8 +4,14 @@ package statecompat
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +19,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	hcplugin "github.com/hashicorp/go-plugin"
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"google.golang.org/grpc"
@@ -29,6 +36,9 @@ type fakeType struct {
 	block    *configschema.Block
 	validate func(config cty.Value) []Problem
 	crashes  bool // while it validates
+	// plan changes the proposed state. The default accepts it.
+	plan      func(prior, proposed map[string]cty.Value) (replace bool, err error)
+	configure func()
 }
 
 func startFake(t *testing.T, types map[string]fakeType) *Plugin {
@@ -70,6 +80,9 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 	case "GetProviderSchema":
 		out = appendBytes(out, 1, appendBytes(nil, 2, nil))
 		for name, typ := range types {
+			if typ.block == nil {
+				continue
+			}
 			entry := appendBytes(appendBytes(nil, 1, []byte(name)), 2, appendBytes(nil, 2, encodeBlock(typ.block)))
 			out = appendBytes(out, 2, entry)
 		}
@@ -97,8 +110,38 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 		}
 		raw, err := encodeValue(value, blockType(kind.block))
 		return appendBytes(nil, 1, raw), err
+	case "ConfigureProvider":
+		types[""].configure()
 	case "PlanResourceChange":
-		return appendBytes(nil, 1, field(in, 3)), nil
+		if kind.plan == nil && !legacySDK(kind.block) {
+			return appendBytes(nil, 1, field(in, 3)), nil
+		}
+		prior, err := decodeValue(field(in, 2), blockType(kind.block))
+		if err != nil {
+			return nil, err
+		}
+		proposed, err := decodeValue(field(in, 3), blockType(kind.block))
+		if err != nil {
+			return nil, err
+		}
+		var before map[string]cty.Value
+		if !prior.IsNull() {
+			before = prior.AsValueMap()
+		}
+		after := proposed.AsValueMap()
+		var replace bool
+		if kind.plan != nil {
+			if replace, err = kind.plan(before, after); err != nil {
+				return nil, err
+			}
+		} else if before != nil && withoutEmpty(prior).RawEquals(withoutEmpty(proposed)) {
+			after = before // The old plugin SDK ignores such a difference.
+		}
+		raw, err := encodeValue(cty.ObjectVal(after), blockType(kind.block))
+		if out = appendBytes(nil, 1, raw); replace {
+			out = appendBytes(out, 2, nil)
+		}
+		return out, err
 	default:
 		return nil, status.Error(codes.Unimplemented, method)
 	}
@@ -186,7 +229,7 @@ func TestServiceHooksAndCrashes(t *testing.T) {
 		"value that a hook leaves out": {plain, func(s *fakeService) error {
 			delete(s.Resources[0].Item, "size")
 			return nil
-		}, nil, nil},
+		}, []string{"plan size"}, nil},
 		"service without objects": {plain, func(s *fakeService) error {
 			s.Resources = nil
 			return nil
@@ -205,8 +248,8 @@ func TestServiceHooksAndCrashes(t *testing.T) {
 			if got := keys(result.Untested); !slices.Equal(got, tc.untested) {
 				t.Errorf("untested = %q, want %q", got, tc.untested)
 			}
-			if !strings.Contains(result.NotPlanned, "old plugin SDK") && !tc.typ.crashes {
-				t.Errorf("not planned = %q", result.NotPlanned)
+			if _, planned := result.Stages[stagePlan]; planned != (name != "nothing to do" && name != "value that a hook leaves out") {
+				t.Errorf("stages = %q", result.Stages)
 			}
 		})
 	}
@@ -338,5 +381,326 @@ func TestResultsDoNotDependOnTheOrderOfMessages(t *testing.T) {
 	}
 	if got := messagePath(`"key" is required. "action" is required. "key" is required.`); got != "action,key" {
 		t.Errorf("path = %q", got)
+	}
+}
+
+// withDefault plans like the old plugin SDK: an argument that is not configured
+// gets its default, and an empty one stays empty.
+func withDefault(name string, value cty.Value) func(prior, proposed map[string]cty.Value) (bool, error) {
+	return func(prior, proposed map[string]cty.Value) (bool, error) {
+		if proposed["id"].IsNull() {
+			proposed["id"] = cty.UnknownVal(cty.String)
+		}
+		if proposed[name].IsNull() {
+			proposed[name] = value
+		}
+		return prior != nil && !prior[name].RawEquals(proposed[name]), nil
+	}
+}
+
+func TestPlannedChanges(t *testing.T) {
+	block := func(typ cty.Type) *configschema.Block {
+		return &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "mode": {Type: typ, Optional: true}}}
+	}
+	for name, tc := range map[string]struct {
+		typ      fakeType
+		findings []string
+		detail   string
+		stages   Stages
+	}{
+		"empty text instead of a default": {
+			typ: fakeType{block: block(cty.String), plan: withDefault("mode", cty.StringVal("fast"))}, findings: []string{"default mode"},
+			detail: "replace mode", stages: Stages{stageStable: "with an empty mode: replace mode"},
+		},
+		"zero instead of a default":  {typ: fakeType{block: block(cty.Number), plan: withDefault("mode", cty.NumberIntVal(5))}, stages: Stages{}},
+		"false instead of a default": {typ: fakeType{block: block(cty.Bool), plan: withDefault("mode", cty.True)}, stages: Stages{}},
+		"default that never settles": {
+			typ: fakeType{block: block(cty.Number), plan: func(prior, proposed map[string]cty.Value) (bool, error) {
+				next := cty.NumberIntVal(1)
+				if prior != nil {
+					next = prior["mode"].Add(next)
+				}
+				proposed["mode"] = next
+				return false, nil
+			}},
+			stages: Stages{
+				stagePlan: untested + "the provider changes the state that it planned itself: update mode", stageStable: untested + "the provider changes the state that it planned itself: update mode",
+			},
+		},
+		"API while planning": {
+			typ: fakeType{block: block(cty.Number), plan: func(_, _ map[string]cty.Value) (bool, error) {
+				return false, status.Error(codes.Unknown, "Get \"https://example.com\": dial tcp: lookup example.com: connection refused")
+			}},
+			stages: Stages{stagePlan: untested + "the provider asks its API while it plans", stageStable: untested + "the provider asks its API while it plans"},
+		},
+		"no valid configuration": {
+			typ:    fakeType{block: block(cty.Number), validate: func(cty.Value) []Problem { return []Problem{{Message: "no"}} }},
+			stages: Stages{stageValid: untested + noConfiguration, stagePlan: untested + noConfiguration, stageStable: untested + noConfiguration},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := check(t, tc.typ)
+			if got := keys(result.Findings); !slices.Equal(got, tc.findings) || len(got) != 0 && !strings.Contains(result.Findings[0].Detail, tc.detail) {
+				t.Errorf("findings = %+v, want %q with %q", result.Findings, tc.findings, tc.detail)
+			}
+			if !maps.Equal(result.Stages, tc.stages) {
+				t.Errorf("stages = %q, want %q", result.Stages, tc.stages)
+			}
+		})
+	}
+}
+
+// A plugin can send requests as soon as it runs. This variable makes the machine
+// unsafe, wherever the test runs.
+func TestStartNeedsIsolation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	t.Setenv("DD_API_KEY", "sentinel")
+	started := filepath.Join(t.TempDir(), "started")
+	script := filepath.Join(t.TempDir(), "plugin")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+started+"'\nexit 1\n"), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	if _, err := Start(script, "1.0.0"); err == nil || !strings.Contains(err.Error(), "not isolated") {
+		t.Errorf("error = %v", err)
+	}
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Error("the plugin was started")
+	}
+}
+
+// The shell of a user can hold real credentials.
+func TestPluginDoesNotInheritTheEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	t.Setenv("EXAMPLE_API_KEY", "real")
+	script, output := filepath.Join(t.TempDir(), "plugin"), filepath.Join(t.TempDir(), "names")
+	// Record only the names, so that a failure never shows a value.
+	source := "#!/bin/sh\nenv | sed -n 's/^\\([A-Z_]*\\)=.*/\\1/p' > '" + output + "'\nexit 1\n"
+	if err := os.WriteFile(script, []byte(source), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	if err := (&Plugin{path: script}).start(); err == nil {
+		t.Fatal("the script is not a plugin")
+	}
+	raw, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := strings.Fields(string(raw))
+	if !slices.Contains(names, "CHECKPOINT_DISABLE") || slices.Contains(names, "EXAMPLE_API_KEY") {
+		t.Errorf("environment of the plugin: %q", names)
+	}
+}
+
+func attributesOf(t *testing.T, value cty.Value) map[string]cty.Value {
+	t.Helper()
+	if value.IsNull() || !value.IsKnown() {
+		return map[string]cty.Value{}
+	}
+	return value.AsValueMap()
+}
+
+// Stages prove what an import writes. Everything that the check leaves out has
+// to show up there.
+func TestUnprovenStages(t *testing.T) {
+	name := &configschema.Attribute{Type: cty.String, Required: true}
+	size := &configschema.Attribute{Type: cty.Number, Required: true}
+	plain := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": name}}
+	nested := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": name},
+		BlockTypes: map[string]*configschema.NestedBlock{"rule": {Nesting: configschema.NestingList, Block: configschema.Block{Attributes: map[string]*configschema.Attribute{"size": size}}}}}
+	hasRule := func(object map[string]cty.Value) bool {
+		return object["rule"] != cty.NilVal && !object["rule"].IsNull() && object["rule"].LengthInt() != 0
+	}
+	set := func(field string, value any) func(*fakeService) error {
+		return func(s *fakeService) error { s.Resources[0].Item[field] = value; return nil }
+	}
+	for title, tc := range map[string]struct {
+		typ      fakeType
+		hook     func(*fakeService) error
+		seeded   bool
+		stage    string // the first one that does not pass
+		reason   string
+		findings []string
+	}{
+		"hook that imports nothing": {
+			typ: fakeType{block: plain}, hook: func(s *fakeService) error { s.Resources = nil; return nil },
+			stage: stageBuilt, reason: "untested: the service does not import the generated object",
+		},
+		"arguments from discovery": {
+			typ: fakeType{block: plain}, seeded: true, stage: stageBuilt, reason: "untested: discovery decides about some arguments, and it does not run here",
+		},
+		"reference to itself": {
+			typ: fakeType{block: plain}, hook: set("name", "${example_thing.tfer--example.name}"), stage: stageValid, reason: "the configuration is not valid", findings: []string{"config", "invalid"},
+		},
+		"replacement next to an update": {
+			typ: fakeType{block: nested, plan: func(prior, proposed map[string]cty.Value) (bool, error) {
+				if prior == nil {
+					proposed["id"] = cty.UnknownVal(cty.String)
+					return false, nil
+				}
+				return !prior["rule"].RawEquals(proposed["rule"]), nil
+			}},
+			hook: func(s *fakeService) error {
+				s.Resources[0].Item["name"] = "changed"
+				if rules, _ := s.Resources[0].Item["rule"].([]any); len(rules) != 0 {
+					rules[0].(map[string]any)["size"] = "7"
+				}
+				return nil
+			},
+			stage: stageStable, reason: "with rule: replace name, rule.size", findings: []string{"plan", "plan rule"},
+		},
+		"crash with an optional block": {
+			typ: fakeType{block: nested, plan: func(_, proposed map[string]cty.Value) (bool, error) {
+				if hasRule(proposed) {
+					return false, status.Error(codes.Unavailable, "error reading from server: EOF")
+				}
+				return false, nil
+			}},
+			stage: stagePlan, reason: "untested: with rule: the provider crashes while it plans",
+		},
+		"block without a valid configuration": {
+			typ: fakeType{block: nested, validate: func(config cty.Value) []Problem {
+				if hasRule(attributesOf(t, config)) {
+					return []Problem{{Path: []string{"rule"}, Message: "not today"}}
+				}
+				return nil
+			}},
+			stage: stageValid, reason: "untested: with rule: " + noConfiguration,
+		},
+	} {
+		t.Run(title, func(t *testing.T) {
+			if tc.typ.validate == nil {
+				tc.typ.validate = func(cty.Value) []Problem { return nil }
+			}
+			if tc.hook == nil {
+				tc.hook = func(*fakeService) error { return nil }
+			}
+			checker := &Checker{
+				Plugin: startFake(t, map[string]fakeType{"example_thing": tc.typ}), Provider: "example", Seeded: map[string]bool{"example_thing": tc.seeded},
+				Owners: map[string][]string{"example_thing": {"things"}},
+				Services: func() map[string]terraformutils.ServiceGenerator {
+					return map[string]terraformutils.ServiceGenerator{"things": &fakeService{hook: tc.hook}}
+				},
+			}
+			result := checker.Check("example_thing")
+			want := make(Stages)
+			if tc.stage != "" {
+				want.stop(tc.stage, tc.reason)
+			}
+			if !maps.Equal(result.Stages, want) {
+				t.Errorf("stages = %q, want %q", result.Stages, want)
+			}
+			if got := keys(result.Findings); !slices.Equal(got, tc.findings) {
+				t.Errorf("findings = %+v, want %q", result.Findings, tc.findings)
+			}
+		})
+	}
+}
+
+// Restarting configures the plugin again, which must not restart it once more.
+func TestRestartIsNotRepeated(t *testing.T) {
+	conn, err := grpc.NewClient("unix:"+filepath.Join(t.TempDir(), "gone"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	launched := 0
+	p := &Plugin{service: "/tfplugin6.Provider/", conn: conn, config: []byte{}, client: hcplugin.NewClient(&hcplugin.ClientConfig{Cmd: exec.Command("unused")})}
+	p.launch = func() error {
+		if launched++; launched > 3 {
+			return errors.New("too many restarts")
+		}
+		return nil
+	}
+	if _, err := p.call("ValidateResourceConfig", nil); err == nil || launched != 1 {
+		t.Errorf("error = %v after %d restarts", err, launched)
+	}
+}
+
+// A value that no configuration keeps excuses only the change in the plan.
+func TestEmptyValueWithoutConfiguration(t *testing.T) {
+	note := &configschema.Attribute{Type: cty.String, Optional: true}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": {Type: cty.String, Required: true}, "note": note}}
+	isEmpty := func(value cty.Value) bool { return value != cty.NilVal && !value.IsNull() && value.AsString() == "" }
+	typ := fakeType{block: block, validate: func(cty.Value) []Problem { return nil }, plan: func(prior, proposed map[string]cty.Value) (bool, error) {
+		if prior == nil {
+			proposed["id"] = cty.UnknownVal(cty.String)
+		} else if isEmpty(prior["note"]) {
+			proposed["note"] = cty.StringVal("default")
+		}
+		return false, nil
+	}}
+	for title, tc := range map[string]struct {
+		hook   func(*fakeService)
+		stage  string
+		reason string
+	}{
+		"change": {hook: func(*fakeService) {}},
+		"configuration that cannot be read": {
+			hook: func(s *fakeService) {
+				if note, set := s.Resources[0].InstanceState.Attributes["note"]; set && note == "" {
+					s.Resources[0].Item["missing"] = "x"
+				}
+			}, stage: stageValid, reason: "with an empty note: the configuration is not valid",
+		},
+	} {
+		t.Run(title, func(t *testing.T) {
+			result := checkService(t, typ, &fakeService{hook: func(s *fakeService) error { tc.hook(s); return nil }})
+			want := make(Stages)
+			if tc.stage != "" {
+				want.stop(tc.stage, tc.reason)
+			}
+			if !maps.Equal(result.Stages, want) || tc.stage == "" && !slices.Equal(result.Unkept, []string{"note"}) {
+				t.Errorf("stages = %q, unkept = %q, want %q", result.Stages, result.Unkept, want)
+			}
+		})
+	}
+}
+
+// Another untested variant must not hide a crash.
+func TestCrashesAreListed(t *testing.T) {
+	size := configschema.Block{Attributes: map[string]*configschema.Attribute{"size": {Type: cty.Number, Required: true}}}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": {Type: cty.String, Required: true}},
+		BlockTypes: map[string]*configschema.NestedBlock{"api": {Nesting: configschema.NestingList, Block: size}, "broken": {Nesting: configschema.NestingList, Block: size}}}
+	has := func(object map[string]cty.Value, name string) bool {
+		return object[name] != cty.NilVal && !object[name].IsNull() && object[name].LengthInt() != 0
+	}
+	result := checkService(t, fakeType{block: block, validate: func(cty.Value) []Problem { return nil }, plan: func(_, proposed map[string]cty.Value) (bool, error) {
+		switch {
+		case has(proposed, "broken"):
+			return false, status.Error(codes.Unavailable, "error reading from server: EOF")
+		case has(proposed, "api"):
+			return false, errors.New("dial tcp: connection refused")
+		}
+		return false, nil
+	}}, &fakeService{hook: func(*fakeService) error { return nil }})
+	if want := []string{"plan with broken"}; !slices.Equal(result.Crashes, want) {
+		t.Errorf("crashes = %q, want %q; stages = %q", result.Crashes, want, result.Stages)
+	}
+}
+
+// Discovery decides which empty values an import writes.
+func TestEmptyValueRulesOfDiscovery(t *testing.T) {
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": {Type: cty.String, Required: true}, "note": {Type: cty.String, Optional: true}}}
+	typ := fakeType{block: block, validate: func(cty.Value) []Problem { return nil }, plan: func(prior, proposed map[string]cty.Value) (bool, error) {
+		switch {
+		case prior == nil:
+			proposed["id"] = cty.UnknownVal(cty.String)
+		case proposed["note"].IsNull():
+			proposed["note"] = prior["note"]
+		case proposed["note"].AsString() == "":
+			proposed["note"] = cty.StringVal("default")
+		}
+		return false, nil
+	}}
+	for _, rules := range [][]string{nil, {"^note$"}} {
+		checker := &Checker{Plugin: startFake(t, map[string]fakeType{"example_thing": typ}), Provider: "example", AllowEmpty: map[string][]string{"example_thing": rules}}
+		result := checker.Check("example_thing")
+		if _, changes := result.Stages[stageStable]; changes != (rules != nil) {
+			t.Errorf("rules %q: stages = %q", rules, result.Stages)
+		}
 	}
 }

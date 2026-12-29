@@ -687,12 +687,12 @@ func TestOpenSearchServerlessOptionalResourceLoaderErrors(t *testing.T) {
 	}
 }
 
-func TestOpenSearchServerlessPolicyHeredoc(t *testing.T) {
+func TestOpenSearchServerlessPolicyKeepsItsText(t *testing.T) {
 	g := &OpenSearchServerlessGenerator{}
 	resource := terraformutils.Resource{Item: map[string]interface{}{"policy": "{\"Rules\":[]}"}}
-	wrapOpenSearchServerlessPolicyHeredoc(g, &resource)
-	if got := resource.Item["policy"]; got != "<<POLICY\n{\"Rules\":[]}\nPOLICY" {
-		t.Fatalf("policy heredoc = %q", got)
+	escapeOpenSearchServerlessPolicy(g, &resource)
+	if got := resource.Item["policy"]; got != "{\"Rules\":[]}" {
+		t.Fatalf("policy = %q", got)
 	}
 }
 

@@ -80,3 +80,12 @@ func (g *VirtualMachineGenerator) InitResources() error {
 	g.Resources = resources
 	return nil
 }
+
+// PostConvertHook leaves out the fault domain of a machine that is not pinned to
+// one. AzureRM reads it as -1, and accepts it only together with a scale set.
+func (g *VirtualMachineGenerator) PostConvertHook() error {
+	for _, kind := range []string{"azurerm_linux_virtual_machine", "azurerm_windows_virtual_machine"} {
+		g.OmitValue(kind, "-1", "platform_fault_domain")
+	}
+	return nil
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/models"
@@ -87,9 +88,11 @@ func (g *KPGenerator) InitResources() error {
 	}
 	kpurl := fmt.Sprintf("https://%s.kms.cloud.ibm.com", region)
 	options := kp.ClientConfig{
-		BaseURL: envFallBack([]string{"IBMCLOUD_KP_API_ENDPOINT"}, kpurl),
-		APIKey:  os.Getenv("IC_API_KEY"),
-		Verbose: kp.VerboseFailOnly,
+		// The provider also accepts the full path, which this client adds itself.
+		BaseURL:  strings.TrimSuffix(envFallBack([]string{"IBMCLOUD_KP_API_ENDPOINT"}, kpurl), "/api/v2/keys"),
+		APIKey:   os.Getenv("IC_API_KEY"),
+		TokenURL: GetAuthEndPoint(),
+		Verbose:  kp.VerboseFailOnly,
 	}
 
 	client, err := kp.New(options, kp.DefaultTransport())

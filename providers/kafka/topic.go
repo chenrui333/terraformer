@@ -53,14 +53,7 @@ func (g *TopicGenerator) ParseFilter(rawFilter string) ([]terraformutils.Resourc
 	if _, ok := kafkaACLFilterValue(rawFilter); ok {
 		return (&ACLGenerator{}).ParseFilter(rawFilter)
 	}
-	normalized := rawFilter
-	for _, prefix := range []string{"kafka_topic=", "topics="} {
-		if strings.HasPrefix(rawFilter, prefix) {
-			normalized = "topic=" + strings.TrimPrefix(rawFilter, prefix)
-			break
-		}
-	}
-	return g.Service.ParseFilter(normalized)
+	return parseKafkaFilter(rawFilter)
 }
 
 func (g *TopicGenerator) ParseFilters(rawFilters []string) error {

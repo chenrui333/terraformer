@@ -261,8 +261,9 @@ type comparison struct {
 	iamPartition   string
 	coverage       map[string]string
 	aggregates     bool
-	listed         map[key]bool // variants that a complete scan always observes
-	guessed        map[key]bool // owned through an ID that the provider guessed
+	listed         map[key]bool      // variants that a complete scan always observes
+	guessed        map[key]bool      // owned through an ID that the provider guessed
+	controlled     map[string][]slot // names of objects that Cloud Control types own
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -425,6 +426,7 @@ func (c *comparison) reconcile() error {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
 		}
 		counts := registrations(&col)
+		c.controlClaims(&col)
 		unresolved := c.unresolvedClaims(&col, counts)
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
@@ -549,7 +551,8 @@ func ownership(typ string, r inventory.Resource) string {
 	switch typ {
 	case "aws_iam_role":
 		path := r.Config["path"]
-		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") || strings.HasPrefix(r.ID, "AWSReservedSSO_") {
+		// CloudFormation creates the last one for service-managed stack sets.
+		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") || strings.HasPrefix(r.ID, "AWSReservedSSO_") || strings.HasPrefix(r.ID, "stacksets-exec-") {
 			return "external"
 		}
 	case "aws_kms_alias":
@@ -577,7 +580,9 @@ func ownership(typ string, r inventory.Resource) string {
 		// Scaling and controllers can register the same target.
 		return "unknown"
 	case "aws_security_group":
-		if r.Name == "default" {
+		// The Kubernetes cloud provider and EMR create and edit the others,
+		// without a tag that tells them from a group of the user.
+		if r.Name == "default" || strings.HasPrefix(r.Name, "k8s-elb-") || strings.HasPrefix(r.Name, "ElasticMapReduce-") {
 			return "external"
 		}
 	case "aws_db_instance", "aws_rds_cluster":

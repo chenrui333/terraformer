@@ -29,9 +29,9 @@ CHECKS = (
     ('Generated AWS inventory', 'inventory-capabilities.yml', ['matrix'], '', None),
     ('Every functional provider case', 'qualify-providers.yml', ['functional result (all)'],
      ' -f functional=true', None),
-    # Only a run of every provider has the publication jobs.
-    ('Provider schemas, races and publication', 'qualify-providers.yml',
-     [f'publication ({system}-latest)' for system in ('ubuntu', 'macos', 'windows')], '', None),
+    # Only a run of every provider has these jobs.
+    ('Provider schemas, generated state, races and publication', 'qualify-providers.yml',
+     [f'publication ({system}-latest)' for system in ('ubuntu', 'macos', 'windows')] + ['state result'], '', None),
     ('Release build, executed on every platform', 'release.yaml',
      [f'Execute snapshot ({target})' for target in TARGETS], ' -f native_smoke=true',
      'Exercise the review-only binary'),

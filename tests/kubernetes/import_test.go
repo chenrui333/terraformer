@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package kubernetes_test runs real Terraformer and provider binaries against
-// a read-only loopback API. Set TFM_BINARY (built with tfm_select,tfm_kubernetes,
-// tfm_helm), TF_BINARY and TOFU_BINARY to absolute executable paths, and
-// TFM_PROVIDER_MIRROR to an unpacked filesystem mirror under registry.terraform.io.
+// a read-only loopback API. Only tests/providers/functional.sh runs it: it sets
+// TFM_BINARY, TF_BINARY, TOFU_BINARY and TFM_PROVIDER_MIRROR in a container.
 package kubernetes_test
 
 import (
@@ -27,11 +26,16 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/chenrui333/terraformer/tests/isolation"
 )
 
 func TestKubernetesAndHelmImport(t *testing.T) {
 	if os.Getenv("TFM_BINARY") == "" {
-		t.Skip("set TFM_BINARY to run the offline provider qualification")
+		t.Skip("run the Provider qualification workflow with functional=true and provider=kubernetes")
+	}
+	if err := isolation.Require(); err != nil {
+		t.Fatal(err)
 	}
 	root := t.TempDir()
 	mirror := filepath.Join(root, ".terraform", "providers")

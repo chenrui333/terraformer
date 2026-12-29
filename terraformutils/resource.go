@@ -36,6 +36,8 @@ type Resource struct {
 	SlowQueryRequired bool
 	DataFiles         map[string][]byte
 	RefreshError      error `json:"-"`
+
+	emptyIsUnset bool // by its provider, see treatsEmptyAsUnset
 }
 
 type ApplicableFilter interface {
@@ -167,13 +169,14 @@ func (r *Resource) setItem(attributes map[string]interface{}) {
 }
 
 func (r *Resource) ConvertTFstate(provider *providerwrapper.ProviderWrapper) error {
-	return newConversion(provider.GetSchema()).convert(r)
+	return newConversion(provider.GetSchema(), provider.Version).convert(r)
 }
 
 // A conversion pass owns one immutable schema generation. Patterns are keyed
 // individually because generators can override them even within a single type.
 type conversion struct {
 	schema     *providerproto.GetProviderSchemaResponse
+	version    string // of the installed provider
 	types      map[string]cty.Type
 	patterns   map[string]*regexp.Regexp
 	objects    map[string][]string
@@ -181,8 +184,8 @@ type conversion struct {
 	mapFilters map[string]providerwrapper.MapFieldFilter
 }
 
-func newConversion(schema *providerproto.GetProviderSchemaResponse) *conversion {
-	return &conversion{schema: schema, types: make(map[string]cty.Type), patterns: make(map[string]*regexp.Regexp), objects: make(map[string][]string), rules: make(map[string]*argumentRules)}
+func newConversion(schema *providerproto.GetProviderSchemaResponse, version string) *conversion {
+	return &conversion{schema: schema, version: version, types: make(map[string]cty.Type), patterns: make(map[string]*regexp.Regexp), objects: make(map[string][]string), rules: make(map[string]*argumentRules)}
 }
 
 func (c *conversion) impliedType(name string) (cty.Type, error) {
@@ -207,7 +210,7 @@ func (c *conversion) impliedType(name string) (cty.Type, error) {
 		slices.Sort(objects)
 		c.objects[name] = objects
 	}
-	c.rules[name] = blockRules(block)
+	c.rules[name] = blockRules(name, c.version, block)
 	c.types[name] = typ
 	return typ, nil
 }
@@ -255,6 +258,7 @@ func (c *conversion) convert(r *Resource) error {
 		return err
 	}
 	r.ObjectArguments = c.objects[r.InstanceInfo.Type]
+	r.emptyIsUnset = treatsEmptyAsUnset(c.schema.ResourceTypes[r.InstanceInfo.Type].Block)
 	ignoreKeys, err := c.compile(r.IgnoreKeys, false)
 	if err != nil {
 		return err
@@ -391,7 +395,7 @@ func (r *Resource) ConvertTypedState(provider *providerwrapper.ProviderWrapper) 
 		return nil
 	}
 
-	return newConversion(provider.GetSchema()).encode(r)
+	return newConversion(provider.GetSchema(), provider.Version).encode(r)
 }
 
 func (c *conversion) encode(r *Resource) error {

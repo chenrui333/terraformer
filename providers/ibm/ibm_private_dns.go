@@ -153,7 +153,7 @@ func (g *privateDNSTemplateGenerator) InitResources() error {
 		return err
 	}
 
-	return g.addInstances("https://api.dns-svcs.cloud.ibm.com/v1", bluemixToken, pDNSInstances)
+	return g.addInstances(envFallBack([]string{"IBMCLOUD_PRIVATE_DNS_API_ENDPOINT"}, "https://api.dns-svcs.cloud.ibm.com/v1"), bluemixToken, pDNSInstances)
 }
 
 func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string, pDNSInstances []models.ServiceInstanceV2) error {

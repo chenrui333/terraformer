@@ -90,6 +90,8 @@ func Name(provider, name string) error {
 		switch kind {
 		case "elasticsearch", "elasticsearch_instance", "tcaplus", "tcaplus_cluster":
 			reason = "the provider requires a password that discovery cannot recover"
+		case "gaap_certificate":
+			reason = "the provider cannot read the content of a certificate, and Terraform would replace the live one"
 		}
 	}
 	if reason == "" {

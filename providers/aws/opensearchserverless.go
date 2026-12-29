@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"strconv"
 	"strings"
@@ -92,7 +91,7 @@ func (g *OpenSearchServerlessGenerator) PostConvertHook() error {
 		case openSearchServerlessAccessPolicyResourceType,
 			openSearchServerlessSecurityPolicyResourceType,
 			openSearchServerlessLifecyclePolicyResourceType:
-			wrapOpenSearchServerlessPolicyHeredoc(g, &g.Resources[i])
+			escapeOpenSearchServerlessPolicy(g, &g.Resources[i])
 		}
 	}
 	return nil
@@ -696,7 +695,9 @@ func openSearchServerlessResourceName(parts ...string) string {
 	return strings.Join(cleanParts, "/")
 }
 
-func wrapOpenSearchServerlessPolicyHeredoc(g *OpenSearchServerlessGenerator, resource *terraformutils.Resource) {
+// escapeOpenSearchServerlessPolicy keeps the exact text, which the provider compares. A
+// heredoc would add a line break.
+func escapeOpenSearchServerlessPolicy(g *OpenSearchServerlessGenerator, resource *terraformutils.Resource) {
 	if resource.Item == nil {
 		return
 	}
@@ -704,5 +705,5 @@ func wrapOpenSearchServerlessPolicyHeredoc(g *OpenSearchServerlessGenerator, res
 	if !ok || policy == "" {
 		return
 	}
-	resource.Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(policy))
+	resource.Item["policy"] = g.escapeAwsInterpolation(policy)
 }

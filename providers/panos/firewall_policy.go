@@ -96,13 +96,22 @@ func (g *FirewallPolicyGenerator) PostConvertHook() error {
 		}
 
 		if res.InstanceInfo.Type == "panos_security_rule_group" {
-			for _, rule := range res.Item["rule"].([]interface{}) {
-				if _, ok := rule.(map[string]interface{})["hip_profiles"]; !ok {
-					rule.(map[string]interface{})["hip_profiles"] = []string{"any"}
-				}
-			}
+			fillHIPProfiles(res.Item)
 		}
 	}
 
 	return nil
+}
+
+// fillHIPProfiles writes "any" for a rule without HIP profiles if the provider
+// requires the argument, as it does before version 1.9.0. Only then does an
+// empty list get here. Later versions treat any value as a change.
+func fillHIPProfiles(item map[string]any) {
+	rules, _ := item["rule"].([]any)
+	for _, rule := range rules {
+		fields, _ := rule.(map[string]any)
+		if profiles, ok := fields["hip_profiles"].([]any); ok && len(profiles) == 0 {
+			fields["hip_profiles"] = []any{"any"}
+		}
+	}
 }

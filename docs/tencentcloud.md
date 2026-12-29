@@ -8,6 +8,11 @@ for discovery and Terraform refresh. Supply at least one region:
 terraformer import tencentcloud --resources=cvm,cbs --regions=ap-guangzhou
 ```
 
+#### Filters
+
+See [Filtering](../README.md#filtering). Dependent types are, for example, the entries of a `route_table`, or
+the listeners, rules and attachments of a `clb_instance`.
+
 #### Database credentials
 
 `mongodb` and `mysql` omit the optional `password` and `root_password` fields.
@@ -23,6 +28,33 @@ state and configuration; manage these resources separately with credentials
 from your secret manager. Do not apply a plan that removes them because they
 are absent from a new export. See [the evidence](../providers/tencentcloud/unsupported_resources.json).
 
+#### Certificates
+
+Provider 1.83.49 does not read the content of some certificates:
+
+* **`tencentcloud_gaap_certificate` is not imported.** The provider requires its
+  `content`, but never reads it and cannot import the type. A new value makes
+  Terraform delete the live certificate and create another one. Manage these
+  certificates separately. Listeners still have their certificate IDs.
+* **Some `tencentcloud_cdn_domain` resources are not imported.** A later change of
+  the HTTPS settings sends all of them again, without what the provider could not
+  read. This applies to domains that verify clients or have a client certificate,
+  and to domains with HTTPS whose server certificate has no ID. Other domains
+  keep the ID of their server certificate. A saved plan with such a domain is
+  refused, too.
+* **Do not add `key` to an imported `tencentcloud_ssl_certificate`.** The provider
+  does not read the private key, so Terraform would delete the live certificate and
+  create another one. The certificate itself is read. To renew it, create a new
+  resource, move its users, and then remove the old one.
+
+Terraformer 0.22.0 and earlier wrote `content = ""` for a GAAP certificate. Do not
+fill it in, and do not use that file with a state that has the content: both replace
+the certificate. To stop managing it without deleting it, run
+`terraform state rm ADDRESS` first, and then remove its block. If you have the
+original file and a state that belongs to it, keep both.
+
+See [the evidence](../providers/tencentcloud/unsupported_resources.json).
+
 List of supported TencentCloud services:
 
 *    `acl`
@@ -37,6 +69,7 @@ List of supported TencentCloud services:
 *    `cdn`
      * `tencentcloud_cdn_domain`
      * Domains with private origin keys or URL signature keys are skipped, or rejected if selected by exact name. Tencent Cloud can mask a key, and Terraform would store the mask as the key.
+     * Domains with a certificate that the provider cannot read are skipped, too. See [Certificates](#certificates).
 *    `cfs`
      * `tencentcloud_cfs_file_system`
 *    `clb`
@@ -57,11 +90,11 @@ List of supported TencentCloud services:
 *    `gaap`
      * `tencentcloud_gaap_proxy`
      * `tencentcloud_gaap_realserver`
-     * `tencentcloud_gaap_certificate`
      * `tencentcloud_gaap_http_domain`
      * `tencentcloud_gaap_http_rule`
      * `tencentcloud_gaap_layer4_listener`
      * `tencentcloud_gaap_layer7_listener`
+     * Certificates are skipped, or rejected if selected by exact ID. See [Certificates](#certificates).
 *    `key_pair`
      * `tencentcloud_key_pair`
 *    `mongodb`

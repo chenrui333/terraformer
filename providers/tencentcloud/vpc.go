@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//nolint:revive // lint triage: legacy provider/API/security baseline is tracked in #175.
 package tencentcloud
 
 import (
@@ -25,19 +24,13 @@ func (g *VpcGenerator) InitResources() error {
 		return err
 	}
 
-	request := vpc.NewDescribeVpcsRequest()
-	request.Filters = make([]*vpc.Filter, 0)
-	vpcIds := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_vpc") {
-			vpcIds = append(vpcIds, filter.AcceptableValues...)
-		}
+	vpcs := g.Selection(terraformutils.Kind{Name: "vpc"})
+	if !vpcs.Reads() {
+		return nil
 	}
-	if len(vpcIds) > 0 {
-		request.VpcIds = make([]*string, 0, len(vpcIds))
-		for i := range vpcIds {
-			request.VpcIds = append(request.VpcIds, &vpcIds[i])
-		}
+	request := vpc.NewDescribeVpcsRequest()
+	if ids, all := vpcs.IDs(); !all {
+		request.VpcIds = common.StringPtrs(ids)
 	}
 
 	offset := 0
@@ -71,7 +64,7 @@ func (g *VpcGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(vpcs, resource)
 	}
 
 	return nil

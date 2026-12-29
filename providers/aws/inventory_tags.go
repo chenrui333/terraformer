@@ -59,9 +59,9 @@ var inventoryTagReads = map[string]inventoryTagRead{
 	"aws_scheduler_schedule_group":    scheduleGroupTags,
 }
 
-// inventoryManagers reads the stacks once for all collections of a scan.
+// inventoryManagers looks for the managers of all collections of one scan.
 func inventoryManagers() inventoryRead {
-	var stacks stackMembers
+	stacks := inspectStacks()
 	return func(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 		if err := inventoryTags(ctx, cfg, account, c); err != nil {
 			return err
@@ -69,19 +69,48 @@ func inventoryManagers() inventoryRead {
 		if err := inventorySecretDetails(ctx, cfg, c); err != nil {
 			return err
 		}
-		if stacks == nil {
-			members, err := readStackMembers(ctx, cfg)
-			if err != nil {
-				c.Status = inventory.Incomplete
-				return err
-			}
-			stacks = members
+		if err := inventoryRuleCreators(ctx, cfg, account, c); err != nil {
+			return err
 		}
-		for i := range c.Resources {
-			stacks.vet(c.Type, &c.Resources[i])
-		}
+		return stacks(ctx, cfg, account, c)
+	}
+}
+
+// inventoryRuleCreators finds the rules that another account put on a bus of
+// this one. The ARN and the list name only this account, and a stack of the
+// other account can manage the rule.
+func inventoryRuleCreators(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+	if c.Type != "aws_cloudwatch_event_rule" {
 		return nil
 	}
+	client := cloudwatchevents.NewFromConfig(cfg)
+	for i := range c.Resources {
+		r := &c.Resources[i]
+		if r.Ownership != "account" {
+			continue
+		}
+		bus := defaultEventBusName
+		if n := strings.LastIndexByte(r.ID, '/'); n >= 0 {
+			bus = r.ID[:n]
+		}
+		out, err := client.DescribeRule(ctx, &cloudwatchevents.DescribeRuleInput{Name: &r.Name, EventBusName: &bus})
+		if err == nil && computeARN(aws.ToString(out.Arn), "events", cfg.Region, account) != "rule/"+r.ID {
+			err = errMessagingMetadata
+		}
+		if err != nil {
+			c.Status = inventory.Incomplete
+			return err
+		}
+		switch creator := aws.ToString(out.CreatedBy); {
+		case aws.ToString(out.ManagedBy) != "":
+			r.Ownership, r.Evidence = "external", []string{"provider-managed"}
+		case creator == "":
+			r.Ownership, r.Evidence = "unknown", []string{"creator-unverified"}
+		case creator != account:
+			r.Ownership, r.Evidence = "external", []string{"foreign-creator"}
+		}
+	}
+	return nil
 }
 
 // inventorySecretDetails finds the secrets that replicate one of another

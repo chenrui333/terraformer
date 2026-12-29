@@ -83,8 +83,9 @@ def with_stacks(route, region):
     """Answer the scan for stacks: there is one, and it has none of the objects."""
     host = f"cloudformation.{region}.amazonaws.com"
     answers = {
-        "ListStacks": "<StackSummaries><member><StackId>fixture</StackId><StackStatus>CREATE_COMPLETE</StackStatus></member></StackSummaries>",
-        "ListStackResources": "<StackResourceSummaries><member><PhysicalResourceId>fixture-of-the-stack</PhysicalResourceId>"
+        "ListStacks": f"<StackSummaries><member><StackId>arn:aws:cloudformation:{region}:{ACCOUNT}:stack/fixture/1</StackId>"
+                      "<StackStatus>CREATE_COMPLETE</StackStatus></member></StackSummaries>",
+        "ListStackResources": "<StackResourceSummaries><member><ResourceType>AWS::S3::Bucket</ResourceType><PhysicalResourceId>fixture-of-the-stack</PhysicalResourceId>"
                               "<ResourceStatus>CREATE_COMPLETE</ResourceStatus></member></StackResourceSummaries>",
     }
 

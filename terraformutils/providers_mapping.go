@@ -21,6 +21,7 @@ type ProvidersMapping struct {
 	baseProvider ProviderGenerator
 	services     map[string]ServiceGenerator
 	checks       map[string]*FilterCheck
+	version      string
 }
 
 // CheckFilters remembers which filters to compare with refreshed resources.
@@ -39,6 +40,9 @@ func NewProvidersMapping(base ProviderGenerator) *ProvidersMapping {
 }
 
 func (p *ProvidersMapping) GetBaseProvider() ProviderGenerator { return p.baseProvider }
+
+// ProviderVersion is the plugin version that converted the resources.
+func (p *ProvidersMapping) ProviderVersion() string { return p.version }
 
 func (p *ProvidersMapping) GetServices() []string { return slices.Sorted(maps.Keys(p.services)) }
 
@@ -121,6 +125,7 @@ func (p *ProvidersMapping) CheckLosses(report *importreport.Report) func(map[str
 }
 
 func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report, typed bool) {
+	p.version = wrapper.Version
 	var pass *conversion
 	for _, name := range p.GetServices() {
 		rows := p.services[name].GetResources()
@@ -130,7 +135,7 @@ func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, rep
 				continue
 			}
 			if pass == nil {
-				pass = newConversion(wrapper.GetSchema())
+				pass = newConversion(wrapper.GetSchema(), wrapper.Version)
 			}
 			var err error
 			if typed {

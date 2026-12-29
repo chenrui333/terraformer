@@ -25,16 +25,13 @@ func (g *PtsGenerator) InitResources() error {
 	return g.DescribeProjects(client)
 }
 func (g *PtsGenerator) DescribeProjects(client *pts.Client) error {
-	request := pts.NewDescribeProjectsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_pts_project") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
+	projects := g.Selection(terraformutils.Kind{Name: "pts_project"})
+	if !projects.Reads() {
+		return nil
 	}
-
-	for i := range filters {
-		request.ProjectIds = append(request.ProjectIds, &filters[i])
+	request := pts.NewDescribeProjectsRequest()
+	if ids, all := projects.IDs(); !all {
+		request.ProjectIds = common.StringPtrs(ids)
 	}
 
 	var offset int64
@@ -65,7 +62,7 @@ func (g *PtsGenerator) DescribeProjects(client *pts.Client) error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(projects, resource)
 	}
 
 	return nil

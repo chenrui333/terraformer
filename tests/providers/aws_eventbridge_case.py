@@ -95,7 +95,8 @@ def case(key):
                 return paged("Rules", request, [rules["default", nightly]])
             return paged("Rules", request, [managed], [rules[bus, generated]]) if parent == bus else None
         if operation == "DescribeRule" and set(request) == {"Name"}:
-            return rules.get((parent, request["Name"]))
+            rule = rules.get((parent, request["Name"]))
+            return rule and {**rule, "CreatedBy": ACCOUNT}
         if operation == "ListTargetsByRule":
             request.pop("Limit", None)
             pages = targets.get((parent, request.pop("Rule", None)))

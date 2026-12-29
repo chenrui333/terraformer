@@ -42,6 +42,7 @@ type ProviderWrapper struct {
 	ctx           context.Context
 	cancelRefresh func()
 	Provider      *providerproto.GRPCProvider
+	Version       string // of the installed provider, for example 1.2.3
 	client        *plugin.Client
 	providerName  string
 	config        cty.Value
@@ -236,7 +237,7 @@ func (filter MapFieldFilter) Apply(value any) {
 func (p *ProviderWrapper) ForRefresh(ctx context.Context) (*ProviderWrapper, func()) {
 	client, finish := p.Provider.ForRefresh(ctx)
 	return &ProviderWrapper{
-		Provider: client, schema: p.schema, ctx: client.Context(), cancelRefresh: finish,
+		Provider: client, Version: p.Version, schema: p.schema, ctx: client.Context(), cancelRefresh: finish,
 		retryCount: p.retryCount, retrySleepMs: p.retrySleepMs, verbose: p.verbose,
 	}, finish
 }
@@ -312,7 +313,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	next.Private = result.Private
 	next.Identity = result.Identity
 	preserveKubernetesManifestID(info.Type, next, state)
-	preservePriorStateID(next, state)
+	preservePriorStateID(next, state, resourceSchema.Block)
 	preserveImportID(next, state)
 	if next.ID == "" {
 		return nil, fmt.Errorf("refresh %s: provider read returned no resource ID", info.Type)
@@ -468,12 +469,14 @@ func preserveKubernetesManifestID(resourceType string, next *tfcompat.InstanceSt
 	next.ID = previous.ID
 }
 
-func preservePriorStateID(next *tfcompat.InstanceState, previous *tfcompat.InstanceState) {
-	if next == nil || next.ID != "" || previous == nil || previous.ID == "" || previous.Meta == nil {
+// A type without an id attribute cannot return an ID. For other types, a missing
+// ID is an error unless discovery marked the state.
+func preservePriorStateID(next, previous *tfcompat.InstanceState, block *configschema.Block) {
+	if next == nil || next.ID != "" || previous == nil || previous.ID == "" {
 		return
 	}
 	preserveID, _ := previous.Meta[tfcompat.MetaKeyPreserveIDAfterRefresh].(bool)
-	if !preserveID {
+	if _, hasID := block.Attributes["id"]; hasID && !preserveID {
 		return
 	}
 	next.ID = previous.ID
@@ -555,6 +558,7 @@ func (p *ProviderWrapper) initProvider(overrides ...string) error {
 	if err != nil {
 		return err
 	}
+	p.Version = packageVersion(providerFilePath)
 	// Plugin stderr and trace records may contain request bodies and auth
 	// headers. Verbose mode reports classified retries, not raw plugin logs.
 	cmd := exec.Command(providerFilePath)
@@ -604,6 +608,7 @@ func (p *ProviderWrapper) Restart(overrides ...string) error {
 	p.Provider = replacement.Provider
 	p.client = replacement.client
 	p.schema = replacement.schema
+	p.Version = replacement.Version
 	return nil
 }
 

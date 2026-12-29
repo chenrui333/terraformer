@@ -24,15 +24,15 @@ func (g *SecurityGroupGenerator) InitResources() error {
 		return err
 	}
 
-	request := vpc.NewDescribeSecurityGroupsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_security_group") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
+	groups := g.Selection(terraformutils.Kind{Name: "security_group", Below: []terraformutils.Kind{
+		{Name: "security_group_lite_rule", Under: sameID},
+	}})
+	if !groups.Reads() {
+		return nil
 	}
-	for i := range filters {
-		request.SecurityGroupIds = append(request.SecurityGroupIds, &filters[i])
+	request := vpc.NewDescribeSecurityGroupsRequest()
+	if ids, all := groups.IDs(); !all {
+		request.SecurityGroupIds = common.StringPtrs(ids)
 	}
 
 	var offset int64
@@ -66,7 +66,7 @@ func (g *SecurityGroupGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(groups, resource)
 
 		ruleResource := terraformutils.NewResource(
 			*instance.SecurityGroupId,
@@ -78,7 +78,7 @@ func (g *SecurityGroupGenerator) InitResources() error {
 			map[string]interface{}{},
 		)
 		ruleResource.AdditionalFields["security_group_id"] = "${tencentcloud_security_group." + resource.ResourceName + ".id}"
-		g.Resources = append(g.Resources, ruleResource)
+		g.Emit(groups.Below("security_group_lite_rule", *instance.SecurityGroupId), ruleResource)
 	}
 
 	return nil

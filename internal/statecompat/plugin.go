@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/chenrui333/terraformer/tests/isolation"
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
 	"github.com/zclconf/go-cty/cty"
@@ -28,9 +30,11 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// Plugin is a running provider that was never configured.
+// Plugin is a running provider. It is not configured unless Configure was called.
 type Plugin struct {
+	version  string // selects the recorded defaults
 	path     string
+	config   []byte // for a restart
 	client   *plugin.Client
 	conn     *grpc.ClientConn
 	provider *providerproto.GRPCProvider
@@ -39,9 +43,12 @@ type Plugin struct {
 	// While lenient, production code sees a provider without objections. It
 	// then writes everything, even for values that no provider accepts.
 	lenient atomic.Bool
+	work    atomic.Int64 // calls, to stop before a large type takes too long
+	launch  func() error // start, or what a test does instead
 }
 
 func (p *Plugin) intercept(ctx context.Context, method string, req, reply any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
+	p.work.Add(1)
 	if _, own := reply.(*rawMessage); !own && p.lenient.Load() && strings.Contains(method, "/ValidateResource") {
 		return nil
 	}
@@ -67,9 +74,14 @@ func (c *capture) GRPCServer(*plugin.GRPCBroker, *grpc.Server) error {
 	return errors.New("not a server")
 }
 
-// Start runs the plugin at path.
-func Start(path string) (*Plugin, error) {
-	p := &Plugin{path: path}
+// Start runs the plugin at path. A plugin can send requests, so this fails on a
+// machine that has any interface except loopback, or outside the harness.
+func Start(path, version string) (*Plugin, error) {
+	if err := isolation.Require(); err != nil {
+		return nil, err
+	}
+	p := &Plugin{path: path, version: version}
+	p.launch = p.start
 	return p, p.start()
 }
 
@@ -83,9 +95,10 @@ func (p *Plugin) start() error {
 		}}
 	}
 	cmd := exec.Command(p.path) //nolint:gosec // the caller installed this plugin
-	cmd.Env = os.Environ()
+	// The environment of the user can hold real credentials.
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir(), "AWS_EC2_METADATA_DISABLED=true", "CHECKPOINT_DISABLE=1"}
 	p.client = plugin.NewClient(&plugin.ClientConfig{
-		Cmd: cmd, HandshakeConfig: providerproto.Handshake, VersionedPlugins: sets,
+		Cmd: cmd, SkipHostEnv: true, HandshakeConfig: providerproto.Handshake, VersionedPlugins: sets,
 		Logger: hclog.NewNullLogger(), AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC}, AutoMTLS: true,
 		StartTimeout: 3 * time.Minute, GRPCDialOptions: []grpc.DialOption{grpc.WithUnaryInterceptor(p.intercept)},
 	})
@@ -114,12 +127,54 @@ func (p *Plugin) restart() error {
 		return nil // A test serves it.
 	}
 	p.client.Kill()
-	return p.start()
+	if err := p.launch(); err != nil || p.config == nil {
+		return err
+	}
+	return p.configure()
+}
+
+// Configure passes synthetic settings to the provider. Many providers of the old
+// plugin SDK need them to plan. If the provider refuses them, it says why and
+// starts again without.
+func (p *Plugin) Configure(settings []byte) (refusal string, err error) {
+	block := p.Schema().Provider.Block
+	value, err := ctyjson.Unmarshal(settings, block.ImpliedType())
+	if err != nil {
+		return "", err
+	}
+	if value, err = block.CoerceValue(value); err != nil {
+		return "", err
+	}
+	raw, err := encodeValue(value, block.ImpliedType())
+	if err != nil {
+		return "", err
+	}
+	p.config = appendBytes(appendBytes(nil, 1, []byte(tfcompat.TerraformVersion)), 2, raw)
+	if err := p.configure(); err != nil {
+		p.config = nil
+		return reasonFor(err, "is configured"), p.restart()
+	}
+	return "", nil
+}
+
+func (p *Plugin) configure() error {
+	method := "Configure"
+	if p.service == "/tfplugin6.Provider/" {
+		method = "ConfigureProvider"
+	}
+	resp, err := p.invoke(method, p.config) // A retry would configure it again.
+	if err != nil {
+		return err
+	}
+	if found := problems(resp, 1); len(found) != 0 {
+		return errors.New(found[0].String())
+	}
+	return nil
 }
 
 // Wrapper gives production code the schema of the plugin.
 func (p *Plugin) Wrapper() *providerwrapper.ProviderWrapper {
-	return &providerwrapper.ProviderWrapper{Provider: p.provider}
+	return &providerwrapper.ProviderWrapper{Provider: p.provider, Version: p.version}
 }
 
 // Schema is the schema that Terraformer decodes from the plugin.
@@ -183,6 +238,7 @@ func (p *Plugin) Upgrade(kind string, version uint64, attributes []byte, typ cty
 type Planned struct {
 	State    cty.Value
 	Legacy   bool // the provider uses the old SDK, where an empty value means unset
+	Replace  bool // the change needs a new object
 	Problems []Problem
 }
 
@@ -201,7 +257,7 @@ func (p *Plugin) Plan(kind string, prior, proposed, config cty.Value, typ cty.Ty
 	if err != nil {
 		return Planned{}, err
 	}
-	planned := Planned{Legacy: len(field(resp, 5)) != 0, Problems: problems(resp, 4)}
+	planned := Planned{Legacy: len(field(resp, 5)) != 0, Replace: field(resp, 2) != nil, Problems: problems(resp, 4)}
 	if len(planned.Problems) == 0 {
 		planned.State, err = decodeValue(field(resp, 1), typ)
 	}
@@ -209,6 +265,15 @@ func (p *Plugin) Plan(kind string, prior, proposed, config cty.Value, typ cty.Ty
 }
 
 func (p *Plugin) call(method string, req []byte) ([]byte, error) {
+	resp, err := p.invoke(method, req)
+	if err != nil && strings.Contains(err.Error(), "dial unix") && p.restart() == nil {
+		// The last call answered, but its plugin crashed right after that.
+		return p.invoke(method, req)
+	}
+	return resp, err
+}
+
+func (p *Plugin) invoke(method string, req []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	in, out := rawMessage(req), rawMessage(nil)

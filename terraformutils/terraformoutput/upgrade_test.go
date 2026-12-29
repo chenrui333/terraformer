@@ -12,6 +12,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/upgrade"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -42,7 +43,7 @@ func TestUpgradeReviewReadsPublishedOutput(t *testing.T) {
 		dir := t.TempDir()
 		if err := Publish(t.Context(), []Generation{{Path: dir, Owner: "scope", Counts: map[string]int{"items": len(rows)},
 			RenderResources: func(stage string) ([]terraformutils.Resource, error) {
-				return rows, StageHclFiles(rows, &testProvider{name: "heroku"}, stage, "items", false, format, true)
+				return rows, StageHclFiles(rows, &testProvider{name: "heroku"}, stage, "items", false, format, true, providerwrapper.GetProviderVersion("heroku"))
 			}}}, nil); err != nil {
 			t.Fatal(err)
 		}

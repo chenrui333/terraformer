@@ -216,7 +216,9 @@ def check_strict(case, root, run, check, args, observed, server):
             changed = sorted(p for p in output.keys() | want.keys() if output.get(p) != want.get(p))
             raise RuntimeError(f'{name}: strict output differs: {changed}')
         text = json.dumps(outcome)
-        if shown := [i for values in observed.values() for i in values if len(str(i)) > 8 and str(i) in text]:
+        # A region that the case asks for is no secret, also if an object has its name as ID.
+        if shown := [i for values in observed.values() for i in values
+                     if len(str(i)) > 8 and str(i) in text and f'--regions={i}' not in args]:
             raise RuntimeError(f'{name}: the outcome names {shown[:3]}')
         return outcome, rows, blocking
 

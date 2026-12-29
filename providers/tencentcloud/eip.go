@@ -22,18 +22,18 @@ func (g *EipGenerator) InitResources() error {
 		return err
 	}
 
+	addresses := g.Selection(terraformutils.Kind{Name: "eip", Below: []terraformutils.Kind{
+		{Name: "eip_association", Under: terraformutils.IDsStartWithParent("::")},
+	}})
+	if !addresses.Reads() {
+		return nil
+	}
 	var offset int64
 	var pageSize int64 = 50
 	allInstances := make([]*vpc.Address, 0)
 	request := vpc.NewDescribeAddressesRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_eip") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
-	}
-	for i := range filters {
-		request.AddressIds = append(request.AddressIds, &filters[i])
+	if ids, all := addresses.IDs(); !all {
+		request.AddressIds = common.StringPtrs(ids)
 	}
 
 	for {
@@ -61,7 +61,7 @@ func (g *EipGenerator) InitResources() error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
+		g.Emit(addresses, resource)
 
 		if instance.InstanceId != nil && *instance.InstanceId != "" {
 			association := terraformutils.NewResource(
@@ -74,7 +74,7 @@ func (g *EipGenerator) InitResources() error {
 				map[string]interface{}{},
 			)
 			association.AdditionalFields["eip_id"] = "${tencentcloud_eip." + resource.ResourceName + ".id}"
-			g.Resources = append(g.Resources, association)
+			g.Emit(addresses.Below("eip_association", *instance.AddressId), association)
 		}
 	}
 

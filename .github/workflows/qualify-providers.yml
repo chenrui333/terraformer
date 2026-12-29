@@ -12,8 +12,10 @@ on:
       - 'terraformutils/**/*.go'
       - 'internal/**/*.go'
       - 'internal/credentials/sensitive.json'
+      - 'terraformutils/argument_defaults.json'
       - 'tests/providers/**'
       - 'tests/kubernetes/**'
+      - 'tests/isolation/**'
       - 'go.mod'
   workflow_dispatch:
     inputs:
@@ -104,10 +106,10 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check recovery on the native filesystem
-        run: go test -count=1 ./terraformutils/terraformoutput
+        run: ${{ runner.os == 'Windows' && 'go test' || 'bash tests/isolation/go-test.sh' }} -count=1 ./terraformutils/terraformoutput
       - name: Check shared state and publication races
         if: runner.os == 'Linux'
-        run: go test -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
+        run: bash tests/isolation/go-test.sh -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
       # The full suites run these on the other platforms. One provider is enough
       # for the command code and avoids compiling every SDK here.
       - name: Test the commands on Windows
@@ -121,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.targets.outputs.shards || '[{"name":"qualify"}]') }}
+        include: ${{ fromJSON(needs.targets.outputs.shards || (inputs.provider && '[{"name":"qualify"}]' || '[{"name":"qualify 1/3","state":"1/3"},{"name":"qualify 2/3","state":"2/3"},{"name":"qualify 3/3","state":"3/3"}]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -145,10 +147,13 @@ jobs:
         if: env.FUNCTIONAL != 'true'
         run: |
           go test -c -o "$RUNNER_TEMP/cmd.test" -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd
-          (cd cmd && "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
-          python3 -m unittest discover -s tests/providers -p 'test_*.py'
+          (cd cmd && python3 -B ../tests/isolation/run.py --native -- \
+            "$RUNNER_TEMP/cmd.test" -test.run '^TestProviderQualificationInventory$')
+      - name: Test the provider scripts
+        if: env.FUNCTIONAL != 'true' && strategy.job-index == 0
+        run: python3 -B tests/isolation/run.py --native -- python3 -B -m unittest discover -s tests/providers -p 'test_*.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.FUNCTIONAL != 'true'
+        if: env.FUNCTIONAL != 'true' && strategy.job-index == 0
         with:
           name: provider-inventory
           path: |
@@ -167,16 +172,19 @@ jobs:
         env:
           PROVIDER: ${{ inputs.provider }}
           CANDIDATE: ${{ inputs.candidate }}
+          SHARD: ${{ matrix.state }}
         run: |
           args=()
+          if [[ -n "$SHARD" ]]; then args+=(--shard "$SHARD"); fi
           if [[ -n "$PROVIDER" ]]; then args+=(--provider "$PROVIDER"); fi
           if [[ -n "$CANDIDATE" ]]; then args+=(--candidate "$CANDIDATE"); fi
           python3 tests/providers/qualify.py inventory.json --state "$RUNNER_TEMP/cmd.test" "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && env.FUNCTIONAL != 'true' }}
         with:
-          name: state-report
+          name: ${{ matrix.state && format('state-part-{0}', strategy.job-index) || 'state-report' }}
           path: state-report
+          overwrite: true
       - name: Run local discovery, refresh and no-change plans
         if: env.FUNCTIONAL == 'true'
         env:
@@ -253,3 +261,36 @@ jobs:
         run: |
           IFS=, read -ra selectors <<< "${SELECTED:-all}"
           python3 tests/providers/shards.py check "$RESULT" "$RUNNER_TEMP/logs" "${selectors[@]}"
+
+  # Each runner checks some providers. Only all of them together have a verdict.
+  state:
+    name: state result
+    needs: [new-branch, qualify]
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: provider-inventory
+          path: ${{ runner.temp }}/inventory
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: state-part-*
+          path: state-report
+          merge-multiple: true
+      - name: Require one result for every type
+        env:
+          RESULT: ${{ needs.qualify.result }}
+        run: |
+          python3 tests/providers/qualify.py "$RUNNER_TEMP/inventory/inventory.json" --combine
+          [[ "$RESULT" == success ]]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: state-report
+          path: state-report
+          overwrite: true

@@ -41,10 +41,16 @@ func (s *FastlyService) ParseFilters(raw []string) error {
 // For child collections, scope is the service_id/ prefix of the import ID.
 // InitialCleanup checks the exact ID after discovery.
 func (s *FastlyService) selected(resourceType, scope string) bool {
+	// The types of each service share their first word.
+	group, _, _ := strings.Cut(resourceType, "_")
+	restricted := false
 	for _, f := range s.Filter {
 		if !f.IsApplicable(resourceType) {
+			other, _, _ := strings.Cut(f.ServiceName, "_")
+			restricted = restricted || other == group
 			continue
 		}
+		restricted = true
 		if f.FieldPath != "id" || scope == "" {
 			return true
 		}
@@ -54,7 +60,7 @@ func (s *FastlyService) selected(resourceType, scope string) bool {
 			}
 		}
 	}
-	return len(s.Filter) == 0
+	return !restricted
 }
 
 func (s *FastlyService) PostConvertHook() error {

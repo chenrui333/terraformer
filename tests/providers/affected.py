@@ -7,7 +7,9 @@ import subprocess
 import sys
 
 
-SHARED = {f'tests/providers/{name}' for name in ('functional.py', 'functional.sh', 'parallel.py', 'qualify.py')} | {'internal/credentials/sensitive.json'}
+SHARED = {f'tests/providers/{name}' for name in ('functional.py', 'functional.sh', 'parallel.py', 'qualify.py')} | {
+    'tests/isolation/run.py', 'tests/isolation/fetch.py', 'tests/isolation/isolation.go', 'tests/isolation/variables.txt',
+    'internal/credentials/sensitive.json', 'terraformutils/argument_defaults.json'}
 
 
 def affected(files, modules, imports, available):

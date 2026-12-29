@@ -23,14 +23,15 @@ func (g *MysqlGenerator) InitResources() error {
 	}
 
 	request := cdb.NewDescribeDBInstancesRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_mysql_instance") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
+	// One list has both types, so both need IDs to ask for less.
+	primaries, replicas := g.Selection(terraformutils.Kind{Name: "mysql_instance"}), g.Selection(terraformutils.Kind{Name: "mysql_readonly_instance"})
+	if !primaries.Reads() && !replicas.Reads() {
+		return nil
 	}
-	for i := range filters {
-		request.InstanceIds = append(request.InstanceIds, &filters[i])
+	primaryIDs, allPrimaries := primaries.IDs()
+	replicaIDs, allReplicas := replicas.IDs()
+	if !allPrimaries && !allReplicas {
+		request.InstanceIds = common.StringPtrs(append(primaryIDs, replicaIDs...))
 	}
 
 	var offset uint64
@@ -67,7 +68,7 @@ func (g *MysqlGenerator) InitResources() error {
 				[]string{},
 				map[string]interface{}{},
 			)
-			g.Resources = append(g.Resources, resource)
+			g.Emit(primaries, resource)
 		case 3:
 			resource := terraformutils.NewResource(
 				*instance.InstanceId,
@@ -81,7 +82,7 @@ func (g *MysqlGenerator) InitResources() error {
 				[]string{},
 				map[string]interface{}{},
 			)
-			g.Resources = append(g.Resources, resource)
+			g.Emit(replicas, resource)
 		}
 	}
 

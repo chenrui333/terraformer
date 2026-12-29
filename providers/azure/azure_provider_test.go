@@ -176,3 +176,15 @@ func TestAzureProviderDataFeaturesBlock(t *testing.T) {
 		}
 	}
 }
+
+// A replay knows the version of its plan, also without a plugin.
+func TestAzureProviderDataOfSavedVersion(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	for version, want := range map[string]bool{"~> 1.36.0": false, "~> 4.1.0": true, "": true} {
+		block := (&AzureProvider{}).GetProviderData(version)["provider"].(map[string]interface{})["azurerm"].(map[string]interface{})
+		if _, got := block["features"]; got != want {
+			t.Errorf("version %q: features = %v", version, got)
+		}
+	}
+}
