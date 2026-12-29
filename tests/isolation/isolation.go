@@ -71,7 +71,7 @@ func Tools(t testing.TB, names ...string) (tools []string) {
 		}
 	}
 	if len(tools) == 0 {
-		t.Skip("run .github/scripts/terraform-state-compat.sh")
+		t.Skip("only the preflight workflows run this, in isolation")
 	}
 	if err := Require(); err != nil {
 		t.Fatal(err)

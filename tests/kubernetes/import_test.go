@@ -32,7 +32,7 @@ import (
 
 func TestKubernetesAndHelmImport(t *testing.T) {
 	if os.Getenv("TFM_BINARY") == "" {
-		t.Skip("run bash tests/providers/functional.sh kubernetes")
+		t.Skip("run the Provider qualification workflow with functional=true and provider=kubernetes")
 	}
 	if err := isolation.Require(); err != nil {
 		t.Fatal(err)

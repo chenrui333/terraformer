@@ -6,6 +6,7 @@ nothing is downloaded. A test removes only what it started itself.
 """
 import errno
 import hashlib
+import http.client
 import inspect
 import io
 import json
@@ -22,6 +23,8 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+import urllib.error
+import urllib.request
 import zipfile
 
 import run
@@ -57,12 +60,12 @@ def names(folder):
         return []
 # The caches of Go stay visible below the home of the account.
 files = names(os.environ["HOME"]) + [name for name in names(ACCOUNT) if os.path.basename(name).startswith(".") and not name.endswith("/.cache")]
-files += [name for folder in ("/tmp", "/var/tmp") for name in names(folder) if MARK in name]
+files += [name for folder in ("/tmp", "/var/tmp", TEMPORARY) for name in names(folder) if MARK in name]
 print("SEEN" + json.dumps({"names": sorted(os.environ), "values": [name for name, value in os.environ.items() if SENTINEL in value],
     "uid": os.getuid(), "files": files, "dial": dial(socket.AF_INET, ("192.0.2.1", 80)),
     "child": int(subprocess.check_output([sys.executable, "-c", DIAL + 'print(dial(socket.AF_INET, ("192.0.2.1", 80)))'])),
     "sockets": [path for path in ("/var/run/docker.sock", AGENT) if dial(socket.AF_UNIX, path) == 0]}))
-'''.replace('ACCOUNT', repr(pwd.getpwuid(os.getuid()).pw_dir)).replace('SENTINEL', repr(SENTINEL)).replace('MARK', repr(MARK)).replace('AGENT', repr(str(AGENT))).replace('DIAL +', f'{DIAL!r} +')
+'''.replace('ACCOUNT', repr(pwd.getpwuid(os.getuid()).pw_dir)).replace('SENTINEL', repr(SENTINEL)).replace('MARK', repr(MARK)).replace('TEMPORARY', repr(tempfile.gettempdir())).replace('AGENT', repr(str(AGENT))).replace('DIAL +', f'{DIAL!r} +')
 
 
 def until(condition, what, seconds=60):
@@ -85,6 +88,8 @@ class ParentTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.work = Path(folder.name).resolve()
+        other = tempfile.NamedTemporaryFile(prefix=MARK)  # of another program
+        self.addCleanup(other.close)
         agent = socket.socket(socket.AF_UNIX)
         self.addCleanup(AGENT.unlink)
         self.addCleanup(agent.close)
@@ -152,15 +157,28 @@ class IsolationTest(ParentTest):
 
     @hosted
     def test_go_tests_in_unusual_folders(self):
-        (self.work / 'a folder').symlink_to(run.ROOT)
+        for name in ('a folder', "someone's folder"):
+            (self.work / name).symlink_to(run.ROOT)
         with tempfile.TemporaryDirectory(dir=pwd.getpwuid(os.getuid()).pw_dir) as temporary:
-            for launcher, variable in (('a folder/tests/isolation/go-test.sh', {}), (run.HERE.with_name('go-test.sh'), {'GOTMPDIR': temporary})):
+            for launcher, variable in (('a folder/tests/isolation/go-test.sh', {}), ("someone's folder/tests/isolation/go-test.sh", {}), (run.HERE.with_name('go-test.sh'), {'GOTMPDIR': temporary})):
                 with self.subTest(launcher=launcher):
                     self.env |= variable
                     # Without -count, a test binary writes a log next to itself.
                     done = self.launch('bash', self.work / launcher, '-run=TestInsideHarness', '-v', './tests/isolation')
                     self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                     self.assertIn('--- PASS: TestInsideHarness', done.stdout)
+
+    @hosted
+    def test_a_folder_on_another_disk(self):
+        made = subprocess.check_output(['sudo', '-n', 'mktemp', '--directory', '/mnt/isolated-test-XXXXXXXXXX'], text=True)
+        folder = Path(made.strip())
+        self.addCleanup(subprocess.run, ['sudo', '-n', 'rm', '-r', str(folder)], check=True)
+        subprocess.run(['sudo', '-n', 'chown', str(os.getuid()), str(folder)], check=True)
+        (folder / 'file').write_text('content')
+        for mount in ([], ['--mount', str(folder / 'file')]):
+            with self.subTest(mount=mount):
+                done = self.launch(*RUN, '--native', *mount, '--', 'cat', str(folder / 'file'))
+                self.assertEqual((done.returncode, done.stdout), (0, 'content'), done.stderr)
 
     def test_go_test_keeps_its_launcher(self):
         (self.work / 'go').write_text('#!/bin/sh\n[ "$1" = env ] && echo "$GOFLAGS" || echo started\n')
@@ -371,6 +389,19 @@ class FetchTest(unittest.TestCase):
                     self.assertTrue(os.access(plugin, os.X_OK))
                     self.assertEqual(folder, Path(mirror, 'registry.terraform.io/example/demo/1.0.0'))
 
+    def test_retries(self):
+        missing = urllib.error.HTTPError('https://example.org', 404, 'missing', None, None)
+        for answers, want in (([http.client.IncompleteRead(b'da'), b'data'], b'data'), ([ConnectionResetError(), TimeoutError(), b'data'], b'data'),
+                              ([http.client.IncompleteRead(b'da')] * 3, http.client.IncompleteRead), ([missing, b'data'], urllib.error.HTTPError)):
+            response = mock.MagicMock()
+            response.open.return_value.__enter__.return_value.read.side_effect = answers
+            with (self.subTest(answers=answers), mock.patch.object(urllib.request, 'build_opener', return_value=response),
+                  mock.patch.object(fetch.time, 'sleep')):
+                if isinstance(want, bytes):
+                    self.assertEqual(fetch.read('https://example.org'), want)
+                else:
+                    self.assertRaises(want, fetch.read, 'https://example.org')
+
     @hosted
     def test_signature(self):
         with tempfile.TemporaryDirectory() as home:
@@ -433,7 +464,7 @@ class PolicyTest(unittest.TestCase):
         found = {f'{name}: {line.strip()}' for name, text in self.tracked('.github/workflows/*', '*.sh', '.github/scripts/*.py').items()
                  for line in text.splitlines() if re.search(r'\bgo test\b|"go", "test"', line) and not re.search(r'^\s*#|go test -c |time_phase|echo', line)}
         self.assertEqual(found, {
-            'tests/isolation/go-test.sh: exec go test -exec "\'$(cd "$(dirname "$0")" && pwd)/run.py\' --native --" "$@"',
+            'tests/isolation/go-test.sh: exec go test -exec "$quote$launcher$quote --native --" "$@"',
             ".github/workflows/qualify-providers.yml: run: ${{ runner.os == 'Windows' && 'go test' || 'bash tests/isolation/go-test.sh' }} -count=1 ./terraformutils/terraformoutput",
             '.github/workflows/qualify-providers.yml: run: go test -count=1 "-tags=tfm_select,tfm_github,tfm_local" ./cmd/...'})
 

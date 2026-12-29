@@ -23,6 +23,7 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Method pruning in the full CLI | `offline (default)`, for code changes | Full suite | `main` |
 | Every package with tests has a pull request job | `provider dependency validation` | — | — |
 | CLI, docs and credential decision tests, `listcheck` | `test (ubuntu-latest)` and `provider dependency tests` | Full suite | `main` |
+| Launcher that isolates tests | `test (ubuntu-latest)` | Full suite | `main`, also on macOS |
 | Build profiles | When profile inputs change | — | `offline (profiles)` in CLI regression |
 | State compatibility, Terraform 1.9 to 1.14 and OpenTofu | When dependency-sensitive paths change | — | `main`, release |
 | Review CLI on Linux | CLI regression | Unit tests in the full suite | Other platforms in the native snapshot |
