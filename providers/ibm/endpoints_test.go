@@ -23,7 +23,7 @@ func TestToolchainEndpoint(t *testing.T) {
 		{name: "other region", region: "eu-de", want: "https://api.eu-de.devops.cloud.ibm.com/toolchain/v2"},
 		{name: "new region", region: "new-region", err: variable},
 		{name: "new region with provider variable", region: "new-region", provider: "https://a.example.test", sdk: "https://b.example.test", want: "https://a.example.test"},
-		{name: "SDK variable", region: "eu-de", sdk: "https://b.example.test", err: variable},
+		{name: "SDK variable", region: "eu-de", sdk: "https://b.example.test", want: "https://api.eu-de.devops.cloud.ibm.com/toolchain/v2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(variable, tc.provider)
@@ -32,7 +32,7 @@ func TestToolchainEndpoint(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = useRegion(client, variable, cdtoolchainv2.DefaultServiceURL, tc.region, cdtoolchainv2.GetServiceURLForRegion)
+			err = useRegion(client, variable, tc.region, cdtoolchainv2.GetServiceURLForRegion)
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("got %v", err)
@@ -55,6 +55,7 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 		catalog    = "IBMCLOUD_RESOURCE_CATALOG_API_ENDPOINT"
 		controller = "IBMCLOUD_RESOURCE_CONTROLLER_API_ENDPOINT"
 		vpc        = "IBMCLOUD_IS_NG_API_ENDPOINT"
+		kms        = "IBMCLOUD_KP_API_ENDPOINT"
 		guid       = "11111111-0000-4000-8000-000000000001"
 	)
 	services := map[string][]string{
@@ -62,7 +63,7 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 		"ibm_cos":                     {iam, catalog, controller, "IBMCLOUD_COS_ENDPOINT"},
 		"ibm_direct_link":             {iam, "IBMCLOUD_DL_API_ENDPOINT", "IBMCLOUD_DL_PROVIDER_API_ENDPOINT"},
 		"ibm_iam":                     {iam, "IBMCLOUD_USER_MANAGEMENT_ENDPOINT"},
-		"ibm_kp":                      {iam, catalog, controller, "IBMCLOUD_KP_API_ENDPOINT"},
+		"ibm_kp":                      {iam, catalog, controller, kms},
 		"ibm_private_dns":             {iam, catalog, controller, "IBMCLOUD_PRIVATE_DNS_API_ENDPOINT"},
 		"ibm_satellite_control_plane": {iam, "IBMCLOUD_SATELLITE_API_ENDPOINT"},
 		"ibm_satellite_data_plane":    {iam, vpc},
@@ -93,6 +94,8 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 		case name == controller:
 			crn := "crn:v1:bluemix:public:service:eu-de:a/account:" + guid + "::"
 			body = fmt.Sprintf(`{"resources":[{"id":%q,"crn":%[1]q,"guid":%q,"name":"one","region_id":"eu-de"}]}`, crn, guid)
+		case name == kms && path != "api/v2/keys":
+			t.Errorf("unexpected Key Protect request for %s", path)
 		case name == "IBMCLOUD_TOOLCHAIN_ENDPOINT":
 			body = `{"tools":[{"id":"` + guid + `","tool_type_id":"pipeline","name":"deploy","parameters":{"name":"deploy","type":"tekton"}}]}`
 		}
@@ -111,7 +114,8 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 	for _, name := range []string{"IBMCLOUD_IS_API_ENDPOINT", "IBMCLOUD_IAMPAP_API_ENDPOINT"} {
 		t.Setenv(name, server.URL+"/"+name)
 	}
-	for service, want := range services {
+	check := func(service string, want []string) {
+		t.Helper()
 		used = nil
 		p := &IBMProvider{Region: "eu-de", VPC: "vpc"}
 		if err := p.InitService(service, false); err != nil {
@@ -128,31 +132,41 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 			t.Errorf("%s uses %q, want %q: %v", service, got, want, err)
 		}
 	}
+	for service, want := range services {
+		check(service, want)
+	}
+	// The provider accepts this form too.
+	t.Setenv(kms, server.URL+"/"+kms+"/api/v2/keys")
+	check("ibm_kp", services["ibm_kp"])
 }
 
 func TestVariablesThatTheProviderIgnores(t *testing.T) {
 	t.Setenv("IC_API_KEY", testAPIKey)
 	for _, tc := range []struct {
-		old, name       string
-		uses, uses2, no string
+		old, name string
+		uses      []string
+		other     string
 	}{
-		{"IBMCLOUD_IS_API_ENDPOINT", "IBMCLOUD_IS_NG_API_ENDPOINT", "ibm_is_vpc", "ibm_vpe_gateway", "ibm_cis"},
-		{"IBMCLOUD_IAMPAP_API_ENDPOINT", "IBMCLOUD_IAM_API_ENDPOINT", "ibm_iam", "*", "ibm_is_vpc"},
+		{"IBMCLOUD_IS_API_ENDPOINT", "IBMCLOUD_IS_NG_API_ENDPOINT", append([]string{"*", "ibm_satellite_data_plane"}, vpcServices...), "ibm_cis"},
+		{"IBMCLOUD_IAMPAP_API_ENDPOINT", "IBMCLOUD_IAM_API_ENDPOINT", []string{"*", "ibm_iam"}, "ibm_is_vpc"},
+		{"CD_TOOLCHAIN_URL", "IBMCLOUD_TOOLCHAIN_ENDPOINT", []string{"*", "ibm_cd_toolchain"}, "ibm_is_vpc"},
+		{"CD_TEKTON_PIPELINE_URL", "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", []string{"*", "ibm_cd_toolchain"}, "ibm_is_vpc"},
 	} {
 		t.Run(tc.old, func(t *testing.T) {
-			t.Setenv(tc.old, "https://a.example.test")
+			// The default of the SDK is no exception: --region can select another one.
+			t.Setenv(tc.old, cdtoolchainv2.DefaultServiceURL)
 			t.Setenv(tc.name, "")
-			for _, service := range []string{tc.uses, tc.uses2} {
+			for _, service := range tc.uses {
 				err := new(IBMProvider).ValidateImport([]string{"ibm_cos", service})
-				if err == nil || !strings.Contains(err.Error(), "set "+tc.name+" instead") {
+				if err == nil || !strings.Contains(err.Error(), "does not read "+tc.old+"; set "+tc.name+" instead") {
 					t.Errorf("%s: got %v", service, err)
 				}
 			}
-			if err := new(IBMProvider).ValidateImport([]string{tc.no}); err != nil {
-				t.Errorf("refused %s, which does not use it: %v", tc.no, err)
+			if err := new(IBMProvider).ValidateImport([]string{tc.other}); err != nil {
+				t.Errorf("refused %s, which does not use it: %v", tc.other, err)
 			}
 			t.Setenv(tc.name, "https://b.example.test")
-			if err := new(IBMProvider).ValidateImport([]string{tc.uses}); err != nil {
+			if err := new(IBMProvider).ValidateImport(tc.uses); err != nil {
 				t.Errorf("refused the right variable: %v", err)
 			}
 		})

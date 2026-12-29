@@ -201,7 +201,7 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			if err != nil {
 				return nil, fmt.Errorf("read Tekton pipeline %q: %w", plID, err)
 			}
-			if err := useRegion(cdTektonPipelineService, "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", cdtektonpipelinev2.DefaultServiceURL, g.Args["region"].(string), cdtektonpipelinev2.GetServiceURLForRegion); err != nil {
+			if err := useRegion(cdTektonPipelineService, "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", g.Args["region"].(string), cdtektonpipelinev2.GetServiceURLForRegion); err != nil {
 				return nil, err
 			}
 
@@ -409,7 +409,7 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 				return err
 			}
 
-			if err := useRegion(toolchainClient, "IBMCLOUD_TOOLCHAIN_ENDPOINT", cdtoolchainv2.DefaultServiceURL, region, cdtoolchainv2.GetServiceURLForRegion); err != nil {
+			if err := useRegion(toolchainClient, "IBMCLOUD_TOOLCHAIN_ENDPOINT", region, cdtoolchainv2.GetServiceURLForRegion); err != nil {
 				return err
 			}
 

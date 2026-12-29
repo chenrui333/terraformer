@@ -51,9 +51,11 @@ func checkEndpointNames(resources []string) error {
 		usedBy    func(service string) bool
 	}{
 		{"IBMCLOUD_IS_API_ENDPOINT", "IBMCLOUD_IS_NG_API_ENDPOINT", func(service string) bool {
-			return strings.HasPrefix(service, "ibm_is_") || service == "ibm_vpe_gateway"
+			return strings.HasPrefix(service, "ibm_is_") || service == "ibm_vpe_gateway" || service == "ibm_satellite_data_plane"
 		}},
 		{"IBMCLOUD_IAMPAP_API_ENDPOINT", "IBMCLOUD_IAM_API_ENDPOINT", func(service string) bool { return service == "ibm_iam" }},
+		{"CD_TOOLCHAIN_URL", "IBMCLOUD_TOOLCHAIN_ENDPOINT", func(service string) bool { return service == "ibm_cd_toolchain" }},
+		{"CD_TEKTON_PIPELINE_URL", "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", func(service string) bool { return service == "ibm_cd_toolchain" }},
 	} {
 		used := slices.Contains(resources, "*") || slices.ContainsFunc(resources, variable.usedBy)
 		if used && os.Getenv(variable.old) != "" && os.Getenv(variable.name) == "" {
@@ -63,18 +65,14 @@ func checkEndpointNames(resources []string) error {
 	return nil
 }
 
-// useRegion selects the endpoint of a client. The variable of the Terraform
-// provider wins. The plugin does not know the configuration of the SDK, so an
-// endpoint from there is refused. The region has to be one that the SDK knows.
+// useRegion selects the endpoint of a client like the provider plugin: the
+// variable wins over the region, which has to be one that the SDK knows. The
+// plugin does not use an endpoint from the configuration of the SDK.
 func useRegion(client interface {
-	GetServiceURL() string
 	SetServiceURL(url string) error
-}, variable, defaultURL, region string, lookup func(string) (string, error)) error {
+}, variable, region string, lookup func(string) (string, error)) error {
 	url := os.Getenv(variable)
 	if url == "" {
-		if client.GetServiceURL() != defaultURL {
-			return importreport.Guidance("the IBM Cloud provider does not read the service URL from the configuration of the SDK; set " + variable + " instead")
-		}
 		var err error
 		if url, err = lookup(region); err != nil {
 			return fmt.Errorf("%w; set %s", err, variable)

@@ -28,9 +28,14 @@ limit `ibm_iam`, `ibm_cis`, `ibm_private_dns`, `ibm_direct_link`,
 
 Discovery reads the [endpoint variables of the IBM provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/website/docs/guides/custom-service-endpoints.html.md),
 such as `IBMCLOUD_IS_NG_API_ENDPOINT` for VPC and `IBMCLOUD_IAM_API_ENDPOINT` for
-IAM. The provider plugin then refreshes the resources from the same endpoint. Set
-`IBMCLOUD_TOOLCHAIN_ENDPOINT` and `IBMCLOUD_TEKTON_PIPELINE_ENDPOINT` for a region
-that Terraformer does not know.
+IAM. The provider plugin then refreshes the resources from the same endpoint. Write
+the URLs without a slash at the end. For IAM, the Resource Controller and others,
+the path is added as it is, and the URL would have a double slash.
+
+If Terraformer does not know the region of a toolchain, set
+`IBMCLOUD_TOOLCHAIN_ENDPOINT` and `IBMCLOUD_TEKTON_PIPELINE_ENDPOINT`. This helps
+only if the provider plugin knows the region. Otherwise its refresh fails, also
+with these variables.
 
 The provider does not read `IBMCLOUD_IS_API_ENDPOINT`, `IBMCLOUD_IAMPAP_API_ENDPOINT`,
 `CD_TOOLCHAIN_URL` and `CD_TEKTON_PIPELINE_URL`. Earlier versions of Terraformer
