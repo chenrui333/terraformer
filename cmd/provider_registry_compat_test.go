@@ -30,7 +30,7 @@ type registryProviderPlatform struct {
 func TestProviderRegistryCompatibility(t *testing.T) {
 	path := os.Getenv("TERRAFORMER_REGISTRY_VERSIONS")
 	if path == "" {
-		t.Skip("run .github/scripts/terraform-provider-compat.sh")
+		t.Skip("only the preflight workflows run this, in isolation")
 	}
 	data, err := os.ReadFile(path) //nolint:gosec // the script sets this path
 	if err != nil {

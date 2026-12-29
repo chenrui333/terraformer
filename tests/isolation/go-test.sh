@@ -13,5 +13,12 @@ for argument in $(go env GOFLAGS) "$@"; do
       ;;
   esac
 done
-# Go splits the value like a shell, so quote the path.
-exec go test -exec "'$(cd "$(dirname "$0")" && pwd)/run.py' --native --" "$@"
+# Go splits the value at spaces. It knows both quotes, but no way to escape them.
+launcher=$(cd "$(dirname "$0")" && pwd)/run.py
+quote="'"
+if [[ $launcher == *"'"* ]]; then quote='"'; fi
+if [[ $launcher == *"'"* && $launcher == *'"'* ]]; then
+  echo "go-test.sh: move the checkout to a path without both kinds of quotes" >&2
+  exit 64
+fi
+exec go test -exec "$quote$launcher$quote --native --" "$@"

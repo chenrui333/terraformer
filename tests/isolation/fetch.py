@@ -8,6 +8,7 @@ fetch.py versions FILE   write the published versions of every pinned provider
 """
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path
@@ -33,7 +34,7 @@ def read(url):
         try:
             with opener.open(urllib.request.Request(url, headers={'User-Agent': 'terraformer-tests'}), timeout=120) as response:
                 return response.read()
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError) as error:
             if attempt == 3 or isinstance(error, urllib.error.HTTPError) and error.code != 429 and error.code < 500:
                 raise
             time.sleep(attempt * 2)
