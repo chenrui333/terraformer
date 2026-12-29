@@ -1,0 +1,26 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 66,86
+docs/provider-architecture.md
+  h_9df9c32c3f321d 626-631
+terraformutils/argument_defaults.json
+  h_9df9c32c3f321d 107,178-179,187,189-192,194-195,197,201-202,232,234,248,250,271,290
+tests/providers/empty_values.json
+  h_9df9c32c3f321d 5-6,119,190-191,199,201-204,206-207,209,213-214,244,246,260,262,283,302
+tests/providers/qualify.py
+  h_9df9c32c3f321d 120-122
+tests/providers/state.json
+  h_9df9c32c3f321d 168,176,329,336
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 24-28,39-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a1a97ec0de7fff1782e7af404bbda613eb5b9977",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
