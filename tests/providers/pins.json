@@ -642,6 +642,7 @@
       "ibm_cis": "P",
       "ibm_cis_domain": "P",
       "ibm_cis_filter": "P",
+      "ibm_cis_global_load_balancer": "P",
       "ibm_cis_ruleset": "P",
       "ibm_cis_ruleset_entrypoint_version": "P",
       "ibm_cis_ruleset_rule": "P",

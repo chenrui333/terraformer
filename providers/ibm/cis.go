@@ -123,11 +123,6 @@ func (g CISGenerator) loadGlobalBalancer(crn, dID, gID string, dependsOn []strin
 		map[string]interface{}{
 			"depends_on": dependsOn,
 		})
-
-	// Conflicts with proxied attribute
-	resource.IgnoreKeys = append(resource.IgnoreKeys,
-		"^ttl$",
-	)
 	return resource
 }
 
