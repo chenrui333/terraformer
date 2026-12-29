@@ -83,7 +83,7 @@ many more resource types.
 * A plan no longer shows an update for the credentials that Terraformer removes
   from Heroku apps, Heroku add-ons and DigitalOcean Kubernetes clusters.
 * An offline check now plans 1,322 of 2,033 resource types with the real
-  provider plugins. 1,291 of these plans show no change. The other 31 can replace
+  provider plugins. 1,286 of these plans show no change. The other 36 can replace
   an empty value by the default of the provider. The plans do not cover every
   block. The tests with synthetic services come on top. A
   [matrix](tests/providers/matrix.json) gives a reason for every type that the
