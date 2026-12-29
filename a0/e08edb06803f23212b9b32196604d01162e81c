@@ -1,0 +1,26 @@
+docs/datadog.md
+  h_9df9c32c3f321d 203
+docs/provider-architecture.md
+  h_9df9c32c3f321d 342
+providers/datadog/downtime.go
+  h_9df9c32c3f321d 30-32
+providers/datadog/reliability_test.go
+  h_9df9c32c3f321d 88-104
+tests/providers/datadog_downtime_case.py
+  h_9df9c32c3f321d 1-32
+tests/providers/matrix.json
+  h_9df9c32c3f321d 1115
+tests/providers/pins.json
+  h_9df9c32c3f321d 454
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a0e08edb06803f23212b9b32196604d01162e81c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
