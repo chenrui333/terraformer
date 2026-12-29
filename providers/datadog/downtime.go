@@ -28,7 +28,7 @@ type DowntimeGenerator struct {
 func (g *DowntimeGenerator) createResources(downtimes []datadogV1.Downtime) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, downtime := range downtimes {
-		if downtimeCanceled(&downtime) {
+		if g.skipCanceled(&downtime) {
 			continue // The listing keeps it as history, and the provider reads none.
 		}
 		resourceName := strconv.FormatInt(downtime.GetId(), 10)
@@ -38,14 +38,18 @@ func (g *DowntimeGenerator) createResources(downtimes []datadogV1.Downtime) []te
 	return resources
 }
 
-// downtimeCanceled decides like the provider, which reads the active child of a
+// skipCanceled decides like the provider, which reads the active child of a
 // recurring downtime instead of the downtime itself.
-func downtimeCanceled(downtime *datadogV1.Downtime) bool {
+func (g *DowntimeGenerator) skipCanceled(downtime *datadogV1.Downtime) bool {
 	canceled, _ := downtime.GetCanceledOk()
 	if child, _ := downtime.GetActiveChildOk(); child != nil {
 		canceled, _ = child.GetCanceledOk()
 	}
-	return canceled != nil
+	if canceled == nil {
+		return false
+	}
+	g.CountSkipped(importreport.ReasonDeleted, "datadog_downtime", strconv.FormatInt(downtime.GetId(), 10))
+	return true
 }
 
 func (g *DowntimeGenerator) createResource(downtimeID string) terraformutils.Resource {
@@ -84,8 +88,7 @@ func (g *DowntimeGenerator) InitResources() error {
 					return err
 				}
 
-				if downtimeCanceled(&monitor) {
-					g.CountObjects(importreport.ReasonDeleted, "datadog_downtime", 1)
+				if g.skipCanceled(&monitor) {
 					continue
 				}
 

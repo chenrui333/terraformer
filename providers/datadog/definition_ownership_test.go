@@ -161,6 +161,21 @@ func TestServiceAccountHasOneOwner(t *testing.T) {
 	if err := p.ValidateImportPlan(plan); err == nil {
 		t.Error("accepted two owners of one account")
 	}
+	// Terraform publishes the state, not the ID that the check reads first.
+	flat, typed := plan["user"][0].InstanceState, plan["service_account"][0].InstanceState
+	flat.ID, typed.ID, flat.Attributes["id"] = "other", "account", "account"
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted another ID in the flat state")
+	}
+	flat.ID, typed.ID, typed.TypedAttributes = "account", "other", []byte(`{"id":"account"}`)
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted another ID in the typed state")
+	}
+	typed.ID, typed.TypedAttributes = "robot", []byte(`{"id":"robot"}`)
+	typed.Attributes["id"] = "robot"
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
+	}
 	plan["user"] = users
 	if err := p.ValidateImportPlan(plan); err != nil {
 		t.Error(err)

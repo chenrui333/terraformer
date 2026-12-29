@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -111,30 +112,54 @@ func TestCanceledDowntimesAreNotImported(t *testing.T) {
 	}
 }
 
-func TestCanceledDowntimeSelectedByID(t *testing.T) {
-	var requests []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.URL.Path)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"id":2,"canceled":1893450000}`)
-	}))
-	defer server.Close()
-	g := &DowntimeGenerator{DatadogService: DatadogService{Service: terraformutils.Service{Name: "downtime", Args: map[string]interface{}{
-		"auth": context.Background(), "datadogClient": newTeamRelationshipTestClient(server),
-	}}}}
-	if err := g.ParseFilters([]string{"downtime=2"}); err != nil {
-		t.Fatal(err)
-	}
-	skips := new(importreport.Skips)
-	g.CollectSkips(skips)
-	if err := g.InitResources(); err != nil {
-		t.Fatal(err)
-	}
-	if len(g.Resources) != 0 || !slices.Equal(requests, []string{"/api/v1/downtime/2"}) {
-		t.Errorf("got %v with the requests %v", g.Resources, requests)
-	}
-	if all := skips.All(); len(all) != 1 || all[0].Reason != importreport.ReasonDeleted {
-		t.Errorf("skips = %+v", all)
+// A canceled downtime is not missing. The report counts it, and says if a filter
+// named it.
+func TestCanceledDowntimesAreReported(t *testing.T) {
+	for _, tc := range []struct {
+		filters  []string
+		requests string
+		kept     int
+		named    bool
+	}{
+		{[]string{"downtime=2"}, "/api/v1/downtime/2", 0, true},
+		{[]string{"downtime=1:2"}, "/api/v1/downtime/1 /api/v1/downtime/2", 1, true},
+		{nil, "/api/v1/downtime", 1, false},
+	} {
+		var requests []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests = append(requests, r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			body := map[string]string{"/api/v1/downtime/1": `{"id":1}`, "/api/v1/downtime/2": `{"id":2,"canceled":1893450000}`}
+			body["/api/v1/downtime"] = "[" + body["/api/v1/downtime/1"] + "," + body["/api/v1/downtime/2"] + "]"
+			fmt.Fprint(w, body[r.URL.Path])
+		}))
+		defer server.Close()
+		g := &DowntimeGenerator{}
+		terraformutils.ConfigureService(g, "downtime", false, "datadog")
+		g.SetArgs(map[string]interface{}{"auth": context.Background(), "datadogClient": newTeamRelationshipTestClient(server)})
+		if err := g.ParseFilters(tc.filters); err != nil {
+			t.Fatal(err)
+		}
+		report := importreport.New()
+		report.BeginScope("datadog", 1, importreport.Output{})
+		skips := report.RecognizeService("downtime")
+		g.CollectSkips(skips)
+		check := terraformutils.NewFilterCheck(tc.filters, g)
+		if err := g.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		check.Discovered(g, skips)
+		g.InitialCleanup()
+		check.Kept(g)
+		report.Requested("downtime", check.Requests(), check.Types())
+		report.ServiceDiscovered("downtime", len(tc.filters), len(g.Resources))
+		outcome := report.Outcome(importreport.Options{Strict: true})
+		if strings.Join(requests, " ") != tc.requests || len(g.Resources) != tc.kept || outcome.NotFound != 0 {
+			t.Errorf("%v: %d downtimes, %d not found, requests %v", tc.filters, len(g.Resources), outcome.NotFound, requests)
+		}
+		if all := skips.All(); len(all) != 1 || all[0].Reason != importreport.ReasonDeleted || all[0].Requested != tc.named {
+			t.Errorf("%v: skips = %+v", tc.filters, all)
+		}
 	}
 }
 

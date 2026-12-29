@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,13 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 	requestedPaths := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestedPaths = append(requestedPaths, r.URL.Path)
-		http.Error(w, "unexpected request", http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		switch id := strings.TrimPrefix(r.URL.Path, "/api/v2/users/"); id {
+		case "sa-abc", "person":
+			fmt.Fprintf(w, `{"data":{"id":%q,"type":"users","attributes":{"service_account":%t}}}`, id, id == "sa-abc")
+		default:
+			http.Error(w, `{"errors":["not found"]}`, http.StatusNotFound)
+		}
 	}))
 	defer server.Close()
 
@@ -49,7 +56,7 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 		{
 			ServiceName:      "service_account",
 			FieldPath:        "id",
-			AcceptableValues: []string{"sa-abc"},
+			AcceptableValues: []string{"sa-abc", "person", "missing"}, // The service user imports the person.
 		},
 	})
 
@@ -62,8 +69,8 @@ func TestServiceAccountInitResourcesIDFilter(t *testing.T) {
 	if generator.Resources[0].InstanceState.ID != "sa-abc" {
 		t.Fatalf("expected resource ID sa-abc, got %s", generator.Resources[0].InstanceState.ID)
 	}
-	if len(requestedPaths) != 0 {
-		t.Fatalf("expected no API requests for ID filter, got %v", requestedPaths)
+	if want := []string{"/api/v2/users/sa-abc", "/api/v2/users/person", "/api/v2/users/missing"}; !slices.Equal(requestedPaths, want) {
+		t.Fatalf("requests = %v, want %v", requestedPaths, want)
 	}
 }
 

@@ -5,6 +5,7 @@ package datadog
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
@@ -64,6 +65,22 @@ func (g *ServiceAccountGenerator) InitResources() error {
 		if filter.FieldPath == "id" && filter.IsApplicable("service_account") {
 			var resources []terraformutils.Resource
 			for _, value := range filter.AcceptableValues {
+				// The same API has the users. The service user imports them.
+				account, httpResp, err := api.GetUser(auth, value)
+				if httpResp != nil && httpResp.Body != nil {
+					_ = httpResp.Body.Close()
+				}
+				if httpResp != nil && httpResp.StatusCode == http.StatusNotFound {
+					continue // The report names an ID that nothing answers.
+				}
+				if err != nil {
+					return err
+				}
+				user := account.GetData()
+				attributes := user.GetAttributes()
+				if !attributes.GetServiceAccount() {
+					continue
+				}
 				resource, err := g.createResource(value)
 				if err != nil {
 					return err

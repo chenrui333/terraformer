@@ -3,12 +3,14 @@
 package datadog
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 // Each family uses one API inventory. Order determines the wildcard default.
@@ -126,6 +128,22 @@ func (*DatadogProvider) ValidateImport(resources []string) error {
 	return nil
 }
 
+// publishesOwnID compares the ID with the state. Terraform publishes the typed
+// state as it is. Older plans have only the flat one, which gets the ID if it has
+// none.
+func publishesOwnID(state *tfcompat.InstanceState) bool {
+	if id, ok := state.Attributes["id"]; ok && id != state.ID {
+		return false
+	}
+	if len(state.TypedAttributes) == 0 {
+		return true
+	}
+	var typed struct {
+		ID string `json:"id"`
+	}
+	return json.Unmarshal(state.TypedAttributes, &typed) == nil && typed.ID == state.ID
+}
+
 // ValidateImportPlan checks the refreshed identities, including edited plans.
 // Different representations may coexist only for disjoint sets of IDs.
 func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
@@ -151,6 +169,9 @@ func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.
 					return errDowntimeOwners
 				}
 				downtimes = name
+			}
+			if !publishesOwnID(r.InstanceState) {
+				return fmt.Errorf("datadog: the state of a %s has another ID than the plan", name)
 			}
 			key := identity{family[0], r.InstanceState.ID}
 			if old, exists := owners[key]; exists && old != name {
