@@ -1,0 +1,16 @@
+providers/datadog/service_account.go
+  h_9df9c32c3f321d 63-69,71-86,88-89
+providers/datadog/service_account_test.go
+  h_9df9c32c3f321d 77-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5bd66d0a9bc0aee7cf83eb7d72c382e1c28b60f8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
