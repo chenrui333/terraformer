@@ -71,7 +71,7 @@ def run_budgeted_benchmarks():
     names = sorted({"Benchmark" + name.split("/")[0].removesuffix("-2") for _, name in fixtures})
     output = work / "benchmarks.txt"
     with output.open("w") as out:
-        status = subprocess.run(["go", "test", *packages, "-run", "^$", "-bench", f"^({'|'.join(names)})$",
+        status = subprocess.run(["bash", "tests/isolation/go-test.sh", *packages, "-run", "^$", "-bench", f"^({'|'.join(names)})$",
                                  "-benchmem", "-benchtime=250ms", "-count=5", "-cpu=2"], stdout=out).returncode
     print(output.read_text(), end="")
     if status:

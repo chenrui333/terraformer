@@ -21,9 +21,14 @@ validation set before merge:
 - `GOWORK=off go mod tidy`
 - `git diff --exit-code -- go.mod go.sum`
 - `GOWORK=off go build -v ./...`
-- `GOWORK=off go test ./... -count=1`
+- `GOWORK=off bash tests/isolation/go-test.sh ./... -count=1`
 - `GOWORK=off go vet ./...`
 - `git diff --check`
+
+Never start Terraform, OpenTofu, a provider plugin or an import yourself to test
+a change, also not with made-up keys. They run
+[only in isolation](docs/provider-architecture.md#isolation), on GitHub. The
+command above runs Go tests without a network, on Linux and macOS.
 
 For release workflow changes, also run:
 

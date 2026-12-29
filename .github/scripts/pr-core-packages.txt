@@ -8,3 +8,4 @@
 ./providers/aws
 ./providers/gcp
 ./providers/azure
+./tests/isolation

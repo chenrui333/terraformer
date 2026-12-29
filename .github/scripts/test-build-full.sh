@@ -12,7 +12,7 @@ cat > "$work/bin/go" <<'STUB'
 #!/usr/bin/env bash
 module=github.com/chenrui333/terraformer
 case "$1" in
-  list) printf '%s\n' "$module" "$module/cmd" "$module/cmd/review" "$module/tests/aws" "$module/tools/x" ;;
+  list) printf '%s\n' "$module" "$module/cmd" "$module/cmd/review" "$module/tests/isolation" "$module/tools/x" ;;
   build) shift; printf '%s\n' "${@#"$module"}" | grep -v '^-' | tr '\n' ' ' >> "$CALLS" ;;
 esac
 STUB
@@ -23,6 +23,6 @@ builds() { # RUNNER_OS WANT
   (cd "$work/repo" && RUNNER_OS="$1" PATH="$work/bin:$PATH" bash .github/scripts/build-full.sh)
   [[ "$(cat "$CALLS")" == "$2" ]] || { echo "$1 built '$(cat "$CALLS")', want '$2'" >&2; exit 1; }
 }
-builds Linux '/cmd /cmd/review /tests/aws /tools/x readers all'
-builds macOS ' /cmd /cmd/review /tools/x '
+builds Linux '/cmd /cmd/review /tests/isolation /tools/x readers all'
+builds macOS ' /cmd /cmd/review /tests/isolation /tools/x '
 echo 'build-full checks passed'
