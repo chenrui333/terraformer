@@ -69,6 +69,11 @@ retry after correcting the API or access error.
 - `ibm_kp` imports the Key Protect instances of the region in `--region` only.
   Run the import once for each region. Before, one instance in another region
   made the import fail.
+- `ibm_is_instance_group` reads the region in `--region`. Before, it always read
+  `us-south`. If you used another region, import the instance groups again into a
+  new directory.
+- `ibm_secrets_manager` lists the instances of all regions. `--region` does not
+  limit that list.
 - `ibm_is_image` leaves out IBM's public images, which an account cannot change.
   If older output has them, import into a new directory.
 - COS discovery uses [COS SDK v2](https://github.com/IBM/ibm-cos-sdk-go-v2)

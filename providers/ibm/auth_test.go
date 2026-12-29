@@ -3,8 +3,11 @@
 package ibm
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -105,25 +108,57 @@ func (f *iamFixture) counts() (tokens int, used []string) {
 	return f.tokens, append([]string(nil), f.used...)
 }
 
+var vpcServices = []string{
+	"ibm_is_floating_ip", "ibm_is_flow_log", "ibm_is_ike_policy", "ibm_is_image", "ibm_is_instance",
+	"ibm_is_instance_group", "ibm_is_instance_template", "ibm_is_ipsec_policy", "ibm_is_lb", "ibm_is_network_acl",
+	"ibm_is_public_gateway", "ibm_is_security_group", "ibm_is_ssh_key", "ibm_is_subnet", "ibm_is_volume", "ibm_is_vpc",
+	"ibm_is_vpc_address_prefix", "ibm_is_vpc_routing_table", "ibm_is_vpn_gateway", "ibm_vpe_gateway",
+}
+
+// refuseNames lets clients reach only addresses such as 127.0.0.1, and no host.
+func refuseNames(t *testing.T) {
+	t.Helper()
+	previous := net.DefaultResolver
+	t.Cleanup(func() { net.DefaultResolver = previous })
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("no network in tests")
+	}}
+}
+
 func importWithIAM(t *testing.T, service, iamURL, vpcURL string) error {
 	t.Helper()
+	return importRegion(t, DefaultRegion, service, iamURL, vpcURL)
+}
+
+func importRegion(t *testing.T, region, service, iamURL, vpcURL string) error {
+	t.Helper()
+	refuseNames(t)
 	t.Setenv("IC_API_KEY", testAPIKey)
 	t.Setenv("IBMCLOUD_IAM_API_ENDPOINT", iamURL)
 	t.Setenv("IBMCLOUD_IS_API_ENDPOINT", vpcURL)
-	p := &IBMProvider{Region: DefaultRegion}
+	p := &IBMProvider{Region: region}
 	if err := p.InitService(service, false); err != nil {
 		t.Fatal(err)
 	}
 	return p.Service.InitResources()
 }
 
+// Objects of another region would be missing after the refresh, and those of the
+// selected region would never be found.
+func TestVPCImportsReadTheSelectedRegion(t *testing.T) {
+	server := httptest.NewServer(&iamFixture{})
+	defer server.Close()
+	for _, service := range vpcServices {
+		// The client fails to connect, and its error names the address.
+		err := importRegion(t, "eu-de", service, server.URL+"/iam", "")
+		if err == nil || !strings.Contains(err.Error(), "https://eu-de.iaas.cloud.ibm.com/v1/") {
+			t.Errorf("%s does not read the selected region: %v", service, err)
+		}
+	}
+}
+
 func TestVPCImportsAuthenticateWithIAM(t *testing.T) {
-	for _, service := range []string{
-		"ibm_is_floating_ip", "ibm_is_flow_log", "ibm_is_ike_policy", "ibm_is_image", "ibm_is_instance",
-		"ibm_is_instance_template", "ibm_is_ipsec_policy", "ibm_is_lb", "ibm_is_network_acl", "ibm_is_public_gateway",
-		"ibm_is_security_group", "ibm_is_ssh_key", "ibm_is_subnet", "ibm_is_volume", "ibm_is_vpc",
-		"ibm_is_vpc_address_prefix", "ibm_is_vpc_routing_table", "ibm_is_vpn_gateway", "ibm_vpe_gateway",
-	} {
+	for _, service := range vpcServices {
 		t.Run(service, func(t *testing.T) {
 			fixture := &iamFixture{}
 			server := httptest.NewServer(fixture)
