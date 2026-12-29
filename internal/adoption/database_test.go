@@ -5,6 +5,7 @@ package adoption
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -113,6 +114,7 @@ func relineage(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	path = filepath.Join(t.TempDir(), "other.json")
 	if err := os.WriteFile(path, bytes.Replace(raw, []byte(`"fixture"`), []byte(`"other"`), 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
