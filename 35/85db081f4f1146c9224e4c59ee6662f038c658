@@ -1,0 +1,24 @@
+docs/provider-architecture.md
+  h_9df9c32c3f321d 613-615,672-674,707-710
+internal/statecompat/check_test.go
+  h_9df9c32c3f321d 526-555
+internal/statecompat/replacements.go
+  h_9df9c32c3f321d 77,79,181,183,191-224
+internal/statecompat/settle.go
+  h_9df9c32c3f321d 345-357,359,361,365-368,370
+tests/providers/qualify.py
+  h_9df9c32c3f321d 165-179,445-447
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 159,164-165,228-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3585db081f4f1146c9224e4c59ee6662f038c658",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
