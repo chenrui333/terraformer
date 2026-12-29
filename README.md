@@ -173,7 +173,7 @@ If you repeat a filter for the same type, a resource must match all of them. To 
 In Heroku apps, IBM Cloud load balancers, NS1 zones and Tencent Cloud, some resources belong to a parent, such as the listeners of a load balancer. These rules apply there:
 
 * An ID filter for the parent also leaves out what belongs to other parents.
-* If a type has a filter of its own, only this filter selects its resources, below any parent.
+* If a type has a filter of its own, only this filter selects its resources, below any parent that is read. Heroku without `--team` reads only the apps that a filter names.
 * A filter for another field of the parent, such as its name, selects only parents.
 
 For example, `--filter=clb_instance=lb-a --filter=clb_listener=lb-b#lbl-1` imports load balancer `lb-a`, only listener `lbl-1` of `lb-b`, and the rules and attachments of this listener.

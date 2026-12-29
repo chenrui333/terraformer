@@ -42,38 +42,49 @@ func (g *AppGenerator) InitResources() error {
 			apps = append(apps, app)
 		}
 	}
-	scoped := team != ""
-	for _, filter := range g.Filter {
-		// In the apps of a team, an ID without a type can belong to a resource
-		// of an app. Without a team, only an app is found by its ID alone.
-		if filter.FieldPath != "id" || !filter.IsApplicable("app") || filter.ServiceName == "" && team != "" {
-			continue
-		}
-		scoped = true
-		for i, appID := range filter.AcceptableValues {
-			app, err := svc.AppInfo(ctx, appID)
-			if err != nil {
-				return fmt.Errorf("Error filtering apps by app '%s': %w", appID, err)
-			}
-			filter.AcceptableValues[i] = app.ID // It can be a name.
-			add(*app)
-		}
-	}
-	if !scoped {
-		return fmt.Errorf("Heroku Apps must be scoped by team or filtered by app: --team=<name> or --filter=app=<ID>")
-	}
-
-	selection := g.Selection(appKinds)
-	if _, all := selection.IDs(); all && team != "" {
+	if team != "" {
+		// Only this list says which apps the team has.
 		teamApps, err := svc.TeamAppListByTeam(ctx, team, &heroku.ListRange{Field: "id", Max: 1000})
 		if err != nil {
 			return fmt.Errorf("Error querying apps by team '%s': %w", team, err)
 		}
+		ids := map[string]string{}
 		for _, app := range teamApps {
+			ids[app.Name] = app.ID
 			add(heroku.App{ID: app.ID, Name: app.Name})
+		}
+		for _, filter := range g.Filter {
+			if filter.FieldPath != "id" || filter.ServiceName != "app" {
+				continue
+			}
+			for i, name := range filter.AcceptableValues {
+				if id := ids[name]; id != "" {
+					filter.AcceptableValues[i] = id
+				}
+			}
+		}
+	} else {
+		scoped := false
+		for _, filter := range g.Filter {
+			if filter.FieldPath != "id" || !filter.IsApplicable("app") {
+				continue
+			}
+			scoped = true
+			for i, appID := range filter.AcceptableValues {
+				app, err := svc.AppInfo(ctx, appID)
+				if err != nil {
+					return fmt.Errorf("Error filtering apps by app '%s': %w", appID, err)
+				}
+				filter.AcceptableValues[i] = app.ID // It can be a name.
+				add(*app)
+			}
+		}
+		if !scoped {
+			return fmt.Errorf("Heroku Apps must be scoped by team or filtered by app: --team=<name> or --filter=app=<ID>")
 		}
 	}
 
+	selection := g.Selection(appKinds)
 	for _, app := range apps {
 		g.Emit(selection, terraformutils.NewSimpleResource(app.ID, app.Name, "heroku_app", "heroku", []string{}))
 		for _, below := range []struct {

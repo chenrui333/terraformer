@@ -29,7 +29,9 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	case path == "/apps/app-1", path == "/apps/one":
 		body = `{"id":"app-1","name":"one"}`
 	case path == "/apps/app-9":
-		body = `{"id":"app-9","name":"nine"}`
+		body = `{"id":"app-9","name":"nine","team":{"id":"team-9","name":"other"}}`
+	case strings.HasPrefix(path, "/teams/"):
+		status = http.StatusNotFound
 	case list == "addons":
 		body = fmt.Sprintf(`[{"id":"addon-%s","name":"db-%[1]s"}]`, app)
 	case strings.HasSuffix(path, "/addon-attachments"):
@@ -45,14 +47,15 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 }
 
-// Discovery may ask for an app only by its ID or name. Another field needs the
+// Without a team, discovery may ask for an app only by its ID or name. With one,
+// only the list of the team says which apps there are. Another field needs the
 // refreshed app, and an ID without a type can belong to one of its resources.
 func TestAppFilters(t *testing.T) {
 	const all1 = "addon=addon-1 addon_attachment=attachment-1 app=app-1 domain=domain-1 drain=app-1:d"
 	const team = "teams/fixture/apps"
 	for _, tc := range []struct {
 		team, filters string
-		found         string // empty if the import must fail
+		found         string // empty if the import must fail, "-" for nothing
 		reads         string // of the apps, and of the lists below app-2
 	}{
 		{"", "app=app-1", all1, "apps/app-1"},
@@ -65,13 +68,17 @@ func TestAppFilters(t *testing.T) {
 		{"", "Type=app;Name=region;Value=us", "", ""},
 		{"", "heroku_domain=domain-1", "", ""},
 		{"", "", "", ""},
-		{"fixture", "heroku_app=app-1", all1, "apps/app-1"},
-		{"fixture", "app=app-1:app-9 app=one", all1, "apps/app-1 apps/app-9 apps/one"},
+		{"fixture", "heroku_app=app-1", all1, team},
+		{"fixture", "app=one", all1, team},
+		{"fixture", "app=app-1:app-9 app=one", all1, team},
+		{"fixture", "app=app-9", "-", team}, // an app of another team
+		{"fixture", "app=nine", "-", team},
+		{"missing", "app=app-1", "", "teams/missing/apps"},
 		{"fixture", "app=app-1 domain=domain-2", "addon=addon-1 addon_attachment=attachment-1 app=app-1 domain=domain-2 drain=app-1:d",
-			"apps/app-1 " + team + " apps/app-2/domains"},
+			team + " apps/app-2/domains"},
 		{"fixture", "app=app-1 addon=addon-2", "addon=addon-2 addon_attachment=attachment-2 app=app-1 domain=domain-1 drain=app-1:d",
-			"apps/app-1 " + team + " apps/app-2/addons"},
-		{"fixture", "app=app-1 drain='app-1:d'", all1, "apps/app-1 " + team},
+			team + " apps/app-2/addons"},
+		{"fixture", "app=app-1 drain='app-1:d'", all1, team},
 		{"fixture", "Type=heroku_app;Name=region;Value=us drain='app-1:d'", "addon=addon-1 addon=addon-2 addon_attachment=attachment-1 addon_attachment=attachment-2 app=app-1 app=app-2 domain=domain-1 domain=domain-2 drain=app-1:d",
 			team + " apps/app-2/features apps/app-2/addons apps/app-2/webhooks apps/app-2/sni-endpoints apps/app-2/domains apps/app-2/formation"},
 		{"fixture", "Name=id;Value=domain-2 drain=none addon=none", "domain=domain-2",
@@ -96,11 +103,11 @@ func TestAppFilters(t *testing.T) {
 			}
 			slices.Sort(found)
 			for _, path := range requests.paths {
-				if strings.Count(path, "/") == 1 || path == team || strings.HasPrefix(path, "apps/app-2/") {
+				if strings.Count(path, "/") == 1 || strings.HasPrefix(path, "teams/") || strings.HasPrefix(path, "apps/app-2/") {
 					reads = append(reads, path)
 				}
 			}
-			if got := strings.Join(found, " "); got != tc.found {
+			if got := strings.Join(found, " "); got != strings.Trim(tc.found, "-") {
 				t.Errorf("found %s\nwant  %s", got, tc.found)
 			}
 			if got := strings.Join(reads, " "); got != tc.reads {

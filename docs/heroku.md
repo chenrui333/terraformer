@@ -4,9 +4,9 @@ This utilizes [terraform-provider-heroku](https://registry.terraform.io/provider
 
 Heroku organizes itself by apps. This importer tool is designed to capture complete apps with all their dependent resources like addons, domains, etc.
 
-#### Apps by ID, Not Name
+#### Apps by ID or Name
 
-Identify apps by ID (UUID), because names can change. To get an app ID, use Heroku CLI to get the top-level `id` property:
+An app filter can use the ID (UUID) or the name. Prefer the ID, because names can change. With `--team`, a filter selects only among the apps of this team. To get an app ID, use Heroku CLI to get the top-level `id` property:
 
 ```
 heroku apps:info --json --app=<NAME>
