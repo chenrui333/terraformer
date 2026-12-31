@@ -43,6 +43,7 @@ func present(paths ...string) check {
 	return check{others: paths, test: func(values map[string]any) bool { return holds(values, paths...) }}
 }
 
+//go:noinline
 func anyOf(checks ...check) check {
 	all := check{test: func(values map[string]any) bool {
 		return slices.ContainsFunc(checks, func(c check) bool { return c.test(values) })
@@ -55,6 +56,8 @@ func anyOf(checks ...check) check {
 }
 
 // texts selects a resource with matching text at or below any of the paths.
+//
+//go:noinline
 func texts(match func(name, text string) bool, paths ...string) check {
 	return check{secrets: paths, test: func(values map[string]any) bool {
 		return slices.ContainsFunc(paths, func(path string) bool { return anyText(values, path, match) })
@@ -519,6 +522,8 @@ var hashedProperty = check{secrets: []string{"value"}, others: []string{"type"},
 // credential when it recreates the tool. The provider accepts the credential in
 // place of its hash without a change, so a tool that is requested by its ID is
 // imported for the user to complete.
+//
+//go:noinline
 func toolchain(fields ...string) condition {
 	paths := make([]string, len(fields))
 	for i, field := range fields {

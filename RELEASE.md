@@ -64,8 +64,18 @@ Use this checklist when cutting a new Terraformer release.
      verified artifacts: `bash .github/scripts/rerun-unstarted.sh <run>`.
    - A job with a failed step is an execution failure. Fix it, then repeat the
      whole snapshot on the new commit.
-6. Confirm the GitHub release body, tag, and artifact list are final.
-7. Create and push the release tag from the intended `main` commit:
+6. Read the upgrade report. The `upgrade` job of the provider qualification on
+   `main` imports with earlier releases and with this commit, and compares both.
+   ```sh
+   run=$(gh run list -R chenrui333/terraformer --workflow qualify-providers.yml --branch main \
+     --commit "$(git rev-parse origin/main)" --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run download "$run" -R chenrui333/terraformer -n upgrade-report -D upgrade-report
+   ```
+   `upgrade-report.md` must say that every case ran and gave the recorded report.
+   Name every new `destroy` or `replace` in the upgrade steps of the changelog.
+   If it lists a published release as not used yet, do step 11 for that release first.
+7. Confirm the GitHub release body, tag, and artifact list are final.
+8. Create and push the release tag from the intended `main` commit:
    ```sh
    VERSION=v0.11.0
    git fetch origin main --tags
@@ -79,17 +89,29 @@ Use this checklist when cutting a new Terraformer release.
    unless the tag is `vMAJOR.MINOR.PATCH`, its commit is on `main` and the
    evidence of step 4 is complete. If it stopped for missing evidence, finish
    that run and re-run the tag run; do not move the tag.
-8. Review the draft release, then publish it once the notes and assets are
+9. Review the draft release, then publish it once the notes and assets are
    final. It must list one file per provider command and target, four
    `terraformer-all`, six `terraformer-review` and one checksum manifest: 269
    files for v0.21.0.
-9. Verify the published release:
-   - the tag points at the intended `main` commit
-   - the release notes match [CHANGELOG.md](CHANGELOG.md)
-   - they still have the line of the draft that links the tagged source of the
-     MPL-2.0 files, for people who download only a binary
-   - expected artifacts and checksums are attached
-   - install snippets still match the published artifact names
+10. Verify the published release:
+    - the tag points at the intended `main` commit
+    - the release notes match [CHANGELOG.md](CHANGELOG.md)
+    - they still have the line of the draft that links the tagged source of the
+      MPL-2.0 files, for people who download only a binary
+    - expected artifacts and checksums are attached
+    - install snippets still match the published artifact names
+11. Add the published release to the upgrade suite on the next development
+    branch, so that the next release is compared with it. Every release needs this:
+    ```sh
+    VERSION=v0.23.0
+    gh release download "$VERSION" -R chenrui333/terraformer -p '*_checksums.txt' -O - |
+      python3 tests/providers/upgrade.py --pin "$VERSION" all >> tests/providers/upgrade.sha256
+    ```
+    `VERSIONS` in `tests/providers/upgrade.py` must have the version. It already has
+    v0.23.0, which takes part as soon as its checksums are there. Add the version
+    after it, too. Then run the suite with
+    `gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH -f upgrade=all`,
+    review the new reports that it prints after `GOT`, and record them in `tests/providers/upgrade_expected.json`.
 
 ## Start the next development branch
 

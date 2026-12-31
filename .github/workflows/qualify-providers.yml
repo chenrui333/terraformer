@@ -13,6 +13,7 @@ on:
       - 'internal/**/*.go'
       - 'internal/credentials/sensitive.json'
       - 'terraformutils/argument_defaults.json'
+      - 'internal/upgrade/*.json'
       - 'tests/providers/**'
       - 'tests/kubernetes/**'
       - 'tests/isolation/**'
@@ -31,6 +32,10 @@ on:
         description: Run isolated functional fixtures instead of the schema sweep; a blank provider or "all" runs every case
         type: boolean
         default: false
+      upgrade:
+        description: Run only the upgrade suite, with these cases (quick, all, or names such as aws_glue,opal). main always runs all
+        required: false
+        type: string
       macos:
         description: Also check publication on macOS. Runs on main always do
         type: boolean
@@ -43,13 +48,13 @@ permissions:
 
 concurrency:
   # A newer run replaces one with the same branch and options, but not on main.
-  group: provider-qualification-${{ github.ref == 'refs/heads/main' && github.run_id || format('{0}-{1}-{2}-{3}-{4}-{5}', github.event_name, github.ref, inputs.provider, inputs.candidate, inputs.functional, inputs.macos) }}
+  group: provider-qualification-${{ github.ref == 'refs/heads/main' && github.run_id || format('{0}-{1}-{2}-{3}-{4}-{5}-{6}', github.event_name, github.ref, inputs.provider, inputs.candidate, inputs.functional, inputs.macos, inputs.upgrade) }}
   cancel-in-progress: true
 
 jobs:
   # Select the functional cases and the runners for them.
   targets:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.functional
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (inputs.functional && !inputs.upgrade)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,7 +94,7 @@ jobs:
 
   publication:
     needs: new-branch
-    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider }}
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider && !inputs.upgrade }}
     strategy:
       fail-fast: false
       matrix:
@@ -119,7 +124,7 @@ jobs:
   qualify:
     name: ${{ matrix.name }}
     needs: [targets, new-branch]
-    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (needs.targets.result == 'skipped' || needs.targets.outputs.selected != '') }}
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && !inputs.upgrade && (needs.targets.result == 'skipped' || needs.targets.outputs.selected != '') }}
     strategy:
       fail-fast: false
       matrix:
@@ -206,15 +211,17 @@ jobs:
           # A re-run replaces the log of the same runner.
           overwrite: true
 
-  # Import with the last release and with this source, and review the upgrade.
+  # Import with earlier releases and with this source, and review the upgrade.
   upgrade:
     needs: new-branch
-    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && !inputs.provider }}
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (!inputs.provider || inputs.upgrade) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       GOWORK: 'off'
       GOFLAGS: -p=2
+      # A release needs the whole suite of its commit on main (RELEASE.md).
+      CASES: ${{ (github.event_name == 'schedule' || github.ref == 'refs/heads/main') && 'all' || inputs.upgrade || 'quick' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,8 +242,25 @@ jobs:
           unzip -q tofu.zip tofu
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Compare the output of both versions
-        # The monthly run also has the slow cases.
-        run: bash tests/providers/functional.sh --upgrade ${{ github.event_name == 'schedule' && 'all' || 'quick' }}
+        run: |
+          set -o pipefail
+          IFS=, read -ra selectors <<< "$CASES"
+          bash tests/providers/functional.sh --upgrade "${selectors[@]}" 2>&1 | tee "$RUNNER_TEMP/upgrade.log"
+      - name: Write the short report
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          IFS=, read -ra selectors <<< "$CASES"
+          python3 -B tests/providers/upgrade.py --report "$RUNNER_TEMP/upgrade.log" "${selectors[@]}" | tee "$RUNNER_TEMP/upgrade-report.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: upgrade-report
+          path: |
+            ${{ runner.temp }}/upgrade-report.md
+            ${{ runner.temp }}/upgrade.log
+          retention-days: 90
+          overwrite: true
 
   # A cancelled, skipped or missing runner must not look like a pass.
   functional:
@@ -266,7 +290,7 @@ jobs:
   state:
     name: state result
     needs: [new-branch, qualify]
-    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider }}
+    if: ${{ !cancelled() && needs.new-branch.outputs.same != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider && !inputs.upgrade }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

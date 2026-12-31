@@ -31,9 +31,15 @@ func collect(t *testing.T, text string, json bool) (fragment, error) {
 	return all, err
 }
 
+func argumentNames(r *resourceBlock) (names []string) {
+	for _, v := range r.args {
+		names = append(names, v.name)
+	}
+	return names
+}
+
 func summary(r *resourceBlock) string {
-	args, open := slices.Clone(r.args), slices.Clone(r.open)
-	slices.Sort(args)
+	args, open := argumentNames(r), slices.Clone(r.open)
 	slices.Sort(open)
 	return fmt.Sprintf("%s.%s %v open%v ignored%v%v keys%v", r.typ, r.name, args, open, r.ignored, r.ignoreAll, r.keys)
 }
@@ -136,7 +142,7 @@ func TestReadConfig(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
-		if fmt.Sprint(f.moved, f.removed, f.providers, f.modules, f.unknown) != "[[aws_vpc.old aws_vpc.d]] [{aws_vpc.gone true}] [[heroku/heroku ~> 5.4.2] [old 1.0]] 1 0" {
+		if fmt.Sprint(f.moved, f.removed, f.providers, f.modules, f.unknown) != "[[aws_vpc.old aws_vpc.d]] [{aws_vpc.gone true}] [{heroku heroku/heroku ~> 5.4.2} {old old 1.0}] 1 0" {
 			t.Error(f.moved, f.removed, f.providers, f.modules, f.unknown)
 		}
 		if n := len(slices.DeleteFunc(f.references, func(s string) bool { return s != "aws_iam_policy.a" })); n != 2 {
@@ -208,14 +214,15 @@ func TestReaderAgreesWithParser(t *testing.T) {
 			t.Fatalf("%d resources instead of %d in\n%s", len(f.resources), len(want), text)
 		}
 		for i, r := range f.resources {
-			for _, name := range slices.Concat(r.args, r.open) {
+			args := argumentNames(&r)
+			for _, name := range slices.Concat(args, r.open) {
 				if !strings.Contains(want[i], name) {
 					t.Fatalf("%s is not in %s of\n%s", name, want[i], text)
 				}
 			}
 			_, list, _ := strings.Cut(strings.TrimSuffix(want[i], "]"), "[")
 			for _, name := range strings.Fields(list) {
-				if !slices.Contains(r.args, name) && !slices.Contains(r.open, name) && !metaArgument(name) &&
+				if !slices.Contains(args, name) && !slices.Contains(r.open, name) && !metaArgument(name) &&
 					!strings.Contains(text, "null") {
 					t.Fatalf("%s is missing in %s of\n%s", name, summary(&r), text)
 				}
@@ -273,7 +280,7 @@ func TestReadJSONConfig(t *testing.T) {
 	}
 	got := []string{summary(&f.resources[0]), summary(&f.resources[1])}
 	want := []string{"heroku_app.b [config_vars organization stack] open[region x] ignored[name]false keysmap[config_vars:[ONE]]", "aws_vpc.a [] open[count] ignored[]false keysmap[]"}
-	if !slices.Equal(got, want) || fmt.Sprint(f.providers, f.references, f.unknown, f.modules) != "[[heroku/heroku ~> 5.4.2]] [aws_vpc.a] 0 0" {
+	if !slices.Equal(got, want) || fmt.Sprint(f.providers, f.references, f.unknown, f.modules) != "[{heroku heroku/heroku ~> 5.4.2}] [aws_vpc.a] 0 0" {
 		t.Errorf("got %v %v %v", got, f.providers, f.references)
 	}
 	for _, text := range []string{
@@ -302,7 +309,7 @@ func TestReadConfigInParts(t *testing.T) {
 	if err := readConfig(strings.NewReader(text.String()), func(f *fragment) {
 		parts++
 		for _, r := range f.resources {
-			if r.name != fmt.Sprintf("p%d", total) || !slices.Equal(r.args, []string{"policy", "name"}) {
+			if r.name != fmt.Sprintf("p%d", total) || !slices.Equal(argumentNames(&r), []string{"name", "policy"}) {
 				t.Fatalf("resource %d: %+v", total, r)
 			}
 			total++

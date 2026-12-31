@@ -39,6 +39,10 @@ type Report struct {
 	// Planned is nil without a readable plan.
 	Planned  *Section `json:"planned"`
 	Inferred Section  `json:"inferred"`
+	// Unsupported lists what files alone do not allow to compare.
+	Unsupported []Comparison `json:"unsupported"`
+	// Coverage counts the old resources that a plan covers.
+	Coverage Coverage `json:"plan_coverage"`
 	// Declared counts changes that moved and removed blocks already describe.
 	Declared int `json:"declared"`
 	// Unequal counts matched resources with other attributes in state.
@@ -66,6 +70,24 @@ type Section struct {
 	Findings []Finding `json:"findings"`
 }
 
+type Coverage struct {
+	Resources int `json:"resources"`
+	Planned   int `json:"planned"`
+}
+
+// A Comparison was not possible for one or more resources.
+type Comparison struct {
+	Number      int    `json:"number"`
+	Code        string `json:"code"`
+	Type        string `json:"type,omitempty"`
+	Argument    string `json:"argument,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Resources   int    `json:"resources"`
+	WithoutPlan int    `json:"without_plan"`
+	Meaning     string `json:"meaning"`
+	Action      string `json:"action"`
+}
+
 // A Finding describes one or more resources with the same problem.
 type Finding struct {
 	Number   int    `json:"number"`
@@ -75,22 +97,33 @@ type Finding struct {
 	Type     string `json:"type,omitempty"`
 	NewType  string `json:"new_type,omitempty"`
 	Argument string `json:"argument,omitempty"`
-	Rule     string `json:"rule,omitempty"`
+	// Path is the whole path of an argument inside of a block.
+	Path string `json:"path,omitempty"`
+	Rule string `json:"rule,omitempty"`
 	// Possible is a reason that the outcome gives for the type, not the object.
 	Possible   string `json:"possible_reason,omitempty"`
 	Detail     string `json:"detail,omitempty"`
 	Resources  int    `json:"resources"`
 	References int    `json:"references"`
-	Meaning    string `json:"meaning"`
-	Action     string `json:"action"`
+	// WithoutPlan counts the resources of an inferred finding that no plan covers.
+	WithoutPlan int    `json:"without_plan,omitempty"`
+	Meaning     string `json:"meaning"`
+	Action      string `json:"action"`
 }
 
 type Gap struct {
-	Side    string `json:"side"`
-	Code    string `json:"code"`
-	Count   int    `json:"count"`
-	Meaning string `json:"meaning"`
-	Action  string `json:"action"`
+	Side  string `json:"side"`
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+	// Types is empty if the gap is not about resources.
+	Types   []TypeCount `json:"types,omitempty"`
+	Meaning string      `json:"meaning"`
+	Action  string      `json:"action"`
+}
+
+type TypeCount struct {
+	Type      string `json:"type,omitempty"`
+	Resources int    `json:"resources"`
 }
 
 type Limit struct {
@@ -102,6 +135,13 @@ type Limit struct {
 type Private struct {
 	Version  int              `json:"version"`
 	Findings []PrivateFinding `json:"findings"`
+	Gaps     []PrivateGap     `json:"gaps,omitempty"`
+}
+
+type PrivateGap struct {
+	Side      string      `json:"side"`
+	Code      string      `json:"code"`
+	Resources []Reference `json:"resources"`
 }
 
 type PrivateFinding struct {
@@ -119,7 +159,7 @@ type Reference struct {
 const notice = "Offline evidence for a human reviewer. No finding does not mean that nothing changes. This report never approves an apply."
 
 func (r *review) report() *Report {
-	out := &Report{Version: 1, Notice: notice, Versions: []Version{}, Inferred: Section{[]Finding{}}, Declared: r.accepted, Unequal: r.unequal,
+	out := &Report{Version: 1, Notice: notice, Versions: []Version{}, Inferred: Section{[]Finding{}}, Unsupported: []Comparison{}, Declared: r.accepted, Unequal: r.unequal,
 		Evidence: []Gap{}, Limits: slices.Clone(limits), private: Private{Version: 1, Findings: []PrivateFinding{}}}
 	if len(r.plans) != 0 {
 		out.Planned = &Section{[]Finding{}}
@@ -130,41 +170,65 @@ func (r *review) report() *Report {
 	for g := range r.groups {
 		groups = append(groups, g)
 	}
+	order := []class{fromPlan, fromFiles, notCompared, notSupplied}
 	sorting.Func(groups, func(a, b group) int {
-		first := 0
-		if a.planned != b.planned {
-			first = 1
-			if a.planned {
-				first = -1
-			}
-		}
-		return cmp.Or(first, slices.Index(effectOrder, a.effect)-slices.Index(effectOrder, b.effect), cmp.Compare(a.code, b.code), cmp.Compare(b.side, a.side),
-			cmp.Compare(a.typ, b.typ), cmp.Compare(a.newType, b.newType), cmp.Compare(a.argument, b.argument), cmp.Compare(a.rule, b.rule), cmp.Compare(a.possible, b.possible), cmp.Compare(a.detail, b.detail))
+		return cmp.Or(slices.Index(order, a.class)-slices.Index(order, b.class), slices.Index(effectOrder, a.effect)-slices.Index(effectOrder, b.effect), cmp.Compare(a.code, b.code), cmp.Compare(b.side, a.side),
+			cmp.Compare(a.typ, b.typ), cmp.Compare(a.newType, b.newType), cmp.Compare(a.argument, b.argument), cmp.Compare(a.path, b.path), cmp.Compare(a.rule, b.rule), cmp.Compare(a.possible, b.possible), cmp.Compare(a.detail, b.detail))
 	})
+	findings, unanswered := 0, 0
+	types := make(map[[2]string][]TypeCount) // by side and code
 	for i, g := range groups {
-		c, about := r.groups[g], explain(&g)
-		f := Finding{Number: i + 1, Code: g.code, Side: g.side, Effect: g.effect, Type: g.typ, NewType: g.newType, Argument: g.argument,
+		c := r.groups[g]
+		sorting.Func(c.refs, func(a, b Reference) int {
+			return cmp.Or(cmp.Compare(a.Folder, b.Folder), cmp.Compare(a.Old, b.Old), cmp.Compare(a.New, b.New))
+		})
+		if g.class == notSupplied {
+			key := [2]string{g.side, g.code}
+			types[key] = append(types[key], TypeCount{g.typ, c.count})
+			if last := len(out.private.Gaps) - 1; last >= 0 && out.private.Gaps[last].Side == g.side && out.private.Gaps[last].Code == g.code {
+				out.private.Gaps[last].Resources = append(out.private.Gaps[last].Resources, c.refs...)
+			} else if r.private {
+				out.private.Gaps = append(out.private.Gaps, PrivateGap{g.side, g.code, c.refs})
+			}
+			continue
+		}
+		about := explain(&g)
+		if r.private {
+			out.private.Findings = append(out.private.Findings, PrivateFinding{i + 1, g.code, c.refs})
+		}
+		if g.class == notCompared {
+			open := c.unplanned()
+			unanswered += open
+			out.Unsupported = append(out.Unsupported, Comparison{Number: i + 1, Code: g.code, Type: g.typ, Argument: g.argument, Path: g.path,
+				Resources: c.count, WithoutPlan: open, Meaning: about.text, Action: about.action})
+			continue
+		}
+		findings++
+		f := Finding{Number: i + 1, Code: g.code, Side: g.side, Effect: g.effect, Type: g.typ, NewType: g.newType, Argument: g.argument, Path: g.path,
 			Rule: g.rule, Possible: g.possible, Detail: g.detail, Resources: c.count, References: c.dependents, Meaning: about.text, Action: about.action}
-		if g.planned {
+		if g.class == fromPlan {
 			out.Planned.Findings = append(out.Planned.Findings, f)
 		} else {
+			f.WithoutPlan = c.unplanned()
 			out.Inferred.Findings = append(out.Inferred.Findings, f)
 		}
-		if r.private {
-			sorting.Func(c.refs, func(a, b Reference) int {
-				return cmp.Or(cmp.Compare(a.Folder, b.Folder), cmp.Compare(a.Old, b.Old), cmp.Compare(a.New, b.New))
-			})
-			out.private.Findings = append(out.private.Findings, PrivateFinding{f.Number, f.Code, c.refs})
+	}
+	for i := range r.old.objects {
+		if o := &r.old.objects[i]; !o.deposed {
+			out.Coverage.Resources++
+			if o.planned {
+				out.Coverage.Planned++
+			}
 		}
 	}
 	for _, s := range []*side{r.old, r.new} {
 		for code, n := range s.gaps {
 			about := gapCodes[code]
-			out.Evidence = append(out.Evidence, Gap{s.name, code, n, about.text, about.action})
+			out.Evidence = append(out.Evidence, Gap{s.name, code, n, types[[2]string{s.name, code}], about.text, about.action})
 		}
 		for p := range s.providers {
-			if name := publicProvider(p[0]); name != "" {
-				r.version(s.name, name, p[1])
+			if name := publicProvider(p.source); name != "" {
+				r.version(s.name, name, p.version)
 			}
 		}
 	}
@@ -177,12 +241,12 @@ func (r *review) report() *Report {
 		*Counts
 		*side
 	}{{&out.Old, r.old}, {&out.New, r.new}} {
-		*s.Counts = Counts{Resources: max(len(s.objects), len(s.resources)), States: s.states, Configurations: s.files, Manifests: s.manifests}
+		*s.Counts = Counts{Resources: max(len(s.objects), s.declared), States: s.states, Configurations: s.files, Manifests: s.manifests}
 	}
 	switch {
-	case len(out.Evidence) != 0:
+	case len(out.Evidence) != 0 || unanswered != 0:
 		out.Result = Incomplete
-	case len(groups) != 0:
+	case findings != 0:
 		out.Result = Findings
 	default:
 		out.Result = NoFindings
@@ -227,7 +291,7 @@ func (r *Report) verdict() string {
 		planned = strconv.Itoa(len(r.Planned.Findings)) + " planned"
 	}
 	s := fmt.Sprintf("Result: %s. Findings: %s, %d inferred.", document.Token(r.Result), planned, len(r.Inferred.Findings))
-	if len(r.Evidence) != 0 {
+	if r.Result == Incomplete {
 		s += " Evidence is incomplete, so more can change."
 	}
 	return s
@@ -241,10 +305,32 @@ func (r *Report) write(d *document.Document) {
 		r.Planned.write(d, "The plan has no change that this review reports.")
 	}
 	d.Heading("Inferred from files")
-	d.Paragraph("These effects are guesses about applying the new configuration to the old state.")
+	d.Paragraph("These effects are guesses about applying the new configuration to the old state. " +
+		fmt.Sprintf("Plans cover %d of %d old resources. For those, the plan decides.", r.Coverage.Planned, r.Coverage.Resources))
 	r.Inferred.write(d, "The files show no difference that this review reports.")
+	document.Section(d, "Not comparable from files", r.Unsupported, func(c Comparison) string {
+		about := cmp.Or(document.Token(c.Type), "unlisted type")
+		if name := cmp.Or(c.Path, c.Argument); name != "" {
+			about += ", argument " + document.Token(name)
+		}
+		return fmt.Sprintf("%s: %s (number %d, resources %d, without a plan %d). %s %s", document.Token(c.Code), about, c.Number, c.Resources, c.WithoutPlan, c.Meaning, c.Action)
+	})
 	document.Section(d, "Incomplete evidence", r.Evidence, func(g Gap) string {
-		return fmt.Sprintf("%s: %s (%d). %s %s", document.Token(g.Side), document.Token(g.Code), g.Count, g.Meaning, g.Action)
+		about := ""
+		for i, t := range g.Types {
+			if i == 10 {
+				about += fmt.Sprintf(", and %d more types", len(g.Types)-i)
+				break
+			}
+			if about != "" {
+				about += ", "
+			}
+			about += fmt.Sprintf("%s %d", cmp.Or(document.Token(t.Type), "unlisted type"), t.Resources)
+		}
+		if about != "" {
+			about = " In: " + about + "."
+		}
+		return fmt.Sprintf("%s: %s (%d). %s %s%s", document.Token(g.Side), document.Token(g.Code), g.Count, g.Meaning, g.Action, about)
 	})
 	document.Section(d, "Limits", r.Limits, func(l Limit) string { return document.Token(l.Code) + ". " + l.Text })
 	d.Heading("Inputs")
@@ -292,8 +378,8 @@ func (s *Section) write(d *document.Document, none string) {
 		if f.NewType != "" {
 			about += " to " + document.Token(f.NewType)
 		}
-		if f.Argument != "" {
-			about += ", argument " + document.Token(f.Argument)
+		if name := cmp.Or(f.Path, f.Argument); name != "" {
+			about += ", argument " + document.Token(name)
 		}
 		why := document.Token(f.Rule)
 		if f.Possible != "" {
@@ -314,7 +400,7 @@ func (s *Section) write(d *document.Document, none string) {
 		if f.Meaning != codes[f.Code].text && f.Rule != "" {
 			name += " (" + document.Token(f.Rule) + ")"
 		}
-		if text := name + ". " + f.Meaning + " " + f.Action; !slices.Contains(advice, text) {
+		if text := name + ". " + f.Meaning + " " + f.Action; !contains(advice, text) {
 			advice = append(advice, text)
 		}
 	}

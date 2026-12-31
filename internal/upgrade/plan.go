@@ -43,6 +43,7 @@ type plan struct {
 	prior   map[string]*prior // state before the plan, by address and deposed key
 	acts    map[string]bool   // addresses that the plan replaces, deletes or forgets
 	used    bool              // it belongs to a new folder
+	fits    bool              // it has exactly the resources of a new folder
 }
 
 type prior struct {
@@ -140,7 +141,7 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 					if r.imported(&c, news) {
 						missed++
 					} else {
-						r.find(group{planned: true, code: "already-gone", effect: None, typ: c.Type}, c.before(), "", "", 0)
+						r.find(&group{class: fromPlan, code: "already-gone", effect: None, typ: c.Type}, c.before(), "", "", 0, about{})
 					}
 					continue
 				}
@@ -188,7 +189,7 @@ func (r *review) readPlan(ctx context.Context, src io.Reader, news *objectIndex)
 // imported reports that the new output has the object of a change. A small ID
 // can repeat, so it counts only at the same address.
 func (r *review) imported(c *planChange, news *objectIndex) bool {
-	id := c.identity()
+	id := c.identity(c.Type)
 	return slices.ContainsFunc(news.all(id.key), func(j int32) bool {
 		n := &r.new.objects[j]
 		return id.compatible(&n.identity) && (id.opaque || id.sameARN(&n.identity) || n.address == c.Address || n.address == c.Previous)
@@ -241,12 +242,16 @@ func (p *plan) record(c *planChange, drift bool) {
 		}
 	}
 	slices.Sort(blank)
-	p.prior[key] = &prior{identity: c.identity(), blank: strings.Join(blank, " "), drift: drift}
+	typ := c.Type
+	if c.Previous != "" {
+		typ = typeOf(c.Previous) // the state that the plan started from has this one
+	}
+	p.prior[key] = &prior{identity: c.identity(typ), blank: strings.Join(blank, " "), drift: drift}
 }
 
-func (c *planChange) identity() (id identity) {
+func (c *planChange) identity(typ string) (id identity) {
 	raw := c.Change.Before
-	var values struct{ ID, ARN, Region jsontext.Value }
+	var values struct{ ID, ARN, Region, Manifest jsontext.Value }
 	if len(raw) == 0 || raw.Kind() != jsontext.KindBeginObject || json.Unmarshal(raw, &values, json.MatchCaseInsensitiveNames(true)) != nil {
 		return id
 	}
@@ -256,7 +261,11 @@ func (c *planChange) identity() (id identity) {
 		}
 		return s
 	}
-	return identify(c.Type, text(values.ID), text(values.ARN), text(values.Region))
+	name := text(values.ID)
+	if name == "" && c.Type == "kubernetes_manifest" && len(values.Manifest) != 0 {
+		name = manifestID(values.Manifest)
+	}
+	return identify(typ, name, text(values.ARN), text(values.Region))
 }
 
 // coverFolders checks that each new folder has a plan with exactly its
@@ -275,14 +284,17 @@ func (r *review) coverFolders() {
 		}
 		n := slices.IndexFunc(r.plans, func(p *plan) bool { return !p.used && fits(p, addresses) })
 		if n < 0 {
-			r.new.gaps["not-planned"] += len(addresses)
+			for _, address := range addresses {
+				r.miss(r.new, "not-planned", typeOf(address), "", address, r.new.roots[i].name)
+			}
 			continue
 		}
 		r.plans[n].used = true
+		r.new.roots[i].planned = true
 	}
 	for _, p := range r.plans {
 		// Several old states can need a plan of the same new folder.
-		if !p.used && !slices.ContainsFunc(folders, func(addresses []string) bool { return fits(p, addresses) }) {
+		if p.fits = p.used || slices.ContainsFunc(folders, func(addresses []string) bool { return fits(p, addresses) }); !p.fits {
 			r.new.gaps["plan-mismatch"]++
 		}
 	}
@@ -305,7 +317,7 @@ func (r *review) coverStates() {
 		key := instance(o.address, o.leftover)
 		was := p.prior[key]
 		none := digest{}
-		if was == nil || was.claimed || o.key != none && was.key != none && !o.compatible(&was.identity) {
+		if was == nil || was.claimed || o.key != none && !o.compatible(&was.identity) {
 			return nil
 		}
 		// No plan of the old state leaves such an object as it is. A deposed
@@ -318,7 +330,7 @@ func (r *review) coverStates() {
 		if filled, ok := matched[o.key]; ok && o.key != none {
 			has, blank := strings.Fields(filled), strings.Fields(was.blank)
 			for _, name := range strings.Fields(o.filled) {
-				if slices.Contains(blank, name) && !slices.Contains(has, name) {
+				if contains(blank, name) && !contains(has, name) {
 					return nil
 				}
 			}
@@ -343,14 +355,15 @@ func (r *review) coverStates() {
 				continue
 			}
 			for _, o := range objects {
-				if best < 0 {
-					break
+				if best >= 0 {
+					if was := covers(r.plans[best], o); was != nil {
+						was.claimed = true
+						o.planned = r.plans[best].fits
+						continue
+					}
 				}
-				if was := covers(r.plans[best], o); was != nil {
-					was.claimed = true
-				}
+				r.miss(r.old, "plan-other-state", o.typ, o.address, "", r.old.folder(o))
 			}
-			r.old.count("plan-other-state", len(objects)-most)
 			states[i] = nil
 		}
 	}
@@ -364,18 +377,18 @@ func (r *review) coverStates() {
 }
 
 func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
-	g := group{planned: true, typ: c.Type}
+	g := group{class: fromPlan, typ: c.Type}
 	before, rule := c.before(), ""
-	id := c.identity()
+	id := c.identity(c.Type)
 	if slices.ContainsFunc(news.all(id.key), func(j int32) bool { return id.compatible(&r.new.objects[j].identity) }) {
 		rule = "still-imported"
 	}
 	p.record(c, false)
-	found := func(g group, after string) { r.find(g, before, after, "", 0) }
+	found := func(g *group, after string) { r.find(g, before, after, "", 0, about{}) }
 	if c.Previous != "" && c.Previous != c.Address {
 		move := g
 		move.code, move.effect = "planned-move", None
-		found(move, c.Address)
+		found(&move, c.Address)
 	}
 	actions := slices.Clone(c.Change.Actions)
 	slices.Sort(actions)
@@ -386,26 +399,26 @@ func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 		if c.Deposed != "" {
 			g.rule = "deposed"
 		}
-		found(g, "")
+		found(&g, "")
 	case "create delete":
 		g.code, g.effect = "planned-replace", Replace
 		names := firstNames(c.Change.Paths)
 		if len(names) == 0 {
-			found(g, c.Address)
+			found(&g, c.Address)
 		}
 		for _, name := range names {
 			g.argument = publicArgument(name)
-			found(g, c.Address)
+			found(&g, c.Address)
 		}
 	case "create":
 		g.code, g.effect = "planned-create", Create
-		found(g, c.Address)
+		found(&g, c.Address)
 	case "forget", "create forget":
 		g.code, g.effect = "planned-forget", None
-		found(g, "")
+		found(&g, "")
 		if len(actions) == 2 {
 			g.code, g.effect = "planned-create", Create
-			found(g, c.Address)
+			found(&g, c.Address)
 		}
 	case "update":
 		if stateOnly(c.Type, c.Change.Before, c.Change.After, c.Change.Unknown) {
@@ -413,19 +426,19 @@ func (r *review) planned(c *planChange, p *plan, news *objectIndex) bool {
 			if providerSettings[c.Type] == nil { // not proven for this type
 				g.effect, g.rule = Update, "timeouts-only"
 			}
-			found(g, c.Address)
+			found(&g, c.Address)
 			break
 		}
 		g.code, g.effect = "planned-update", Update
-		found(g, c.Address)
+		found(&g, c.Address)
 		cleared, reduced, ok := lost(c.Change.Before, c.Change.After, c.Change.Unknown)
 		for _, name := range cleared {
 			g.code, g.argument = "planned-argument", publicArgument(name)
-			found(g, c.Address)
+			found(&g, c.Address)
 		}
 		for _, name := range reduced {
 			g.code, g.argument = "planned-entries", publicArgument(name)
-			found(g, c.Address)
+			found(&g, c.Address)
 		}
 		return ok
 	default:
@@ -439,7 +452,7 @@ func firstNames(paths []jsontext.Value) []string {
 	for _, raw := range paths {
 		var steps []jsontext.Value
 		var name string
-		if json.Unmarshal(raw, &steps) == nil && len(steps) != 0 && json.Unmarshal(steps[0], &name) == nil && !slices.Contains(names, name) {
+		if json.Unmarshal(raw, &steps) == nil && len(steps) != 0 && json.Unmarshal(steps[0], &name) == nil && !contains(names, name) {
 			names = append(names, name)
 		}
 	}
@@ -461,7 +474,7 @@ func stateOnly(typ string, before, after, unknown jsontext.Value) bool {
 			return true
 		}
 		changed = true
-		return name == "timeouts" || slices.Contains(providerSettings[typ], name) && empty(b[name]) && string(a[name]) == "false"
+		return name == "timeouts" || contains(providerSettings[typ], name) && empty(b[name]) && string(a[name]) == "false"
 	}
 	for name, value := range u {
 		if name != "timeouts" && bytes.Contains(value, []byte("true")) {

@@ -79,6 +79,9 @@ func Blocks(reason string) bool {
 	return true
 }
 
+// Copies of mark, flag and any in their many callers took 52 KiB of each binary.
+//
+//go:noinline
 func (n *Node) mark(reason string) {
 	if !slices.Contains(n.Reasons, reason) {
 		n.Reasons = append(n.Reasons, reason)
@@ -88,6 +91,7 @@ func (n *Node) mark(reason string) {
 	}
 }
 
+//go:noinline
 func (r *Report) flag(reason string, code int) {
 	if !slices.Contains(r.Reasons, reason) {
 		r.Reasons = append(r.Reasons, reason)

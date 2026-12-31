@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime/debug"
 	"slices"
 
 	"github.com/chenrui333/terraformer/internal/document"
@@ -43,6 +44,11 @@ means findings and 3 means that evidence is incomplete, with or without findings
 				return err
 			}
 			in.Private = private != ""
+			// Most garbage is text of a file that was just read. Collecting it
+			// earlier takes 5% more time and saves a fifth of the memory.
+			if os.Getenv("GOGC") == "" {
+				defer debug.SetGCPercent(debug.SetGCPercent(50))
+			}
 			report, err := upgrade.Run(cmd.Context(), in)
 			if input, ok := errors.AsType[upgrade.InputError](err); ok {
 				return errors.New(input.Error() + ": " + fileProblem(input.Cause))

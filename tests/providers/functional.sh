@@ -53,17 +53,13 @@ flags=()
 if [[ $driver == functional.py ]]; then read -ra flags < build/internal/selection/release-flags; fi
 go build -mod=readonly -tags="$tags" "${flags[@]}" -ldflags='-s -w' -o "$work/terraformer" .
 if [[ $driver == upgrade.py ]]; then
-  versions=(v0.21.0)
-  if [[ ${selectors[0]} != quick ]]; then versions+=(v0.22.0); fi
-  for name in "${!plugins[@]}"; do
-    for version in "${versions[@]}"; do
-      file=$version/terraformer-$name-linux-amd64
-      fetch --create-dirs \
-        "https://github.com/chenrui333/terraformer/releases/download/$file" -o "$work/$file"
-      (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
-      chmod +x "$work/$file"
-    done
-  done
+  binaries=$(python3 "tests/providers/$driver" --binaries "${selectors[@]}")
+  while read -r file; do
+    fetch --create-dirs \
+      "https://github.com/chenrui333/terraformer/releases/download/$file" -o "$work/$file"
+    (cd "$work" && grep " $file\$" "$OLDPWD/tests/providers/upgrade.sha256" | sha256sum --check --quiet -)
+    chmod +x "$work/$file"
+  done <<< "$binaries"
 fi
 for name in "${!plugins[@]}"; do
   python3 -B - "$name" "$work" "${cases[@]}" <<'PY' &

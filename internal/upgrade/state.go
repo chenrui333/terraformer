@@ -5,6 +5,8 @@ package upgrade
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -13,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/chenrui333/terraformer/internal/adoption"
 	"github.com/chenrui333/terraformer/internal/credentials"
@@ -23,6 +26,7 @@ import (
 // A digest compares values without keeping them.
 type digest [16]byte
 
+//go:noinline
 func digestOf(parts ...string) (d digest) {
 	h := sha256.New()
 	for _, part := range parts {
@@ -48,6 +52,7 @@ type object struct {
 	root               int32
 	identity
 	attributes digest
+	hashes     [2]uint64 // of the ID and the ARN, to compare with configuration
 	provider   string
 	filled     string              // names of attributes with a value, joined by spaces
 	keys       map[string][]string // of watched maps with values
@@ -57,6 +62,7 @@ type object struct {
 	tainted    bool
 	deposed    bool
 	leftover   string // key of a deposed object
+	planned    bool   // a plan started from it and has the new configuration
 }
 
 var errState = errors.New("state cannot be read")
@@ -143,6 +149,10 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 				filled = append(filled, name)
 			}
 			switch name {
+			case "manifest":
+				if o.typ == "kubernetes_manifest" && texts["id"] == "" {
+					texts["id"] = manifestID(value)
+				}
 			case "id", "arn", "region", "engine", "family":
 				var text string
 				if value.Kind() == jsontext.KindString && jsonv2.Unmarshal(value, &text) == nil {
@@ -172,7 +182,7 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 				o.hold(name, key)
 			}
 			size := strings.HasSuffix(key, "#") || strings.HasSuffix(key, "%")
-			if value != "" && (!size || value != "0") && !slices.Contains(filled, name) {
+			if value != "" && (!size || value != "0") && !contains(filled, name) {
 				filled = append(filled, name)
 			}
 		}
@@ -187,6 +197,11 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 	slices.Sort(filled)
 	o.filled = strings.Join(filled, " ")
 	o.identity = identify(o.typ, texts["id"], texts["arn"], texts["region"])
+	for i, name := range []string{"id", "arn"} {
+		if texts[name] != "" {
+			o.hashes[i] = hashText(texts[name])
+		}
+	}
 	o.foreign = otherEngine(o.typ, texts["engine"], texts["family"])
 	if rule := credentials.For(o.typ); rule.Applies() {
 		views, err := credentials.Views(flat, raw)
@@ -196,6 +211,38 @@ func (o *object) describe(raw jsontext.Value, flat map[string]string) error {
 		o.credential = slices.ContainsFunc(views, rule.Unsafe)
 	}
 	return nil
+}
+
+// manifestID names the object of a kubernetes_manifest, which has no ID in
+// state. The API version is not a part of it: a cluster serves one object under
+// several versions. The object can still be in another cluster.
+func manifestID(raw jsontext.Value) string {
+	type body struct { // in a plan
+		APIVersion string `json:"apiVersion"`
+		Kind       string `json:"kind"`
+		Metadata   struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"metadata"`
+	}
+	var m struct {
+		body
+		Value *body `json:"value"` // in state, next to its type
+	}
+	if jsonv2.Unmarshal(raw, &m) != nil {
+		return ""
+	}
+	if m.Value != nil {
+		m.body = *m.Value
+	}
+	if m.Kind == "" || m.Metadata.Name == "" {
+		return ""
+	}
+	group, _, grouped := strings.Cut(m.APIVersion, "/")
+	if !grouped {
+		group = "" // the core API has only a version
+	}
+	return strings.Join([]string{group, m.Kind, m.Metadata.Namespace, m.Metadata.Name}, "/")
 }
 
 func (o *object) hold(name, key string) {
@@ -211,8 +258,8 @@ var opaqueID = lazyregexp.New(`^(arn:|/subscriptions/|projects/)|^([a-z]+-)?[0-9
 
 var versionSuffix = lazyregexp.New(`_v[0-9]+$`)
 
-// class returns one name for all types that can stand for the same object.
-func class(typ string) string {
+// kindOf returns one name for all types that can stand for the same object.
+func kindOf(typ string) string {
 	if class := adoption.DatabaseClass(typ); class != "" {
 		return class
 	}
@@ -221,8 +268,33 @@ func class(typ string) string {
 		return "aws_db_event_subscription"
 	case "aws_neptune_cluster_endpoint":
 		return "aws_rds_cluster_endpoint"
+	// 0.22.0 and earlier wrote scripted monitors with the type of simple ones.
+	case "newrelic_synthetics_script_monitor":
+		return "newrelic_synthetics_monitor"
 	}
 	return versionSuffix.ReplaceAllString(adoption.Canonical(typ), "")
+}
+
+// nameOf returns one name for all names of a type. Unlike other types for the
+// same object, they have the same arguments.
+func nameOf(typ string) string {
+	if strings.HasPrefix(typ, "aws_docdb_") || strings.HasPrefix(typ, "aws_neptune_") {
+		return typ // of another service than the RDS type with the same objects
+	}
+	return versionSuffix.ReplaceAllString(adoption.Canonical(typ), "")
+}
+
+// monitorID returns the ID that both forms have: the New Relic provider also
+// accepts the base64 text of account|SYNTH|MONITOR|ID.
+func monitorID(id string) string {
+	text, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(id, "="))
+	if err != nil {
+		return id
+	}
+	if parts := strings.Split(string(text), "|"); len(parts) == 4 && parts[1] == "SYNTH" && parts[2] == "MONITOR" {
+		return parts[3]
+	}
+	return id
 }
 
 // otherEngine reports a database of another service. Terraformer 0.21.0 and
@@ -240,11 +312,18 @@ func identify(typ, id, arn, region string) (found identity) {
 	if id == "" {
 		return found
 	}
-	kind := class(typ)
-	found.raw, found.opaque = digestOf(id), opaqueID.MatchString(id)
+	kind := kindOf(typ)
+	found.raw = digestOf(id)
+	if kind == "newrelic_synthetics_monitor" {
+		id = monitorID(id)
+	}
+	found.opaque = opaqueID.MatchString(id)
 	if !strings.HasPrefix(typ, "aws_") {
 		found.key = digestOf(kind, id)
 		return found
+	}
+	if arns().argument[typ] {
+		arn = "" // It names another object, which many can share.
 	}
 	if arn == "" && strings.HasPrefix(id, "arn:") {
 		arn = id
@@ -269,7 +348,35 @@ func identify(typ, id, arn, region string) (found identity) {
 	return found
 }
 
+// This file says what the arn attribute of a type means. The provider schema
+// decides, and tests/providers/qualify.py compares the file with the pinned one.
+//
+//go:embed arns.json
+var arnsFile []byte
+
+type arnTypes struct {
+	argument map[string]bool // the user sets it, and it names another object
+	identity map[string]bool // it alone is the resource identity of the provider
+}
+
+var arns = sync.OnceValue(func() arnTypes {
+	var table struct{ Argument, Identity []string }
+	if err := json.Unmarshal(arnsFile, &table); err != nil {
+		panic("invalid list of ARNs: " + err.Error())
+	}
+	set := func(list []string) map[string]bool {
+		types := make(map[string]bool, len(list))
+		for _, typ := range list {
+			types[typ] = true
+		}
+		return types
+	}
+	return arnTypes{set(table.Argument), set(table.Identity)}
+})
+
 // compatible reports that nothing shows two different objects.
+//
+//go:noinline
 func (a *identity) compatible(b *identity) bool {
 	differ := func(a, b digest) bool { return a != digest{} && b != digest{} && a != b }
 	return a.key == b.key && !differ(a.scope, b.scope) && !differ(a.region, b.region)
@@ -281,9 +388,15 @@ func (a *identity) sameARN(b *identity) bool {
 }
 
 // proves reports that an old and a new resource stand for one object. A small ID
-// alone does not: it can repeat under another parent, region or account.
+// alone does not: it can repeat under another parent, region or account. The ID
+// can differ if the ARN is the identity of both.
 func (o *object) proves(n *object) bool {
-	return o.opaque || o.sameARN(&n.identity) || o.attributes == n.attributes
+	return o.opaque || o.sameARN(&n.identity) || o.oneARN(n) || o.attributes == n.attributes
+}
+
+// oneARN reports equal ARNs of types that the provider itself identifies by it.
+func (o *object) oneARN(n *object) bool {
+	return o.arn != digest{} && o.arn == n.arn && arns().identity[o.typ] && arns().identity[n.typ] && kindOf(o.typ) == kindOf(n.typ)
 }
 
 // same reports proof that two resources of one side stand for one object.

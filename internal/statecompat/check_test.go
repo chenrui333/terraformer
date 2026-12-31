@@ -5,6 +5,7 @@ package statecompat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"os"
@@ -37,7 +38,10 @@ type fakeType struct {
 	validate func(config cty.Value) []Problem
 	crashes  bool // while it validates
 	// plan changes the proposed state. The default accepts it.
-	plan      func(prior, proposed map[string]cty.Value) (replace bool, err error)
+	plan func(prior, proposed map[string]cty.Value) (replace bool, err error)
+	// reasons are arguments that each change of an object names as a reason to
+	// replace it, even if they stay the same. New plugin SDKs do that.
+	reasons   []string
 	configure func()
 }
 
@@ -138,8 +142,22 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 			after = before // The old plugin SDK ignores such a difference.
 		}
 		raw, err := encodeValue(cty.ObjectVal(after), blockType(kind.block))
-		if out = appendBytes(nil, 1, raw); replace {
-			out = appendBytes(out, 2, nil)
+		out = appendBytes(nil, 1, raw)
+		name := func(argument string) {
+			out = appendBytes(out, 2, appendBytes(nil, 1, appendBytes(nil, 1, []byte(argument))))
+		}
+		changed := false
+		for argument, value := range before {
+			if !value.RawEquals(after[argument]) {
+				if changed = true; replace {
+					name(argument)
+				}
+			}
+		}
+		if changed {
+			for _, argument := range kind.reasons {
+				name(argument)
+			}
 		}
 		return out, err
 	default:
@@ -495,6 +513,128 @@ func TestPluginDoesNotInheritTheEnvironment(t *testing.T) {
 	}
 }
 
+// The provider itself says what replaces an object. Only a change that does so
+// with other values and in both directions counts.
+func TestReplacements(t *testing.T) {
+	text := func() *configschema.Attribute { return &configschema.Attribute{Type: cty.String, Optional: true} }
+	block := func(names ...string) *configschema.Block {
+		b := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID}}
+		for _, name := range names {
+			b.Attributes[name] = text()
+		}
+		return b
+	}
+	differ := func(name string, prior, next map[string]cty.Value) bool { return !prior[name].RawEquals(next[name]) }
+	flag := block("name")
+	flag.Attributes["name"] = &configschema.Attribute{Type: cty.Bool, Optional: true}
+	oneOf := func(values ...string) func(cty.Value) []Problem {
+		return func(config cty.Value) []Problem {
+			if v := config.GetAttr("name"); !v.IsNull() && !slices.Contains(values, v.AsString()) {
+				return []Problem{{Path: []string{"name"}, Message: fmt.Sprintf("expected name to be one of %q", values)}}
+			}
+			return nil
+		}
+	}
+	soft := cty.StringVal("soft")
+	hard := func(prior, next map[string]cty.Value) (bool, error) {
+		return prior != nil && differ("name", prior, next) && !prior["name"].RawEquals(soft) && !next["name"].RawEquals(soft), nil
+	}
+	disk := block("name", "zone")
+	disk.Attributes["zone"].Required, disk.Attributes["zone"].Optional = true, false
+	disk.Attributes["size"] = &configschema.Attribute{Type: cty.Number, Optional: true}
+	disk.BlockTypes = map[string]*configschema.NestedBlock{"key": {Nesting: configschema.NestingList, Block: *block("kind")}}
+	delete(disk.BlockTypes["key"].Attributes, "id")
+	for name, tc := range map[string]struct {
+		typ  fakeType
+		want Replaces
+	}{
+		"some arguments": {
+			typ: fakeType{block: disk, plan: func(prior, next map[string]cty.Value) (bool, error) {
+				if prior == nil {
+					return false, nil
+				}
+				size := func(v cty.Value) cty.Value {
+					if v.IsNull() {
+						return cty.Zero
+					}
+					return v
+				}
+				smaller := size(next["size"]).LessThan(size(prior["size"])).True() && !next["size"].IsNull()
+				return smaller || differ("zone", prior, next) || differ("key", prior, next) && next["key"].LengthInt() != 0, nil
+			}},
+			want: Replaces{Changed: []string{"key.kind", "zone"}, Removed: []string{"key.kind"}},
+		},
+		"always": {typ: fakeType{block: block("name"), reasons: []string{"id"}, plan: func(prior, next map[string]cty.Value) (bool, error) {
+			if prior != nil {
+				next["id"] = cty.UnknownVal(cty.String)
+			}
+			return false, nil
+		}}},
+		"never": {typ: fakeType{block: block("name"), plan: func(_, _ map[string]cty.Value) (bool, error) { return false, nil }}},
+		"only one valid value": {
+			typ: fakeType{block: block("name"), validate: func(config cty.Value) []Problem {
+				if v := config.GetAttr("name"); !v.IsNull() && v.AsString() != "fixed" {
+					return []Problem{{Path: []string{"name"}, Message: `expected name to be "fixed"`}}
+				}
+				return nil
+			}, plan: func(prior, next map[string]cty.Value) (bool, error) {
+				return prior != nil && differ("name", prior, next), nil
+			}},
+			want: Replaces{Removed: []string{"name"}},
+		},
+		// Terraform and OpenTofu drop a reason that did not change.
+		"a reason that stays the same": {typ: fakeType{block: block("name", "zone"), reasons: []string{"zone"},
+			plan: func(_, _ map[string]cty.Value) (bool, error) { return false, nil }}, want: Replaces{Changed: []string{"zone"}, Removed: []string{"zone"}}},
+		// A provider that waits for its API to choose the ID says nothing about the
+		// name. A real state can have more values than the one here.
+		"another argument is the reason": {typ: fakeType{block: block("name"), reasons: []string{"id"}, plan: func(prior, next map[string]cty.Value) (bool, error) {
+			if prior != nil && differ("name", prior, next) {
+				next["id"] = cty.UnknownVal(cty.String)
+			}
+			return false, nil
+		}}},
+		"a reason that does not exist": {typ: fakeType{block: block("name"), reasons: []string{"canary"}, plan: func(_, _ map[string]cty.Value) (bool, error) { return false, nil }}},
+		// Without the argument, the object keeps its value if it had the default.
+		"default": {typ: fakeType{block: block("name"), plan: func(prior, next map[string]cty.Value) (bool, error) {
+			if next["name"].IsNull() {
+				next["name"] = cty.StringVal("standard")
+			}
+			return prior != nil && differ("name", prior, next), nil
+		}}, want: Replaces{Changed: []string{"name"}}},
+		"no default, but false is like nothing": {typ: fakeType{block: flag, plan: func(prior, next map[string]cty.Value) (bool, error) {
+			on := func(v cty.Value) bool { return v.RawEquals(cty.True) }
+			return prior != nil && on(prior["name"]) != on(next["name"]), nil
+		}}, want: Replaces{Changed: []string{"name"}}},
+		// An empty text in the list must not hide the values after it.
+		"values after an empty one": {typ: fakeType{block: block("name"), validate: func(config cty.Value) []Problem {
+			if v := config.GetAttr("name"); !v.IsNull() && !slices.Contains([]string{"", "hard a", "hard b"}, v.AsString()) {
+				return []Problem{{Path: []string{"name"}, Message: fmt.Sprintf("%q not in %#v", v.AsString(), []string{"", "hard b", "hard a"})}}
+			}
+			return nil
+		}, plan: hard}, want: Replaces{Changed: []string{"name"}, Removed: []string{"name"}}},
+		// Some providers list the accepted values in a random order.
+		"values in one order":     {typ: fakeType{block: block("name"), validate: oneOf("soft", "hard-b", "hard-a"), plan: hard}, want: Replaces{Changed: []string{"name"}, Removed: []string{"name"}}},
+		"values in another order": {typ: fakeType{block: block("name"), validate: oneOf("hard-a", "soft", "hard-b"), plan: hard}, want: Replaces{Changed: []string{"name"}, Removed: []string{"name"}}},
+		// Only the probe uses this value.
+		"crash with another value": {typ: fakeType{block: block("name"), plan: func(prior, next map[string]cty.Value) (bool, error) {
+			if next["name"].RawEquals(cty.StringVal("example-2")) {
+				return true, status.Error(codes.Unavailable, "error reading from server: EOF")
+			}
+			return prior != nil && differ("name", prior, next), nil
+		}}, want: Replaces{Removed: []string{"name"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := check(t, tc.typ)
+			if !reflect.DeepEqual(result.Replaces, tc.want) {
+				t.Errorf("got %+v, want %+v", result.Replaces, tc.want)
+			}
+			if len(result.Crashes) != 0 {
+				t.Errorf("the probe changed the result: %v", result.Crashes)
+			}
+		})
+	}
+}
+
 func attributesOf(t *testing.T, value cty.Value) map[string]cty.Value {
 	t.Helper()
 	if value.IsNull() || !value.IsKnown() {
@@ -701,6 +841,49 @@ func TestEmptyValueRulesOfDiscovery(t *testing.T) {
 		result := checker.Check("example_thing")
 		if _, changes := result.Stages[stageStable]; changes != (rules != nil) {
 			t.Errorf("rules %q: stages = %q", rules, result.Stages)
+		}
+	}
+}
+
+// The provider names each reason with a path into lists, maps and sets.
+func TestReasonsToReplace(t *testing.T) {
+	step := func(number protowire.Number, value string) []byte {
+		return appendBytes(nil, 1, appendBytes(nil, number, []byte(value)))
+	}
+	index := func(n uint64) []byte {
+		return appendBytes(nil, 1, protowire.AppendVarint(protowire.AppendTag(nil, 3, protowire.VarintType), n))
+	}
+	disk := func(name string) cty.Value { return cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal(name)}) }
+	object := func(label string, size cty.Value, disks ...cty.Value) cty.Value {
+		return cty.ObjectVal(map[string]cty.Value{
+			"tags": cty.MapVal(map[string]cty.Value{"team": cty.StringVal(label), "env": cty.StringVal("test")}), "disk": cty.ListVal(disks), "size": size, "secret": cty.NullVal(cty.String),
+		})
+	}
+	before, after := object("a", cty.Zero, disk("x"), disk("y")), object("b", cty.UnknownVal(cty.Number), disk("x"))
+	block := &configschema.Block{
+		Attributes: map[string]*configschema.Attribute{"tags": {Type: cty.Map(cty.String)}, "secret": {Type: cty.String, WriteOnly: true}},
+		BlockTypes: map[string]*configschema.NestedBlock{"disk": {Block: configschema.Block{Attributes: map[string]*configschema.Attribute{"name": {Type: cty.String}, "key": {Type: cty.String, WriteOnly: true}}}}},
+	}
+	for name, tc := range map[string]struct {
+		path                   []byte
+		counts, hidden, absent bool
+	}{
+		"changed entry":    {path: slices.Concat(step(1, "tags"), step(2, "team")), counts: true},
+		"same entry":       {path: slices.Concat(step(1, "tags"), step(2, "env"))},
+		"whole map":        {path: step(1, "tags"), counts: true},
+		"same block":       {path: slices.Concat(step(1, "disk"), index(0), step(1, "name"))},
+		"removed block":    {path: slices.Concat(step(1, "disk"), index(1), step(1, "name")), counts: true},
+		"no such block":    {path: slices.Concat(step(1, "disk"), index(7)), absent: true},
+		"unknown":          {path: step(1, "size"), counts: true},
+		"write-only":       {path: step(1, "secret"), hidden: true},
+		"write-only block": {path: slices.Concat(step(1, "disk"), index(0), step(1, "key")), hidden: true, absent: true},
+	} {
+		path := attributePath(tc.path)
+		if counts, err := replaces(before, after, path); counts != tc.counts || (err != nil) != tc.absent {
+			t.Errorf("%s: %t, %v", name, counts, err)
+		}
+		if got := writeOnly(block, path); got != tc.hidden {
+			t.Errorf("%s: write-only %t", name, got)
 		}
 	}
 }

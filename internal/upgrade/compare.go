@@ -21,44 +21,95 @@ type Input struct {
 type review struct {
 	old, new *side
 	plans    []*plan
-	reasons  map[string][]string // by type, from outcomes
+	reasons  map[string][]string // by kind, from outcomes
 	groups   map[group]*collected
 	private  bool
 	accepted int // changes that the new configuration declares itself
 	unequal  int // matched resources with other attributes
 	versions map[Version]bool
+	kin      map[place]int32 // new blocks by kind and name, -1 if several
 }
+
+// A class keeps what a plan proves, what files suggest, what files cannot
+// compare and what is missing apart.
+type class uint8
+
+const (
+	fromFiles class = iota
+	fromPlan
+	notCompared
+	notSupplied
+)
 
 // A group is what all resources of one finding share.
 type group struct {
-	planned                                                            bool
-	code, side, effect, typ, newType, argument, rule, possible, detail string
+	class
+	code, side, effect, typ, newType, argument, path, rule, possible, detail string
 }
 
 type collected struct {
 	count, dependents int
 	refs              []Reference
+	// What the finding is about, to see later if a plan covers it.
+	objects []*object
+	folders []*root
 }
 
-func (r *review) find(g group, oldAddress, newAddress, folder string, dependents int) {
+// about says what a finding is about: an old object, or else a new folder.
+type about struct {
+	object *object
+	folder *root
+}
+
+func (r *review) find(g *group, oldAddress, newAddress, folder string, dependents int, what about) {
+	key := *g
+	g = &key
 	hidden := g.newType != "" && publicType(g.newType) == ""
 	g.typ, g.newType = publicType(g.typ), publicType(g.newType)
 	if hidden || g.typ == "" {
-		g.argument, g.detail = "", "" // a private provider can name them after anything
+		g.argument, g.path, g.detail = "", "", "" // a private provider can name them after anything
 	}
 	if g.newType == g.typ {
 		g.newType = ""
 	}
-	c := r.groups[g]
+	c := r.groups[key]
 	if c == nil {
 		c = &collected{}
-		r.groups[g] = c
+		r.groups[key] = c
 	}
 	c.count++
 	c.dependents += dependents
+	switch {
+	case what.object != nil:
+		c.objects = append(c.objects, what.object)
+	case what.folder != nil:
+		c.folders = append(c.folders, what.folder)
+	}
 	if r.private {
 		c.refs = append(c.refs, Reference{Folder: folder, Old: oldAddress, New: newAddress})
 	}
+}
+
+// unplanned counts the resources of a finding that no plan covers.
+func (c *collected) unplanned() int {
+	n := c.count
+	for _, o := range c.objects {
+		if o.planned {
+			n--
+		}
+	}
+	for _, folder := range c.folders {
+		if folder.planned {
+			n--
+		}
+	}
+	return n
+}
+
+// miss counts missing evidence for one resource.
+func (r *review) miss(s *side, code, typ, oldAddress, newAddress, folder string) {
+	s.gaps[code]++
+	r.find(&group{class: notSupplied, code: code, side: s.name, typ: typ}, oldAddress, newAddress, folder, 0, about{})
 }
 
 // Run reads the files and compares them. It returns an error only for wrong
@@ -96,6 +147,9 @@ func Run(ctx context.Context, in Input) (*Report, error) {
 		r.compare(news)
 	}
 	r.inspect(r.old)
+	r.kin = nil
+	r.old.release()
+	r.new.release()
 	if err := r.readPlans(ctx, in, news); err != nil {
 		return nil, err
 	}
@@ -120,8 +174,9 @@ func (r *review) addOutcome(path string) error {
 	r.version("new", "terraformer", o.Terraformer)
 	add := func(reasons []outcomeReason) {
 		for _, reason := range reasons {
-			if reason.Type != "" && slices.Contains(outcomeReasons, reason.Code) && !slices.Contains(r.reasons[reason.Type], reason.Code) {
-				r.reasons[reason.Type] = append(r.reasons[reason.Type], reason.Code)
+			// The new import can give an object another type.
+			if kind := kindOf(reason.Type); kind != "" && contains(outcomeReasons, reason.Code) && !contains(r.reasons[kind], reason.Code) {
+				r.reasons[kind] = append(r.reasons[kind], reason.Code)
 			}
 		}
 	}
@@ -178,11 +233,11 @@ func (r *review) inspect(s *side) {
 		o := &s.objects[i]
 		rule := ""
 		found := func(code, effect string) {
-			before, after := o.address, ""
+			before, after, what := o.address, "", about{object: o}
 			if s == r.new {
-				before, after = after, before
+				before, after, what = after, before, about{folder: &s.roots[o.root]}
 			}
-			r.find(group{code: code, side: s.name, effect: effect, typ: o.typ, rule: rule}, before, after, s.folder(o), s.dependents(o))
+			r.find(&group{code: code, side: s.name, effect: effect, typ: o.typ, rule: rule}, before, after, s.folder(o), s.dependents(o), what)
 		}
 		switch {
 		case o.deposed && s == r.old:
@@ -303,7 +358,53 @@ func (r *review) match(news objectIndex) []int32 {
 			}
 		}
 	}
+	r.matchARNs(matched)
 	return matched
+}
+
+// matchARNs finds objects whose ID has another form in the new output. It needs
+// a type that the provider identifies by its ARN, and an ARN that only one
+// unmatched resource of a kind has on each side.
+func (r *review) matchARNs(matched []int32) {
+	type key struct {
+		arn  digest
+		kind string
+	}
+	const several = -1
+	add := func(set map[key]int32, o *object, i int) {
+		if o.arn == (digest{}) || o.deposed || !arns().identity[o.typ] {
+			return
+		}
+		k := key{o.arn, kindOf(o.typ)}
+		if _, repeated := set[k]; repeated {
+			i = several
+		}
+		set[k] = int32(i)
+	}
+	lost := make(map[key]int32)
+	for i := range matched {
+		if matched[i] == unmatched {
+			add(lost, &r.old.objects[i], i)
+		}
+	}
+	if len(lost) == 0 {
+		return
+	}
+	taken := make(map[int32]bool)
+	for _, j := range matched {
+		taken[j] = true
+	}
+	free := make(map[key]int32)
+	for j := range r.new.objects {
+		if !taken[int32(j)] {
+			add(free, &r.new.objects[j], j)
+		}
+	}
+	for k, i := range lost {
+		if j, ok := free[k]; ok && i != several && j != several {
+			matched[i] = j
+		}
+	}
 }
 
 // deleted reports a removed block that does not keep the object.
@@ -415,11 +516,11 @@ func (r *review) compare(news objectIndex) {
 		pair := pairs[o.root]
 		// Another object at the old address is worse than a missing one.
 		collision := false
-		if pair >= 0 && o.key != (digest{}) && j != ambiguous {
+		if pair >= 0 && o.key != (digest{}) && j != ambiguous && (j < 0 || !r.declaresMove(o, &r.new.objects[j])) {
 			if at, ok := r.new.at(pair, o.address); ok && at != j {
 				n := &r.new.objects[at]
 				if collision = n.key != (digest{}) && !o.compatible(&n.identity); collision {
-					r.single(o, n, group{code: "address-collision", effect: Replace})
+					r.single(o, n, &group{code: "address-collision", effect: Replace})
 					reported[at] = true
 				}
 			}
@@ -429,7 +530,7 @@ func (r *review) compare(news objectIndex) {
 			r.compareAlone(o, j, pair, taken)
 		case j < 0:
 		case r.deleted(o, pair):
-			r.single(o, nil, group{code: "removed-block", effect: Destroy})
+			r.single(o, nil, &group{code: "removed-block", effect: Destroy})
 			if owner[j] == int32(i) {
 				delete(reported, j)
 			}
@@ -441,10 +542,12 @@ func (r *review) compare(news objectIndex) {
 		case owner[j] == int32(i):
 			r.comparePair(o, &r.new.objects[j], pair, homes, tied)
 		case o.foreign:
-			r.single(o, &r.new.objects[j], group{code: "wrong-service", effect: Destroy})
+			r.single(o, &r.new.objects[j], &group{code: "wrong-service", effect: Destroy})
 		}
 	}
 	r.compareAddresses(pairs, taken)
+	r.countOwners(matched)
+	r.compareImports(matched, homes)
 	missing := make(map[string]bool) // types whose old state is missing
 	for _, key := range slices.Concat(r.old.stateless, r.old.unclear) {
 		if r.old.roots[key.root].unsure {
@@ -462,13 +565,130 @@ func (r *review) compare(news objectIndex) {
 	r.reportNew(reported, taken, homes, missing)
 }
 
+// declaresMove reports that moved blocks lead from an old address to the new one.
+func (r *review) declaresMove(o, n *object) bool {
+	if o.address == n.address {
+		return false
+	}
+	at := n.root
+	if after, _ := r.new.block(n.root, n.base); after != nil {
+		at = after.root
+	}
+	to, ok := r.new.follow(at, o.address)
+	return ok && to == n.address
+}
+
+// countOwners reports new resources for which the old states have several. The
+// new configuration has only one address, so the others would be deleted.
+func (r *review) countOwners(matched []int32) {
+	type owners struct {
+		first   int32
+		more    bool
+		foreign bool // one belongs to another service
+		rule    string
+	}
+	found := make(map[int32]owners)
+	for i, j := range matched {
+		if j < 0 {
+			continue
+		}
+		o, n := &r.old.objects[i], &r.new.objects[j]
+		if o.forgotten || !o.proves(n) {
+			continue // repeated-identity covers what is not proven
+		}
+		known, ok := found[j]
+		if !ok {
+			found[j] = owners{first: int32(i), foreign: o.foreign}
+			continue
+		}
+		known.more, known.foreign = true, known.foreign || o.foreign
+		if r.old.objects[known.first].root != o.root {
+			known.rule = "other-state"
+		}
+		found[j] = known
+	}
+	for j, known := range found {
+		if known.more {
+			if known.foreign { // which one to keep matters more
+				known.rule = "wrong-service"
+			}
+			n := &r.new.objects[j]
+			r.find(&group{code: "several-owners", side: "new", effect: Destroy, typ: n.typ, rule: known.rule},
+				"", n.address, r.new.folder(n), r.new.dependents(n), about{folder: &r.new.roots[n.root]})
+		}
+	}
+}
+
+// compareImports looks at the IDs of import blocks in the new configuration.
+func (r *review) compareImports(matched, homes []int32) {
+	pairs := make(map[int32]int32, len(r.new.imports)) // new objects with an import block
+	for at, ids := range r.new.imports {
+		typ := typeOf(at.address)
+		if block, _ := r.new.block(at.root, base(at.address)); block != nil {
+			typ = block.typ
+		}
+		what, folder := about{folder: &r.new.roots[at.root]}, r.new.roots[at.root].name
+		j, stated := r.new.at(at.root, at.address)
+		if stated {
+			if pairs[j] = unmatched; r.new.objects[j].hashes[0] != 0 && !slices.Contains(ids, r.new.objects[j].hashes[0]) {
+				r.find(&group{class: notCompared, code: "import-id-form", side: "new", typ: typ}, "", at.address, folder, 0, what)
+			}
+		}
+		home := homes[at.root]
+		if home < 0 {
+			continue
+		}
+		was := r.old.imports[place{home, at.address}]
+		if was == nil || was[0] == ids[0] {
+			continue
+		}
+		g := group{code: "changed-import-id", side: "new", effect: Unknown, typ: typ}
+		if i, ok := r.old.at(home, at.address); ok && stated {
+			o, n := &r.old.objects[i], &r.new.objects[j]
+			if matched[i] == j && o.proves(n) {
+				g.rule, g.effect = "same-object", None
+			} else if o.key != (digest{}) && n.key != (digest{}) && !o.compatible(&n.identity) {
+				g.rule = "other-object"
+			}
+		}
+		r.find(&g, at.address, at.address, folder, 0, what)
+	}
+}
+
+// typeOf returns the resource type in an address.
+func typeOf(address string) string {
+	parts := strings.Split(base(address), ".")
+	return parts[max(0, len(parts)-2)]
+}
+
+// base removes the index of an instance. The index of a module stays.
+func base(address string) string {
+	if !strings.HasSuffix(address, "]") {
+		return address
+	}
+	start, quoted := len(address), false
+	for i := 0; i < len(address); i++ {
+		switch address[i] {
+		case '\\':
+			i++
+		case '"':
+			quoted = !quoted
+		case '[':
+			if !quoted {
+				start = i
+			}
+		}
+	}
+	return address[:start]
+}
+
 // reportNew reports what no old resource stands for. An older release may have
 // missed it, and Terraform would create it again.
 func (r *review) reportNew(reported map[int32]bool, taken map[place]bool, homes []int32, missing map[string]bool) {
 	unread := r.old.gaps["empty-folder"]+r.old.gaps["unreadable-folder"] != 0
 	unsure := slices.ContainsFunc(r.old.roots, func(from root) bool { return from.unsure })
 	report := func(typ string, from int32, at place, address, folder string, dependents int) {
-		if r.new.imports[place{at.root, address}] {
+		if r.new.imports[place{at.root, address}] != nil {
 			r.accepted++
 			return
 		}
@@ -477,7 +697,7 @@ func (r *review) reportNew(reported map[int32]bool, taken map[place]bool, homes 
 		if unread || missing[typ] || home < 0 && unsure || home >= 0 && r.old.roots[home].unsure {
 			g.code, g.effect = "new-address", Unknown // it can have had another address
 		}
-		r.find(g, "", address, folder, dependents)
+		r.find(&g, "", address, folder, dependents, about{folder: &r.new.roots[at.root]})
 	}
 	for j := range r.new.objects {
 		n := &r.new.objects[j]
@@ -500,13 +720,13 @@ func (r *review) reportNew(reported map[int32]bool, taken map[place]bool, homes 
 }
 
 // single reports an old resource, with the new one if there is one.
-func (r *review) single(o, n *object, g group) {
+func (r *review) single(o, n *object, g *group) {
 	g.side, g.typ = "old", o.typ
 	address := ""
 	if n != nil {
 		g.newType, address = n.typ, n.address
 	}
-	r.find(g, o.address, address, r.old.folder(o), r.old.dependents(o))
+	r.find(g, o.address, address, r.old.folder(o), r.old.dependents(o), about{object: o})
 }
 
 func (r *review) comparePair(o, n *object, pair int32, homes []int32, tied map[[2]int32]bool) {
@@ -521,41 +741,81 @@ func (r *review) comparePair(o, n *object, pair int32, homes []int32, tied map[[
 		r.unequal++
 	}
 	proven := o.proves(n)
+	to, ends := r.new.follow(at, o.address)
+	elsewhere := pair >= 0 && n.root != pair || homes[n.root] != o.root
 	switch {
-	case o.forgotten && r.new.imports[place{at, n.address}]: // forgotten at the old address and imported at the new one
+	case o.forgotten && r.new.imports[place{at, n.address}] != nil: // forgotten at the old address and imported at the new one
 		r.accepted++
 	case o.foreign:
-		r.single(o, n, group{code: "wrong-service", effect: Destroy})
+		r.single(o, n, &group{code: "wrong-service", effect: Destroy})
+	case o.typ != n.typ && !elsewhere && ends && to == n.address:
+		r.accepted++ // Terraform refuses it if the provider does not support the move.
 	case o.typ != n.typ:
-		r.single(o, n, group{code: "changed-type", effect: Replace, detail: detail})
-	case pair >= 0 && n.root != pair || homes[n.root] != o.root:
-		r.single(o, n, group{code: "changed-folder", effect: Destroy})
+		g := group{code: "changed-type", effect: Replace, detail: detail}
+		if nameOf(o.typ) == nameOf(n.typ) {
+			g.rule = "renamed"
+		}
+		r.single(o, n, &g)
+	case elsewhere:
+		r.single(o, n, &group{code: "changed-folder", effect: Destroy})
 	case o.address != n.address:
-		if to, ok := r.new.moved[place{at, o.address}]; ok && to == n.address {
+		if ends && to == n.address {
 			r.accepted++
+			break
+		}
+		if !ends {
+			r.single(o, n, &group{class: notCompared, code: "unclear-move"})
 			break
 		}
 		g := group{code: "changed-address", effect: Replace}
 		if shared := r.new.roots[at].shared[n.base]; shared != "" && sharesName(o.base, o.typ+"."+shared) {
 			g.rule = "shared-name"
+		} else if withoutModule(o.address) == withoutModule(n.address) {
+			g.rule = "module"
 		}
 		if !proven {
 			g.code = "possible-move"
 		}
-		r.single(o, n, g)
+		r.single(o, n, &g)
 	case !proven && before != nil && after != nil && !tied[[2]int32{o.root, n.root}] &&
 		!sameLevel(r.old.roots[before.root].name, r.new.roots[after.root].name):
 		// Another folder can be another region or account.
-		r.single(o, n, group{code: "possible-move", effect: Replace})
+		r.single(o, n, &group{code: "possible-move", effect: Replace})
+	}
+	if o.typ == n.typ && o.raw != n.raw {
+		r.single(o, n, &group{code: "changed-id", effect: Unknown})
+	}
+	if !o.foreign {
+		r.compareProviders(o, n, after)
 	}
 	r.compareArguments(o, before, after, n.address)
+}
+
+// withoutModule leaves the type, name and index of an address.
+func withoutModule(address string) string {
+	for strings.HasPrefix(address, "module.") {
+		end := strings.IndexAny(address[len("module."):], ".[")
+		if end < 0 {
+			return address
+		}
+		rest := address[len("module.")+end:]
+		if rest[0] == '[' {
+			closed := strings.Index(rest, "].")
+			if closed < 0 {
+				return address
+			}
+			rest = rest[closed+1:]
+		}
+		address = rest[1:]
+	}
+	return address
 }
 
 // compareAlone reports an old object that no new one matches by identity. Each
 // way out of it leaves a finding, a gap or a declared change.
 func (r *review) compareAlone(o *object, matched, pair int32, taken map[place]bool) {
 	if matched == ambiguous {
-		r.new.gaps["ambiguous-identity"]++
+		r.miss(r.new, "ambiguous-identity", o.typ, o.address, "", r.old.folder(o))
 		return
 	}
 	if at := r.new.configuration(pair); at >= 0 {
@@ -563,38 +823,42 @@ func (r *review) compareAlone(o *object, matched, pair int32, taken map[place]bo
 			r.accepted++
 			return
 		} else if ok {
-			r.single(o, nil, group{code: "removed-block", effect: Destroy})
+			r.single(o, nil, &group{code: "removed-block", effect: Destroy})
 			return
 		}
 	}
 	if detail := retirement(o.typ); detail != "" {
-		r.single(o, nil, group{code: "removed-integration", effect: Destroy, detail: detail})
+		r.single(o, nil, &group{code: "removed-integration", effect: Destroy, detail: detail})
 		return
 	}
 	// Without an ID on one side, only the address is left.
 	if pair >= 0 {
-		after, _ := r.new.block(pair, o.base)
-		at, stated := r.new.at(pair, o.address)
+		address := r.movedAddress(pair, o)
+		after, _ := r.new.block(pair, base(address))
+		at, stated := r.new.at(pair, address)
 		if after != nil && (!stated || o.key == (digest{}) || r.new.objects[at].key == (digest{})) {
-			r.new.gaps["address-only"]++
-			taken[place{after.root, o.base}] = true
+			r.miss(r.new, "address-only", o.typ, o.address, address, r.old.folder(o))
+			taken[place{after.root, base(address)}] = true
 			before, _ := r.old.block(o.root, o.base)
-			r.compareArguments(o, before, after, o.address)
+			if address != o.address {
+				r.accepted++
+			}
+			r.compareArguments(o, before, after, address)
 			return
 		}
 	}
 	if o.foreign {
-		r.single(o, nil, group{code: "wrong-service", effect: Destroy})
+		r.single(o, nil, &group{code: "wrong-service", effect: Destroy})
 		return
 	}
 	for _, gap := range []string{"state-missing", "unreadable-state", "no-identity", "empty-folder"} {
 		if r.new.gaps[gap] != 0 {
-			r.single(o, nil, group{code: "address-missing", effect: Unknown})
+			r.single(o, nil, &group{code: "address-missing", effect: Unknown})
 			return
 		}
 	}
 	g := group{code: "omitted", effect: Destroy, rule: "unknown"}
-	switch reasons := r.reasons[o.typ]; {
+	switch reasons := r.reasons[kindOf(o.typ)]; {
 	case o.credential:
 		g.rule = "credential"
 	case len(reasons) == 1:
@@ -602,7 +866,7 @@ func (r *review) compareAlone(o *object, matched, pair int32, taken map[place]bo
 	case len(reasons) > 1:
 		g.possible = "several"
 	}
-	r.single(o, nil, g)
+	r.single(o, nil, &g)
 }
 
 // configuration returns the folder that belongs to a root. For a separate state
@@ -629,21 +893,62 @@ func (r *review) compareAddresses(pairs []int32, taken map[place]bool) {
 		before := &r.old.resources[r.old.blocks[key]]
 		o := &object{address: key.address, base: key.address, typ: before.typ, root: key.root}
 		if detail := retirement(o.typ); detail != "" {
-			r.single(o, nil, group{code: "removed-integration", effect: Destroy, detail: detail})
+			r.single(o, nil, &group{code: "removed-integration", effect: Destroy, detail: detail})
 			continue
 		}
 		var after *resourceBlock
+		address := key.address
 		if pair := pairs[key.root]; pair >= 0 {
-			after, _ = r.new.block(pair, key.address)
+			address = r.movedAddress(pair, o)
+			if after, _ = r.new.block(pair, address); after == nil {
+				if after = r.renamed(pair, before); after != nil {
+					address = after.typ + "." + after.name
+					r.single(o, &object{address: address, typ: after.typ}, &group{code: "changed-type", effect: Unknown, rule: "same-name"})
+				}
+			} else if address != key.address {
+				r.accepted++
+			}
 		}
 		if after == nil {
-			r.single(o, nil, group{code: "address-missing", effect: Unknown})
+			r.single(o, nil, &group{code: "address-missing", effect: Unknown})
 			continue
 		}
-		taken[place{after.root, key.address}] = true
-		r.new.gaps["address-only"]++
-		r.compareArguments(o, before, after, o.address)
+		taken[place{after.root, address}] = true
+		r.miss(r.new, "address-only", o.typ, o.address, address, r.old.folder(o))
+		r.compareArguments(o, before, after, address)
 	}
+}
+
+// movedAddress is the address of an old object after the moved blocks. Without
+// an ID, nothing else can tell.
+func (r *review) movedAddress(pair int32, o *object) string {
+	to, ok := r.new.follow(pair, o.address)
+	if !ok {
+		r.single(o, nil, &group{class: notCompared, code: "unclear-move"})
+		return o.address
+	}
+	return to
+}
+
+// renamed finds the block with the same name and another name of the same type.
+// Only state can prove that both are one object.
+func (r *review) renamed(pair int32, before *resourceBlock) *resourceBlock {
+	if r.kin == nil {
+		r.kin = make(map[place]int32, len(r.new.resources))
+		for i := range r.new.resources {
+			b := &r.new.resources[i]
+			key := place{b.root, kindOf(b.typ) + "." + b.name}
+			if _, repeated := r.kin[key]; repeated {
+				r.kin[key] = -1
+			} else {
+				r.kin[key] = int32(i)
+			}
+		}
+	}
+	if i, ok := r.kin[place{pair, kindOf(before.typ) + "." + before.name}]; ok && i >= 0 {
+		return &r.new.resources[i]
+	}
+	return nil
 }
 
 // matchTypes finds objects with a new type that no rule knows. It needs a
@@ -695,57 +1000,190 @@ func (r *review) compareArguments(o *object, before, after *resourceBlock, addre
 	if after == nil {
 		return // counted as missing configuration
 	}
-	found := func(g group) {
+	found := func(g *group) {
 		g.side, g.typ, g.newType = "old", o.typ, after.typ
+		if name, _, nested := strings.Cut(g.argument, "."); nested {
+			g.argument, g.path = name, publicPath(g.argument)
+		}
 		g.argument = publicArgument(g.argument)
-		r.find(g, o.address, address, r.old.roots[o.root].name, 0)
+		r.find(g, o.address, address, r.old.roots[o.root].name, 0, about{object: o})
 	}
-	has := slices.Contains[[]string]
+	if nameOf(o.typ) != nameOf(after.typ) {
+		if !after.ignoreAll && !o.foreign {
+			found(&group{class: notCompared, code: "other-type"}) // not even the names mean the same
+		}
+		return
+	}
+	has := contains
 	covered := func(name string) bool {
-		return after.ignoreAll || has(after.args, name) || has(after.open, name) || has(after.ignored, name)
+		return after.ignoreAll || after.has(name) || has(after.open, name) || has(after.ignored, name)
 	}
-	reported := make(map[string]bool)
 	if before != nil {
-		for _, name := range before.args {
-			if reported[name] || covered(name) || watched(o.typ, name) != nil && o.keys[name] != nil {
+		for i := range before.args {
+			name := before.args[i].name
+			if covered(name) || watched(o.typ, name) != nil && o.keys[name] != nil {
 				continue
 			}
-			reported[name] = true
 			g := group{code: "argument-removed", effect: Unknown, argument: name}
 			if rule := watched(o.typ, name); rule != nil {
 				g.effect, g.detail = None, rule.guide
 			}
 			if clearedArgument(o.typ, name) {
 				g.rule = "credential"
-			} else if g.rule = leftOut(o.typ, name, before.args); g.rule != "" {
+			} else if g.rule = leftOut(o.typ, name, before); g.rule != "" {
 				g.effect = None
+			} else if r.replaces(after, name, true) {
+				g.rule, g.effect = "forces-replacement", Replace
 			}
-			found(g)
+			found(&g)
 		}
-		for _, name := range after.args {
-			if !reported[name] && !has(before.args, name) && !has(before.open, name) {
-				reported[name] = true
-				found(group{code: "argument-added", effect: Unknown, argument: name})
+		for i := range after.args {
+			if name := after.args[i].name; !before.has(name) && !has(before.open, name) {
+				found(&group{code: "argument-added", effect: Unknown, argument: name})
 			}
 		}
 	}
+	told := "" // the watched map that a finding covers already
 	for _, name := range watchedMaps[o.typ] {
 		rule := watched(o.typ, name)
 		if len(o.keys[name]) == 0 || o.typ != after.typ || after.ignoreAll || has(after.ignored, name) || has(after.open, name) {
 			continue
 		}
-		if !has(after.args, name) {
+		if !after.has(name) {
 			g := group{code: "argument-removed", effect: None, argument: name, detail: rule.guide}
 			if clearedArgument(o.typ, name) {
 				g.rule = "credential"
 			}
-			found(g)
+			found(&g)
 			continue
 		}
 		if slices.ContainsFunc(o.keys[name], func(key string) bool { return !has(after.keys[name], key) }) {
-			found(group{code: "entries-removed", effect: Update, argument: name, detail: rule.guide})
+			found(&group{code: "entries-removed", effect: Update, argument: name, detail: rule.guide})
+			told = name
 		}
 	}
+	if before != nil && !after.ignoreAll {
+		r.compareValues(before, after, told, found)
+	}
+}
+
+// compareValues looks for arguments that both configurations have with another
+// value. Two literal texts, or references that state resolves, are proof.
+func (r *review) compareValues(before, after *resourceBlock, told string, found func(*group)) {
+	if before.json != after.json {
+		if len(before.args)+len(after.args) != 0 {
+			found(&group{class: notCompared, code: "other-syntax"})
+		}
+		return
+	}
+	was, now := r.old.resolve(before.root), r.new.resolve(after.root)
+	var walk func(path string, old, next []value)
+	walk = func(path string, old, next []value) {
+		for i := range old {
+			a := &old[i]
+			at, b := path+a.name, find(next, a.name)
+			if path == "" && (b == nil || a.name == told || contains(after.ignored, a.name)) {
+				continue // reported by its name alone, or without an effect
+			}
+			if b == nil {
+				g := group{code: "argument-removed", effect: Unknown, argument: at}
+				if credentialPath(before.typ, at) {
+					g.rule = "credential"
+				} else if r.replaces(after, at, true) {
+					g.rule, g.effect = "forces-replacement", Replace
+				}
+				found(&g)
+				continue
+			}
+			x, sureX := a.total(was)
+			y, sureY := b.total(now)
+			sure := max(sureX, sureY)
+			if sure != uncertain && x.exact == y.exact {
+				continue
+			}
+			inner, single := a.block()
+			if other, ok := b.block(); ok && single {
+				walk(at+".", inner, other)
+				continue
+			}
+			switch {
+			case sure != certain:
+				found(&group{class: notCompared, code: "expression", argument: at})
+			case credentialPath(before.typ, at) || credentialPath(after.typ, at):
+				found(&group{class: notCompared, code: "credential-value", argument: at})
+			case x.loose == y.loose:
+				found(&group{class: notCompared, code: "form-only", argument: at})
+			case r.replaces(after, at, false):
+				found(&group{code: "changed-value", effect: Replace, argument: at, rule: "forces-replacement"})
+			default:
+				found(&group{code: "changed-value", effect: Unknown, argument: at})
+			}
+		}
+		for i := range next {
+			if name := next[i].name; path != "" && find(old, name) == nil {
+				found(&group{code: "argument-added", effect: Unknown, argument: path + name})
+			}
+		}
+	}
+	walk("", before.args, after.args)
+}
+
+// replaces reports that the provider version of the new configuration replaces
+// an object if an argument changes, or if it is removed.
+func (r *review) replaces(after *resourceBlock, path string, removed bool) bool {
+	return replaces(after.typ, path, r.new.required[place{after.root, after.local()}].version, removed)
+}
+
+// local returns the local name of the provider of a resource.
+func (r *resourceBlock) local() string {
+	name, _, _ := strings.Cut(r.provider, ".")
+	if name == "" {
+		name, _, _ = strings.Cut(r.typ, "_")
+	}
+	return name
+}
+
+// compareProviders compares what the old state says with the new configuration.
+func (r *review) compareProviders(o, n *object, after *resourceBlock) {
+	source, alias, known := stateProvider(o.provider)
+	next, nextAlias, nextKnown := stateProvider(n.provider)
+	if after != nil {
+		if p, ok := r.new.required[place{after.root, after.local()}]; ok {
+			next, nextKnown = fullSource(p.source), p.source != ""
+		}
+		_, nextAlias, _ = strings.Cut(after.provider, ".")
+	}
+	switch {
+	case !known && !nextKnown && o.provider == n.provider:
+	case !known || !nextKnown:
+		r.single(o, n, &group{class: notCompared, code: "provider-unclear"})
+	case source != next:
+		r.single(o, n, &group{code: "changed-provider-source", effect: Unknown})
+	case alias != nextAlias:
+		r.single(o, n, &group{code: "changed-provider-alias", effect: Unknown})
+	}
+}
+
+// stateProvider reads the provider of a resource in state, for example
+// module.a.provider["registry.terraform.io/hashicorp/aws"].west.
+func stateProvider(text string) (source, alias string, ok bool) {
+	_, rest, found := strings.Cut(text, `provider["`)
+	source, rest, closed := strings.Cut(rest, `"]`)
+	if !found || !closed || strings.Contains(source, "/-/") { // from before Terraform 0.13
+		return "", "", false
+	}
+	return fullSource(source), strings.TrimPrefix(rest, "."), true
+}
+
+// fullSource leaves out the default registry. Terraform and OpenTofu have
+// different ones for the same providers.
+func fullSource(source string) string {
+	source = strings.ToLower(source)
+	source = strings.TrimPrefix(strings.TrimPrefix(source, "registry.terraform.io/"), "registry.opentofu.org/")
+	if source != "" && !strings.Contains(source, "/") {
+		source = "hashicorp/" + source
+	}
+	return source
 }
 
 func (r *review) version(side, tool, text string) {

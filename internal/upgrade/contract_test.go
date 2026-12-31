@@ -62,7 +62,7 @@ func TestOutcomeContract(t *testing.T) {
 	if r := read(report); r.new.gaps["incomplete-import"] != 1 {
 		t.Error("a skip that nobody accepted is not counted")
 	}
-	if r := read(report, importreport.ReasonCredential); len(r.new.gaps) != 0 || !slices.Equal(r.reasons["kubernetes_secret_v1"], []string{"credential"}) {
+	if r := read(report, importreport.ReasonCredential); len(r.new.gaps) != 0 || !slices.Equal(r.reasons["kubernetes_secret"], []string{"credential"}) {
 		t.Errorf("%v, %v", r.new.gaps, r.reasons)
 	}
 }

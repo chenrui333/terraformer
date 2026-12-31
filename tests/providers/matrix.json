@@ -1987,7 +1987,7 @@
     "panos_address_object": {"refreshed": "no functional case reads it from an API"},
     "panos_administrative_tag": {"refreshed": "no functional case reads it from an API"},
     "panos_aggregate_interface": {"refreshed": "no functional case reads it from an API"},
-    "panos_anti_spyware_security_profile": {"valid": "untested: with botnet_list: the check finds no valid configuration", "refreshed": "no functional case reads it from an API", "planned": "untested: with botnet_list: the check finds no valid configuration", "unchanged": "untested: with botnet_list: the check finds no valid configuration", "untested": 1},
+    "panos_anti_spyware_security_profile": {"refreshed": "no functional case reads it from an API"},
     "panos_antivirus_security_profile": {"refreshed": "no functional case reads it from an API"},
     "panos_application_group": {"refreshed": "no functional case reads it from an API"},
     "panos_application_object": {"refreshed": "no functional case reads it from an API"},

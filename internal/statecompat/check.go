@@ -67,6 +67,8 @@ type Result struct {
 	// Rejected lists optional arguments whose empty value the provider does not
 	// accept. Terraformer has to leave them out.
 	Rejected []string `json:"rejected,omitempty"`
+	// Replaces has what the upgrade review needs. It is no finding.
+	Replaces Replaces `json:"replaces"`
 }
 
 // subject is a type under test.
@@ -155,6 +157,7 @@ func (c *Checker) Check(kind string) Result {
 		result.Findings = append(result.Findings, Finding{"crash", method, shorten(s.crashed[method])})
 	}
 	result.Crashes = slices.Sorted(maps.Keys(s.crashes))
+	result.Replaces = s.replacements() // last, so that it cannot change the rest
 	return result
 }
 

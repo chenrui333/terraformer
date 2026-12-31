@@ -209,10 +209,14 @@ func (s Schema) Describe(t *testing.T, kind reflect.Type, rule object, at string
 				continue
 			}
 			names = append(names, tag)
-			if options == "" {
+			sub, ok := properties[tag].(object)
+			// Older reports of the same version do not have a later property.
+			required, _ := rule["required"].([]any)
+			description, _ := sub["description"].(string)
+			if options == "" && (slices.Contains(required, any(tag)) || !strings.HasPrefix(description, "Since v")) {
 				always = append(always, tag)
 			}
-			if sub, ok := properties[tag].(object); ok {
+			if ok {
 				s.Describe(t, kind.Field(i).Type, sub, at+"."+tag, optional)
 			} else {
 				t.Errorf("%s: the schema lacks %s", at, tag)

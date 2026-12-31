@@ -362,7 +362,7 @@ func sampleType(typ cty.Type, text string, number int64) cty.Value {
 }
 
 var (
-	quoted     = regexp.MustCompile("\"([^\"\n]{1,300})\"|'([^'\n]{1,300})'|`([^`\n]{1,300})`")
+	quoted     = regexp.MustCompile("\"([^\"\n]{0,300})\"|'([^'\n]{1,300})'|`([^`\n]{1,300})`")
 	bracketed  = regexp.MustCompile(`\[([^\]\n]+)\]`)
 	exampleID  = regexp.MustCompile(`(?m)(?:^|\s)>?\s*(/[^\s,"']+)`)
 	numbers    = regexp.MustCompile(`-?[0-9]+`)

@@ -51,18 +51,16 @@ var changesOutside = map[string][]string{
 
 // leftOut tells why a current import leaves out an argument that the old
 // configuration still has. Add one only with a functional case that imports it.
-func leftOut(typ, argument string, old []string) string {
-	has := func(names ...string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(old, name) })
-	}
+func leftOut(typ, argument string, old *resourceBlock) string {
+	has := func(names ...string) bool { return slices.ContainsFunc(names, old.has) }
 	const block = "primary_network_interface"
 	other := map[string]string{"ipv6_address_count": "ipv6_addresses", "ipv6_addresses": "ipv6_address_count",
 		"placement_group": "placement_group_id", "placement_group_id": "placement_group"}[argument]
 	switch {
 	case typ == "aws_instance" && (other != "" && has(other) || argument == block && has(instanceInterface...) ||
-		has(block) && slices.Contains(instanceInterface, argument)):
+		has(block) && contains(instanceInterface, argument)):
 		return "rejected"
-	case typ == "aws_instance" && argument == "security_groups" && has("vpc_security_group_ids"), slices.Contains(changesOutside[typ], argument):
+	case typ == "aws_instance" && argument == "security_groups" && has("vpc_security_group_ids"), contains(changesOutside[typ], argument):
 		return "changes-outside"
 	}
 	return ""
@@ -74,10 +72,11 @@ func leftOut(typ, argument string, old []string) string {
 // only with a case in tests/providers/upgrade.py that applies the change and
 // sees no request except reads.
 var providerSettings = map[string][]string{
-	"aws_docdb_cluster":    {"skip_final_snapshot"},
-	"aws_instance":         {"force_destroy", "user_data_replace_on_change"},
-	"aws_neptune_cluster":  {"skip_final_snapshot"},
-	"aws_redshift_cluster": {"apply_immediately", "skip_final_snapshot"},
+	"aws_docdb_cluster":         {"skip_final_snapshot"},
+	"aws_instance":              {"force_destroy", "user_data_replace_on_change"},
+	"aws_organizations_account": {"close_on_deletion", "create_govcloud"},
+	"aws_neptune_cluster":       {"skip_final_snapshot"},
+	"aws_redshift_cluster":      {"apply_immediately", "skip_final_snapshot"},
 }
 
 // The effect of a finding if someone applies the new configuration to the old
@@ -101,6 +100,9 @@ func explain(g *group) meaning {
 	if m, ok := ruled[[2]string{g.code, g.rule}]; ok && (g.code != "argument-removed" || g.detail == "") {
 		return m
 	}
+	if g.class == notCompared {
+		return comparisonCodes[g.code]
+	}
 	m := codes[g.code]
 	if g.code == "argument-removed" && g.detail != "" {
 		m.action = "Leave it out, or read " + g.detail + " first. If you add only some entries, the provider removes the others."
@@ -115,45 +117,77 @@ var ruled = map[[2]string]meaning{
 	{"argument-removed", "rejected"}:        {"The provider does not accept the argument next to another one of the old configuration.", leaveOut},
 	{"argument-removed", "changes-outside"}: {"Imports leave the argument out, because its value can change outside of Terraform. The old configuration can then replace or move the object.", leaveOut},
 	{"argument-removed", "credential"}:      {"Imports leave the argument out, because it can hold a credential.", "Check a plan. If Terraform must set it, use a variable from a secret store."},
-	{"duplicate-owner", "keep"}:             {"Several resources manage the same object. This one has the right type.", "Keep this one. Run terraform state rm for the copies with the rule wrong-service, then remove their configuration."},
-	{"duplicate-owner", "wrong-service"}:    {"Several resources manage the same object. This one belongs to another service.", "Do not keep this one. Run terraform state rm for its address, then remove its configuration. Never destroy it: it is the real object."},
-	{"planned-destroy", "still-imported"}:   {"Terraform plans to delete an object that the new output still has, so it is in use.", "Stop. If only its address changed, add a moved block. If it belongs to another folder or type, import it there and run terraform state rm for the old address."},
-	{"planned-update", "timeouts-only"}:     {"Terraform plans to change only the timeouts, which it keeps in state.", "Usually nothing live changes, but the provider can still send an update."},
-	{"planned-update", "state-only"}:        {"Terraform plans to change only settings that it keeps in state, such as timeouts.", "Nothing to do. The live object does not change."},
+	{"argument-removed", "forces-replacement"}: {"The new configuration lacks an argument of the old one. The provider version that it uses replaced the object in a test of this.",
+		"Stop and check a plan. Add the argument with its old value."},
+	{"changed-value", "forces-replacement"}: {"The two configurations have another value for the argument. The provider version of the new one replaced the object in a test with two values.",
+		"Stop and check a plan. Compare the value with the live object."},
+	{"changed-type", "renamed"}:   {"The provider has several names for this resource type, and the new output has another one.", "Import it at the new address, then run terraform state rm for the old one. Some providers also accept a moved block."},
+	{"changed-type", "same-name"}: {"The new configuration has this name with another name of the same resource type. Without state, nobody can tell if it is the same object.", "Supply the state of both sides, then review again."},
+	{"changed-address", "module"}: {"The object moved into, out of or between modules. Its own name is the same.", "Add a moved block for the module or the resource before you use the new configuration with the old state."},
+	{"several-owners", "other-state"}: {"Several old states manage this object, and the new output has it once. A plan of one state does not show the others.",
+		"Keep it in one state. Run terraform state rm for its address in each of the others."},
+	{"several-owners", "wrong-service"}: {"Several old resources manage this object, and some of them belong to another service. The new output has it once.",
+		"Keep the one with the type of this finding. Run terraform state rm for the others, which wrong-service lists. If none has this type, import the object first."},
+	{"changed-import-id", "same-object"}:  {"An import block has another ID than before, but both states have the same object. The import ID has another form.", "Nothing to do if the plan has no change."},
+	{"changed-import-id", "other-object"}: {"An import block has another ID than before, and the states have another object at its address.", "Stop. Check which object belongs to the address."},
+	{"duplicate-owner", "keep"}:           {"Several resources manage the same object. This one has the right type.", "Keep this one. Run terraform state rm for the copies with the rule wrong-service, then remove their configuration."},
+	{"duplicate-owner", "wrong-service"}:  {"Several resources manage the same object. This one belongs to another service.", "Do not keep this one. Run terraform state rm for its address, then remove its configuration. Never destroy it: it is the real object."},
+	{"planned-destroy", "still-imported"}: {"Terraform plans to delete an object that the new output still has, so it is in use.", "Stop. If only its address changed, add a moved block. If it belongs to another folder or type, import it there and run terraform state rm for the old address."},
+	{"planned-update", "timeouts-only"}:   {"Terraform plans to change only the timeouts, which it keeps in state.", "Usually nothing live changes, but the provider can still send an update."},
+	{"planned-update", "state-only"}:      {"Terraform plans to change only settings that it keeps in state, such as timeouts.", "Nothing to do. The live object does not change."},
 }
 
 const leaveState = "Do not apply the new configuration to the old state. Run terraform state rm for the address, or keep its old configuration."
 
 // Finding codes. docs/upgrade-review.md explains each.
 var codes = map[string]meaning{
-	"new-object":          {"Only the new output has the object. With the old state, Terraform would try to create it.", "Add an import block with its ID, run terraform import, or leave its configuration out."},
-	"possible-move":       {"A resource with the same type and ID has another address or folder. IDs of this form can repeat under another parent, region or account.", "Compare both resources first. Only if they are the same object, add a moved block or run terraform state mv."},
-	"removed-block":       {"A removed block names the resource and does not say destroy = false. Terraform deletes the object by default, OpenTofu keeps it.", "Add a lifecycle block with destroy = false to keep the object."},
-	"new-address":         {"The old configuration does not have this address. Without the old state, nobody can tell if the object is new or had another address.", "Supply the old state, then review again."},
-	"already-gone":        {"The live object no longer exists. The refresh of the plan found that.", "Nothing is left to delete. Check that this was intended."},
-	"planned-destroy":     {"Terraform plans to delete the object.", "Stop unless you want to delete it. To keep it, run terraform state rm for the address or restore its configuration."},
-	"planned-replace":     {"Terraform plans to delete the object and create it again.", "Stop and find the argument that forces it. A changed address needs a moved block or terraform state mv."},
-	"planned-update":      {"Terraform plans to change the object.", "Compare the change with the live object before you apply."},
-	"planned-argument":    {"Terraform plans to clear an argument that state has.", "Add the argument to the configuration if you want to keep it."},
-	"planned-entries":     {"Terraform plans to remove entries from a map and keeps others.", "List every entry that you want to keep."},
-	"planned-create":      {"Terraform plans to create an object.", "If the object exists already, import it or move its old address instead."},
-	"planned-forget":      {"Terraform plans to stop managing the object without deleting it.", "Check that something else manages it."},
-	"planned-move":        {"Terraform plans to move the state to another address.", "Check that both addresses mean the same object."},
-	"omitted":             {"The old state manages an object that the new output does not have.", leaveState},
-	"address-missing":     {"The new configuration does not have this address. Without the new state, nobody can tell if the object has another address.", "Supply the new state, then review again."},
-	"removed-integration": {"Terraformer no longer imports this resource type.", leaveState},
-	"changed-address":     {"The object has another address in the new output.", "Add a moved block or run terraform state mv before you use the new configuration with the old state."},
-	"changed-type":        {"The object has another resource type in the new output.", "Terraform cannot move it between these types without provider support. Import it at the new address, then run terraform state rm for the old one."},
-	"changed-folder":      {"The new output has another division into folders, so the object belongs to another state.", "Move the resource between the two states, or start with the new state."},
-	"address-collision":   {"The new output has another ID at this address. It is a different object, or the provider changed the form of the ID.", "Do not apply it to the old state before you know which. Move the old address away first."},
-	"duplicate-owner":     {"Several resources manage the same object. Deleting one of them deletes it for all.", "Keep one. Run terraform state rm for each of the others, then remove their configuration."},
-	"repeated-identity":   {"Several resources have the same type and ID. They can be the same object.", "Compare them. If they are the same object, keep one and run terraform state rm for the others."},
-	"wrong-service":       {"The object belongs to another service, which has its own resource type.", "Run terraform state rm for the address, then remove its configuration. Never destroy it: it is the real object."},
-	"argument-removed":    {"The old configuration set an argument that the new one does not have.", "Check a plan. Add the argument if you want Terraform to keep managing it."},
-	"argument-added":      {"The new configuration sets an argument that the old one did not. The new provider version can require it.", "Compare its value with the live object in a plan."},
-	"entries-removed":     {"Old state has map entries that the new configuration does not list. The provider removes them from the live object.", "List every entry, or remove the resource from state and import it again."},
-	"tainted":             {"The old state marks the object as tainted. Terraform replaces it with the next apply.", "Run terraform untaint if the object is healthy."},
-	"deposed":             {"The old state has a leftover of an unfinished replacement. Terraform deletes it with the next apply.", "Check the leftover object before you apply anything."},
+	"new-object":              {"Only the new output has the object. With the old state, Terraform would try to create it.", "Add an import block with its ID, run terraform import, or leave its configuration out."},
+	"possible-move":           {"A resource with the same type and ID has another address or folder. IDs of this form can repeat under another parent, region or account.", "Compare both resources first. Only if they are the same object, add a moved block or run terraform state mv."},
+	"removed-block":           {"A removed block names the resource and does not say destroy = false. Terraform deletes the object by default, OpenTofu keeps it.", "Add a lifecycle block with destroy = false to keep the object."},
+	"new-address":             {"The old configuration does not have this address. Without the old state, nobody can tell if the object is new or had another address.", "Supply the old state, then review again."},
+	"already-gone":            {"The live object no longer exists. The refresh of the plan found that.", "Nothing is left to delete. Check that this was intended."},
+	"planned-destroy":         {"Terraform plans to delete the object.", "Stop unless you want to delete it. To keep it, run terraform state rm for the address or restore its configuration."},
+	"planned-replace":         {"Terraform plans to delete the object and create it again.", "Stop and find the argument that forces it. A changed address needs a moved block or terraform state mv."},
+	"planned-update":          {"Terraform plans to change the object.", "Compare the change with the live object before you apply."},
+	"planned-argument":        {"Terraform plans to clear an argument that state has.", "Add the argument to the configuration if you want to keep it."},
+	"planned-entries":         {"Terraform plans to remove entries from a map and keeps others.", "List every entry that you want to keep."},
+	"planned-create":          {"Terraform plans to create an object.", "If the object exists already, import it or move its old address instead."},
+	"planned-forget":          {"Terraform plans to stop managing the object without deleting it.", "Check that something else manages it."},
+	"planned-move":            {"Terraform plans to move the state to another address.", "Check that both addresses mean the same object."},
+	"omitted":                 {"The old state manages an object that the new output does not have.", leaveState},
+	"address-missing":         {"The new configuration does not have this address. Without the new state, nobody can tell if the object has another address.", "Supply the new state, then review again."},
+	"removed-integration":     {"Terraformer no longer imports this resource type.", leaveState},
+	"changed-address":         {"The object has another address in the new output.", "Add a moved block or run terraform state mv before you use the new configuration with the old state."},
+	"changed-value":           {"The two configurations have another value for the argument. The live object can have changed since the old import.", "Compare the value with the live object in a plan."},
+	"changed-provider-source": {"The new configuration takes the resource from another provider than the old state.", "Check that both providers are the same project. Then run terraform state replace-provider with a copy of the state."},
+	"changed-provider-alias":  {"The new configuration uses another provider block for the resource. That can be another account or region.", "Compare the settings of both provider blocks."},
+	"changed-id":              {"State has another ID for the same object. The ARN proves that it is the same.", "Do not edit the ID by hand. Import the object again if a refresh cannot read it."},
+	"changed-import-id":       {"An import block has another ID than before. It can be another object, or another form of the same ID.", "Compare both IDs, or supply the state of both sides."},
+	"several-owners":          {"Several resources of the old state manage this object, and the new output has it once. Terraform deletes it through the others.", "Run terraform state rm for all old addresses but one."},
+	"changed-type":            {"The object has another resource type in the new output.", "Terraform cannot move it between these types without provider support. Import it at the new address, then run terraform state rm for the old one."},
+	"changed-folder":          {"The new output has another division into folders, so the object belongs to another state.", "Move the resource between the two states, or start with the new state."},
+	"address-collision":       {"The new output has another ID at this address. It is a different object, or the provider changed the form of the ID.", "Do not apply it to the old state before you know which. Move the old address away first."},
+	"duplicate-owner":         {"Several resources manage the same object. Deleting one of them deletes it for all.", "Keep one. Run terraform state rm for each of the others, then remove their configuration."},
+	"repeated-identity":       {"Several resources have the same type and ID. They can be the same object.", "Compare them. If they are the same object, keep one and run terraform state rm for the others."},
+	"wrong-service":           {"The object belongs to another service, which has its own resource type.", "Run terraform state rm for the address, then remove its configuration. Never destroy it: it is the real object."},
+	"argument-removed":        {"The old configuration set an argument that the new one does not have.", "Check a plan. Add the argument if you want Terraform to keep managing it."},
+	"argument-added":          {"The new configuration sets an argument that the old one did not. The new provider version can require it.", "Compare its value with the live object in a plan."},
+	"entries-removed":         {"Old state has map entries that the new configuration does not list. The provider removes them from the live object.", "List every entry, or remove the resource from state and import it again."},
+	"tainted":                 {"The old state marks the object as tainted. Terraform replaces it with the next apply.", "Run terraform untaint if the object is healthy."},
+	"deposed":                 {"The old state has a leftover of an unfinished replacement. Terraform deletes it with the next apply.", "Check the leftover object before you apply anything."},
+}
+
+// Comparisons that files do not allow. They are neither a finding nor missing
+// evidence. A plan of the resource answers them.
+var comparisonCodes = map[string]meaning{
+	"expression":       {"The value of an argument depends on something that only Terraform can evaluate, such as a variable or the state of another folder.", "Check a plan."},
+	"form-only":        {"The values differ only in their form: the order of a list, a number written as text, or spaces in JSON. Only the provider knows if that counts.", "Check a plan."},
+	"credential-value": {"The values differ for an argument that can hold a credential. The report says no more about it.", "Compare them by hand, or check a plan."},
+	"other-syntax":     {"One configuration uses the HCL syntax and the other one JSON, so values cannot be compared.", "Import again with the same --output."},
+	"other-type":       {"The new resource has another type, and its provider defines other arguments. The arguments were not compared.", "Check a plan."},
+	"provider-unclear": {"Only one side says which provider the resource comes from, or the text has an old form.", "Run terraform providers in both folders."},
+	"import-id-form":   {"The ID of an import block is not the ID in the new state, nor a part of it. Some resource types need another ID to import.", "Compare it with the import documentation of the resource type."},
+	"unclear-move":     {"The moved blocks of the new configuration lead in a circle.", "Remove the wrong block."},
 }
 
 // Gap codes: evidence that is missing. Finding nothing proves nothing then.
@@ -190,7 +224,8 @@ var gapCodes = map[string]meaning{
 
 // Limits are true for every review.
 var limits = []Limit{
-	{"values-not-compared", "Changed values, also of provider blocks, are not compared. Only a plan shows them."},
+	{"values-not-compared", "Values are compared only between the two configurations, not with the live objects. Provider, data and variable blocks are not compared."},
+	{"no-provider-schema", "An argument without the rule forces-replacement can still replace the object. Only the provider knows."},
 	{"static-files", "Inferred findings come from files alone. No provider and no service was asked."},
 	{"requested-only", "The files show only what each import was asked to read."},
 	{"equal-ids", "Equal IDs in different folders count as one object only if the ARN agrees."},
@@ -211,12 +246,26 @@ func publicType(typ string) string {
 	return ""
 }
 
+//go:noinline
 func publicArgument(name string) string {
 	if argumentName.MatchString(name) {
 		return name
 	}
 	return ""
 }
+
+// publicPath accepts a path of block names. Keys of maps are never part of one.
+func publicPath(path string) string {
+	for name := range strings.SplitSeq(path, ".") {
+		if publicArgument(name) == "" {
+			return ""
+		}
+	}
+	return path
+}
+
+// credentialPath reports an argument that can hold a credential.
+func credentialPath(typ, path string) bool { return credentials.For(typ).Sensitive(path) }
 
 func publicVersion(text string) string {
 	if len(text) <= 64 && version.MatchString(text) {

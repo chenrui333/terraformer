@@ -281,9 +281,10 @@ then keep the old state in one of these ways:
 
 Terraformer sees only the state in its output folder or bucket. If you copied a
 state elsewhere, compare it with the new import by using
-[`upgrade-review`](upgrade-review.md), and read the plan. A changed address without a move shows as destroy and create. It also
-cannot compare types whose state has no `id`, and it does not know which names
-of an output from v0.21.0 or older were shared.
+[`upgrade-review`](upgrade-review.md), and read the plan. A changed address without a move shows as destroy and create.
+`upgrade-review` cannot compare most types whose state has no `id`. Kubernetes
+manifests are an exception. It also does not know which names of an output from
+v0.21.0 or older were shared.
 
 ## Limits
 

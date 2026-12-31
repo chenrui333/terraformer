@@ -4,6 +4,7 @@ package review
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -110,7 +111,7 @@ func describe(section *upgrade.Section) []string {
 			list = append(list, "incomplete finding "+f.Code)
 		}
 		s := f.Code + " " + f.Effect + " " + f.Type
-		for _, more := range []string{f.NewType, f.Argument, f.Rule} {
+		for _, more := range []string{f.NewType, cmp.Or(f.Path, f.Argument), f.Rule} {
 			if more != "" {
 				s += " " + more
 			}
@@ -191,14 +192,16 @@ func TestUpgradeHeroku(t *testing.T) {
 		"null":     {app("config_vars = null"), 2, []string{"argument-removed none heroku_app config_vars credential x1"}},
 		"a part":   {app(`config_vars = { CANARY_ONE = "canary" }`), 2, []string{"entries-removed update heroku_app config_vars x1"}},
 		"empty":    {app(`config_vars = {}`), 2, []string{"entries-removed update heroku_app config_vars x1"}},
-		"all":      {app(`config_vars = { "CANARY_TWO" = "canary", CANARY_ONE = "canary", CANARY_THREE = "canary" }`), 0, nil},
+		"all":      {app(`config_vars = { "CANARY_TWO" = "canary", CANARY_ONE = "canary", CANARY_THREE = "canary" }`), 3, nil},
 		"variable": {app(`config_vars = var.canary`), 3, nil},
 		"merged":   {app(`config_vars = merge({ CANARY_ONE = 1 }, var.canary)`), 3, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := reviewUpgrade(t, tc.exit, "--old", old().folder(t), "--new", tc.new.folder(t))
 			expect(t, &r.Inferred, tc.want...)
-			if tc.exit == 3 && !slices.Contains(gaps(&r), "new undecided-configuration") {
+			if name == "all" {
+				expectUnsupported(t, &r, "credential-value heroku_app config_vars x1 open1")
+			} else if tc.exit == 3 && !slices.Contains(gaps(&r), "new undecided-configuration") {
 				t.Error(gaps(&r))
 			}
 		})
@@ -225,7 +228,8 @@ func TestUpgradeOrganizations(t *testing.T) {
 	}
 	next := (&output{}).add("aws_organizations_organization", "canary_org", object{"id": "o-canary", "arn": arn}, "feature_set")
 	r := reviewUpgrade(t, 2, "--old", old.folder(t), "--new", next.folder(t))
-	expect(t, &r.Inferred, "duplicate-owner destroy aws_organizations_organization x3", "changed-address replace aws_organizations_organization x1")
+	expect(t, &r.Inferred, "duplicate-owner destroy aws_organizations_organization x3", "changed-address replace aws_organizations_organization x1",
+		"changed-id unknown aws_organizations_organization x1", "several-owners destroy aws_organizations_organization new x1")
 }
 
 // Terraformer 0.21.0 and earlier wrote every cluster as DocumentDB and Neptune.
@@ -241,7 +245,7 @@ func TestUpgradeDatabases(t *testing.T) {
 			(&output{}).add("aws_rds_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_db", cluster).
 				add("aws_neptune_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", docs),
 			[]string{"duplicate-owner destroy aws_docdb_cluster wrong-service x1", "duplicate-owner destroy aws_neptune_cluster wrong-service x1", "duplicate-owner destroy aws_rds_cluster keep x1",
-				"wrong-service destroy aws_docdb_cluster aws_rds_cluster x1", "wrong-service destroy aws_neptune_cluster aws_rds_cluster x1"},
+				"wrong-service destroy aws_docdb_cluster aws_rds_cluster x1", "wrong-service destroy aws_neptune_cluster aws_rds_cluster x1", "several-owners destroy aws_rds_cluster wrong-service new x1"},
 		},
 		"only by the wrong service": {
 			(&output{}).add("aws_docdb_cluster", "canary_db", cluster).add("aws_docdb_cluster", "canary_docs", docs),
@@ -263,10 +267,9 @@ func TestUpgradeCloudflare(t *testing.T) {
 	old := (&output{}).add("cloudflare_record", "canary_a", object{"id": record}, "name", "value").
 		add("cloudflare_filter", "canary_f", object{"id": filter}, "expression")
 	next := (&output{}).add("cloudflare_dns_record", "canary_a", object{"id": record}, "name", "content")
-	r := reviewUpgrade(t, 2, "--old", old.folder(t), "--new", next.folder(t))
-	expect(t, &r.Inferred, "changed-type replace cloudflare_record cloudflare_dns_record x1",
-		"argument-removed unknown cloudflare_record cloudflare_dns_record value x1", "argument-added unknown cloudflare_record cloudflare_dns_record content x1",
-		"removed-integration destroy cloudflare_filter x1")
+	r := reviewUpgrade(t, 3, "--old", old.folder(t), "--new", next.folder(t))
+	expect(t, &r.Inferred, "changed-type replace cloudflare_record cloudflare_dns_record x1", "removed-integration destroy cloudflare_filter x1")
+	expectUnsupported(t, &r, "other-type cloudflare_record x1 open1")
 	// The same name is no proof that two types mean one object.
 	old = (&output{}).add("aws_iam_role", "canary", object{"id": "canary-name-2024"})
 	next = (&output{}).add("aws_iam_group", "canary", object{"id": "canary-name-2024"})
@@ -280,7 +283,7 @@ func TestUpgradeSharedNames(t *testing.T) {
 	add := func(first string) *output {
 		o := (&output{}).add("aws_vpc", first, object{"id": "vpc-0123456789abcdef1"}, "cidr_block").
 			add("aws_vpc", "canary_0", object{"id": "vpc-0123456789abcdef0"}, "cidr_block").
-			add("aws_subnet", "canary_s", object{"id": "subnet-0123456789abcdef0"}, "vpc_id")
+			add("aws_subnet", "canary_s", object{"id": "subnet-0123456789abcdef0"}, "vpc_id = aws_vpc.canary_0.id")
 		o.manifest = object{"shared_names": object{"aws_vpc.canary_0": "canary", "aws_vpc." + first: "canary"}}
 		return o
 	}
