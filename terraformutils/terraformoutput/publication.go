@@ -240,7 +240,7 @@ func PublishBatch(ctx context.Context, generations []Generation, bucket *BucketS
 	transactions[0].Paths = paths
 	for _, tx := range slices.Backward(transactions) {
 		if err := tx.prepareJournal(); err != nil {
-			return false, err
+			return false, fmt.Errorf("preparing %s: %w", tx.Path, err)
 		}
 	}
 	for _, tx := range transactions {
@@ -458,14 +458,14 @@ func unchanged(ctx context.Context, transactions []*transaction) (bool, error) {
 				return false, err
 			}
 			info, err := tx.root.Lstat(name)
+			if err == nil {
+				if !privateOutputMode(info.Mode()) {
+					return false, nil // republish to restore private permissions
+				}
+				err = tx.verify(name, hash)
+			}
 			if err != nil {
-				return false, err
-			}
-			if !privateOutputMode(info.Mode()) {
-				return false, nil // republish to restore private permissions
-			}
-			if err := tx.verify(name, hash); err != nil {
-				return false, err
+				return false, fmt.Errorf("checking %s: %w", tx.Path, err)
 			}
 		}
 	}
@@ -687,7 +687,18 @@ func (tx *transaction) copyBackup(name, hash string) error {
 	if err := errors.Join(err, src.Close(), dst.Sync(), dst.Close()); err != nil {
 		return err
 	}
-	return tx.verify(backup+name, hash)
+	copied, err := tx.fileDigest(backup + name)
+	if err != nil {
+		return fmt.Errorf("reading the backup of %s: %w", name, err)
+	}
+	if copied == hash {
+		return nil
+	}
+	// Almost always, someone edited the file that was copied.
+	if err := tx.verify(name, hash); err != nil {
+		return err
+	}
+	return fmt.Errorf("cannot back up %s: the copy differs from the file", name)
 }
 
 func (tx *transaction) fileDigest(name string) (string, error) {

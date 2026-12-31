@@ -319,3 +319,51 @@ func TestPublicationCancellationStopsCommit(t *testing.T) {
 	}
 	assertAbsent(t, dir, "next.tf", stateName, manifestName, journal)
 }
+
+// Without --strict, only the publication finds an edited file. The error must
+// name the folder, and the file of the user instead of the copy in the journal.
+func TestPublicationNamesTheEditedFolder(t *testing.T) {
+	generations := func(paths []string, value string) []Generation {
+		all := batch(paths, value)
+		for i := range all {
+			render := all[i].Render
+			all[i].Render = func(stage string) ([]byte, error) {
+				if err := PrintFile(filepath.Join(stage, "constant.tf"), []byte("locals {}\n")); err != nil {
+					return nil, err
+				}
+				return render(stage)
+			}
+		}
+		return all
+	}
+	for _, value := range []string{"before", "after"} { // the same output, and a new one
+		for _, name := range []string{stateName, "constant.tf", "same.tf", "before.tf", "data/value"} {
+			for edited := range 2 {
+				for _, deleted := range []bool{false, true} {
+					paths := stagedPaths(t, 2, false)
+					if err := Publish(t.Context(), generations(paths, "before"), nil); err != nil {
+						t.Fatal(err)
+					}
+					file, want := filepath.Join(paths[edited], name), "refusing to replace modified file "+name
+					err := os.WriteFile(file, []byte("# mine\n"), 0o600)
+					if deleted {
+						err, want = os.Remove(file), filepath.Base(name)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					live := captureLive(t, paths)
+					err = Publish(t.Context(), generations(paths, value), nil)
+					if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), paths[edited]) ||
+						strings.Contains(err.Error(), paths[1-edited]) || strings.Contains(err.Error(), journal) {
+						t.Errorf("%s in folder %d, deleted=%v, new output %q: %v", name, edited, deleted, value, err)
+					}
+					live()
+					if hasJournal(paths) {
+						t.Error("left a journal")
+					}
+				}
+			}
+		}
+	}
+}
