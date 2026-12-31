@@ -10,6 +10,7 @@ func init() {
 blockstorage_volume_v1@1.54.1 availability_zone,image_id-,region,size,snapshot_id-,source_vol_id-,volume_type
 blockstorage_volume_v2@1.54.1 availability_zone,consistency_group_id-,image_id-,region,size,snapshot_id-,source_replica-,source_vol_id-,volume_type
 blockstorage_volume_v3 availability_zone,backup_id-,consistency_group_id-,image_id-,region,snapshot_id-,source_replica-,source_vol_id-
-compute_instance_v2 availability_zone,availability_zone_hints-,config_drive,hypervisor_hostname,key_pair-,network_mode-,region,user_data- block_device.boot_index-,delete_on_termination,destination_type-,device_type-,disk_bus-,guest_format-,multiattach,source_type,uuid-,volume_size-,volume_type- network.fixed_ip_v4,fixed_ip_v6,name,port,uuid
+compute_instance_v2 availability_zone,availability_zone_hints-,config_drive,hypervisor_hostname,key_pair-,network_mode-,region,user_data- block_device.boot_index-,delete_on_termination,destination_type-,device_type-,disk_bus-,guest_format-,multiattach,source_type,uuid-,volume_size-,volume_type- network.fixed_ip_v4,fixed_ip_v6,name,port,uuid scheduler_hints.additional_properties-,different_cell-,different_host-,group,query-,same_host-,target_cell
+networking_secgroup_rule_v2 description-,protocol-,region,remote_address_group_id,remote_group_id,remote_ip_prefix,security_group_id,tenant_id
 networking_secgroup_v2 delete_default_rules,region,tenant_id`
 }

@@ -27,11 +27,11 @@ type Checker struct {
 	Services func() map[string]terraformutils.ServiceGenerator
 	// Owners names the services that import a type.
 	Owners map[string][]string
-	// AllowEmpty has the rules that discovery adds for empty values.
-	AllowEmpty map[string][]string
-	// Seeded has the types whose configuration depends on their discovery, which
-	// this check does not run.
-	Seeded map[string]bool
+	// Discovery has what discovery adds to each type. The check does not run it.
+	Discovery Discovery
+	// ImportID returns the ID that an import gives to an object, if a hook
+	// compares it with the attributes. It can be nil.
+	ImportID func(kind string, attributes []byte) string
 }
 
 // Finding is a difference between Terraformer and a provider. Its path has no
@@ -40,6 +40,7 @@ type Finding struct {
 	Check  string `json:"check"`
 	Path   string `json:"path,omitempty"`
 	Detail string `json:"detail"`
+	Cause  string `json:"cause,omitempty"` // of an untested variant
 }
 
 func (f Finding) key() string { return f.Check + " " + f.Path }
@@ -52,11 +53,21 @@ type Result struct {
 	Untested []Finding `json:"untested,omitempty"`
 	// Stages has no entry for a stage that the type passes.
 	Stages Stages `json:"stages"`
+	// Causes explains why the type is not planned. The first one belongs to the
+	// reason in the stages.
+	Causes []string `json:"causes,omitempty"`
 	// Variants explains which blocks and empty values the stages do not prove.
 	Variants []Finding `json:"variants,omitempty"`
 	// Crashes lists each call that stopped the plugin. Another reason can hide
 	// one in the stages.
-	Crashes []string `json:"crashes,omitempty"`
+	Crashes  []string `json:"crashes,omitempty"`
+	blockers blockers
+	// Assumed lists arguments that discovery writes itself. The check uses the
+	// value of the state for them, which proves nothing about discovery.
+	Assumed []string `json:"assumed,omitempty"`
+	// Excluded lists the blocks and values with which a service leaves out the
+	// object on purpose, for example because of a credential.
+	Excluded []string `json:"excluded,omitempty"`
 	// Unkept lists empty values that no configuration keeps.
 	Unkept []string `json:"unkept,omitempty"`
 	// Defaults lists arguments whose empty value a configuration has to have.
@@ -80,13 +91,18 @@ type subject struct {
 	shape  shape
 	typ    cty.Type
 	legacy bool
-	scale  int
+	budget int // calls for one part of the check
 	calls  int // left for this type
 	blocks int // left for this type
 	plans  int // left for this type
 	// settled has the states to plan, unless unsettled explains why there are none.
 	settled   []settled
 	unsettled string
+	cause     string          // of unsettled
+	assumed   map[string]bool // see Result.Assumed
+	hidden    map[string]bool // values of discovery that only a hook reads
+	learned   *learned
+	computed  map[string]cty.Value // invented values that the provider accepts, or none
 	variants  []variant
 	discarded []discarded
 	sample    tree // the state for the stages before a plan
@@ -97,18 +113,26 @@ type subject struct {
 }
 
 // A type can have thousands of combinations. Count calls instead of time, so
-// that a slow machine tests the same ones. Each call for a large schema is
-// slow, so such a type gets fewer of them.
+// that a slow machine tests the same ones. The time of a call grows with the
+// schema, so the largest types get fewer of them.
 const (
 	baseCalls  = 600
-	otherCalls = 3000
-	maxBlocks  = 150
-	largeType  = 2000 // arguments
+	blockCalls = 300
+	otherCalls = 20000
+	otherWork  = 6_000_000 // calls times arguments, about 150 seconds
+	maxBlocks  = 1000
 )
+
+func budget(size int, legacy bool) int {
+	if !legacy {
+		size *= 3 // The plugin framework takes longer for each argument.
+	}
+	return min(otherCalls, otherWork/max(size, 1))
+}
 
 func (s shape) size() int {
 	n := len(s.attributes)
-	for _, child := range s.children() {
+	for _, child := range s.kids {
 		n += child.size()
 	}
 	return n
@@ -120,19 +144,26 @@ type generator func(cty.Value) (output, error)
 
 // Check compares a type in every way that its provider allows.
 func (c *Checker) Check(kind string) Result {
+	defer c.Plugin.forget()
 	result := Result{Type: kind, Stages: make(Stages)}
 	schema := c.Plugin.Schema()
 	block := schema.ResourceTypes[kind].Block
 	if block == nil {
 		result.Findings = []Finding{{Check: "schema", Detail: "the provider does not have this type"}}
+		result.Causes = []string{causeFinding}
 		result.Stages.stop(stageSchema, "the provider does not have this type")
 		return result
 	}
-	s := &subject{Checker: c, kind: kind, block: block, shape: shapeOf(block), typ: plainType(schema.ResourceType(block)), legacy: legacySDK(block), crashes: make(map[string]bool)}
-	plain := func(state cty.Value) (output, error) {
-		return generate(c.Plugin.Wrapper(), c.Provider, kind, state, c.AllowEmpty[kind], nil)
+	s := &subject{Checker: c, kind: kind, block: block, shape: shapeOf(block), typ: plainType(schema.ResourceType(block)), legacy: legacySDK(block), crashes: make(map[string]bool), assumed: make(map[string]bool), hidden: make(map[string]bool), learned: newLearned(), computed: make(map[string]cty.Value)}
+	var shared Rules // What a service leaves out on purpose is no fault of the shared code.
+	if rules := c.Discovery.Rules[kind]; len(rules) != 0 {
+		shared.Empty = rules[0].Empty
 	}
-	s.scale = 1 + s.shape.size()/largeType
+	plain := func(state cty.Value) (output, error) { return s.generate(state, shared, nil) }
+	s.budget = budget(s.shape.size(), s.legacy)
+	if c.Discovery.Unclear[kind] != "" {
+		s.budget /= 6 // The type stays untested, but its schema can still show a fault.
+	}
 	base, reason := s.base()
 	if reason != "" {
 		result.untested("configuration", "no valid configuration: "+reason)
@@ -150,19 +181,30 @@ func (c *Checker) Check(kind string) Result {
 	if c.Services != nil {
 		s.runServices(base, &result)
 	}
-	if c.Seeded[kind] {
-		result.Stages.stop(stageBuilt, untested+"discovery decides about some arguments, and it does not run here")
+	if len(s.hidden) != 0 {
+		result.blockAll("a hook reads what only discovery knows: "+strings.Join(slices.Sorted(maps.Keys(s.hidden)), ", "), causeDiscovery)
+	}
+	if c.Discovery.Unclear[kind] != "" {
+		result.blockAll("discovery decides about some arguments, and it does not run here", causeDiscovery)
 	}
 	for _, method := range slices.Sorted(maps.Keys(s.crashed)) {
-		result.Findings = append(result.Findings, Finding{"crash", method, shorten(s.crashed[method])})
+		result.Findings = append(result.Findings, Finding{Check: "crash", Path: method, Detail: shorten(s.crashed[method])})
 	}
 	result.Crashes = slices.Sorted(maps.Keys(s.crashes))
+	if _, blocked := result.Stages[stagePlan]; blocked {
+		result.Causes = result.blockers.list()
+	}
 	result.Replaces = s.replacements() // last, so that it cannot change the rest
 	return result
 }
 
+// blockAll records what the check cannot prove for any object of the type.
+func (r *Result) blockAll(reason, cause string) {
+	r.blockers.stop(r.Stages, stageBuilt, untested+reason, cause)
+}
+
 func (r *Result) untested(part, detail string) {
-	r.Untested = append(r.Untested, Finding{"untested", part, shorten(detail)})
+	r.Untested = append(r.Untested, Finding{Check: "untested", Path: part, Detail: shorten(detail)})
 }
 
 // runServices repeats the comparison with the hooks of each service that owns
@@ -174,69 +216,164 @@ func (s *subject) runServices(base tree, result *Result) {
 	owners := slices.DeleteFunc(slices.Clone(s.Owners[s.kind]), func(name string) bool { return services[name] == nil })
 	if len(owners) == 0 {
 		result.untested("service", "the guide does not name a service that imports this type")
-		result.Stages.stop(stageBuilt, untested+"no hook of a service runs")
+		result.blockAll("no hook of a service runs", causeUnknown)
 		return
 	}
 	plain := make(map[string]bool)
 	for _, f := range result.Findings {
 		plain[f.key()] = true
 	}
+	alternatives := s.alternatives()
 	var found []Finding
 	final := Result{Stages: make(Stages)} // An import passes only what each service passes.
 	for _, name := range owners {
 		terraformutils.ConfigureService(services[name], name, false, s.Provider)
 		services[name].SetArgs(map[string]any{"region": "us-east-1", "profile": ""})
-		run := &serviceRun{subject: s, service: services[name]}
-		var reached Result
-		after := s.compare(run.generate, base, nil, &reached)
-		if run.imported == 0 {
+		var results []Result
+		var refusal, crash string
+		imported := false
+		for _, rules := range alternatives {
+			run := &serviceRun{subject: s, service: services[name], rules: rules}
+			var reached Result
+			reached.Findings = s.compare(run.generate, base, nil, &reached)
+			results = append(results, reached)
+			imported = imported || run.imported != 0
+			refusal, crash = cmp.Or(refusal, run.refusal), cmp.Or(crash, run.crash)
+			if run.waiting {
+				break // The hook still uses the service.
+			}
+		}
+		reached := s.common(results)
+		if !imported {
 			// The findings of the shared code stay, but its successes prove nothing.
-			result.untested("service", name+" imports none of the synthetic objects: "+run.refusal)
-			after = result.Findings
+			result.untested("service", name+" imports none of the synthetic objects: "+refusal)
+			reached.Findings = result.Findings
 		}
 		final.merge(reached)
-		for _, f := range after {
+		for _, f := range reached.Findings {
 			if plain[f.key()] || !slices.Contains([]string{"value", "state-value"}, f.Check) {
 				found = append(found, f)
 			}
 		}
-		if run.crash != "" {
-			found = append(found, Finding{"hook", name, shorten(run.crash)})
+		if crash != "" {
+			found = append(found, Finding{Check: "hook", Path: name, Detail: shorten(crash)})
 		}
 	}
 	slices.SortStableFunc(found, func(a, b Finding) int {
 		return cmp.Or(strings.Compare(a.key(), b.key()), severity(b.Detail)-severity(a.Detail))
 	})
 	result.Findings = slices.CompactFunc(found, func(a, b Finding) bool { return a.key() == b.key() })
-	result.Stages, result.Variants, result.Unkept = final.Stages, final.Variants, final.Unkept
+	result.Stages, result.Variants, result.Unkept, result.Excluded = final.Stages, final.Variants, final.Unkept, final.Excluded
+	result.blockers = final.blockers
+	result.Assumed = slices.Sorted(maps.Keys(s.assumed))
+}
+
+var anchored = regexp.MustCompile(`^\^([a-z0-9_]+)`)
+
+// alternatives lists the rules that make a difference for this type. A function
+// for several types can have some for arguments that this one lacks.
+func (s *subject) alternatives() []Rules {
+	var out []Rules
+	for _, rules := range s.Discovery.Rules[s.kind] {
+		rules = rules.clone()
+		rules.Empty = slices.DeleteFunc(rules.Empty, func(pattern string) bool {
+			name := anchored.FindStringSubmatch(pattern)
+			if name == nil {
+				return false
+			}
+			matches := func(other string) bool { return strings.HasPrefix(other, name[1]) }
+			return !slices.ContainsFunc(slices.Collect(maps.Keys(s.shape.attributes)), matches) && !slices.ContainsFunc(slices.Collect(maps.Keys(s.shape.blocks)), matches)
+		})
+		out = append(out, rules)
+	}
+	if len(out) == 0 {
+		return []Rules{{}}
+	}
+	return distinct(out)
+}
+
+// common merges the results for each set of rules. Discovery takes one of them
+// for an object, and the check does not know which. So a stage passes only with
+// all sets, and a fault counts only if no set avoids it.
+func (s *subject) common(results []Result) Result {
+	out := results[0]
+	if len(results) == 1 {
+		return out
+	}
+	const reason = untested + "discovery decides about some arguments, and it does not run here"
+	stages := make(Stages)
+	var first string
+	for _, stage := range stageOrder {
+		worst, cause, passes := "", "", false
+		for _, r := range results {
+			if passes = passes || r.Stages[stage] == ""; severity(r.Stages[stage]) > severity(worst) {
+				worst, cause = r.Stages[stage], r.blockers.first
+			}
+		}
+		if passes && severity(worst) > severity(reason) {
+			worst, cause = reason, causeDiscovery
+		}
+		if stage == stagePlan {
+			first = cause
+		}
+		if worst != "" {
+			stages[stage] = worst
+		}
+	}
+	var findings []Finding
+	for _, f := range out.Findings {
+		everywhere := !slices.ContainsFunc(results[1:], func(r Result) bool {
+			return !slices.ContainsFunc(r.Findings, func(other Finding) bool { return other.key() == f.key() })
+		})
+		if everywhere {
+			findings = append(findings, f)
+		}
+	}
+	merged := Result{Stages: stages}
+	for _, r := range results {
+		r.Stages = nil
+		merged.merge(r)
+	}
+	if merged.Findings = findings; first != "" {
+		merged.blockers.note(first)
+		merged.blockers.first = first
+	}
+	return merged
 }
 
 // merge adds what another service proves less.
 func (r *Result) merge(other Result) {
+	before := r.Stages[stagePlan]
 	for stage, reason := range other.Stages {
 		r.Stages.worsen(stage, reason)
 	}
+	r.blockers.merge(other.blockers, r.Stages[stagePlan] != before)
 	r.Variants = append(r.Variants, other.Variants...)
 	slices.SortStableFunc(r.Variants, func(a, b Finding) int { return strings.Compare(a.key(), b.key()) })
 	r.Variants = slices.CompactFunc(r.Variants, func(a, b Finding) bool { return a.key() == b.key() })
-	r.Unkept = append(r.Unkept, other.Unkept...)
-	slices.Sort(r.Unkept)
-	r.Unkept = slices.Compact(r.Unkept)
+	for list, more := range map[*[]string][]string{&r.Unkept: other.Unkept, &r.Excluded: other.Excluded} {
+		*list = append(*list, more...)
+		slices.Sort(*list)
+		*list = slices.Compact(*list)
+	}
 }
 
 // A serviceRun passes states through the hooks of one service.
 type serviceRun struct {
 	*subject
 	service  terraformutils.ServiceGenerator
+	rules    Rules
 	imported int
 	refusal  string // the last reason not to import an object
 	crash    string
 	waiting  bool
 }
 
+var hookTimeout = 20 * time.Second
+
 func (r *serviceRun) generate(state cty.Value) (output, error) {
 	if r.waiting {
-		return output{}, errSkipped
+		return output{}, skipped{cause: causeTimeout}
 	}
 	type answer struct {
 		output
@@ -244,7 +381,7 @@ func (r *serviceRun) generate(state cty.Value) (output, error) {
 	}
 	done := make(chan answer, 1)
 	go func() {
-		out, err := generate(r.Plugin.Wrapper(), r.Provider, r.kind, state, r.AllowEmpty[r.kind], r.service)
+		out, err := r.subject.generate(state, r.rules, r.service)
 		done <- answer{out, err}
 	}()
 	select {
@@ -254,14 +391,14 @@ func (r *serviceRun) generate(state cty.Value) (output, error) {
 			r.imported++
 		case errors.Is(got.err, errHookCrashed):
 			r.crash = got.err.Error()
-			return output{}, errSkipped // Reported once.
+			return output{}, skipped{cause: causeHook} // Reported once.
 		case errors.Is(got.err, errSkipped):
 			r.refusal = got.err.Error()
 		}
 		return got.output, got.err
-	case <-time.After(20 * time.Second):
-		r.waiting, r.refusal = true, "its hook waits for an API"
-		return output{}, errSkipped
+	case <-time.After(hookTimeout):
+		r.waiting, r.refusal = true, "its hook does not answer"
+		return output{}, skipped{cause: causeTimeout}
 	}
 }
 
@@ -300,7 +437,7 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 
 // crash starts the plugin again if it stopped. A later part must not hide it.
 func (s *subject) crash(method string, err error) error {
-	if errors.Is(err, errCrashed) && !networkMessage.MatchString(err.Error()) {
+	if failureOf(err) == causeCrash {
 		s.crashes[strings.TrimSpace(method+" "+s.where)] = true
 	}
 	if errors.Is(err, errCrashed) && method != "plan" { // The stages explain that one.
@@ -317,19 +454,20 @@ func (s *subject) at(path string, empty bool) { s.where = strings.TrimSuffix(lab
 // base finds a configuration that the provider accepts.
 func (s *subject) base() (tree, string) {
 	var reason string
+	s.cause = causeUnknown
 	// The first of several alternatives can be a dead end, so try the last, too.
 	for _, last := range []bool{false, true} {
 		s.calls = baseCalls
-		b := &builder{shape: s.shape, validate: s.validate, last: last}
+		b := &builder{shape: s.shape, validate: s.validate, last: last, learned: s.learned}
 		t, found, err := b.repair(s.shape.minimal())
 		switch {
 		case err == nil && len(found) == 0:
 			return t, ""
 		case reason != "":
 		case err != nil:
-			reason = err.Error()
+			reason, s.cause = err.Error(), s.causeOf(t, err)
 		default:
-			reason = shorten(found[0].String())
+			reason, s.cause = shorten(found[0].String()), s.causeOfProblem(t, found[0])
 		}
 	}
 	return nil, reason
@@ -338,11 +476,11 @@ func (s *subject) base() (tree, string) {
 // compare returns findings and puts the stages into reached. Only the first call
 // for a type has a result to explain what could not be tested.
 func (s *subject) compare(gen generator, base tree, result, reached *Result) []Finding {
-	s.calls, s.blocks = otherCalls/s.scale, maxBlocks/s.scale
+	s.calls, s.blocks = s.budget, maxBlocks
 	s.at("", false)
 	found := make(map[string]Finding)
 	add := func(check, path, detail string) {
-		f := Finding{check, path, shorten(detail)}
+		f := Finding{Check: check, Path: path, Detail: shorten(detail)}
 		if old, ok := found[f.key()]; !ok || severity(f.Detail) > severity(old.Detail) {
 			found[f.key()] = f
 		}
@@ -360,9 +498,11 @@ func (s *subject) compare(gen generator, base tree, result, reached *Result) []F
 	}
 	c := newComparison(add)
 	s.comparePlans(gen, c)
-	reached.Stages, reached.Unkept = c.stages, c.unkept
-	for path, reason := range c.unproven {
-		reached.Variants = append(reached.Variants, Finding{"variant", path, shorten(reason)})
+	reached.Stages, reached.Unkept, reached.Excluded = c.stages, c.unkept, c.excluded
+	reached.blockers = c.blockers
+	for path, f := range c.unproven {
+		f.Check, f.Path, f.Detail = "variant", path, shorten(f.Detail)
+		reached.Variants = append(reached.Variants, f)
 	}
 	slices.SortFunc(reached.Variants, func(a, b Finding) int { return strings.Compare(a.key(), b.key()) })
 	return slices.SortedFunc(maps.Values(found), func(a, b Finding) int { return strings.Compare(a.key(), b.key()) })
@@ -505,7 +645,7 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 		if found, _ := s.verdict(gen, s.state(all)); len(found) != 0 {
 			add("zero", indexes.ReplaceAllString(strings.Join(at.parent, "."), ""), "unset arguments together: "+found[0].String())
 		}
-	}, func(string, string) {})
+	}, func(string, string, string) {})
 	if result != nil {
 		slices.Sort(result.Rejected)
 	}
@@ -556,7 +696,7 @@ func (s *subject) emptyFields(gen generator, t tree, at location, add adder) {
 // eachBlock adds each optional block to the base and visits the configurations
 // that the provider accepts, starting with the base itself. It reports each block
 // that it could not visit.
-func (s *subject) eachBlock(base tree, visit func(tree, location), skip func(path, reason string)) {
+func (s *subject) eachBlock(base tree, visit func(tree, location), skip func(path, reason, cause string)) {
 	visit(base, location{shape: s.shape})
 	type entry struct {
 		tree   tree
@@ -567,15 +707,16 @@ func (s *subject) eachBlock(base tree, visit func(tree, location), skip func(pat
 	for len(queue) != 0 {
 		current := queue[0]
 		queue = queue[1:]
-		kids := current.shape.children()
+		kids := current.shape.kids
 		for _, name := range slices.Sorted(maps.Keys(kids)) {
 			child := kids[name]
-			if name == "timeouts" {
+			at := location{parent: current.parent, shape: current.shape, name: name}
+			// No import writes a block with a value that no API returns.
+			if name == "timeouts" || child.needsWriteOnly() && at.in(current.tree)[name] == nil {
 				continue
 			}
-			at := location{parent: current.parent, shape: current.shape, name: name}
 			if s.blocks--; s.blocks < 0 {
-				skip(at.plain(), errTooMany.Error())
+				skip(at.plain(), errTooMany.Error(), causeLimit)
 				continue
 			}
 			t := current.tree
@@ -583,14 +724,17 @@ func (s *subject) eachBlock(base tree, visit func(tree, location), skip func(pat
 			if at.in(t)[name] == nil {
 				t = t.clone()
 				at.in(t)[name] = child.minimal()
-				b := &builder{shape: s.shape, validate: s.validate, fixed: indexes.ReplaceAllString(at.path(), "")}
+				b := &builder{shape: s.shape, validate: s.validate, fixed: at.plain(), learned: s.learned}
+				left := s.calls
+				s.calls = min(left, blockCalls) // One block must not use up the calls for the others.
 				repaired, found, err := b.repair(t)
+				s.calls += max(0, left-blockCalls)
 				if err != nil {
-					skip(at.plain(), reasonFor(err, "validates"))
+					skip(at.plain(), reasonFor(err, "validates"), s.causeOf(repaired, err))
 					continue
 				}
 				if len(found) != 0 {
-					skip(at.plain(), noConfiguration)
+					skip(at.plain(), noConfiguration+": "+found[0].String(), s.causeOfProblem(repaired, found[0]))
 					continue
 				}
 				t = repaired
@@ -641,12 +785,12 @@ func (s shape) proposed(prior, config cty.Value) cty.Value {
 		switch {
 		case attr.Computed && fields[name].IsNull():
 			fields[name] = old[name]
-		case attr.NestedType != nil:
-			fields[name] = proposedItems(shape{attributes: attr.NestedType.Attributes}, old[name], fields[name])
+		case attr.NestedType != nil && configurable(attr):
+			fields[name] = proposedItems(s.kids[name].shape, old[name], fields[name])
 		}
 	}
-	for name, block := range s.blocks {
-		fields[name] = proposedItems(shapeOf(&block.Block), old[name], fields[name])
+	for name := range s.blocks {
+		fields[name] = proposedItems(s.kids[name].shape, old[name], fields[name])
 	}
 	return cty.ObjectVal(fields)
 }

@@ -30,6 +30,6 @@ nic datacenter_id,location-,mac,server_id flowlog.action,bucket,direction
 pg_database location-,name,owner
 pg_user location-,username
 private_crossconnect location-
-server confidential,datacenter_id,location-
+server confidential,datacenter_id,location- volume.ssh_keys
 volume datacenter_id,location-`
 }

@@ -10,5 +10,5 @@ func init() {
 group_membership group_id,user_id
 project template_name-,template_project_id-
 project_membership project,user_id
-tag_protection allowed_to_create.deploy_key_id create_access_level,project,tag`
+tag_protection allowed_to_create.access_level,deploy_key_id,group_id,user_id create_access_level,project,tag`
 }

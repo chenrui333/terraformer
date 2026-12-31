@@ -14,9 +14,9 @@ import matrix
 API = 'untested: the provider asks its API while it plans'
 RESULTS = [
     {'type': 'test_a', 'stages': {}, 'variants': [{'check': 'variant', 'path': 'rule', 'detail': 'too many combinations'}]},
-    {'type': 'test_b', 'stages': {'planned': API, 'unchanged': API},
+    {'type': 'test_b', 'stages': {'planned': API, 'unchanged': API}, 'causes': ['api', 'limit'],
      'findings': [{'check': 'zero', 'path': 'size', 'detail': 'got "secret-looking"'}]},
-    {'type': 'test_c', 'stages': {'unchanged': 'update name'}, 'findings': [{'check': 'plan', 'detail': 'update name'}]},
+    {'type': 'test_c', 'stages': {'unchanged': 'update name'}, 'assumed': ['zone'], 'findings': [{'check': 'plan', 'detail': 'update name'}]},
 ]
 
 
@@ -28,10 +28,20 @@ class MatrixTest(unittest.TestCase):
     def test_rows(self):
         self.assertEqual(sample()['test']['primary']['types'], {
             'test_a': {'untested': 1},
-            'test_b': {'refreshed': matrix.NO_CASE, 'planned': API, 'unchanged': API, 'findings': ['zero size']},
-            'test_c': {'refreshed': matrix.NO_CASE, 'unchanged': 'update name', 'findings': ['plan: update name']},
-            'test_d': {**dict.fromkeys(matrix.STAGES, 'the state check did not finish'), 'refreshed': matrix.NO_CASE},
+            'test_b': {'refreshed': matrix.NO_CASE, 'planned': API, 'unchanged': API, 'causes': ['api', 'limit'], 'findings': ['zero size']},
+            'test_c': {'refreshed': matrix.NO_CASE, 'unchanged': 'update name', 'assumed': ['zone'], 'findings': ['plan: update name']},
+            'test_d': {**dict.fromkeys(matrix.STAGES, 'the state check did not finish'), 'refreshed': matrix.NO_CASE, 'causes': ['unfinished']},
         })
+
+    def test_paths_of_empty_values(self):
+        variants = [{'path': 'size', 'detail': 'the provider accepts no configuration'}, {'path': 'rule', 'detail': 'too many combinations'}]
+        rows = sample([{'type': 'test_a', 'stages': {}, 'variants': variants, 'unkept': ['zone']}])['test']['primary']['types']
+        self.assertEqual(rows['test_a'], {'untested': 2, 'refused': ['size'], 'unkept': ['zone']})
+
+    def test_table_counts_each_type_once(self):
+        self.assertEqual(list(matrix.table({**sample(), 'other': {}})), [
+            '| Provider | Rows | Proven | Assumed | Not planned | `api` | `unfinished` |', '|---|--:|--:|--:|--:|--:|--:|',
+            '| `test` | 4 | 1 | 1 | 2 | 1 | 1 |', '| All | 4 | 1 | 1 | 2 | 1 | 1 |'])
 
     def test_text_does_not_depend_on_the_order(self):
         text = matrix.dump(sample())
@@ -61,6 +71,10 @@ class MatrixTest(unittest.TestCase):
             (lambda types: types['test_b'].update(planned='the provider refuses to plan', unchanged='the provider refuses to plan'),
              ['test_b: worse "planned": the provider refuses to plan']),
             (lambda types: types['test_a'].update(untested=3), ['test_a: 3 untested variants instead of 1']),
+            (lambda types: types['test_a'].update(excluded=1), ['test_a: 1 excluded variants instead of 0']),
+            (lambda types: types['test_a'].update(refused=['size'], unkept=['zone']), ['test_a: new refused values: size', 'test_a: new unkept values: zone']),
+            (lambda types: types['test_a'].update(assumed=['zone']), ['test_a: planned only with values from the state: zone']),
+            (lambda types: types['test_b'].update(assumed=['zone']), []),
             (lambda types: types['test_a'].update(planned=API), [f'test_a: lost "planned": {API}']),
             (lambda types: types['test_a'].update(unchanged='with rule: replace name'), ['test_a: new replacement: with rule: replace name']),
             (lambda types: types['test_a'].update(refreshed=matrix.NO_CASE), [f'test_a: lost "refreshed": {matrix.NO_CASE}']),
@@ -82,7 +96,8 @@ class MatrixTest(unittest.TestCase):
         self.assertTrue(text.startswith('8 unique types, 12 matrix rows, 3 provider versions. '), text)
         self.assertIn('9 schema, ', text)
         self.assertIn(' 3 refreshed, ', text)
-        self.assertTrue(text.endswith(' 3 untested variants.'), text)
+        self.assertIn(' 3 planned, 3 unchanged. ', text)  # Not test_c, because its zone came from the state.
+        self.assertTrue(text.endswith(' 3 untested variants. Not counted: 3 rows that are planned only with values from the state.'), text)
 
     def test_command(self):
         def run(before, after):
@@ -96,7 +111,8 @@ class MatrixTest(unittest.TestCase):
         better['test']['primary']['types']['test_c'].clear()
         self.assertEqual(run(sample(), better), (0, ''))
         self.assertEqual(run(better, sample()), (1, f'test_c: lost "refreshed": {matrix.NO_CASE}\n'
-                                                    'test_c: lost "unchanged": update name\ntest_c: new change: plan: update name\n'))
+                                                    'test_c: lost "unchanged": update name\n'
+                                                    'test_c: planned only with values from the state: zone\ntest_c: new change: plan: update name\n'))
 
     def test_record_of_one_provider(self):
         with tempfile.TemporaryDirectory() as work:
@@ -143,7 +159,11 @@ class RecordTest(unittest.TestCase):
         for name, releases in self.record.items():
             for item in releases.values():
                 for kind, row in item['types'].items():
-                    for stage in row.keys() - {'findings', 'untested', 'crashes'}:
+                    with self.subTest(provider=name, type=kind):
+                        self.assertEqual('causes' in row, 'planned' in row)
+                        self.assertLessEqual(set(row.get('causes', [])), matrix.CAUSES.keys())
+                        self.assertNotEqual(row.get('causes'), [])
+                    for stage in row.keys() - {'findings', 'untested', 'crashes', 'causes', 'assumed', 'excluded', 'refused', 'unkept'}:
                         with self.subTest(provider=name, type=kind, stage=stage):
                             self.assertIn(stage, matrix.STAGES)
                             self.assertTrue(row[stage].strip())

@@ -363,13 +363,13 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 2 | Keep |
 | `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 4 | Keep; one type ends |
 | `ns1` | [2.9.0, 2026-06-11](https://registry.terraform.io/providers/ns1-terraform/ns1/latest) | 2.9.0 | 1 | Keep |
-| `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 1 | Keep |
+| `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 7 | Keep |
 | `okta` | [8.2.0, 2026-12-23](https://registry.terraform.io/providers/okta/okta/latest) | 8.0.0 | 11 | Keep |
 | `opal` | [3.11.19, 2026-12-17](https://registry.terraform.io/providers/opalsecurity/opal/latest) | 2.0.2 | 1 | Keep on 2.0.2 |
 | `openstack` | [3.6.0, 2026-12-15](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) | 3.5.1 | 1 | Keep |
 | `opsgenie` | [0.6.40, 2025-10-28](https://registry.terraform.io/providers/opsgenie/opsgenie/latest) | 0.6.40 | 1 | Keep until 2027-12-15 |
 | `pagerduty` | [3.38.0, 2026-12-18](https://registry.terraform.io/providers/pagerduty/pagerduty/latest) | 3.37.0 | 1 | Keep |
-| `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 3 | Keep; prefer `--panos-v2` (9 types with 2.0.15) |
+| `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 3 | Keep; prefer `--panos-v2` (11 types with 2.0.15) |
 | `rabbitmq` | [1.10.1, 2025-09-05](https://registry.terraform.io/providers/cyrilgdn/rabbitmq/latest) | 1.10.1 | 1 | Keep; RabbitMQ 3.x only |
 | `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 3 | Keep |
 | `vault` | [5.14.0, 2026-11-24](https://registry.terraform.io/providers/hashicorp/vault/latest) | 5.14.0 | 22 | Keep |
@@ -646,11 +646,16 @@ the result for each one, and a test fails for an argument without one:
    word, a version, an ARN, a name or an ID. The next plan then shows the default of
    the provider as a change.
 5. If a change of the argument needs a new object, make no exception. A refused
-   update is better than a plan that replaces the object.
+   update is better than a plan that replaces the object. A test compares the
+   exceptions and the reasons with `internal/upgrade/replacements`.
 6. Look at the default, too. An exception puts it into the next plan. So make none
-   if the default activates, enables or allows something, or shows more than before.
+   if the default activates, enables or allows something, shows more than before,
+   or makes a cache, a match or a limit wider.
    For example, the default of a status is often `ACTIVE`. A test looks for names of
    such arguments.
+
+No tool can do steps 1 to 3. A provider schema does not name the field of the API,
+and only the source shows which requests contain a value.
 
 The check also asks which arguments replace an object, because no schema says it.
 It changes one argument at a time between two values that the provider accepts, in
@@ -658,7 +663,9 @@ both directions, and removes optional ones. As in Terraform and OpenTofu, an
 argument that the provider names as a reason counts only if its planned value is
 another one or unknown, or if it is write-only. The list has only arguments that
 are themselves the reason. The same configuration must not
-replace the object. It asks at most 1,500 times for a type, and stops at a plan
+replace the object. If the provider plans no value of an argument, for example
+because it excludes another one, the check looks for a configuration of its own.
+It asks at most 2,500 times for a type. It stops after three crashes, and at a plan
 that waits for the API of the provider. The report has a new version of
 `internal/upgrade/replacements`, and the run fails if the two differ. Copy its files.
 Each has one provider, and the binary for one provider contains only that one.
@@ -685,11 +692,42 @@ names the stages that the type does not pass and the reason for each:
 
 A type passes a stage only if its files take the same path as in an import, and
 the worst result of all blocks and empty values counts. A reason that starts with
-`untested:` says that the check proves nothing there, for example because
-discovery ignores some arguments, a hook skips the object or the plugin crashes.
-The check uses the `AllowEmptyValues` rules that the source of a service gives to
-a type. If they are not constant, the type is untested. `untested` counts the
-blocks and empty values that the stages do not prove. The report names them.
+`untested:` says that the check proves nothing there, for example because a hook
+skips the object or the plugin crashes. `untested` counts the blocks and empty
+values that the stages do not prove. The report names them, with the message of
+the provider. `excluded` counts those with which a service leaves out the object
+on purpose and counts the skip, for example a block for a password. An import
+writes no file for such an object, so there is nothing to plan, and they lower no
+stage. An error of a hook is no such skip: an import reports the object as failed,
+so the variant is untested.
+
+Discovery does not run, but it changes what an import writes. So the check follows
+each resource through the source of a service, from its constructor to its last
+change, and reads three fields:
+
+- `AllowEmptyValues` and `IgnoreKeys`. If a condition decides about them, the
+  check runs once for each result, and a stage has to pass with all of them. The
+  same holds for each combination of fields that depend on a condition.
+- `AdditionalFields`. If the source shows no constant value, for example for a
+  reference to a parent, the check uses the value that the state has. `assumed`
+  lists these arguments. Such a row is planned, but the plan can agree only
+  because the value came from the state. So the summary and the table count it
+  apart and never as proven. Only a functional case proves what discovery writes.
+
+Some fields are no arguments, because only a hook reads them. No value can stand
+for them, so the type is untested, and the reason names the fields. If the source
+does not show the rules, or has too many conditions, the type is untested, too.
+The log of the inventory test names these types.
+
+Blocks that need a write-only value are left out, because a state never has one.
+Two lists name empty values that no output can be blamed for:
+
+- `unkept`: no configuration keeps the empty value, with or without the argument.
+  The provider plans a change for at least one of them and can refuse the other.
+  This lowers no stage.
+- `refused`: the provider accepts neither configuration. Nothing shows that the
+  empty value is the reason, so it is untested.
+
 `crashes` lists each call that stops the plugin.
 
 #### What the numbers count
@@ -717,9 +755,46 @@ python3 tests/providers/functional.py --select all | wc -l
 
 A stage counts rows, not unique types.
 
+`causes` says why a row is not planned. The first one belongs to the reason for
+the stage `planned`. The others are the causes that the check saw at other blocks
+and values, or with another service. A cause needs evidence, otherwise it is
+`unknown`. The reason can have the message of the provider, but the check shortens
+some messages, and it leaves out those of an empty value that the provider refuses
+in both configurations:
+
+| Cause | Evidence |
+|---|---|
+| `discovery` | The source sets some arguments by a condition or a value that only discovery knows, or the service reports that it could not read everything. |
+| `limit` | The check stopped after a fixed number of calls. |
+| `value` | The provider names one argument, and the check found no value for it. |
+| `validation` | The provider names other arguments that do not go together with it. |
+| `write-only` | The provider names a write-only argument. Terraform never stores its value in a plan or a state. |
+| `dynamic` | The provider names an argument without a fixed type. |
+| `reference` | The configuration refers to another object, which is missing here. |
+| `api` | The provider reports that it cannot connect, or that it is not configured. |
+| `crash` | The plugin stopped. |
+| `timeout` | The plugin or a hook did not answer. |
+| `hook` | A hook of Terraformer crashed. |
+| `dropped` | The provider planned a state without the block. |
+| `old-sdk` | The old plugin SDK changed the state that it had planned itself. |
+| `unstable` | A provider of the plugin framework did so. |
+| `excluded` | The service reported that it leaves the object out, for example because of a credential. |
+| `refusal` | A hook reported an error, so an import fails for this object. |
+| `finding` | The provider refuses or changes the files of Terraformer, or cannot read them. `state.json` says why, unless it is a new fault. |
+| `unfinished` | The check has no result for the type. |
+| `unknown` | Nothing of this is proven. |
+
+This prints the number of matrix rows by provider: the proven ones, the ones with
+values from the state, and the others by their first cause:
+
+```sh
+python3 tests/providers/matrix.py tests/providers/matrix.json
+```
+
 The run compares its result with this file. It fails if a stage gets worse, if a
 plan now replaces or changes an object, if the plugin crashes in a new place, if
-more variants are untested, or if a state is no longer valid. It also fails if
+more variants are untested or excluded, if a proven row needs values from the
+state, or if a state is no longer valid. It also fails if
 the file is out of date. Then review `state-report/matrix.json` and commit it. To
 compare two files yourself, for example before a provider upgrade:
 

@@ -23,8 +23,9 @@ type Replaces struct {
 }
 
 const (
-	maxValues = 40   // to find two that the provider accepts
-	maxProbes = 1500 // requests for one type
+	maxValues = 80   // to find two that the provider accepts
+	maxProbes = 2500 // requests for one type
+	maxOwn    = 60   // requests to find a configuration for one argument
 	// A plan never takes this long unless it waits for the API of the provider,
 	// which each other plan of the type would do again.
 	slowPlan = 10 * time.Second
@@ -42,7 +43,15 @@ type prober struct {
 // have this, but its plans do. An argument that is not listed is unknown: the
 // probe can lack two valid values, or only some changes replace the object.
 func (s *subject) replacements() (r Replaces) {
-	p := &prober{subject: s, left: maxProbes / s.scale}
+	p := &prober{subject: s, left: maxProbes / (1 + s.shape.size()/2000)}
+	if s.Discovery.Unclear[s.kind] != "" {
+		p.left /= 2 // One such type takes as long as hundreds of others.
+	}
+	type unplanned struct {
+		settled
+		first cty.Value
+	}
+	var later []unplanned
 	for _, c := range s.settled {
 		configured := c.at.in(c.config)
 		for _, name := range slices.Sorted(maps.Keys(c.at.shape.attributes)) {
@@ -53,39 +62,65 @@ func (s *subject) replacements() (r Replaces) {
 			}
 			at := c.at
 			at.name = name
-			with := func(value any) cty.Value {
-				t := c.config.clone()
-				if c.at.in(t)[name] = value; value == nil {
-					delete(c.at.in(t), name)
-				}
-				return s.shape.value(t)
-			}
 			first, _ := configured[name].(cty.Value)
-			worlds := p.accepted(attr, first, with)
-			if len(worlds) == 0 {
-				continue
+			if !p.compare(&r, at, c.config, first) && first == cty.NilVal {
+				later = append(later, unplanned{settled{at: at, config: c.config}, sample(attr, "example")})
 			}
-			// Another change must not be the reason, so the same configuration has to
-			// keep the object. A provider can also refuse only one direction, such as a
-			// smaller disk. That depends on the values, so it is not listed.
-			replaced := func(from world, config cty.Value) bool {
-				return p.replaces(at.plain(), from.state, config) && p.keeps(from.state, from.config)
-			}
-			if len(worlds) == 2 && replaced(worlds[0], worlds[1].config) && replaced(worlds[1], worlds[0].config) {
-				r.Changed = append(r.Changed, at.plain())
-			}
-			without := with(nil)
-			if attr.Required || p.valid(without) != "" || slices.ContainsFunc(worlds, func(w world) bool { return !replaced(w, without) }) {
-				continue
-			}
-			if state, ok := p.create(without); ok && !holds(state, at.plain()) {
-				r.Removed = append(r.Removed, at.plain())
-			}
+		}
+	}
+	// The provider plans no value of these arguments in the found configuration.
+	// They can exclude another argument or need one, so look for their own one.
+	for _, u := range later {
+		if p.left <= 0 || p.crashes >= maxCrashes {
+			break
+		}
+		config := u.config.clone()
+		u.at.in(config)[u.at.name] = u.first
+		config, ok := p.own(config, u.at.plain())
+		if !ok || u.at.in(config) == nil {
+			continue
+		}
+		if value, _ := u.at.in(config)[u.at.name].(cty.Value); value != cty.NilVal {
+			p.compare(&r, u.at, config, value)
 		}
 	}
 	slices.Sort(r.Changed)
 	slices.Sort(r.Removed)
 	return r
+}
+
+// compare plans changes of one argument, and tells whether the provider plans any
+// value of it.
+func (p *prober) compare(r *Replaces, at location, config tree, first cty.Value) bool {
+	attr := at.shape.attributes[at.name]
+	with := func(value any) cty.Value {
+		t := config.clone()
+		if at.in(t)[at.name] = value; value == nil {
+			delete(at.in(t), at.name)
+		}
+		return p.shape.value(t)
+	}
+	worlds := p.accepted(attr, first, with)
+	if len(worlds) == 0 {
+		return false
+	}
+	// Another change must not be the reason, so the same configuration has to
+	// keep the object. A provider can also refuse only one direction, such as a
+	// smaller disk. That depends on the values, so it is not listed.
+	replaced := func(from world, config cty.Value) bool {
+		return p.replaces(at.plain(), from.state, config) && p.keeps(from.state, from.config)
+	}
+	if len(worlds) == 2 && replaced(worlds[0], worlds[1].config) && replaced(worlds[1], worlds[0].config) {
+		r.Changed = append(r.Changed, at.plain())
+	}
+	without := with(nil)
+	if attr.Required || p.valid(without) != "" || slices.ContainsFunc(worlds, func(w world) bool { return !replaced(w, without) }) {
+		return true
+	}
+	if state, ok := p.create(without); ok && !holds(state, at.plain()) {
+		r.Removed = append(r.Removed, at.plain())
+	}
+	return true
 }
 
 // holds reports a value for an argument in any block.
@@ -132,7 +167,7 @@ func (p *prober) accepted(attr *configschema.Attribute, first cty.Value, with fu
 			continue
 		}
 		if !asked { // The message can name accepted values.
-			found := candidates(attr.Type, problem)
+			found := candidates(attr.Type, problem, 1)
 			// Texts from the message come before the general ones, which have a fixed order.
 			slices.SortFunc(found[:max(0, len(found)-len(plainTexts))], func(a, b cty.Value) int { return strings.Compare(a.GoString(), b.GoString()) })
 			asked, queue = true, append(queue, found...)
@@ -143,18 +178,48 @@ func (p *prober) accepted(attr *configschema.Attribute, first cty.Value, with fu
 
 // valid returns the first problem of a configuration.
 func (p *prober) valid(config cty.Value) string {
-	if p.left--; p.left < 0 || p.crashes >= maxCrashes {
-		return "not asked"
-	}
-	found, err := p.Plugin.Validate(p.kind, config, p.typ)
+	found, err := p.problems(config)
 	if err != nil {
-		p.recover(err)
-		return "the provider did not answer"
+		return err.Error()
 	}
 	if len(found) != 0 {
 		return found[0].String()
 	}
 	return ""
+}
+
+func (p *prober) problems(config cty.Value) ([]Problem, error) {
+	if p.left--; p.left < 0 || p.crashes >= maxCrashes {
+		return nil, errTooMany
+	}
+	found, err := p.Plugin.Validate(p.kind, config, p.typ)
+	if err != nil {
+		p.recover(err)
+	}
+	return found, err
+}
+
+// own looks for a configuration with an argument that the provider plans. Its
+// requests, crashes and slow plans count like those of the other probes.
+func (p *prober) own(base tree, path string) (tree, bool) {
+	enough := p.left - maxOwn
+	stopped := func() bool { return p.left <= max(0, enough) || p.crashes >= maxCrashes }
+	return p.search(base, path, func() {}, func(config cty.Value) ([]Problem, error) {
+		if stopped() {
+			return nil, errTooMany
+		}
+		found, err := p.problems(config)
+		for i := range found {
+			found[i].Path = p.shape.named(found[i], p.legacy)
+		}
+		return found, err
+	}, func(config cty.Value) ([]Problem, error) {
+		planned, ok := p.ask(cty.NullVal(p.typ), config)
+		if !ok && (len(planned.Problems) == 0 || networkMessage.MatchString(refusal(planned.Problems).Error())) {
+			return nil, errTooMany // no answer about the configuration
+		}
+		return planned.Problems, nil
+	})
 }
 
 func (p *prober) ask(prior, config cty.Value) (Planned, bool) {

@@ -38,7 +38,6 @@ bgp_peer bgp_peer_group,name,virtual_router
 bgp_peer_group name,virtual_router
 bgp_redist_rule name,virtual_router
 custom_data_pattern_object device_group,name,vsys
-custom_url_category device_group,vsys
 custom_url_category@2.0.15 location.device_group.name,panorama_device location.vsys.name,ngfw_device
 data_filtering_security_profile device_group,name,vsys
 device_group_parent device_group
@@ -62,6 +61,7 @@ layer2_subinterface interface_type,name,parent_interface,parent_mode
 layer3_subinterface interface_type,name,parent_interface
 log_forwarding_profile name,vsys
 log_forwarding_profile@2.0.15 location.device_group.name,panorama_device
+loopback_interface name
 loopback_interface@2.0.15 location.ngfw.ngfw_device location.template.name,ngfw_device,panorama_device,vsys location.template_stack.name,ngfw_device,panorama_device
 management_profile name
 monitor_profile name
@@ -102,6 +102,7 @@ panorama_ipsec_tunnel_proxy_id_ipv4 ipsec_tunnel,name,template
 panorama_layer2_subinterface interface_type,name,parent_interface,parent_mode,template
 panorama_layer3_subinterface interface_type,name,parent_interface,template
 panorama_log_forwarding_profile device_group,name
+panorama_loopback_interface name,template
 panorama_management_profile name,template-,template_stack-
 panorama_monitor_profile name,template-,template_stack-
 panorama_nat_rule_group device_group,rulebase
@@ -115,14 +116,15 @@ panorama_static_route_ipv4 name,template-,template_stack-,virtual_router
 panorama_syslog_server_profile name,template-,template_stack-,vsys-
 panorama_template name
 panorama_template_stack name
+panorama_tunnel_interface name,template
 panorama_virtual_router name,template-,template_stack-
 panorama_vlan name,template,vsys
+panorama_vlan_interface name,template
 panorama_zone name,template-,template_stack-,vsys
 pbf_rule_group rule.name vsys
 redistribution_profile_ipv4 name,virtual_router
 schedule@2.0.15 location.device_group.name,panorama_device location.vsys.name,ngfw_device
 security_policy_rules@2.0.15 location.device_group.name,panorama_device,rulebase location.shared.rulebase location.vsys.name,ngfw_device
-security_profile_group device_group,name,vsys
 security_profile_group@2.0.15 location.device_group.name,panorama_device
 security_rule_group device_group,rulebase,vsys
 service@2.0.15 location.device_group.name,panorama_device location.vsys.name,ngfw_device
@@ -132,6 +134,7 @@ service_object name,vsys
 snmptrap_server_profile name,vsys
 static_route_ipv4 name,virtual_router
 syslog_server_profile name,vsys
+tunnel_interface name
 tunnel_interface@2.0.15 location.ngfw.ngfw_device location.template.name,ngfw_device,panorama_device,vsys location.template_stack.name,ngfw_device,panorama_device
 url_filtering_security_profile device_group,name,vsys
 url_filtering_security_profile@2.0.15 location.device_group.name,panorama_device
@@ -141,6 +144,7 @@ virtual_router_static_route_ipv4@2.0.15 location.ngfw.ngfw_device location.templ
 virtual_router_static_route_ipv6@2.0.15 location.ngfw.ngfw_device location.template.name,ngfw_device,panorama_device location.template_stack.name,ngfw_device,panorama_device
 vlan name,vsys
 vlan@2.0.15 location.ngfw.ngfw_device location.template.name,ngfw_device,panorama_device location.template_stack.name,ngfw_device,panorama_device
+vlan_interface name
 vlan_interface@2.0.15 location.ngfw.ngfw_device location.template.name,ngfw_device,panorama_device location.template_stack.name,ngfw_device,panorama_device
 vulnerability_security_profile device_group,name,vsys
 vulnerability_security_profile@2.0.15 location.device_group.name,panorama_device

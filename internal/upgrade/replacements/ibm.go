@@ -8,10 +8,10 @@ package replacements
 func init() {
 	tables["ibm"] = `2.11.0
 cd_tekton_pipeline pipeline_id
-cd_tekton_pipeline_definition source.properties.url
-cd_tekton_pipeline_property name,type
-cd_tekton_pipeline_trigger source.properties.url
-cd_tekton_pipeline_trigger_property name,type
+cd_tekton_pipeline_definition pipeline_id source.properties.url
+cd_tekton_pipeline_property name,pipeline_id,type
+cd_tekton_pipeline_trigger pipeline_id source.properties.url
+cd_tekton_pipeline_trigger_property name,pipeline_id,trigger_id,type
 cd_toolchain resource_group_id
 cd_toolchain_tool_bitbucketgit initialization.git_id-,owner_id-,private_repo,repo_name-,repo_url-,source_repo_url-,type
 cd_toolchain_tool_githubconsolidated initialization.auto_init,blind_connection,git_id-,owner_id-,private_repo,repo_name-,repo_url-,root_url-,source_repo_url-,title-,type
@@ -49,8 +49,8 @@ iam_service_policy iam_id,iam_service_id
 iam_user_policy ibm_id
 is_ike_policy resource_group
 is_instance_group_manager manager_type
-is_instance_template availability.class- availability_policy.preemption- availability_policy_host_failure-,confidential_compute_mode-,dedicated_host-,dedicated_host_group-,default_trusted_profile_target-,enable_secure_boot,metadata_service_enabled,placement_group-,profile,resource_group,threads_per_core,total_volume_bandwidth-,user_data-,volume_bandwidth_qos_mode-,vpc,zone catalog_offering.offering_crn-,plan_crn,version_crn-
-is_instance_volume_attachment allowed_use.bare_metal_server,instance encryption_key,instance,snapshot,snapshot_crn
+is_instance_template availability.class- availability_policy.preemption- availability_policy_host_failure-,confidential_compute_mode-,dedicated_host-,dedicated_host_group-,default_trusted_profile_auto_link,default_trusted_profile_target-,enable_secure_boot,image,metadata_service_enabled,placement_group-,profile,resource_group,threads_per_core,total_volume_bandwidth-,user_data-,volume_bandwidth_qos_mode-,vpc,zone catalog_offering.offering_crn-,plan_crn,version_crn- cluster_network_attachments.name- metadata_service.enabled,protocol,response_hop_limit primary_network_attachment.virtual_network_interface.security_groups,subnet primary_network_interface.primary_ip.address,auto_delete,name,reserved_ip primary_network_interface.subnet vcpu.percentage- volume_attachments.volume volume_attachments.volume_prototype.allowed_use.api_version,bare_metal_server,instance volume_attachments.volume_prototype.bandwidth-,capacity,encryption_key-,iops-,profile,source_snapshot-,tags-
+is_instance_volume_attachment allowed_use.api_version,bare_metal_server,instance encryption_key,instance,snapshot,snapshot_crn,volume
 is_ipsec_policy resource_group
 is_lb_listener lb
 is_lb_listener_policy action,lb,listener
@@ -62,7 +62,7 @@ is_virtual_endpoint_gateway_ip gateway,reserved_ip
 is_vpc_address_prefix cidr,vpc,zone
 is_vpc_routing_table_route action,destination,routing_table,vpc,zone
 kms_key description-,encrypted_nonce-,expiration_date-,instance_id,iv_value-,key_name,key_ring_id,payload,standard_key
-kms_key_alias alias,endpoint_type,existing_alias,instance_id
+kms_key_alias alias,endpoint_type,existing_alias,instance_id,key_id
 kms_key_policies endpoint_type,instance_id
 resource_instance location,resource_group_id,service
 satellite_cluster infrastructure_topology

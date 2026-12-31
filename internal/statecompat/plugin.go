@@ -7,13 +7,16 @@ package statecompat
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -46,6 +49,8 @@ type Plugin struct {
 	// then writes everything, even for values that no provider accepts.
 	lenient atomic.Bool
 	work    atomic.Int64 // calls, to stop before a large type takes too long
+	answers sync.Map     // to calls for the current type, by checksum
+	stored  atomic.Int64 // bytes in answers
 	launch  func() error // start, or what a test does instead
 }
 
@@ -99,6 +104,13 @@ func (p *Plugin) start() error {
 	cmd := exec.Command(p.path) //nolint:gosec // the caller installed this plugin
 	// The environment of the user can hold real credentials.
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir(), "AWS_EC2_METADATA_DISABLED=true", "CHECKPOINT_DISABLE=1"}
+	// Plugins write all their logs unless told otherwise, and leave the choice to
+	// Terraform. For a large type this takes most of the time.
+	for _, name := range []string{"", "_FRAMEWORK", "_PROTO", "_HELPER_SCHEMA", "_HELPER_RESOURCE", "_MUX"} {
+		cmd.Env = append(cmd.Env, "TF_LOG_SDK"+name+"=off")
+	}
+	// TF_LOG itself changes how the Google provider connects.
+	cmd.Env = append(cmd.Env, "TF_LOG_PROVIDER=off")
 	p.client = plugin.NewClient(&plugin.ClientConfig{
 		Cmd: cmd, SkipHostEnv: true, HandshakeConfig: providerproto.Handshake, VersionedPlugins: sets,
 		Logger: hclog.NewNullLogger(), AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC}, AutoMTLS: true,
@@ -189,6 +201,7 @@ func (p *Plugin) Schema() providerproto.GetProviderSchemaResponse {
 type Problem struct {
 	Path    []string
 	Message string
+	planned bool // The provider reports it for a plan, so only for a valid configuration.
 }
 
 func (p Problem) String() string {
@@ -210,7 +223,7 @@ func (p *Plugin) Validate(kind string, config cty.Value, typ cty.Type) ([]Proble
 	var req []byte
 	req = appendBytes(req, 1, []byte(kind))
 	req = appendBytes(req, 2, value)
-	resp, err := p.call(p.validate, req)
+	resp, err := p.ask(p.validate, req)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +269,7 @@ func (p *Plugin) Plan(kind string, prior, proposed, config cty.Value, typ cty.Ty
 		}
 		req = appendBytes(req, protowire.Number(i+2), raw)
 	}
-	resp, err := p.call("PlanResourceChange", req)
+	resp, err := p.ask("PlanResourceChange", req)
 	if err != nil {
 		return Planned{}, err
 	}
@@ -357,6 +370,34 @@ func (p *Plugin) call(method string, req []byte) ([]byte, error) {
 	return resp, err
 }
 
+// Calls counts the calls to the provider, but not the repeated ones.
+func (p *Plugin) Calls() int64 { return p.work.Load() }
+
+// ask repeats no call for the same configuration and state. Each stage and each
+// generator asks about them, and the answer does not depend on anything else.
+func (p *Plugin) ask(method string, req []byte) ([]byte, error) {
+	sum := sha256.New()
+	sum.Write([]byte(method))
+	sum.Write(req)
+	key := [sha256.Size]byte(sum.Sum(nil))
+	if resp, ok := p.answers.Load(key); ok {
+		return resp.([]byte), nil
+	}
+	resp, err := p.call(method, req)
+	if err == nil && p.stored.Add(int64(len(resp))) < maxStored {
+		p.answers.Store(key, resp)
+	}
+	return resp, err
+}
+
+const maxStored = 128 << 20
+
+// forget frees the answers before the next type.
+func (p *Plugin) forget() {
+	p.answers.Clear()
+	p.stored.Store(0)
+}
+
 func (p *Plugin) invoke(method string, req []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -414,6 +455,9 @@ func field(b []byte, number protowire.Number) (value []byte) {
 	return value
 }
 
+// itemPath is a path in the message itself, such as "rule[0].action[0].type".
+var itemPath = regexp.MustCompile(`\b[a-z][a-z0-9_]*(?:\[[0-9]+\](?:\.[a-z][a-z0-9_]*)?)+`)
+
 func problems(resp []byte, number protowire.Number) []Problem {
 	var found []Problem
 	eachField(resp, func(n protowire.Number, diag []byte) {
@@ -427,6 +471,7 @@ func problems(resp []byte, number protowire.Number) []Problem {
 		if detail := string(field(diag, 3)); detail != "" {
 			problem.Message += ": " + detail
 		}
+		problem.Message = withoutItems(problem.Message)
 		eachField(field(diag, 4), func(_ protowire.Number, step []byte) {
 			eachField(step, func(selector protowire.Number, value []byte) {
 				if selector == 3 {
@@ -437,11 +482,41 @@ func problems(resp []byte, number protowire.Number) []Problem {
 				}
 			})
 		})
+		if match := itemPath.FindString(problem.Message); len(problem.Path) == 0 {
+			problem.Path = strings.FieldsFunc(match, func(r rune) bool { return strings.ContainsRune("[].", r) })
+		}
 		found = append(found, problem)
 	})
 	// The old plugin SDK validates arguments in random order.
 	slices.SortStableFunc(found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return found
+}
+
+// withoutItems shortens the items of a set in a message. They repeat all generated
+// values, so their texts would look like hints.
+func withoutItems(message string) string {
+	const start = "[Value("
+	from := 0
+	for {
+		at := strings.Index(message[from:], start)
+		if at < 0 {
+			return message
+		}
+		from += at + len(start)
+		open, end := 1, from
+		for ; end < len(message) && open > 0; end++ {
+			switch message[end] {
+			case '(':
+				open++
+			case ')':
+				open--
+			}
+		}
+		if open > 0 {
+			return message[:from]
+		}
+		message = message[:from] + message[end-1:]
+	}
 }
 
 func encodeValue(value cty.Value, typ cty.Type) ([]byte, error) {

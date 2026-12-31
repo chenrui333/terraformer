@@ -8,7 +8,7 @@ package replacements
 func init() {
 	tables["yandex"] = `0.264.0
 compute_disk block_size,image_id-,kms_key_id-,snapshot_id-,type,zone hardware_generation.legacy_features.pci_topology
-compute_instance boot_disk.auto_delete,device_name,disk_id gpu_cluster_id,hostname,zone
+compute_instance boot_disk.auto_delete,device_name,disk_id boot_disk.initialize_params.block_size,description,image_id,kms_key_id-,name,size,snapshot_id,type gpu_cluster_id,hostname,zone local_disk.kms_key_id-,size_bytes
 vpc_network folder_id
 vpc_subnet folder_id,network_id,zone`
 }
