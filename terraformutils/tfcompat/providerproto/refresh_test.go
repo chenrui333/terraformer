@@ -167,6 +167,37 @@ func TestRefreshKeepsImportIdentity(t *testing.T) {
 	}
 }
 
+// An attribute filter must see the value from discovery if the provider reads none.
+func TestRefreshRestoresDiscoveredValue(t *testing.T) {
+	for _, version := range []int{5, 6} {
+		for scenario, want := range map[string]string{"missing name": "listed", "direct": "verified"} {
+			wrapper := newRefreshFixture(t, version, &refreshScript{scenario: scenario})
+			r := terraformutils.NewSimpleResource("discovery-id", "row", "example", "demo", nil)
+			r.InstanceState.Meta = map[string]any{tfcompat.MetaKeyDiscovered: map[string]string{"name": "listed", "unknown": "ignored"}}
+			service := terraformutils.Service{
+				Filter:    []terraformutils.ResourceFilter{{FieldPath: "name", AcceptableValues: []string{want}}},
+				Resources: []terraformutils.Resource{r},
+			}
+			service.InitialCleanup()
+			for i := range service.Resources {
+				service.Resources[i].Refresh(wrapper)
+				if err := service.Resources[i].RefreshError; err != nil {
+					t.Fatal(err)
+				}
+			}
+			service.PostRefreshCleanup()
+			if len(service.Resources) != 1 {
+				t.Fatalf("v%d %s: kept %d objects, want 1", version, scenario, len(service.Resources))
+			}
+			state := service.Resources[0].InstanceState
+			if _, ok := state.Attributes["unknown"]; ok || !state.HasCurrentTypedAttributes() ||
+				!strings.Contains(string(state.TypedAttributes), `"name":"`+want+`"`) || state.Meta[tfcompat.MetaKeyDiscovered] != nil {
+				t.Errorf("v%d %s: got %v, %s and %v", version, scenario, state.Attributes, state.TypedAttributes, state.Meta)
+			}
+		}
+	}
+}
+
 // Terraform needs the type of each dynamic value to read the state again, but
 // the configuration contains the value alone.
 func TestRefreshKeepsDynamicTypes(t *testing.T) {
@@ -574,6 +605,8 @@ func (s *refreshScript) read(ctx context.Context, state, private, identity []byt
 			return nil, nil, status.Error(codes.Unauthenticated, "invalid credentials")
 		case "direct":
 			return []byte(`{"id":"provider-id","name":"verified"}`), nil, nil
+		case "missing name":
+			return []byte(`{"id":"provider-id","name":null}`), nil, nil
 		case "missing ID":
 			return []byte(`{"id":null,"name":"verified"}`), nil, nil
 		}

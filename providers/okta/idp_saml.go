@@ -16,14 +16,14 @@ type IdpSAMLGenerator struct {
 func (g IdpSAMLGenerator) createResources(idpSAMLList []okta.IdentityProvider) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, idp := range idpSAMLList {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			idp.GetId(),
-			"idp_"+normalizeResourceName(idp.GetType()+"_"+idp.GetName()),
-			"okta_idp_saml",
-			"okta",
-			[]string{}))
+		resources = append(resources, withStatus(idp.GetId(), "idp_"+normalizeResourceName(idp.GetType()+"_"+idp.GetName()), "okta_idp_saml", idp.GetStatus()))
 	}
 	return resources
+}
+
+func (g *IdpSAMLGenerator) PostConvertHook() error {
+	g.skipUnknownStatus()
+	return nil
 }
 
 func (g *IdpSAMLGenerator) InitResources() error {

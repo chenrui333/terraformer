@@ -21,7 +21,7 @@ def case(key):
             'conditions': {'clients': {'include': ['ALL_CLIENTS']}},
         }),
         'okta_group_rule': ('/api/v1/groups/rules', {
-            'id': '0prfixture0000000001', 'name': 'Assign editors', 'type': 'group_rule', 'status': 'ACTIVE',
+            'id': '0prfixture0000000001', 'name': 'Assign editors', 'type': 'group_rule', 'status': 'INACTIVE',
             'conditions': {'expression': {'type': 'urn:okta:expression:1.0', 'value': 'user.department == "Editorial"'},
                            'people': {'users': {'exclude': []}}},
             'actions': {'assignUserToGroups': {'groupIds': fixture['expected']['okta_group'][:1]}},

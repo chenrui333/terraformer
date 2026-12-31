@@ -20,6 +20,10 @@ state as sensitive, including authentication settings. Terraformer leaves
 omitting it keeps the existing secret, but a later Terraform refresh reads it
 into state again.
 
+A realm without a known SSL policy is skipped as `unsupported`. The provider would
+set its default `external`, which can be weaker, and it refuses to update a realm
+with an empty policy. The other objects of the realm are still imported.
+
 Objects that Keycloak creates with every realm are skipped unless you select
 them by exact ID: the `account`, `account-console`, `admin-cli`, `broker`,
 `realm-management` and `security-admin-console` clients (and `*-realm` clients

@@ -21,6 +21,10 @@ const (
 
 	// MetaKeyPreserveIDAfterRefresh marks state whose import ID is not represented by provider attributes.
 	MetaKeyPreserveIDAfterRefresh = "preserve_id_after_refresh"
+
+	// MetaKeyDiscovered has a map[string]string of attributes that discovery
+	// knows. RestoreDiscovered uses it if the provider reads no value.
+	MetaKeyDiscovered = "discovered"
 )
 
 type InstanceInfo struct {
@@ -94,6 +98,26 @@ func NewInstanceStateShimmedFromValue(state cty.Value, schemaType cty.Type, sche
 	}
 	instanceState.trackTypedAttributesFlatmap()
 	return instanceState
+}
+
+// RestoreDiscovered puts the text attributes that discovery knows into the value
+// that a provider read, but only where that one is null or empty.
+func (s *InstanceState) RestoreDiscovered(read cty.Value) cty.Value {
+	if s == nil {
+		return read
+	}
+	discovered, _ := s.Meta[MetaKeyDiscovered].(map[string]string)
+	if len(discovered) == 0 {
+		return read
+	}
+	values := read.AsValueMap()
+	for name, text := range discovered {
+		value, ok := values[name]
+		if ok && value.Type() == cty.String && (value.IsNull() || value.RawEquals(cty.StringVal(""))) {
+			values[name] = cty.StringVal(text)
+		}
+	}
+	return cty.ObjectVal(values)
 }
 
 func TryTypedAttributesFromValue(state cty.Value, schemaType cty.Type) json.RawMessage {

@@ -14,14 +14,14 @@ type GroupRuleGenerator struct {
 func (g GroupRuleGenerator) createResources(groupRuleList []okta.GroupRule) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, groupRule := range groupRuleList {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			groupRule.GetId(),
-			"grouprule_"+groupRule.GetName(),
-			"okta_group_rule",
-			"okta",
-			[]string{}))
+		resources = append(resources, withStatus(groupRule.GetId(), "grouprule_"+groupRule.GetName(), "okta_group_rule", groupRule.GetStatus()))
 	}
 	return resources
+}
+
+func (g *GroupRuleGenerator) PostConvertHook() error {
+	g.skipUnknownStatus()
+	return nil
 }
 
 func (g *GroupRuleGenerator) InitResources() error {

@@ -6,8 +6,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	oktaV9 "github.com/okta/okta-sdk-golang/v9/okta"
 	"github.com/okta/terraform-provider-okta/sdk"
 )
@@ -25,6 +28,28 @@ func (s *OktaService) context() context.Context {
 		return context.Background()
 	}
 	return s.ctx
+}
+
+// withStatus keeps the status that discovery knows. The provider does not read it
+// for each type, and a response for one object can miss it.
+func withStatus(id, name, kind, status string) terraformutils.Resource {
+	r := terraformutils.NewResource(id, name, kind, "okta", map[string]string{"status": status}, []string{}, map[string]any{})
+	if status != "" {
+		r.InstanceState.Meta = map[string]any{tfcompat.MetaKeyDiscovered: map[string]string{"status": status}}
+	}
+	return r
+}
+
+// skipUnknownStatus leaves out objects if neither discovery nor the provider knows
+// their status. The provider would use its default ACTIVE and activate them.
+func (s *OktaService) skipUnknownStatus() {
+	s.Resources = slices.DeleteFunc(s.Resources, func(r terraformutils.Resource) bool {
+		if r.InstanceState.Attributes["status"] != "" {
+			return false
+		}
+		s.CountSkipped(importreport.ReasonUnsupported, r.InstanceInfo.Type, r.InstanceState.ID)
+		return true
+	})
 }
 
 func (s *OktaService) orgURL() string {

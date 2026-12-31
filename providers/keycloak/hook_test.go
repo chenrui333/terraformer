@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestHookAcceptsMissingArguments(t *testing.T) {
@@ -19,6 +20,7 @@ func TestHookAcceptsMissingArguments(t *testing.T) {
 	}
 	g.Resources[0].InstanceState.Attributes["name"] = "costs $5"
 	realm := terraformutils.NewSimpleResource("realm", "realm", "keycloak_realm", "keycloak", nil)
+	realm.InstanceState.Attributes["ssl_required"] = "all"
 	realm.Item = map[string]any{"internationalization": []any{map[string]any{"supported_locales": []any{"fr", "en"}}, map[string]any{}}}
 	g.Resources = append(g.Resources, realm)
 	if err := g.PostConvertHook(); err != nil {
@@ -30,6 +32,29 @@ func TestHookAcceptsMissingArguments(t *testing.T) {
 	want := []any{map[string]any{"supported_locales": []any{"en", "fr"}}, map[string]any{}}
 	if got := realm.Item["internationalization"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRealmWithoutSSLPolicyIsLeftOut(t *testing.T) {
+	g := &RealmGenerator{}
+	skips := &importreport.Skips{}
+	g.CollectSkips(skips)
+	for id, policy := range map[string]string{"unknown": "", "strict": "all"} {
+		r := terraformutils.NewSimpleResource(id, id, "keycloak_realm", "keycloak", nil)
+		r.InstanceState.Attributes["ssl_required"] = policy
+		g.Resources = append(g.Resources, r)
+	}
+	user := terraformutils.NewSimpleResource("user", "user", "keycloak_user", "keycloak", nil)
+	user.Item = map[string]any{"realm_id": "unknown", "username": "ada"}
+	g.Resources = append(g.Resources, user)
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "strict" || user.Item["realm_id"] != "unknown" {
+		t.Errorf("got %v", g.Resources)
+	}
+	if got := skips.All(); len(got) != 1 || got[0].Reason != importreport.ReasonUnsupported || got[0].Objects != 1 {
+		t.Errorf("counted %v", got)
 	}
 }
 

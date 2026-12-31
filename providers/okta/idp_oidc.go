@@ -16,14 +16,14 @@ type IdpOIDCGenerator struct {
 func (g IdpOIDCGenerator) createResources(idpOIDCList []okta.IdentityProvider) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, idp := range idpOIDCList {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			idp.GetId(),
-			"idp_"+normalizeResourceName(idp.GetType()+"_"+idp.GetName()),
-			"okta_idp_oidc",
-			"okta",
-			[]string{}))
+		resources = append(resources, withStatus(idp.GetId(), "idp_"+normalizeResourceName(idp.GetType()+"_"+idp.GetName()), "okta_idp_oidc", idp.GetStatus()))
 	}
 	return resources
+}
+
+func (g *IdpOIDCGenerator) PostConvertHook() error {
+	g.skipUnknownStatus()
+	return nil
 }
 
 func (g *IdpOIDCGenerator) InitResources() error {
