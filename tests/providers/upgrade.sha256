@@ -14,3 +14,10 @@ e4315cf938a59571e7681670e227c1e2b86490cbb732e596c82f48690b16b44b  v0.21.0/terraf
 0aad5fb02f60340b5f19cec8be7070b05e644ced910fd4417b772c849b0ec031  v0.22.0/terraformer-newrelic-linux-amd64
 a8be71a17efc3bcb45675000f3476c3b776113765dad7a24e87225219ae49183  v0.22.0/terraformer-opal-linux-amd64
 24cd3de04bbf28206352674749066ef0610dc718b322a71e9fba7283808e5907  v0.22.0/terraformer-vultr-linux-amd64
+92de2c90afdc5637f64fafa4c9baf593f2fdf03dc027e663de889c07d71a021c  v0.23.0/terraformer-aws-linux-amd64
+32030c17afda7cb759f064fc4325ed00fdf838ff82e00c94ad18cbbeee12c406  v0.23.0/terraformer-cloudflare-linux-amd64
+08ab48d4fe765ce67997c5cad9045c67d3a1db7888e5b6c1dd3401eb3d892665  v0.23.0/terraformer-heroku-linux-amd64
+0e1b1d0429782966dbc3f52ed8ee80c0ae0e8730e1304a81f87058dc41d43d00  v0.23.0/terraformer-kubernetes-linux-amd64
+a644cf4cac7ee560bac9348a65c29a112bfe1f0d960ea0429f39432a4a4789f1  v0.23.0/terraformer-newrelic-linux-amd64
+581a7a9670510e71c7d032a0e23e148a91840ab9ca1c576835dc810c5320b315  v0.23.0/terraformer-opal-linux-amd64
+14fd8ca61c80abe8ca36c0bf5c435eaa46accbc9731b93f78b28539e558b1898  v0.23.0/terraformer-vultr-linux-amd64

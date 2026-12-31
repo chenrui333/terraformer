@@ -400,5 +400,128 @@
    "same": [],
    "same, plans": []
   }
+ },
+ "v0.23.0": {
+  "aws_network": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_subnet unknown ownership x1",
+    "inferred changed-value unknown aws_vpc tags x2",
+    "inferred changed-value unknown aws_vpc tags_all x2"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_subnet x1"
+   ]
+  },
+  "aws_organizations": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred changed-value unknown aws_organizations_policy content x1"
+   ],
+   "later, plans": []
+  },
+  "aws_glue": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred changed-value unknown aws_glue_catalog_database description x1"
+   ],
+   "later, plans": []
+  },
+  "aws_databases": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_rds_cluster unknown x1",
+    "inferred changed-value unknown aws_rds_cluster backup_retention_period x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_rds_cluster x1"
+   ]
+  },
+  "aws_sqs": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_sqs_queue unknown x1",
+    "inferred changed-value unknown aws_sqs_queue delay_seconds x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_sqs_queue x1"
+   ]
+  },
+  "aws_instances": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_rds": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_dms": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_emr": {
+   "same": [],
+   "same, plans": []
+  },
+  "aws_redshift": {
+   "same": [],
+   "same, plans": []
+  },
+  "cloudflare": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy cloudflare_dns_record unknown x1",
+    "inferred changed-value unknown cloudflare_dns_record ttl x1"
+   ],
+   "later, plans": [
+    "planned already-gone none cloudflare_dns_record x1"
+   ]
+  },
+  "heroku_app": {
+   "same": [],
+   "same, plans": []
+  },
+  "kubernetes_manifests": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy kubernetes_manifest unknown x1",
+    "inferred changed-value unknown kubernetes_manifest manifest x1"
+   ],
+   "later, plans": [
+    "planned planned-update update kubernetes_manifest x1",
+    "planned already-gone none kubernetes_manifest x1"
+   ]
+  },
+  "kubernetes_secrets": {
+   "same": [],
+   "same, plans": []
+  },
+  "newrelic_monitors": {
+   "same": [],
+   "same, plans": []
+  },
+  "opal": {
+   "same": [],
+   "same, plans": [],
+   "later": [],
+   "later, plans": []
+  },
+  "vultr": {
+   "same": [],
+   "same, plans": []
+  }
  }
 }

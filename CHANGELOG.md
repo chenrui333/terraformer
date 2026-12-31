@@ -33,8 +33,9 @@ From an earlier version, follow the upgrade steps of the releases in between fir
    output.** Output of versions before 0.23.0 can miss it. The next plan then sets
    `ACTIVE`, also for an inactive identity provider. Do not apply that. Set
    `status = "INACTIVE"` yourself, or import again. 0.23.0 wrote an empty value, which
-   changes nothing. A new import writes [the real status](docs/okta.md#object-status),
-   and the first plan with older state shows it as a change.
+   shows no change in a plan. Set the real value before you change such a resource. A
+   new import writes [the real status](docs/okta.md#object-status), and the first plan
+   with older state shows it as a change.
 5. **Check the time limits of your jobs.** An import that failed at once can now
    wait: up to 5 minutes in total for GitHub, and up to 10 minutes for Google Cloud.
    Okta, IBM Cloud and GitLab have no limit for the whole command, so a large import

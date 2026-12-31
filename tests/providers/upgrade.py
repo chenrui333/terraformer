@@ -30,7 +30,7 @@ BIN = functional.BIN
 EXPECTED = Path(__file__).with_name('upgrade_expected.json')
 CHECKSUMS = Path(__file__).with_name('upgrade.sha256')
 PINNED = {line.split()[1].split('/')[0] for line in CHECKSUMS.read_text().splitlines()}
-VERSIONS = ['v0.21.0', 'v0.22.0', 'v0.23.0']
+VERSIONS = ['v0.21.0', 'v0.22.0', 'v0.23.0', 'v0.24.0']
 RELEASES = [version for version in VERSIONS if version in PINNED]  # A case can name others that wrote something special.
 
 
