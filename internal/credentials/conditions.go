@@ -13,16 +13,19 @@ import (
 
 // A condition completes the decisions of a resource type.
 type condition struct {
-	// unsafe finds credentials that the table alone cannot describe.
-	unsafe check
+	kind string
+	// unsafe finds credentials that the table alone cannot describe. One check
+	// that finds something is enough.
+	unsafe []check
 	// exact leaves the checked arguments to unsafe. Otherwise they are also
 	// compared with known forms of credentials.
 	exact     bool
 	reason    string
 	onRequest bool
 	secretID  bool
-	// alone completes one argument that is checked without the others.
-	alone map[string]any
+	// alone is the name and value that complete an argument that is checked
+	// without the others.
+	alone [2]string
 }
 
 // A check inspects one representation of a resource at a time. The hosted
@@ -30,39 +33,47 @@ type condition struct {
 type check struct {
 	secrets []string // arguments that can have the credential itself
 	others  []string // arguments that only tell whether there is one
-	test    func(values map[string]any) bool
+	// match selects a resource with such a text at or below any of the secrets.
+	match func(name, text string) bool
+	// test decides without match. It gets the check for its paths and value.
+	test  func(c *check, values map[string]any) bool
+	value string
 }
 
-// headers selects request headers outside a short list of plain ones.
-func headers(paths ...string) check {
-	return check{secrets: paths, test: func(values map[string]any) bool { return len(PrivateHeaders(values, paths...)) != 0 }}
+func (c *condition) finds(values map[string]any) bool {
+	for i := range c.unsafe {
+		check := &c.unsafe[i]
+		if check.test != nil && check.test(check, values) ||
+			check.match != nil && slices.ContainsFunc(check.secrets, func(path string) bool { return anyText(values, path, check.match) }) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *condition) secrets() []string {
+	var paths []string
+	for _, check := range c.unsafe {
+		paths = append(paths, check.secrets...)
+	}
+	return paths
+}
+
+// privateHeaders selects request headers outside a short list of plain ones.
+func privateHeaders(c *check, values map[string]any) bool {
+	return len(PrivateHeaders(values, c.secrets...)) != 0
 }
 
 // present selects a resource with any of these blocks.
-func present(paths ...string) check {
-	return check{others: paths, test: func(values map[string]any) bool { return holds(values, paths...) }}
+func present(c *check, values map[string]any) bool { return holds(values, c.others...) }
+
+func equal(c *check, values map[string]any) bool { return is(values, c.others[0], c.value) }
+
+func different(c *check, values map[string]any) bool {
+	return each(values, c.others[0], func(got any) bool { return filled(got) && got != c.value })
 }
 
-//go:noinline
-func anyOf(checks ...check) check {
-	all := check{test: func(values map[string]any) bool {
-		return slices.ContainsFunc(checks, func(c check) bool { return c.test(values) })
-	}}
-	for _, c := range checks {
-		all.secrets = append(all.secrets, c.secrets...)
-		all.others = append(all.others, c.others...)
-	}
-	return all
-}
-
-// texts selects a resource with matching text at or below any of the paths.
-//
-//go:noinline
-func texts(match func(name, text string) bool, paths ...string) check {
-	return check{secrets: paths, test: func(values map[string]any) bool {
-		return slices.ContainsFunc(paths, func(path string) bool { return anyText(values, path, match) })
-	}}
-}
+func always(*check, map[string]any) bool { return true }
 
 const (
 	linkedServiceReason = "Data Factory does not return its password, and an update would remove it; store the password in Key Vault"
@@ -72,183 +83,215 @@ const (
 	hashedReason        = "IBM Cloud returns only a hash of its secret, which an update could store; use a secret reference"
 	payloadReason       = "its data would be written to configuration and state; select it by ID to import it anyway"
 	headerReason        = "its request headers can contain a credential, and would be written to configuration and state"
+	hashedToolReason    = "IBM Cloud returns only a hash of its credential, which Terraform would store when it recreates the resource; use a secret reference, or select it by ID and replace the hash"
 	fastlyReason        = "a backend or logging endpoint has a credential, and an update without it would remove the endpoint"
 )
 
-var conditions = map[string]condition{
-	"auth0_client": {reason: "an add-on credential would be written to configuration and state"},
-	"auth0_log_stream": {
-		unsafe: headers("sink.http_custom_headers"), exact: true,
+// Only constants, plain functions and lists of them keep this table out of the
+// code that each command runs at its start.
+var conditions = []condition{
+	{kind: "auth0_client", reason: "an add-on credential would be written to configuration and state"},
+	{
+		kind:   "auth0_log_stream",
+		unsafe: []check{{secrets: []string{"sink.http_custom_headers"}, test: privateHeaders}}, exact: true,
 		reason: "the credential of its destination would be written to configuration and state",
 	},
 
-	"aws_api_gateway_integration":   {unsafe: gatewayParameters(func(v string) bool { return strings.HasPrefix(v, "'") }), reason: gatewayReason},
-	"aws_api_gateway_stage":         {unsafe: gatewayVariables("variables", "canary_settings.stage_variable_overrides"), reason: gatewayReason},
-	"aws_apigatewayv2_integration":  {unsafe: gatewayParameters(func(v string) bool { return !strings.Contains(v, "$") }), reason: gatewayReason},
-	"aws_apigatewayv2_stage":        {unsafe: gatewayVariables("stage_variables"), reason: gatewayReason},
-	"aws_appsync_api_key":           {unsafe: check{test: func(map[string]any) bool { return true }}, secretID: true, reason: "its ID is the key itself"},
-	"aws_athena_data_catalog":       {unsafe: properties("parameters"), reason: "a parameter looks like a credential"},
-	"aws_cloudfront_distribution":   {reason: "an origin custom header value can be a shared secret, and would be written to configuration and state"},
-	"aws_cloudwatch_event_target":   {unsafe: httpParameters("http_target"), reason: endpointReason},
-	"aws_codepipeline_webhook":      {unsafe: is("authentication", "GITHUB_HMAC"), reason: "AWS redacts its secret token, and Terraform would overwrite the token"},
-	"aws_cognito_identity_provider": {unsafe: not("provider_type", "SAML"), reason: "only SAML providers are imported, because others hold a client secret that would be written to configuration and state"},
-	"aws_dms_certificate":           {reason: "its private key or Oracle wallet would be written to configuration and state"},
-	"aws_dms_endpoint":              {reason: "the password of its Kafka client key would be written to configuration and state"},
-	"aws_glue_connection": {
-		unsafe: anyOf(present("authentication_configuration"), properties("athena_properties", "connection_properties")),
+	{kind: "aws_api_gateway_integration", unsafe: []check{{secrets: []string{"request_parameters"}, match: quotedCredential}}, reason: gatewayReason},
+	{kind: "aws_api_gateway_stage", unsafe: []check{{secrets: []string{"variables", "canary_settings.stage_variable_overrides"}, match: gatewayCredential}}, reason: gatewayReason},
+	{kind: "aws_apigatewayv2_integration", unsafe: []check{{secrets: []string{"request_parameters"}, match: staticCredential}}, reason: gatewayReason},
+	{kind: "aws_apigatewayv2_stage", unsafe: []check{{secrets: []string{"stage_variables"}, match: gatewayCredential}}, reason: gatewayReason},
+	{kind: "aws_appsync_api_key", unsafe: []check{{test: always}}, secretID: true, reason: "its ID is the key itself"},
+	{kind: "aws_athena_data_catalog", unsafe: []check{{secrets: []string{"parameters"}, match: Property}}, reason: "a parameter looks like a credential"},
+	{kind: "aws_cloudfront_distribution", reason: "an origin custom header value can be a shared secret, and would be written to configuration and state"},
+	{
+		kind: "aws_cloudwatch_event_target",
+		unsafe: []check{
+			{secrets: []string{"http_target.header_parameters", "http_target.query_string_parameters"}, match: credentialName},
+			{secrets: []string{"http_target.path_parameter_values"}, match: opaqueSegment},
+		},
+		reason: endpointReason,
+	},
+	{kind: "aws_codepipeline_webhook", unsafe: []check{{others: []string{"authentication"}, test: equal, value: "GITHUB_HMAC"}}, reason: "AWS redacts its secret token, and Terraform would overwrite the token"},
+	{kind: "aws_cognito_identity_provider", unsafe: []check{{others: []string{"provider_type"}, test: different, value: "SAML"}}, reason: "only SAML providers are imported, because others hold a client secret that would be written to configuration and state"},
+	{kind: "aws_dms_certificate", reason: "its private key or Oracle wallet would be written to configuration and state"},
+	{kind: "aws_dms_endpoint", reason: "the password of its Kafka client key would be written to configuration and state"},
+	{
+		kind: "aws_glue_connection",
+		unsafe: []check{
+			{others: []string{"authentication_configuration"}, test: present},
+			{secrets: []string{"athena_properties", "connection_properties"}, match: Property},
+		},
 		reason: "a property looks like a credential, or it has an authentication configuration; name a Secrets Manager secret in the SECRET_ID property instead",
 	},
-	"aws_kinesis_firehose_delivery_stream": {reason: "its Splunk HEC token would be written to configuration and state"},
-	"aws_lb_listener_rule":                 {unsafe: is("action.type", "authenticate-oidc"), reason: "AWS does not return the required OIDC client secret"},
-	"aws_mwaa_environment": {
-		unsafe: texts(airflowOption, "airflow_configuration_options"),
+	{kind: "aws_kinesis_firehose_delivery_stream", reason: "its Splunk HEC token would be written to configuration and state"},
+	{kind: "aws_lb_listener_rule", unsafe: []check{{others: []string{"action.type"}, test: equal, value: "authenticate-oidc"}}, reason: "AWS does not return the required OIDC client secret"},
+	{
+		kind:   "aws_mwaa_environment",
+		unsafe: []check{{secrets: []string{"airflow_configuration_options"}, match: airflowOption}},
 		reason: "an Airflow option has a credential that would be written to configuration and state; use a secrets backend for it, or an option such as smtp.smtp_password_secret",
 	},
-	"aws_cloudwatch_event_api_destination": {unsafe: credentialURL("invocation_endpoint"), reason: endpointReason},
-	"aws_pipes_pipe":                       {unsafe: httpParameters("enrichment_parameters.http_parameters", "target_parameters.http_parameters"), reason: endpointReason},
-	"aws_sagemaker_workforce":              {unsafe: present("oidc_config"), reason: "AWS does not return the required OIDC client secret"},
-	"aws_sns_topic_subscription":           {unsafe: subscriptionEndpoint, alone: map[string]any{"protocol": "https"}, reason: endpointReason},
-	"aws_ssm_parameter": {
-		unsafe: check{others: []string{"type", "value"}, test: func(values map[string]any) bool {
-			switch text(values, "type") {
-			case "String", "StringList":
-				return false
-			case "":
-				return holds(values, "value")
-			}
-			return true
-		}},
-		alone:  map[string]any{"type": "String"},
+	{kind: "aws_cloudwatch_event_api_destination", unsafe: []check{{secrets: []string{"invocation_endpoint"}, match: credentialURL}}, reason: endpointReason},
+	{
+		kind: "aws_pipes_pipe",
+		unsafe: []check{
+			{secrets: []string{
+				"enrichment_parameters.http_parameters.header_parameters", "enrichment_parameters.http_parameters.query_string_parameters",
+				"target_parameters.http_parameters.header_parameters", "target_parameters.http_parameters.query_string_parameters",
+			}, match: credentialName},
+			{secrets: []string{
+				"enrichment_parameters.http_parameters.path_parameter_values", "target_parameters.http_parameters.path_parameter_values",
+			}, match: opaqueSegment},
+		},
+		reason: endpointReason,
+	},
+	{kind: "aws_sagemaker_workforce", unsafe: []check{{others: []string{"oidc_config"}, test: present}}, reason: "AWS does not return the required OIDC client secret"},
+	{kind: "aws_sns_topic_subscription", unsafe: []check{{secrets: []string{"endpoint"}, others: []string{"protocol"}, test: subscriptionEndpoint}}, alone: [2]string{"protocol", "https"}, reason: endpointReason},
+	{
+		kind:   "aws_ssm_parameter",
+		unsafe: []check{{others: []string{"type", "value"}, test: decryptedParameter}},
+		alone:  [2]string{"type", "String"},
 		reason: "its decrypted value, or a credential in its value, would be written to configuration and state",
 	},
-	"aws_verifiedaccess_trust_provider": {unsafe: present("oidc_options", "native_application_oidc_options"), reason: "AWS does not return the required OIDC client secret"},
+	{kind: "aws_verifiedaccess_trust_provider", unsafe: []check{{others: []string{"oidc_options", "native_application_oidc_options"}, test: present}}, reason: "AWS does not return the required OIDC client secret"},
 
-	"azurerm_container_registry_webhook":                     {unsafe: anyOf(present("custom_headers"), callbackURL("service_uri")), reason: "its callback URL or headers may contain credentials"},
-	"azurerm_data_factory_linked_service_azure_blob_storage": {unsafe: callbackURL("service_endpoint"), reason: "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal"},
-	"azurerm_data_factory_linked_service_snowflake":          {unsafe: needsUnreadPassword, exact: true, reason: linkedServiceReason},
-	"azurerm_data_factory_linked_service_sql_server":         {unsafe: needsUnreadPassword, exact: true, reason: linkedServiceReason},
-	"azurerm_data_factory_linked_service_synapse":            {unsafe: needsUnreadPassword, exact: true, reason: linkedServiceReason},
+	{kind: "azurerm_container_registry_webhook", unsafe: []check{{others: []string{"custom_headers"}, test: present}, {secrets: []string{"service_uri"}, match: callbackURL}}, reason: "its callback URL or headers may contain credentials"},
+	{kind: "azurerm_data_factory_linked_service_azure_blob_storage", unsafe: []check{{secrets: []string{"service_endpoint"}, match: callbackURL}}, reason: "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal"},
+	{kind: "azurerm_data_factory_linked_service_snowflake", unsafe: linkedServiceChecks, exact: true, reason: linkedServiceReason},
+	{kind: "azurerm_data_factory_linked_service_sql_server", unsafe: linkedServiceChecks, exact: true, reason: linkedServiceReason},
+	{kind: "azurerm_data_factory_linked_service_synapse", unsafe: linkedServiceChecks, exact: true, reason: linkedServiceReason},
 
-	"cloudflare_healthcheck":           {unsafe: headers("http_config.header"), reason: headerReason},
-	"cloudflare_load_balancer_monitor": {unsafe: headers("header"), reason: headerReason},
-	"cloudflare_pages_project": {
-		unsafe: anyOf(is("deployment_configs.preview.env_vars.*.type", "secret_text"), is("deployment_configs.production.env_vars.*.type", "secret_text")),
+	{kind: "cloudflare_healthcheck", unsafe: []check{{secrets: []string{"http_config.header"}, test: privateHeaders}}, reason: headerReason},
+	{kind: "cloudflare_load_balancer_monitor", unsafe: []check{{secrets: []string{"header"}, test: privateHeaders}}, reason: headerReason},
+	{
+		kind: "cloudflare_pages_project",
+		unsafe: []check{
+			{others: []string{"deployment_configs.preview.env_vars.*.type"}, test: equal, value: "secret_text"},
+			{others: []string{"deployment_configs.production.env_vars.*.type"}, test: equal, value: "secret_text"},
+		},
 		reason: "Cloudflare does not return its encrypted variables, and an update would overwrite them",
 	},
-	"cloudflare_zero_trust_access_application": {
-		unsafe: present("scim_config.authentication.scheme"),
+	{
+		kind:   "cloudflare_zero_trust_access_application",
+		unsafe: []check{{others: []string{"scim_config.authentication.scheme"}, test: present}},
 		reason: "its SCIM credential would be written to configuration and state, or lost in an update",
 	},
 
-	"datadog_integration_aws_account": {unsafe: present("auth_config.aws_auth_config_keys"), reason: "it signs in with an access key instead of a role"},
-	"datadog_synthetics_test": {
-		unsafe: syntheticsLogin, exact: true,
+	{kind: "datadog_integration_aws_account", unsafe: []check{{others: []string{"auth_config.aws_auth_config_keys"}, test: present}}, reason: "it signs in with an access key instead of a role"},
+	{
+		kind:   "datadog_synthetics_test",
+		unsafe: syntheticsChecks, exact: true,
 		reason: "its login credentials or private request headers would be written to configuration and state; use variables for them",
 	},
 
-	"fastly_service_compute": {unsafe: fastlyLogging, reason: fastlyReason},
-	"fastly_service_vcl":     {unsafe: fastlyLogging, reason: fastlyReason},
+	{kind: "fastly_service_compute", unsafe: fastlyChecks, reason: fastlyReason},
+	{kind: "fastly_service_vcl", unsafe: fastlyChecks, reason: fastlyReason},
 
-	"github_organization_webhook": {unsafe: credentialURL("configuration.url"), exact: true, reason: webhookReason},
-	"github_repository_webhook":   {unsafe: credentialURL("configuration.url"), exact: true, reason: webhookReason},
+	{kind: "github_organization_webhook", unsafe: []check{{secrets: []string{"configuration.url"}, match: credentialURL}}, exact: true, reason: webhookReason},
+	{kind: "github_repository_webhook", unsafe: []check{{secrets: []string{"configuration.url"}, match: credentialURL}}, exact: true, reason: webhookReason},
 
-	"google_cloud_scheduler_job": {
-		unsafe: anyOf(headers("http_target.headers", "app_engine_http_target.headers"),
-			credentialQuery("http_target.uri", "app_engine_http_target.relative_uri")),
+	{
+		kind: "google_cloud_scheduler_job",
+		unsafe: []check{
+			{secrets: []string{"http_target.headers", "app_engine_http_target.headers"}, test: privateHeaders},
+			{secrets: []string{"http_target.uri", "app_engine_http_target.relative_uri"}, match: credentialQuery},
+		},
 		reason: "its request headers or URL can contain a credential, and would be written to configuration and state",
 	},
-	"google_monitoring_uptime_check_config": {
-		unsafe: anyOf(headers("http_check.headers"), credentialQuery("http_check.path"),
-			check{others: []string{"http_check.mask_headers"}, test: func(values map[string]any) bool {
-				masked := each(values, "http_check.mask_headers", func(value any) bool { return value == true || value == "true" })
-				return masked && holds(values, "http_check.headers")
-			}}),
+	{
+		kind: "google_monitoring_uptime_check_config",
+		unsafe: []check{
+			{secrets: []string{"http_check.headers"}, test: privateHeaders},
+			{secrets: []string{"http_check.path"}, match: credentialQuery},
+			{others: []string{"http_check.mask_headers"}, test: maskedHeaders},
+		},
 		reason: "its request headers or path can contain a credential, or its headers are masked and an update would store the mask",
 	},
 
-	"ibm_cd_tekton_pipeline_property":          {unsafe: hashedProperty, exact: true, reason: hashedReason},
-	"ibm_cd_tekton_pipeline_trigger":           {unsafe: hashed("secret.value"), exact: true, reason: hashedReason},
-	"ibm_cd_tekton_pipeline_trigger_property":  {unsafe: hashedProperty, exact: true, reason: hashedReason},
-	"ibm_cd_toolchain_tool_artifactory":        toolchain("token"),
-	"ibm_cd_toolchain_tool_githubconsolidated": toolchain("api_token", "github_app_credential_private_key"),
-	"ibm_cd_toolchain_tool_gitlab":             toolchain("api_token"),
-	"ibm_cd_toolchain_tool_hashicorpvault":     toolchain("password", "role_id", "secret_id", "token"),
-	"ibm_cd_toolchain_tool_hostedgit":          toolchain("api_token"),
-	"ibm_cd_toolchain_tool_jenkins":            toolchain("api_token"),
-	"ibm_cd_toolchain_tool_jira":               toolchain("api_token"),
-	"ibm_cd_toolchain_tool_nexus":              toolchain("token"),
-	"ibm_cd_toolchain_tool_pagerduty":          toolchain("service_key"),
-	"ibm_cd_toolchain_tool_privateworker":      toolchain("worker_queue_credentials"),
-	"ibm_cd_toolchain_tool_saucelabs":          toolchain("access_key"),
-	"ibm_cd_toolchain_tool_securitycompliance": toolchain("scc_api_key"),
-	"ibm_cd_toolchain_tool_slack":              toolchain("webhook"),
-	"ibm_cd_toolchain_tool_sonarqube":          toolchain("user_password"),
+	{kind: "ibm_cd_tekton_pipeline_property", unsafe: hashedPropertyChecks, exact: true, reason: hashedReason},
+	{kind: "ibm_cd_tekton_pipeline_trigger", unsafe: []check{{secrets: []string{"secret.value"}, match: hashed}}, exact: true, reason: hashedReason},
+	{kind: "ibm_cd_tekton_pipeline_trigger_property", unsafe: hashedPropertyChecks, exact: true, reason: hashedReason},
+	{kind: "ibm_cd_toolchain_tool_artifactory", unsafe: []check{{secrets: []string{"parameters.token"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_githubconsolidated", unsafe: []check{{secrets: []string{"parameters.api_token", "parameters.github_app_credential_private_key"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_gitlab", unsafe: []check{{secrets: []string{"parameters.api_token"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_hashicorpvault", unsafe: []check{{secrets: []string{"parameters.password", "parameters.role_id", "parameters.secret_id", "parameters.token"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_hostedgit", unsafe: []check{{secrets: []string{"parameters.api_token"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_jenkins", unsafe: []check{{secrets: []string{"parameters.api_token"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_jira", unsafe: []check{{secrets: []string{"parameters.api_token"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_nexus", unsafe: []check{{secrets: []string{"parameters.token"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_pagerduty", unsafe: []check{{secrets: []string{"parameters.service_key"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_privateworker", unsafe: []check{{secrets: []string{"parameters.worker_queue_credentials"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_saucelabs", unsafe: []check{{secrets: []string{"parameters.access_key"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_securitycompliance", unsafe: []check{{secrets: []string{"parameters.scc_api_key"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_slack", unsafe: []check{{secrets: []string{"parameters.webhook"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
+	{kind: "ibm_cd_toolchain_tool_sonarqube", unsafe: []check{{secrets: []string{"parameters.user_password"}, match: hashed}}, exact: true, onRequest: true, reason: hashedToolReason},
 
-	"kubernetes_secret":         {unsafe: present("data", "binary_data"), onRequest: true, reason: payloadReason}, // older providers
-	"kubernetes_secret_v1":      {onRequest: true, reason: payloadReason},
-	"kubernetes_secret_v1_data": {onRequest: true, reason: payloadReason},
+	{kind: "kubernetes_secret", unsafe: []check{{others: []string{"data", "binary_data"}, test: present}}, onRequest: true, reason: payloadReason}, // older providers
+	{kind: "kubernetes_secret_v1", onRequest: true, reason: payloadReason},
+	{kind: "kubernetes_secret_v1_data", onRequest: true, reason: payloadReason},
 
-	"launchdarkly_webhook": {reason: "its signing secret would be written to the generated files"},
-	"logzio_endpoint": {
-		unsafe: anyOf(headers("custom.headers"), credentialURL("custom.url")),
+	{kind: "launchdarkly_webhook", reason: "its signing secret would be written to the generated files"},
+	{
+		kind:   "logzio_endpoint",
+		unsafe: []check{{secrets: []string{"custom.headers"}, test: privateHeaders}, {secrets: []string{"custom.url"}, match: credentialURL}},
 		reason: "its credential would be written to configuration and state",
 	},
-	"mackerel_channel": {reason: "its URL can be a credential, and would be written to configuration and state"},
-	"mackerel_monitor": {
-		unsafe: headers("external.headers"), exact: true,
+	{kind: "mackerel_channel", reason: "its URL can be a credential, and would be written to configuration and state"},
+	{
+		kind:   "mackerel_monitor",
+		unsafe: []check{{secrets: []string{"external.headers"}, test: privateHeaders}}, exact: true,
 		reason: headerReason,
 	},
-	"myrasec_settings":       {reason: "its CSP nonce key or the private key of its certificate would be written to configuration and state"},
-	"newrelic_alert_channel": {reason: "its key, webhook URL or webhook payload would be written to configuration and state"},
-	"newrelic_synthetics_script_monitor": {
+	{kind: "myrasec_settings", reason: "its CSP nonce key or the private key of its certificate would be written to configuration and state"},
+	{kind: "newrelic_alert_channel", reason: "its key, webhook URL or webhook payload would be written to configuration and state"},
+	{
+		kind:   "newrelic_synthetics_script_monitor",
 		reason: "its script has a credential that would be written to configuration and state; use a New Relic secure credential for it",
 	},
-	"okta_event_hook":        {unsafe: anyOf(present("auth"), headers("headers")), reason: "Okta does not return its authentication, and its headers can contain a credential"},
-	"panos_general_settings": {reason: "the provider replaces its proxy password with a placeholder, and an update would store that"},
-	"tencentcloud_cdn_domain": {
-		unsafe: cdnCertificates,
+	{
+		kind:   "okta_event_hook",
+		unsafe: []check{{others: []string{"auth"}, test: present}, {secrets: []string{"headers"}, test: privateHeaders}},
+		reason: "Okta does not return its authentication, and its headers can contain a credential",
+	},
+	{kind: "panos_general_settings", reason: "the provider replaces its proxy password with a placeholder, and an update would store that"},
+	{
+		kind:   "tencentcloud_cdn_domain",
+		unsafe: cdnChecks,
 		reason: "its origin or signature keys are masked or would be written to configuration and state, or the provider cannot read its certificate, which a later change of the HTTPS settings would remove; manage the domain separately",
 	},
 }
 
-// Each change of the HTTPS settings sends all of them again. The ID is enough
-// for a server certificate. The provider never reads the content of a client
-// certificate, and reads the block of either one only if the API names it.
-var cdnCertificates = check{
+var cdnChecks = []check{{
 	others: []string{
 		"https_config.https_switch", "https_config.verify_client",
 		"https_config.client_certificate_config", "https_config.server_certificate_config.certificate_id",
 	},
-	test: func(values map[string]any) bool {
-		return each(values, "https_config", func(config any) bool {
-			block, ok := config.(map[string]any)
-			return ok && (anyOf(is("verify_client", "on"), exists("client_certificate_config")).test(block) ||
-				is("https_switch", "on").test(block) && !exists("server_certificate_config").test(block) ||
-				each(block, "server_certificate_config", func(certificate any) bool {
-					id, ok := certificate.(map[string]any)
-					return ok && !holds(id, "certificate_id")
-				}))
-		})
-	},
+	test: certificateSettings,
+}}
+
+// certificateSettings selects a domain whose certificates an update could lose.
+// Each change of the HTTPS settings sends all of them again. The ID is enough
+// for a server certificate. The provider never reads the content of a client
+// certificate, and reads the block of either one only if the API names it.
+func certificateSettings(_ *check, values map[string]any) bool {
+	return each(values, "https_config", func(config any) bool {
+		block, ok := config.(map[string]any)
+		return ok && (is(block, "verify_client", "on") || exists(block, "client_certificate_config") ||
+			is(block, "https_switch", "on") && !exists(block, "server_certificate_config") ||
+			each(block, "server_certificate_config", func(certificate any) bool {
+				id, ok := certificate.(map[string]any)
+				return ok && !holds(id, "certificate_id")
+			}))
+	})
 }
 
 // exists is true for a block that has only empty values, too.
-func exists(path string) check {
-	return check{others: []string{path}, test: func(values map[string]any) bool {
-		return each(values, path, func(any) bool { return true })
-	}}
+func exists(values map[string]any, path string) bool {
+	return each(values, path, func(any) bool { return true })
 }
 
-func is(path, value string) check {
-	return check{others: []string{path}, test: func(values map[string]any) bool {
-		return each(values, path, func(got any) bool { return got == value })
-	}}
-}
-
-func not(path, value string) check {
-	return check{others: []string{path}, test: func(values map[string]any) bool {
-		return each(values, path, func(got any) bool { return filled(got) && got != value })
-	}}
+func is(values map[string]any, path, value string) bool {
+	return each(values, path, func(got any) bool { return got == value })
 }
 
 var (
@@ -342,8 +385,6 @@ func Named(path string) bool {
 	return propertyWord.MatchString(path[strings.LastIndexByte(path, '.')+1:])
 }
 
-func properties(paths ...string) check { return texts(Property, paths...) }
-
 // airflowOption recognizes an option with a credential. The arguments of a
 // secrets backend are a JSON object.
 func airflowOption(name, value string) bool {
@@ -354,21 +395,15 @@ func airflowOption(name, value string) bool {
 	return err == nil && anyText(arguments, "", func(name, _ string) bool { return backendArgument.MatchString(name) })
 }
 
-func credentialURL(path string) check {
-	return texts(func(_, endpoint string) bool { return URL(endpoint) }, path)
-}
+func credentialURL(_, endpoint string) bool { return URL(endpoint) }
 
-func callbackURL(path string) check {
-	return texts(func(_, endpoint string) bool {
-		u, err := url.Parse(endpoint)
-		return err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != ""
-	}, path)
+func callbackURL(_, endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != ""
 }
 
 // credentialQuery finds a login or a parameter such as "key" in a URL or path.
-func credentialQuery(paths ...string) check {
-	return texts(func(_, endpoint string) bool { return queryCredential(endpoint) }, paths...)
-}
+func credentialQuery(_, endpoint string) bool { return queryCredential(endpoint) }
 
 func queryCredential(endpoint string) bool {
 	u, err := url.Parse(endpoint)
@@ -383,35 +418,50 @@ func queryCredential(endpoint string) bool {
 	return false
 }
 
-func httpParameters(blocks ...string) check {
-	var checks []check
-	for _, block := range blocks {
-		checks = append(checks,
-			texts(func(name, _ string) bool { return Parameter(name) }, block+".header_parameters", block+".query_string_parameters"),
-			texts(func(_, segment string) bool { return PathSegment(segment) }, block+".path_parameter_values"))
-	}
-	return anyOf(checks...)
-}
+func credentialName(name, _ string) bool { return Parameter(name) }
 
-var subscriptionEndpoint = check{secrets: []string{"endpoint"}, others: []string{"protocol"}, test: func(values map[string]any) bool {
+func opaqueSegment(_, segment string) bool { return PathSegment(segment) }
+
+func subscriptionEndpoint(_ *check, values map[string]any) bool {
 	switch text(values, "protocol") {
 	case "http", "https":
-		return anyText(values, "endpoint", func(_, endpoint string) bool { return URL(endpoint) })
+		return anyText(values, "endpoint", credentialURL)
 	}
 	return false
-}}
+}
+
+// decryptedParameter selects a parameter that is not known to be plain text.
+func decryptedParameter(_ *check, values map[string]any) bool {
+	switch text(values, "type") {
+	case "String", "StringList":
+		return false
+	case "":
+		return holds(values, "value")
+	}
+	return true
+}
+
+func maskedHeaders(_ *check, values map[string]any) bool {
+	masked := each(values, "http_check.mask_headers", func(value any) bool { return value == true || value == "true" })
+	return masked && holds(values, "http_check.headers")
+}
+
+// A REST API has literals in quotes, and an HTTP API has them without a
+// reference. Anything else is an expression.
+func quotedCredential(name, value string) bool {
+	return strings.HasPrefix(value, "'") && literalCredential(name, value)
+}
+
+func staticCredential(name, value string) bool {
+	return !strings.Contains(value, "$") && literalCredential(name, value)
+}
+
+func literalCredential(name, value string) bool {
+	return gatewayCredential(name, strings.Trim(value, "'"))
+}
 
 // API Gateway returns variables and mapped parameters in plain text, and the
 // provider stores them unmarked.
-func gatewayVariables(paths ...string) check { return texts(gatewayCredential, paths...) }
-
-// gatewayParameters checks only literals. Anything else is an expression.
-func gatewayParameters(literal func(string) bool) check {
-	return texts(func(name, value string) bool {
-		return literal(value) && gatewayCredential(name, strings.Trim(value, "'"))
-	}, "request_parameters")
-}
-
 func gatewayCredential(name, value string) bool {
 	if gatewayValue.MatchString(value) || Known(value) {
 		return true
@@ -420,12 +470,16 @@ func gatewayCredential(name, value string) bool {
 	return !strings.HasPrefix(value, "arn:") && gatewayName.MatchString(name) && !gatewayReference.MatchString(name)
 }
 
+var linkedServiceChecks = []check{{
+	secrets: []string{"connection_string"}, others: []string{"key_vault_password.secret_name"}, test: needsUnreadPassword,
+}}
+
 // needsUnreadPassword selects a linked service that signs in with a password
 // outside Key Vault. Data Factory returns the connection string without its
 // password. An update sends the whole linked service, so it would remove the
 // password that is stored there. A SecureString hides the whole string, and
 // AzureRM reads it as empty. Only SQL Server can keep the string in Key Vault.
-var needsUnreadPassword = check{secrets: []string{"connection_string"}, others: []string{"key_vault_password.secret_name"}, test: func(values map[string]any) bool {
+func needsUnreadPassword(_ *check, values map[string]any) bool {
 	connection := text(values, "connection_string")
 	if connection == "" && !holds(values, "key_vault_connection_string.secret_name") {
 		return true
@@ -434,23 +488,28 @@ var needsUnreadPassword = check{secrets: []string{"connection_string"}, others: 
 		return true
 	}
 	return !holds(values, "key_vault_password") && (holds(values, "user_name") || connectionUser.MatchString(connection))
-}}
+}
+
+var syntheticsChecks = []check{
+	{secrets: []string{
+		"request_headers", "request_metadata", "request_proxy.headers",
+		"api_step.request_headers", "api_step.request_metadata", "api_step.request_proxy.headers",
+	}, test: syntheticsHeaders},
+	{secrets: []string{
+		"request_basicauth.access_key", "request_basicauth.client_secret", "request_basicauth.password",
+		"request_basicauth.secret", "request_basicauth.secret_key", "request_basicauth.session_token",
+		"api_step.request_basicauth.access_key", "api_step.request_basicauth.client_secret", "api_step.request_basicauth.password",
+		"api_step.request_basicauth.secret", "api_step.request_basicauth.secret_key", "api_step.request_basicauth.session_token",
+	}, match: syntheticsLogin},
+}
 
 // syntheticsLogin accepts a value that a test reads from a variable, which
-// Datadog can keep secret. Headers can name the authentication scheme before it.
-var syntheticsLogin = anyOf(syntheticsStep(""), syntheticsStep("api_step."))
+// Datadog can keep secret.
+func syntheticsLogin(_, value string) bool { return !syntheticsVariable.MatchString(value) }
 
-func syntheticsStep(step string) check {
-	private := []string{step + "request_headers", step + "request_metadata", step + "request_proxy.headers"}
-	var logins []string
-	for _, field := range []string{"access_key", "client_secret", "password", "secret", "secret_key", "session_token"} {
-		logins = append(logins, step+"request_basicauth."+field)
-	}
-	return anyOf(
-		check{secrets: private, test: func(values map[string]any) bool {
-			return slices.ContainsFunc(PrivateHeaders(values, private...), func(value string) bool { return !syntheticsHeaderVariable.MatchString(value) })
-		}},
-		texts(func(_, value string) bool { return !syntheticsVariable.MatchString(value) }, logins...))
+// syntheticsHeaders accepts the name of an authentication scheme before it, too.
+func syntheticsHeaders(c *check, values map[string]any) bool {
+	return slices.ContainsFunc(PrivateHeaders(values, c.secrets...), func(value string) bool { return !syntheticsHeaderVariable.MatchString(value) })
 }
 
 var (
@@ -468,30 +527,9 @@ var (
 		"logging_bigquery": "account_name", "logging_gcs": "account_name", "logging_googlepubsub": "account_name",
 	}
 
-	fastlyLogging = check{secrets: []string{
+	fastlyChecks = []check{{secrets: []string{
 		"logging_https.header_value", "logging_https.tls_client_cert", "logging_https.url", "logging_syslog.token",
-	}, others: fastlyPaths(), test: func(values map[string]any) bool {
-		if holds(values, fastlyPrivate...) {
-			return true
-		}
-		for block, endpoints := range values {
-			if !strings.HasPrefix(block, "logging_") {
-				continue
-			}
-			identity := fastlyIdentity[block]
-			if each(endpoints, "", func(endpoint any) bool {
-				return identity != "" && holds(endpoint, "name") && !holds(endpoint, identity) ||
-					holds(endpoint, "token", "tls_client_cert", "header_value") ||
-					anyText(endpoint, "url", func(_, value string) bool {
-						u, err := url.Parse(value)
-						return err != nil || u.User != nil || u.RawQuery != ""
-					})
-			}) {
-				return true
-			}
-		}
-		return false
-	}}
+	}, others: fastlyPaths(), test: fastlyLogging}}
 )
 
 func fastlyPaths() []string {
@@ -502,35 +540,43 @@ func fastlyPaths() []string {
 	return paths
 }
 
+func fastlyLogging(_ *check, values map[string]any) bool {
+	if holds(values, fastlyPrivate...) {
+		return true
+	}
+	for block, endpoints := range values {
+		if !strings.HasPrefix(block, "logging_") {
+			continue
+		}
+		identity := fastlyIdentity[block]
+		if each(endpoints, "", func(endpoint any) bool {
+			return identity != "" && holds(endpoint, "name") && !holds(endpoint, identity) ||
+				holds(endpoint, "token", "tls_client_cert", "header_value") ||
+				anyText(endpoint, "url", func(_, value string) bool {
+					u, err := url.Parse(value)
+					return err != nil || u.User != nil || u.RawQuery != ""
+				})
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 // secretReference names a secret in Key Protect, Secrets Manager or Vault.
 func secretReference(value string) bool {
 	return strings.HasPrefix(value, "{vault::") || strings.HasPrefix(value, "ref://") || strings.HasPrefix(value, "crn:")
 }
 
 // hashed selects a credential that is not a reference. The IBM Cloud API
-// returns a hash of it.
-func hashed(paths ...string) check {
-	return texts(func(_, value string) bool { return !secretReference(value) }, paths...)
-}
+// returns a hash of it. An update sends only changed arguments, but Terraform
+// would store the hash as the credential when it recreates a tool. The provider
+// accepts the credential in place of its hash without a change, so a tool that
+// is requested by its ID is imported for the user to complete.
+func hashed(_, value string) bool { return !secretReference(value) }
 
-var hashedProperty = check{secrets: []string{"value"}, others: []string{"type"}, test: func(values map[string]any) bool {
-	return is("type", "secure").test(values) && hashed("value").test(values)
-}}
+var hashedPropertyChecks = []check{{secrets: []string{"value"}, others: []string{"type"}, test: hashedProperty}}
 
-// toolchain drops tools with a credential that is not a reference. An update
-// sends only changed arguments, but Terraform would store the hash as the
-// credential when it recreates the tool. The provider accepts the credential in
-// place of its hash without a change, so a tool that is requested by its ID is
-// imported for the user to complete.
-//
-//go:noinline
-func toolchain(fields ...string) condition {
-	paths := make([]string, len(fields))
-	for i, field := range fields {
-		paths[i] = "parameters." + field
-	}
-	return condition{
-		unsafe: hashed(paths...), exact: true, onRequest: true,
-		reason: "IBM Cloud returns only a hash of its credential, which Terraform would store when it recreates the resource; use a secret reference, or select it by ID and replace the hash",
-	}
+func hashedProperty(_ *check, values map[string]any) bool {
+	return is(values, "type", "secure") && anyText(values, "value", hashed)
 }

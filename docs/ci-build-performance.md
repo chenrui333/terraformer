@@ -30,7 +30,7 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Release asset verification | When release files change | — | Every snapshot and tag, with real binaries |
 | Generated AWS inventory report | When its inputs change | Yes | `main` |
 | Fixture binaries, `go vet ./...`, `tfm_local` command tests | No: every all-provider link is slow | Full suite | `main` |
-| Provider schemas and `sensitive.json` | No: it downloads every provider | Yes | Monthly, dispatch |
+| Provider schemas and `sensitive.txt` | No: it downloads every provider | Yes | Monthly, dispatch |
 | Race tests, Windows publication and recovery | No: about three minutes for two jobs | Yes | Monthly, dispatch |
 | Command tests on Windows, with one provider | No: a cold build on a slow runner | Yes | Monthly, dispatch |
 | macOS full suite and publication | No: runners are scarce | No | See [macOS](#macos) |
@@ -402,6 +402,15 @@ binary shrinks by only 0.13 MiB.
 Pull request jobs do not use these flags: no cache has objects compiled with
 them. The linux/amd64 release job repeats the AWS linkage check with them. `check-provider-size.sh` therefore measures larger binaries than the
 release, with its own limits, which stop a little earlier than the release limits.
+
+**Tables.** A table that only its own provider reads has one file for each provider,
+with the build tag of that provider: `internal/argumentdefaults` and
+`internal/upgrade/replacements`. The review commands read files of any provider, so
+every binary keeps all credential rules and the whole inventory catalog. Their entries
+are constants, so little code has to build them at each start. Small functions with many
+callers are marked `//go:noinline` if their copies take more than 1 KiB. Together this
+made the early linux/amd64 build of DigitalOcean 0.19 MiB smaller, and the review binary 0.14 MiB
+([run 52538990188](https://github.com/chenrui333/terraformer/actions/runs/52538990188)).
 
 Measured and not adopted:
 

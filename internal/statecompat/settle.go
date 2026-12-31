@@ -446,7 +446,7 @@ func (s *subject) discard(path, stage, reason, cause string) {
 }
 
 // findVariants asks which configurations keep each empty value. It does not
-// involve Terraformer, so it also checks argument_defaults.json.
+// involve Terraformer, so it also checks internal/argumentdefaults.
 func (s *subject) findVariants() {
 	s.calls, s.plans = s.budget, s.budget
 	count := maxVariants
@@ -738,7 +738,7 @@ func (s *subject) comparePlan(gen generator, v variant, c *comparison) {
 	case !v.empty:
 		drift(found.String(), "plan", v.path)
 	case v.required:
-		drift(found.String(), "default", v.path) // It belongs into argument_defaults.json.
+		drift(found.String(), "default", v.path) // It belongs into internal/argumentdefaults.
 	default: // Many arguments can cause the same change.
 		drift(found.String(), "plan", append(found.paths, v.path)[0])
 	}

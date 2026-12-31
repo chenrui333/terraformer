@@ -29,7 +29,7 @@ class Selection(unittest.TestCase):
     def test_shared_paths_select_every_case(self):
         for file in ('tests/providers/functional.py', 'tests/providers/functional.sh', 'tests/providers/qualify.py',
                      'terraformutils/hcl.go', 'terraformutils/terraformoutput/journal.go', 'cmd/import.go', 'main.go',
-                     'internal/credentials/sensitive.json', 'terraformutils/argument_defaults.json'):
+                     'internal/credentials/sensitive.txt', 'internal/argumentdefaults/google.go'):
             with self.subTest(file=file):
                 self.assertEqual(affected([file], set(), [], {'aws'}), ['all'])
         self.assertEqual(affected(['terraformutils/hcl_test.go', 'cmd/import_test.go'], set(), [], {'aws'}), [])
