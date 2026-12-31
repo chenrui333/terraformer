@@ -2,29 +2,27 @@
 
 package inventory
 
-import "github.com/chenrui333/terraformer/internal/lazyregexp"
-
 // An importable key does not imply safe adoption: these APIs also expose
 // managed defaults, shared resources, and split or inline ownership.
 func init() {
-	Register("aws_route_table", Capability{Service: "route_table", fields: "main route_count", StateID: lazyregexp.New(`^rtb-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_route_table_association", Capability{Service: "route_table", fields: "state", StateID: lazyregexp.New(`^rtbassoc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
-	Register("aws_egress_only_internet_gateway", Capability{Service: "vpc_network", fields: "attached", StateID: lazyregexp.New(`^eigw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_internet_gateway", Capability{Service: "igw", fields: "attached", StateID: lazyregexp.New(`^igw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_eip", Capability{Service: "eip", fields: "domain", StateID: lazyregexp.New(`^eipalloc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
-	Register("aws_nat_gateway", Capability{Service: "nat", fields: "state connectivity_type availability_mode address_count", StateID: lazyregexp.New(`^nat-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_network_acl", Capability{Service: "nacl", fields: "default entry_count", StateID: lazyregexp.New(`^acl-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_vpc_security_group_ingress_rule", Capability{Service: "sg", fields: "protocol from_port to_port cidr_ipv4 cidr_ipv6 peering_status", StateID: lazyregexp.New(`^sgr-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
-	Register("aws_vpc_security_group_egress_rule", Capability{Service: "sg", fields: "protocol from_port to_port cidr_ipv4 cidr_ipv6 peering_status", StateID: lazyregexp.New(`^sgr-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
-	Register("aws_ec2_managed_prefix_list", Capability{Service: "vpc_network", fields: "address_family max_entries state", StateID: lazyregexp.New(`^pl-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_vpc_endpoint", Capability{Service: "vpc_endpoint", fields: "state endpoint_type private_dns_enabled service_region service ip_address_type", StateID: lazyregexp.New(`^vpce-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_vpc_endpoint_service", Capability{Service: "vpc_endpoint_service", fields: "state acceptance_required supported_ip_address_types", StateID: lazyregexp.New(`^vpce-svc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_vpc_peering_connection", Capability{Service: "vpc_peering", fields: "state", StateID: lazyregexp.New(`^pcx-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_ec2_transit_gateway", Capability{Service: "transit_gateway", fields: "state amazon_side_asn auto_accept_shared_attachments default_route_table_association default_route_table_propagation dns_support security_group_referencing_support vpn_ecmp_support", StateID: lazyregexp.New(`^tgw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_ec2_transit_gateway_vpc_attachment", Capability{Service: "transit_gateway", fields: "state association_state", StateID: lazyregexp.New(`^tgw-attach-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
-	Register("aws_ram_resource_share", Capability{Service: "ram", fields: "state allow_external_principals feature_set", StateID: lazyregexp.New(`^arn:aws(?:-[a-z0-9-]+)?:ram:[a-z0-9-]+:[0-9]{12}:resource-share/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)})
-	Register("aws_route53_zone", Capability{Service: "route53", Global: true, fields: "private", StateID: lazyregexp.New(`^Z[A-Z0-9]+$`), ImportByID: true})
+	register("aws_route_table", "route_table", `^rtb-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "main route_count", importByID)
+	register("aws_route_table_association", "route_table", `^rtbassoc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "state", 0)
+	register("aws_egress_only_internet_gateway", "vpc_network", `^eigw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "attached", importByID)
+	register("aws_internet_gateway", "igw", `^igw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "attached", importByID)
+	register("aws_eip", "eip", `^eipalloc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "domain", 0)
+	register("aws_nat_gateway", "nat", `^nat-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "state connectivity_type availability_mode address_count", importByID)
+	register("aws_network_acl", "nacl", `^acl-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "default entry_count", importByID)
+	register("aws_vpc_security_group_ingress_rule", "sg", `^sgr-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "protocol from_port to_port cidr_ipv4 cidr_ipv6 peering_status", 0)
+	register("aws_vpc_security_group_egress_rule", "sg", `^sgr-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "protocol from_port to_port cidr_ipv4 cidr_ipv6 peering_status", 0)
+	register("aws_ec2_managed_prefix_list", "vpc_network", `^pl-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "address_family max_entries state", importByID)
+	register("aws_vpc_endpoint", "vpc_endpoint", `^vpce-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "state endpoint_type private_dns_enabled service_region service ip_address_type", importByID)
+	register("aws_vpc_endpoint_service", "vpc_endpoint_service", `^vpce-svc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "state acceptance_required supported_ip_address_types", importByID)
+	register("aws_vpc_peering_connection", "vpc_peering", `^pcx-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "state", importByID)
+	register("aws_ec2_transit_gateway", "transit_gateway", `^tgw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "state amazon_side_asn auto_accept_shared_attachments default_route_table_association default_route_table_propagation dns_support security_group_referencing_support vpn_ecmp_support", importByID)
+	register("aws_ec2_transit_gateway_vpc_attachment", "transit_gateway", `^tgw-attach-(?:[0-9a-f]{8}|[0-9a-f]{17})$`, "state association_state", importByID)
+	register("aws_ram_resource_share", "ram", `^arn:aws(?:-[a-z0-9-]+)?:ram:[a-z0-9-]+:[0-9]{12}:resource-share/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`, "state allow_external_principals feature_set", 0)
+	register("aws_route53_zone", "route53", `^Z[A-Z0-9]+$`, "private", global|importByID)
 	// Discovery retains unusual DNS spellings. Adoption further restricts the
 	// comparable subset to unambiguous fully qualified record keys.
-	Register("aws_route53_record", Capability{Service: "route53", Global: true, fields: "type ttl alias routing_policy weight failover evaluate_target_health", StateID: lazyregexp.New(`(?s)^Z[A-Z0-9]+/.+/.+$`)})
+	register("aws_route53_record", "route53", `(?s)^Z[A-Z0-9]+/.+/.+$`, "type ttl alias routing_policy weight failover evaluate_target_health", global)
 }

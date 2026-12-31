@@ -2,28 +2,26 @@
 
 package inventory
 
-import "github.com/chenrui333/terraformer/internal/lazyregexp"
-
 func init() {
 	const partition = `arn:aws(?:-[a-z0-9]+)*:`
 	const regionAccount = `[a-z0-9-]+:[0-9]{12}:`
 	const uuid = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 	const policy = partition + `iam::(?:[0-9]{12}|aws):policy/[A-Za-z0-9_+=,.@/-]+`
-	Register("aws_iam_policy", Capability{Service: "iam", Global: true, fields: "path attachment_count boundary_usage_count", StateID: lazyregexp.New(`^` + policy + `$`), ImportByID: true})
+	register("aws_iam_policy", "iam", `^`+policy+`$`, "path attachment_count boundary_usage_count", global|importByID)
 	for _, entity := range []string{"role", "user", "group"} {
 		length := "64"
 		if entity == "group" {
 			length = "128"
 		}
-		pair := lazyregexp.New(`^[a-zA-Z0-9_+=,.@-]{1,` + length + `}/` + policy + `$`)
-		Register("aws_iam_"+entity+"_policy_attachment", Capability{Service: "iam", Global: true, fields: entity + " policy_arn", StateID: pair})
+		pair := `^[a-zA-Z0-9_+=,.@-]{1,` + length + `}/` + policy + `$`
+		register("aws_iam_"+entity+"_policy_attachment", "iam", pair, entity+" policy_arn", global)
 	}
-	Register("aws_iam_instance_profile", Capability{Service: "iam", Global: true, fields: "path role", StateID: lazyregexp.New(`^[a-zA-Z0-9_+=,.@-]{1,128}$`), ImportByID: true})
-	Register("aws_iam_openid_connect_provider", Capability{Service: "iam", Global: true, StateID: lazyregexp.New(`^` + partition + `iam::[0-9]{12}:oidc-provider/[A-Za-z0-9_.:/-]+$`)})
-	Register("aws_kms_key", Capability{Service: "kms", fields: "key_manager key_state key_spec key_usage multi_region multi_region_key_type origin", StateID: lazyregexp.New(`^(?:` + uuid + `|mrk-[0-9a-f]{32})$`)})
-	Register("aws_kms_alias", Capability{Service: "kms", fields: "target_key_id", StateID: lazyregexp.New(`^alias/[a-zA-Z0-9_/-]+$`)})
+	register("aws_iam_instance_profile", "iam", `^[a-zA-Z0-9_+=,.@-]{1,128}$`, "path role", global|importByID)
+	register("aws_iam_openid_connect_provider", "iam", `^`+partition+`iam::[0-9]{12}:oidc-provider/[A-Za-z0-9_.:/-]+$`, "", global)
+	register("aws_kms_key", "kms", `^(?:`+uuid+`|mrk-[0-9a-f]{32})$`, "key_manager key_state key_spec key_usage multi_region multi_region_key_type origin", 0)
+	register("aws_kms_alias", "kms", `^alias/[a-zA-Z0-9_/-]+$`, "target_key_id", 0)
 	// Managed secrets reserve a ServiceID! prefix before the secret name.
-	Register("aws_secretsmanager_secret", Capability{Service: "secretsmanager", fields: "rotation_enabled rotation_schedule kms_key_id", StateID: lazyregexp.New(`^` + partition + `secretsmanager:` + regionAccount + `secret:(?:[A-Za-z0-9-]+!)?[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$`), ImportByID: true})
-	Register("aws_ssm_parameter", Capability{Service: "ssm", fields: "type tier key_id data_type", StateID: lazyregexp.New(`^/?[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*$`)})
-	Register("aws_acm_certificate", Capability{Service: "acm", fields: "status type key_algorithm managed_by key_pair_origin in_use renewal_eligibility", StateID: lazyregexp.New(`^` + partition + `acm:` + regionAccount + `certificate/` + uuid + `$`)})
+	register("aws_secretsmanager_secret", "secretsmanager", `^`+partition+`secretsmanager:`+regionAccount+`secret:(?:[A-Za-z0-9-]+!)?[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$`, "rotation_enabled rotation_schedule kms_key_id", importByID)
+	register("aws_ssm_parameter", "ssm", `^/?[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*$`, "type tier key_id data_type", 0)
+	register("aws_acm_certificate", "acm", `^`+partition+`acm:`+regionAccount+`certificate/`+uuid+`$`, "status type key_algorithm managed_by key_pair_origin in_use renewal_eligibility", 0)
 }

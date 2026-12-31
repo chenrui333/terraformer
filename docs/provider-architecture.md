@@ -151,7 +151,7 @@ configuration or state. The warning has the resource address and the path, not
 the value. State records the same paths as Terraform does, so later plans hide
 these values.
 
-`internal/credentials/sensitive.json` has a decision for each sensitive value of
+`internal/credentials/sensitive.txt` has a decision for each sensitive value of
 the pinned providers. Imports apply it before `PostConvertHook`, and saved plans
 are checked against it again, so a plan cannot publish what an import leaves
 out. The provider qualification workflow fails if a supported resource gets a
@@ -166,6 +166,8 @@ sensitive value without a decision.
 | `unread` | The provider does not set it from the API, or sets a mask or placeholder. |
 | `not-secret` | The provider marks the value, but it is not a credential. An import does not warn, but it still skips a resource with a private key or a URL with a password there. |
 
+A line in brackets has a group and a provider. Each line below it has a resource
+type without the prefix of the provider, a decision, and the arguments that it is for.
 The table has three groups. Configuration can have the `marked` arguments. Only
 state can have the `computed` ones. The `unmarked` ones are credentials that the
 provider does not mark.
@@ -621,10 +623,10 @@ if another configuration would avoid it:
 - `plan`: Terraformer writes files that change the object in the next plan.
 - `default`: the provider has a default for an argument, and Terraformer leaves
   out its empty value. Imports write an empty value for every argument in
-  `terraformutils/argument_defaults.json`, but only with the tested provider
+  `internal/argumentdefaults`, but only with the tested provider
   version or a later patch release of it. Generated files select the same
   releases, so the check also asks the newest patch. The report has a new version
-  of this file, which comes only from the answers of the plugins. The run fails
+  of these files, which comes only from the answers of the plugins. The run fails
   if the two differ.
 
 A provider can send such an empty value with a later update, and an API can refuse
@@ -667,8 +669,10 @@ replace the object. If the provider plans no value of an argument, for example
 because it excludes another one, the check looks for a configuration of its own.
 It asks at most 2,500 times for a type. It stops after three crashes, and at a plan
 that waits for the API of the provider. The report has a new version of
-`internal/upgrade/replacements`, and the run fails if the two differ. Copy its files.
-Each has one provider, and the binary for one provider contains only that one.
+`internal/upgrade/replacements`, and the run fails if the two differ.
+Each file there and in `internal/argumentdefaults` has one provider, and the binary for
+one provider contains only that one. Copy the files of the report. After a run with all
+providers, delete a generated file that the report does not have.
 `upgrade-review` reads this file. An argument that is not in it is unknown.
 
 `internal/upgrade/arns.json` says what the `arn` attribute of an AWS type proves.

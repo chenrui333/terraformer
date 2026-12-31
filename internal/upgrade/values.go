@@ -355,6 +355,8 @@ func end(list []hcltoken.Token) int {
 }
 
 // plainTokens returns the text between two quotes unless it has a template.
+//
+//go:noinline
 func plainTokens(list []hcltoken.Token) (text []byte, ok bool) {
 	for _, t := range list {
 		if closing(t.Type) != 0 || isClosing(t.Type) {

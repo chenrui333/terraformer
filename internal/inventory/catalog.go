@@ -16,11 +16,9 @@ import (
 // ImportByID additionally requires that the inventory key works for import, or
 // that adoption derives the import ID from it alone.
 type Capability struct {
-	Service string
-	Global  bool
-	Fields  []string
-	// The fields as one constant. Lists are filled by code, in every binary.
-	fields     string
+	Service    string
+	Global     bool
+	Fields     []string
 	StateID    *lazyregexp.Regexp
 	ImportByID bool
 	// Partial means that a complete scan proves what exists, but not that an
@@ -31,22 +29,38 @@ type Capability struct {
 
 var catalog = map[string]Capability{}
 
-// Register declares one type at package initialization. Loading snapshots
-// never needs to initialize an SDK client or register a Terraform plugin.
-func Register(kind string, spec Capability) {
-	if kind == "" || spec.Service == "" || spec.ImportByID && spec.StateID == nil {
+type flags uint8
+
+const (
+	global flags = 1 << iota
+	partial
+	importByID
+)
+
+// register declares one type at package initialization, which every binary runs.
+// Constants keep each call short. Fields are separated by spaces, and an empty
+// pattern means that there is no StateID. Loading snapshots never needs to
+// initialize an SDK client or register a Terraform plugin.
+func register(kind, service, pattern, fields string, set flags) {
+	if kind == "" || service == "" || set&importByID != 0 && pattern == "" {
 		panic("invalid inventory capability: " + kind)
 	}
 	if _, ok := catalog[kind]; ok {
 		panic("duplicate inventory capability: " + kind)
 	}
-	if spec.fields != "" {
-		spec.Fields = strings.Fields(spec.fields)
+	spec := Capability{Service: service, Global: set&global != 0, ImportByID: set&importByID != 0, Partial: set&partial != 0}
+	if pattern != "" {
+		spec.StateID = lazyregexp.New(pattern)
+	}
+	if fields != "" {
+		spec.Fields = strings.Fields(fields)
 	}
 	catalog[kind] = spec
 }
 
 // Lookup returns the immutable descriptor for an inventory type.
+//
+//go:noinline
 func Lookup(kind string) (Capability, bool) { spec, ok := catalog[kind]; return spec, ok }
 
 // Kinds returns stable type names for consumers such as command help.

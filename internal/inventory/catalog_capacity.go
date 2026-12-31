@@ -2,14 +2,12 @@
 
 package inventory
 
-import "github.com/chenrui333/terraformer/internal/lazyregexp"
-
 func init() {
-	Register("aws_eks_fargate_profile", Capability{Service: "eks", fields: "namespaces", StateID: lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}:[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)})
+	register("aws_eks_fargate_profile", "eks", `^[A-Za-z0-9][A-Za-z0-9_-]{0,99}:[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`, "namespaces", 0)
 	// Policy names in state are not unique across Auto Scaling groups. The
 	// colon that AWS forbids in group names keeps the two names separable.
-	Register("aws_autoscaling_policy", Capability{Service: "auto_scaling", fields: "policy_type enabled adjustment_type target_value", StateID: lazyregexp.New(`^arn:aws[a-z0-9-]*:autoscaling:[a-z0-9-]+:[0-9]{12}:scalingPolicy:[^:]+:autoScalingGroupName/[^:[:cntrl:]]{1,255}:policyName/[^[:cntrl:]]{1,255}$`)})
-	Register("aws_ec2_fleet", Capability{Service: "ec2", fields: "type state", StateID: lazyregexp.New(`^fleet-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)})
-	Register("aws_ecr_replication_configuration", Capability{Service: "ecr", fields: "rule_count destinations", StateID: lazyregexp.New(`^[0-9]{12}$`)})
-	Register("aws_ecs_capacity_provider", Capability{Service: "ecs", fields: "status managed_scaling managed_scaling_target_capacity managed_termination_protection", StateID: lazyregexp.New(`^arn:aws[a-z0-9-]*:ecs:[a-z0-9-]+:[0-9]{12}:capacity-provider/([A-Za-z0-9_-]{1,255}/)?[A-Za-z0-9_-]{1,255}$`), ImportByID: true})
+	register("aws_autoscaling_policy", "auto_scaling", `^arn:aws[a-z0-9-]*:autoscaling:[a-z0-9-]+:[0-9]{12}:scalingPolicy:[^:]+:autoScalingGroupName/[^:[:cntrl:]]{1,255}:policyName/[^[:cntrl:]]{1,255}$`, "policy_type enabled adjustment_type target_value", 0)
+	register("aws_ec2_fleet", "ec2", `^fleet-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, "type state", 0)
+	register("aws_ecr_replication_configuration", "ecr", `^[0-9]{12}$`, "rule_count destinations", 0)
+	register("aws_ecs_capacity_provider", "ecs", `^arn:aws[a-z0-9-]*:ecs:[a-z0-9-]+:[0-9]{12}:capacity-provider/([A-Za-z0-9_-]{1,255}/)?[A-Za-z0-9_-]{1,255}$`, "status managed_scaling managed_scaling_target_capacity managed_termination_protection", importByID)
 }

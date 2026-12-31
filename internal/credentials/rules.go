@@ -6,9 +6,9 @@
 package credentials
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -16,10 +16,12 @@ import (
 )
 
 // The hosted schema check compares this table with the pinned providers.
-// docs/provider-architecture.md describes the decisions.
+// docs/provider-architecture.md describes the groups and decisions. A line in
+// brackets has a group and a provider. Each other line has a resource type
+// without that prefix, a decision, and the paths that it is for.
 //
-//go:embed sensitive.json
-var decisions []byte
+//go:embed sensitive.txt
+var decisions string
 
 const (
 	cleared   = "cleared"
@@ -38,53 +40,46 @@ type Rule struct {
 	checked   []string
 	unmarked  []string
 	notSecret []string
-	condition
+	*condition
 }
 
 var rules = sync.OnceValue(func() map[string]*Rule {
-	var table map[string]map[string]map[string]map[string]string // by group, provider, type and path
-	if err := json.Unmarshal(decisions, &table); err != nil {
-		panic(fmt.Sprintf("invalid credential decisions: %v", err))
-	}
 	rules := make(map[string]*Rule)
-	get := func(kind string) *Rule {
-		if rules[kind] == nil {
-			rules[kind] = &Rule{condition: conditions[kind]}
-		}
-		return rules[kind]
+	for i := range conditions {
+		rules[conditions[i].kind] = &Rule{condition: &conditions[i]}
 	}
-	for group, providers := range table {
-		for _, types := range providers {
-			for kind, paths := range types {
-				rule := get(kind)
-				for path, decision := range paths {
-					rule.decided = append(rule.decided, path)
-					switch decision {
-					case cleared:
-						rule.cleared = append(rule.cleared, path)
-					case skipped:
-						rule.skipped = append(rule.skipped, path)
-					case checked:
-						rule.checked = append(rule.checked, path)
-					case notSecret:
-						rule.notSecret = append(rule.notSecret, path)
-					}
-					if group == "unmarked" {
-						rule.unmarked = append(rule.unmarked, path)
-					}
-				}
-			}
+	none := &condition{}
+	var group, provider string
+	for line := range strings.Lines(decisions) {
+		fields := strings.Fields(line)
+		if name, ok := strings.CutPrefix(fields[0], "["); ok {
+			group, provider = name, strings.TrimSuffix(fields[1], "]")
+			continue
 		}
-	}
-	for kind := range conditions {
-		get(kind)
+		kind, decision, paths := provider+"_"+fields[0], fields[1], fields[2:]
+		rule := rules[kind]
+		if rule == nil {
+			rule = &Rule{condition: none}
+			rules[kind] = rule
+		}
+		rule.decided = append(rule.decided, paths...)
+		switch decision {
+		case cleared:
+			rule.cleared = append(rule.cleared, paths...)
+		case skipped:
+			rule.skipped = append(rule.skipped, paths...)
+		case checked:
+			rule.checked = append(rule.checked, paths...)
+		case notSecret:
+			rule.notSecret = append(rule.notSecret, paths...)
+		}
+		if group == "unmarked" {
+			rule.unmarked = append(rule.unmarked, paths...)
+		}
 	}
 	for _, rule := range rules {
 		for _, paths := range [][]string{rule.cleared, rule.skipped, rule.checked, rule.unmarked, rule.notSecret} {
 			slices.Sort(paths)
-		}
-		if rule.reason == "" {
-			rule.reason = defaultReason
 		}
 	}
 	return rules
@@ -110,7 +105,7 @@ func (r *Rule) Credential(path, value string) bool {
 	if slices.ContainsFunc(slices.Concat(r.cleared, r.skipped), func(known string) bool { return inside(path, known) }) {
 		return true
 	}
-	if r.unsafe.test == nil || !slices.ContainsFunc(slices.Concat(r.checked, r.unsafe.secrets), func(known string) bool { return inside(path, known) }) {
+	if !r.Conditional() || !slices.ContainsFunc(slices.Concat(r.checked, r.secrets()), func(known string) bool { return inside(path, known) }) {
 		return false
 	}
 	var item any = value
@@ -119,14 +114,16 @@ func (r *Rule) Credential(path, value string) bool {
 		item = map[string]any{step: item}
 	}
 	values := map[string]any{steps[0]: item}
-	maps.Copy(values, r.alone)
-	return r.unsafe.test(values)
+	if name, value := r.alone[0], r.alone[1]; name != "" {
+		values[name] = value
+	}
+	return r.finds(values)
 }
 
 // Sensitive reports an argument path that can hold a credential, whatever its
 // value is. A path above one counts, too.
 func (r *Rule) Sensitive(path string) bool {
-	return r != nil && slices.ContainsFunc(slices.Concat(r.decided, r.unsafe.secrets),
+	return r != nil && slices.ContainsFunc(slices.Concat(r.decided, r.secrets()),
 		func(known string) bool { return inside(path, known) || inside(known, path) })
 }
 
@@ -149,10 +146,14 @@ func inside(path, known string) bool {
 // The schema check compares them with the pinned providers.
 func ConditionPaths() map[string][]string {
 	paths := make(map[string][]string)
-	for kind, c := range conditions {
-		if all := slices.Concat(c.unsafe.secrets, c.unsafe.others); len(all) != 0 {
+	for _, c := range conditions {
+		all := c.secrets()
+		for _, check := range c.unsafe {
+			all = append(all, check.others...)
+		}
+		if len(all) != 0 {
 			slices.Sort(all)
-			paths[kind] = slices.Compact(all)
+			paths[c.kind] = slices.Compact(all)
 		}
 	}
 	return paths
@@ -179,15 +180,15 @@ func (r *Rule) Skipped() []string { return r.skipped }
 func (r *Rule) Checked() (paths []string, exact bool) { return r.checked, r.exact }
 
 // Conditional reports a rule that the table alone does not describe.
-func (r *Rule) Conditional() bool { return r.unsafe.test != nil }
+func (r *Rule) Conditional() bool { return len(r.unsafe) != 0 }
 
 // Applies reports whether the rule can change or refuse a resource.
 func (r *Rule) Applies() bool {
-	return r != nil && (len(r.cleared) != 0 || len(r.skipped) != 0 || len(r.checked) != 0 || len(r.notSecret) != 0 || r.unsafe.test != nil)
+	return r != nil && (len(r.cleared) != 0 || len(r.skipped) != 0 || len(r.checked) != 0 || len(r.notSecret) != 0 || r.Conditional())
 }
 
 // Reason explains a refusal. It never has a value from the resource.
-func (r *Rule) Reason() string { return r.reason }
+func (r *Rule) Reason() string { return cmp.Or(r.reason, defaultReason) }
 
 // OnRequest reports that a resource can still be imported by its exact ID.
 func (r *Rule) OnRequest() bool { return r.onRequest }
@@ -197,7 +198,7 @@ func (r *Rule) SecretID() bool { return r.secretID }
 
 // Unsafe reports a representation of a resource that must not be written.
 func (r *Rule) Unsafe(values map[string]any) bool {
-	if holds(values, r.skipped...) || r.unsafe.test != nil && r.unsafe.test(values) {
+	if holds(values, r.skipped...) || r.finds(values) {
 		return true
 	}
 	known := func(path string) bool {

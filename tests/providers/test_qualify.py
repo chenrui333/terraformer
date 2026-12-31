@@ -10,7 +10,7 @@ from unittest import mock
 import functional
 import matrix
 import qualify
-from qualify import (ARNS, DECISIONS, DEFAULTS, REPLACEMENTS, arn_errors, arn_lists, claims_for, condition_errors, dump_defaults, dump_replacements, find_defaults, find_replacements, newest_patch, read_replacements,
+from qualify import (ARNS, DEFAULTS, REPLACEMENTS, arn_errors, arn_lists, claims_for, condition_errors, dump_defaults, dump_replacements, find_defaults, find_replacements, newest_patch, read_decisions, read_defaults, read_replacements,
                      decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case)
 
 HERE = Path(__file__).parent
@@ -52,7 +52,7 @@ class DriftTest(unittest.TestCase):
 
     def test_each_default_was_reviewed(self):
         # An import writes these empty values, so a later update must not fail because of one.
-        table = json.loads(qualify.DEFAULTS.read_text())
+        table = qualify.read_defaults(qualify.DEFAULTS)
         record = json.loads(qualify.DEFAULTS.parents[1].joinpath('tests/providers/empty_values.json').read_text())
         used = {(kind, path) for kind, versions in table.items() for paths in versions.values() for path in paths}
         reviewed = {(kind, path): reason for kind, paths in record['types'].items() for path, reason in paths.items()}
@@ -151,10 +151,9 @@ class DefaultsTest(unittest.TestCase):
     def test_recorded_defaults(self):
         pins = json.loads((HERE / 'pins.json').read_text())
         pinned = {pin[key]['version'] if key else pin['version'] for pin in pins.values() for key in ('', 'legacy', 'opt_in') if not key or key in pin}
-        table = json.loads(DEFAULTS.read_text())
-        self.assertEqual(DEFAULTS.read_text(), dump_defaults(table))
-        replaced = read_replacements(REPLACEMENTS)
-        self.assertEqual({file.name: file.read_text() for file in REPLACEMENTS.glob('*.go') if not file.name.startswith('table')}, dump_replacements(replaced))
+        table, replaced = read_defaults(DEFAULTS), read_replacements(REPLACEMENTS)
+        for directory, files in ((DEFAULTS, dump_defaults(table)), (REPLACEMENTS, dump_replacements(replaced))):
+            self.assertEqual({file.name: file.read_text() for file in directory.glob('*.go') if not file.name.startswith('table')}, files)
         for versions in (*table.values(), *replaced.values()):
             self.assertLessEqual(set(versions), pinned)
 
@@ -178,10 +177,22 @@ class DefaultsTest(unittest.TestCase):
                 Path(work, name).write_text(text)
             self.assertEqual(read_replacements(Path(work)), table)
 
+    def test_default_files(self):
+        table = {'google_a': {'8.1.0': ['a.zone', 'name'], '7.2.0': ['name']}, 'google_b': {'8.1.0': ['ttl']}, 'azurerm_a': {'5.0.0': ['name']}}
+        files = dump_defaults(table)
+        self.assertEqual(sorted(files), ['azurerm.go', 'google.go'])
+        self.assertIn('//go:build !tfm_select || tfm_azure\n', files['azurerm.go'])
+        self.assertIn('package argumentdefaults\n', files['azurerm.go'])
+        self.assertIn('`8.1.0\na@7.2.0 name\na a.zone name\nb ttl`', files['google.go'])
+        with tempfile.TemporaryDirectory() as work:
+            for name, text in files.items():
+                Path(work, name).write_text(text)
+            self.assertEqual(read_defaults(Path(work)), table)
+
     def test_every_file_belongs_to_a_build(self):
-        for file in REPLACEMENTS.glob('*.go'):
+        for file in [*DEFAULTS.glob('*.go'), *REPLACEMENTS.glob('*.go')]:
             if tag := re.match(r'//go:build !tfm_select \|\| tfm_(\w+)\n', file.read_text()):
-                self.assertTrue((REPLACEMENTS.parents[2] / f'cmd/provider_cmd_{tag[1]}.go').exists(), file.name)
+                self.assertTrue((HERE.parents[1] / f'cmd/provider_cmd_{tag[1]}.go').exists(), file.name)
 
 
 class JudgeTest(unittest.TestCase):
@@ -196,22 +207,24 @@ class JudgeTest(unittest.TestCase):
 
     def judge(self, *changes, extra=None, replaced=None, pins=PINS, inventory=INVENTORY, **files):
         with tempfile.TemporaryDirectory() as work:
-            directory, defaults, replacements = Path(work, 'report'), Path(work, 'defaults.json'), Path(work, 'replacements')
+            directory, defaults, replacements = Path(work, 'report'), Path(work, 'defaults'), Path(work, 'replacements')
             directory.mkdir()
             replacements.mkdir()
+            defaults.mkdir()
             for name, text in dump_replacements(replaced or {}).items():
                 (replacements / name).write_text(text)
             self.reports(directory, **files)
             for file, change in changes:
                 file = directory / f'test-{file}.json'
                 file.write_text(json.dumps(json.loads(file.read_text()) | change))
-            defaults.write_text(dump_defaults({'test_a': {'2.0.0': ['name']}, 'test_b': {'2.0.0': ['gone']}, **(extra or {})}))
+            for name, text in dump_defaults({'test_a': {'2.0.0': ['name']}, 'test_b': {'2.0.0': ['gone']}, **(extra or {})}).items():
+                (defaults / name).write_text(text)
             with (mock.patch.object(qualify, 'DEFAULTS', defaults), mock.patch.object(qualify, 'REPLACEMENTS', replacements),
                   mock.patch.object(matrix, 'stale', return_value=[]), mock.patch('builtins.print')):
                 return list(qualify.judge(pins, inventory, {}, ['test'], directory))
 
     def test_every_type_once(self):
-        stale = "defaults.json: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
+        stale = "defaults: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
         self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a']), two=('2.0.0', ['test_b'])), [stale])
         self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a'])),
                          ['test 2.0.0: test_b: no result', 'test: test_b: the state check did not finish', stale])
@@ -226,13 +239,13 @@ class JudgeTest(unittest.TestCase):
         errors = self.judge(extra=extra, pins=pins, inventory=inventory, **files)
         self.assertFalse([error for error in errors if 'test_a' in error], errors)
         missing = self.judge(extra={**extra, 'test_a': {'2.0.0': ['zone']}}, pins=pins, inventory=inventory, **files)
-        self.assertIn("defaults.json: test_a: has {'2.0.0': ['zone']}, but the plugins need {'2.0.0': ['name', 'zone']}", missing)
+        self.assertIn("defaults: test_a: has {'2.0.0': ['zone']}, but the plugins need {'2.0.0': ['name', 'zone']}", missing)
         self.assertTrue([error for error in self.judge(extra=extra, **files) if 'test_a' in error])
 
     def test_a_later_patch_needs_evidence(self):
         files = {'old': ('1.0.0', ['test_old']), 'new': ('2.0.0', ['test_a', 'test_b']), 'later': ('2.0.1', ['test_a'])}
         asked = ('new', {'later': '2.0.1'})
-        stale = "defaults.json: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
+        stale = "defaults: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
         self.assertEqual(self.judge(asked, **files), [stale])
         broken = {'types': [], 'exit': 125}
         errors = self.judge(asked, ('later', broken), **files)
@@ -281,7 +294,7 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(errors(**both))
 
     def test_a_full_run_drops_types_without_evidence(self):
-        self.assertIn("defaults.json: test_gone: has {'2.0.0': ['name']}, but the plugins need None",
+        self.assertIn("defaults: test_gone: has {'2.0.0': ['name']}, but the plugins need None",
                       self.judge(extra={'test_gone': {'2.0.0': ['name']}}, one=('2.0.0', ['test_a', 'test_b']), old=('1.0.0', ['test_old'])))
 
     def test_candidate_against_the_primary_pin(self):
@@ -333,10 +346,10 @@ class SensitiveDecisionTest(unittest.TestCase):
         paths['token'] = 'unread'  # became computed
         table['unmarked']['test']['test_item'] = {'server.typo': 'cleared', 'login.user': 'cleared'}
         self.assertEqual(list(decision_errors(table, 'test', required, [source])), [
-            'test_item.server.key: sensitive marked attribute without a decision in sensitive.json',
+            'test_item.server.key: sensitive marked attribute without a decision in sensitive.txt',
             'test_item.old: "marked" decision for an attribute that is no longer sensitive or supported',
             'test_item.token: "marked" decision for an attribute that is no longer sensitive or supported',
-            'test_item.token: sensitive computed attribute without a decision in sensitive.json',
+            'test_item.token: sensitive computed attribute without a decision in sensitive.txt',
             'test_item.login.user: decision for an attribute that no longer exists',
             'test_item.server.typo: decision for an attribute that no longer exists'])
         self.assertEqual(len(list(decision_errors(table, 'other', required, [source]))), 5)
@@ -359,7 +372,7 @@ class SensitiveDecisionTest(unittest.TestCase):
             'test_item.key: now marked by the provider; move its decision to "computed"'])
 
     def test_recorded_decisions(self):
-        table = json.loads(DECISIONS.read_text())
+        table = read_decisions()
         providers = json.loads((HERE / 'pins.json').read_text())
         guide = (HERE.parent.parent / 'docs' / 'provider-architecture.md').read_text()
         self.assertEqual(set(table), {'marked', 'computed', 'unmarked'})
@@ -384,7 +397,7 @@ class SensitiveDecisionTest(unittest.TestCase):
                                 for name, pin in providers.items()})
 
     def test_cleared_values_plan_no_change(self):
-        table = json.loads(DECISIONS.read_text())
+        table = read_decisions()
         providers = json.loads((HERE / 'pins.json').read_text())
         proven = {kind for pin in providers.values() for claims in (pin, pin.get('opt_in', {}))
                   for kind, claim in claims.get('families', {}).items() if claim == 'P'}
