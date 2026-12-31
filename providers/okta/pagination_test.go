@@ -4,11 +4,16 @@ package okta
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	oktasdk "github.com/okta/okta-sdk-golang/v9/okta"
 )
@@ -91,6 +96,111 @@ func TestListsPaginate(t *testing.T) {
 				t.Errorf("error = %v, want the failure of the second page", err)
 			}
 		})
+	}
+}
+
+// The client of the service must wait. Its requests go to a network in memory.
+func TestRateLimitedPageIsRepeated(t *testing.T) {
+	const always = 100
+	for name, tt := range map[string]struct {
+		retries  string // of the user
+		failures int
+		requests int
+	}{
+		"recovers":          {"", 2, 4},
+		"gives up":          {"", always, 5},
+		"fewer by the user": {"1", always, 3},
+		"none by the user":  {"0", always, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var pages []string
+			server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				pages = append(pages, r.URL.Query().Get("after"))
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case len(pages) == 1:
+					w.Header().Set("Link", fmt.Sprintf("<https://%s%s?after=second>; rel=%q", r.Host, r.URL.Path, "next"))
+					_, _ = strings.NewReader(`[{"id":"type-1","name":"one"}]`).WriteTo(w)
+				case len(pages) <= 1+tt.failures:
+					// The client waits for one second more than the difference.
+					now := time.Now().UTC().Truncate(time.Second)
+					w.Header().Set("Date", now.Format("Mon, 02 Jan 2006 15:04:05 GMT"))
+					w.Header().Set("X-Rate-Limit-Reset", strconv.FormatInt(now.Unix()-1, 10))
+					writeOktaError(t, w, http.StatusTooManyRequests, "limited")
+				default:
+					_, _ = strings.NewReader(`[{"id":"type-2","name":"two"}]`).WriteTo(w)
+				}
+			}))
+			previous := http.DefaultTransport
+			defer func() { http.DefaultTransport = previous }()
+			http.DefaultTransport = server.Client().Transport
+			t.Setenv("OKTA_CLIENT_RATE_LIMIT_MAX_RETRIES", tt.retries)
+			if tt.retries == "" {
+				os.Unsetenv("OKTA_CLIENT_RATE_LIMIT_MAX_RETRIES")
+			}
+			var g UserTypeGenerator
+			g.SetArgs(map[string]any{"org_name": "example", "base_url": "okta.com", "api_token": "test-token"})
+			err := g.InitResources()
+			if recovers := tt.failures != always; (err == nil) != recovers || recovers && len(g.Resources) != 2 {
+				t.Errorf("found %d types: %v", len(g.Resources), err)
+			}
+			if err != nil && !new(OktaProvider).Throttled(err) {
+				t.Errorf("not reported as throttling: %v", err)
+			}
+			if len(pages) != tt.requests || slices.Contains(pages[1:], "") {
+				t.Errorf("read the pages %q, want %d requests", pages, tt.requests)
+			}
+		})
+	}
+	if new(OktaProvider).Throttled(errors.New("the rule allows too many requests")) {
+		t.Error("another text counts as throttling")
+	}
+}
+
+// Both clients wait for the end of the limit, also before a later page.
+func TestWaitEndsWithTheCommand(t *testing.T) {
+	for _, tt := range []struct {
+		service string
+		page    int
+	}{{"okta_user_type", 1}, {"okta_user_type", 2}, {"okta_factor", 1}} {
+		service, page, requests := tt.service, tt.page, 0
+		ctx, cancel := context.WithCancel(t.Context())
+		server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if got := r.Header.Get("Authorization"); got != "SSWS test-token" {
+				t.Errorf("%s: page %d with the authorization %q", service, requests+1, got)
+			}
+			if requests++; requests < page {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Link", fmt.Sprintf("<https://%s%s?after=second>; rel=%q", r.Host, r.URL.Path, "next"))
+				_, _ = strings.NewReader(`[{"id":"type-1","name":"one"}]`).WriteTo(w)
+				return
+			}
+			now := time.Now().UTC()
+			w.Header().Set("Date", now.Format(http.TimeFormat))
+			w.Header().Set("X-Rate-Limit-Reset", strconv.FormatInt(now.Unix()+20, 10))
+			writeOktaError(t, w, http.StatusTooManyRequests, "limited")
+			time.AfterFunc(50*time.Millisecond, cancel)
+		}))
+		previous := http.DefaultTransport
+		http.DefaultTransport = server.Client().Transport
+		p := OktaProvider{orgName: "example", baseURL: "okta.com", apiToken: "test-token"}
+		err := p.InitService(service, false)
+		if err == nil {
+			p.GetService().(interface{ UseContext(context.Context) }).UseContext(ctx)
+			start := time.Now()
+			err = p.GetService().InitResources()
+			if waited := time.Since(start); waited > 10*time.Second {
+				t.Errorf("%s stopped after %s on page %d", service, waited, page)
+			}
+		}
+		http.DefaultTransport = previous
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "context canceled") { // The v9 client keeps only the text.
+			t.Errorf("%s: got %v", service, err)
+		}
+		if requests != page {
+			t.Errorf("%s: sent %d requests, want %d", service, requests, page)
+		}
 	}
 }
 

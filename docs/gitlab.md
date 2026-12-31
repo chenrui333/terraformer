@@ -35,7 +35,9 @@ the import says how many it leaves out, and `--strict` refuses it. Choose one:
 
 * `--include-subgroups` imports all subgroups at every level, and their projects,
   into the same output. Every project needs at least five requests, so a large
-  tree takes long and can reach the rate limit of GitLab.
+  tree takes long and can reach the rate limit of GitLab. Terraformer then waits
+  as long as GitLab asks, and fails if a limit without a reset time asks for more
+  than 2 minutes.
 * `--include-subgroups=false` leaves them out on purpose. Nothing is reported.
 
 If you already import a subgroup on its own, do not import it again with its

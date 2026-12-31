@@ -24,8 +24,12 @@ type CloudSQLGenerator struct {
 }
 
 func (g *CloudSQLGenerator) InitResources() error {
-	ctx := context.Background()
-	svc, err := sqladmin.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, sqladminAPI)
+	if err != nil {
+		return err
+	}
+	svc, err := sqladmin.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

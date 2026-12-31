@@ -26,6 +26,7 @@ func TestGitHubRejectsUnsafeScopesBeforeDiscovery(t *testing.T) {
 		want string
 	}{
 		{"missing owner", false, nil, "--owner"},
+		{"negative wait", false, []string{"--owner=acme", "--rate-limit-wait=-1s"}, "--rate-limit-wait"},
 		{"invalid second owner", false, []string{"--owner=acme,../acme"}, "--owner"},
 		{"duplicate owner", false, []string{"--owner=acme,ACME"}, "duplicate"},
 		{"shared state", false, []string{"--owner=acme,other", "--path-pattern={output}/{service}"}, "collision"},

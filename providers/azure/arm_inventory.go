@@ -101,7 +101,7 @@ func (a *armInventory) get(endpoint string, result any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("reading %s: HTTP %d", a.provider, resp.StatusCode)
+		return fmt.Errorf("reading %s: %w", a.provider, runtime.NewResponseError(resp))
 	}
 	if err := runtime.UnmarshalAsJSON(resp, result); err != nil {
 		return fmt.Errorf("invalid %s response", a.provider)

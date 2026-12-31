@@ -34,8 +34,10 @@ func BaseURL(baseURL string) Option {
 	}
 }
 
-func UsingRateLimit(_ int) Option {
-	return func(*apiConfig) {}
+func HTTPClient(client *http.Client) Option {
+	return func(config *apiConfig) {
+		config.httpClient = client
+	}
 }
 
 func UsingRetryPolicy(maxRetries int, _, _ time.Duration) Option {
@@ -249,6 +251,20 @@ func NewNotFoundError(err *Error) NotFoundError {
 	return NotFoundError{RequestError: NewRequestError(err)}
 }
 
+// TooManyRequestsError remains after the retries of the SDK.
+type TooManyRequestsError struct {
+	RequestError
+}
+
+// Throttled also covers the services of the SDK that this package does not wrap.
+func Throttled(err error) bool {
+	if _, ok := errors.AsType[*TooManyRequestsError](err); ok {
+		return true
+	}
+	apiErr, ok := errors.AsType[*cfsdk.Error](err)
+	return ok && apiErr.StatusCode == http.StatusTooManyRequests
+}
+
 func normalizeError(err *Error) *Error {
 	if err == nil {
 		return &Error{}
@@ -306,6 +322,8 @@ func classifyError(statusCode int, err *Error) error {
 	case http.StatusNotFound:
 		err := NewNotFoundError(normalized)
 		return &err
+	case http.StatusTooManyRequests:
+		return &TooManyRequestsError{NewRequestError(normalized)}
 	default:
 		err := NewRequestError(normalized)
 		return &err

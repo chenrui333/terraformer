@@ -50,8 +50,8 @@ func (g VpnTunnelsGenerator) createResources(ctx context.Context, vpnTunnelsList
 // from each vpnTunnels create 1 TerraformResource
 // Need vpnTunnels name as ID for terraform resource
 func (g *VpnTunnelsGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

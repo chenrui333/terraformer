@@ -3,12 +3,14 @@
 package gitlab
 
 import (
+	"net/http"
 	"os"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/pkg/errors"
 	"github.com/zclconf/go-cty/cty"
+	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 )
 
 type GitLabProvider struct { //nolint
@@ -99,6 +101,11 @@ func (p *GitLabProvider) Init(args []string) error {
 	p.token = token
 	p.baseURL = baseURL
 	return nil
+}
+
+// Throttled reports that GitLab still limits the requests after all retries.
+func (*GitLabProvider) Throttled(err error) bool {
+	return gitlab.HasStatusCode(err, http.StatusTooManyRequests)
 }
 
 func (p *GitLabProvider) GetName() string {

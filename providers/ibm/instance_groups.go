@@ -10,8 +10,13 @@ import (
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
+	"github.com/chenrui333/terraformer/internal/parallel"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+// Accounts can hold thousands of tools or instance groups. Read only a few
+// details at once so that a large account does not exhaust its rate limit.
+const maxParallelReads = 8
 
 // InstanceGroupGenerator ...
 type InstanceGroupGenerator struct {
@@ -146,7 +151,7 @@ func (g *InstanceGroupGenerator) handleInstanceGroups(ctx context.Context, sess 
 			})
 		}
 	}
-	managers, err = readEach(ctx, managers, func(ctx context.Context, manager *instanceGroupManager) (*instanceGroupManager, error) {
+	managers, err = parallel.Each(ctx, maxParallelReads, managers, func(ctx context.Context, manager *instanceGroupManager) (*instanceGroupManager, error) {
 		return g.readManager(ctx, sess, manager)
 	})
 	if err != nil {
@@ -159,7 +164,7 @@ func (g *InstanceGroupGenerator) handleInstanceGroups(ctx context.Context, sess 
 			policyRefs = append(policyRefs, instanceGroupPolicy{manager, id})
 		}
 	}
-	policies, err := readEach(ctx, policyRefs, func(ctx context.Context, policy instanceGroupPolicy) (terraformutils.Resource, error) {
+	policies, err := parallel.Each(ctx, maxParallelReads, policyRefs, func(ctx context.Context, policy instanceGroupPolicy) (terraformutils.Resource, error) {
 		return g.readPolicy(ctx, sess, policy)
 	})
 	if err != nil {
@@ -184,20 +189,9 @@ func (g *InstanceGroupGenerator) InitResourcesContext(ctx context.Context) error
 	if apiKey == "" {
 		return fmt.Errorf("no API key set")
 	}
-
-	region := g.Args["region"].(string)
-
-	// Instantiate the service with an API key based IAM authenticator
-	sess, err := vpcv1.NewVpcV1(&vpcv1.VpcV1Options{
-		URL: GetVPCEndPoint(region),
-		Authenticator: &core.IamAuthenticator{
-			ApiKey: apiKey,
-			URL:    GetAuthEndPoint(),
-		},
-	})
+	sess, err := newVPCClient(apiKey, g.Args["region"].(string))
 	if err != nil {
 		return err
 	}
-
 	return g.handleInstanceGroups(ctx, sess)
 }

@@ -52,7 +52,7 @@ func (g InstanceGroupManagersGenerator) createResources(ctx context.Context, ins
 // from each instanceGroupManagers create 1 TerraformResource
 // Need instanceGroupManagers name as ID for terraform resource
 func (g *InstanceGroupManagersGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	g.Resources = nil
 	computeService, err := newComputeService(ctx)
 	if err != nil {

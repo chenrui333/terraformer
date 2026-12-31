@@ -22,8 +22,12 @@ type CloudRunGenerator struct {
 
 func (g *CloudRunGenerator) InitResources() error {
 	region := g.GetArgs()["region"].(compute.Region).Name
-	ctx := context.Background()
-	client, err := run.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, runAPI)
+	if err != nil {
+		return err
+	}
+	client, err := run.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

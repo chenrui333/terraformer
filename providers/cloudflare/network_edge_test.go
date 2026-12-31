@@ -278,7 +278,6 @@ func newCloudflareNetworkEdgeTestAPI(t *testing.T, handler http.Handler) *cf.API
 	api, err := cf.NewWithAPIToken(
 		"test-token",
 		cf.BaseURL(server.URL),
-		cf.UsingRateLimit(100000),
 		cf.UsingRetryPolicy(0, 0, 0),
 	)
 	if err != nil {

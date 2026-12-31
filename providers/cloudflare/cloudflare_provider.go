@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"strings"
 
+	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 type CloudflareProvider struct { //nolint
 	terraformutils.Provider
+	pacer *pacer // for all services of a command
 }
 
 func (p *CloudflareProvider) Init(_ []string) error {
@@ -33,6 +35,9 @@ func (*CloudflareProvider) ValidateFilters(raw, _ []string) error {
 	}
 	return nil
 }
+
+// Throttled reports that Cloudflare still limits the requests after all retries.
+func (*CloudflareProvider) Throttled(err error) bool { return cf.Throttled(err) }
 
 func (p *CloudflareProvider) GetName() string {
 	return "cloudflare"
@@ -82,6 +87,10 @@ func (p *CloudflareProvider) InitService(serviceName string, verbose bool) error
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return errors.New("cloudflare: " + serviceName + " not supported service")
 	}
+	if p.pacer == nil {
+		p.pacer = new(pacer)
+	}
+	p.Service.SetArgs(map[string]interface{}{"pacer": p.pacer})
 
 	return nil
 }

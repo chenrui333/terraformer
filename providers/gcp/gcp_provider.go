@@ -22,19 +22,34 @@ type GCPProvider struct { //nolint
 	// Regions holds every region of a command that imports one at a time. A pass
 	// then knows what the others cover. Empty means that this is the only pass.
 	Regions []string
+	// Retries is the budget of a command that imports several scopes. Without
+	// it, each scope has its own.
+	Retries *RetryBudget
 	terraformutils.Provider
 	projectName  string
 	region       compute.Region
 	providerType string
+	ctx          context.Context
+}
+
+// UseContext ends the region lookup with the command.
+func (p *GCPProvider) UseContext(ctx context.Context) { p.ctx = ctx }
+
+func (p *GCPProvider) context() context.Context {
+	return withRetryBudget(cmp.Or(p.ctx, context.Background()), p.Retries)
 }
 
 var newComputeService = func(ctx context.Context) (*compute.Service, error) {
-	return compute.NewService(ctx)
+	options, err := restRetries(ctx, computeAPI)
+	if err != nil {
+		return nil, err
+	}
+	return compute.NewService(ctx, options...)
 }
 
 // getRegion verifies the region and reads the zones that zonal services scan.
 // Without them those services would import nothing and still succeed.
-func getRegion(project, regionName string) (*compute.Region, error) {
+func getRegion(ctx context.Context, project, regionName string) (*compute.Region, error) {
 	if regionName == "global" {
 		return &compute.Region{}, nil
 	}
@@ -43,12 +58,15 @@ func getRegion(project, regionName string) (*compute.Region, error) {
 		return importreport.ProviderFailure("region lookup", fmt.Errorf("%w: %w", importreport.Guidance(
 			"cannot read "+target+"; check both names and the compute.regions.get permission, or use --regions=global for global resources"), err))
 	}
-	computeService, err := newComputeService(context.Background())
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return nil, failed(err)
 	}
-	region, err := computeService.Regions.Get(project, regionName).Fields("name", "zones").Do()
+	region, err := computeService.Regions.Get(project, regionName).Fields("name", "zones").Context(ctx).Do()
 	if err != nil {
+		if throttled(err) || unavailable(err) {
+			return nil, importreport.ProviderFailure("region lookup", explainOutage(err))
+		}
 		return nil, failed(err)
 	}
 	if region.Name != regionName {
@@ -81,7 +99,7 @@ func (p *GCPProvider) InitPlan(args []string) error {
 }
 
 func (p *GCPProvider) initTarget(args []string, replay bool) error {
-	*p = GCPProvider{Regions: p.Regions}
+	*p = GCPProvider{Regions: p.Regions, Retries: cmp.Or(p.Retries, new(RetryBudget)), ctx: p.ctx}
 
 	if len(args) == 0 || args[0] == "" {
 		return errors.New("gcp region must be provided")
@@ -107,7 +125,7 @@ func (p *GCPProvider) initTarget(args []string, replay bool) error {
 		return errors.New("google cloud project name must be set")
 	}
 	if !replay {
-		region, err := getRegion(projectName, args[0])
+		region, err := getRegion(p.context(), projectName, args[0])
 		if err != nil {
 			return err
 		}
@@ -137,7 +155,9 @@ func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
 		}
 		return errors.New("gcp: " + serviceName + " not supported service")
 	}
-	p.Service = &GCPFacade{service: create()}
+	facade := &GCPFacade{service: create(), retries: p.Retries}
+	facade.UseContext(cmp.Or(p.ctx, context.Background()))
+	p.Service = facade
 	terraformutils.ConfigureService(p.Service, serviceName, verbose, p.GetName())
 	p.Service.SetArgs(map[string]interface{}{
 		"region":  p.region,

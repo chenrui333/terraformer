@@ -160,8 +160,12 @@ func (g *KmsGenerator) loadKeys(ctx context.Context, client *cloudkms.Service, p
 }
 
 func (g *KmsGenerator) InitResources() error {
-	ctx := context.Background()
-	client, err := cloudkms.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, cloudkmsAPI)
+	if err != nil {
+		return err
+	}
+	client, err := cloudkms.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

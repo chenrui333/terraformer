@@ -3,8 +3,6 @@
 package cloudflare
 
 import (
-	"context"
-
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -15,7 +13,7 @@ type PageRulesGenerator struct {
 
 func (g *PageRulesGenerator) createPageRules(api *cf.API, zoneID string) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
-	pageRules, err := api.ListPageRules(context.Background(), zoneID)
+	pageRules, err := api.ListPageRules(g.context(), zoneID)
 	if err != nil {
 		return resources, err
 	}
@@ -43,7 +41,7 @@ func (g *PageRulesGenerator) InitResources() error {
 		return err
 	}
 
-	zones, err := scopedZones(context.Background(), api, g.accountID())
+	zones, err := scopedZones(g.context(), api, g.accountID())
 	if err != nil {
 		return err
 	}

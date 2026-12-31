@@ -619,7 +619,7 @@ func (g *CertificatesGenerator) appendZoneCertificateResources(
 }
 
 func (g *CertificatesGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

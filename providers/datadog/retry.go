@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/chenrui333/terraformer/internal/apiwait"
 )
 
 // requestTimeout bounds one attempt. The client bounds only its retries.
@@ -24,12 +26,8 @@ func (retryAfterTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil || resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get(rateLimitReset) != "" {
 		return resp, err
 	}
-	after := resp.Header.Get("Retry-After")
-	if date, err := http.ParseTime(after); err == nil {
-		after = strconv.Itoa(int(math.Ceil(max(0, time.Until(date).Seconds()))))
-	}
-	if after != "" {
-		resp.Header.Set(rateLimitReset, after)
+	if after, ok := apiwait.After(resp.Header); ok {
+		resp.Header.Set(rateLimitReset, strconv.Itoa(int(math.Ceil(after.Seconds()))))
 	}
 	return resp, nil
 }

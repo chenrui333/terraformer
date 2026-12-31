@@ -57,7 +57,7 @@ func (g *DNSGenerator) InitResources() error {
 		return err
 	}
 
-	return g.loadDNS(context.Background(), api)
+	return g.loadDNS(g.context(), api)
 }
 
 func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {

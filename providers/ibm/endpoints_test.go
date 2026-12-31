@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -46,24 +47,26 @@ func TestToolchainEndpoint(t *testing.T) {
 	}
 }
 
-// Discovery must read the variables that the provider plugin reads during the
-// refresh, and no others:
-// https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/website/docs/guides/custom-service-endpoints.html.md
-func TestEndpointVariablesOfTheProvider(t *testing.T) {
+const kmsEndpoint = "IBMCLOUD_KP_API_ENDPOINT"
+
+// useEndpoints serves all endpoints of IBM Cloud. It returns the variables that
+// each service needs, and the variables of all requests so far. A refused
+// request gets status 429.
+func useEndpoints(t *testing.T, refuse func(name string, r *http.Request) bool) (services map[string][]string, used *[]string) {
+	t.Helper()
 	const (
 		iam        = "IBMCLOUD_IAM_API_ENDPOINT"
 		catalog    = "IBMCLOUD_RESOURCE_CATALOG_API_ENDPOINT"
 		controller = "IBMCLOUD_RESOURCE_CONTROLLER_API_ENDPOINT"
 		vpc        = "IBMCLOUD_IS_NG_API_ENDPOINT"
-		kms        = "IBMCLOUD_KP_API_ENDPOINT"
 		guid       = "11111111-0000-4000-8000-000000000001"
 	)
-	services := map[string][]string{
+	services = map[string][]string{
 		"ibm_cis":                     {iam, catalog, controller, "IBMCLOUD_CIS_API_ENDPOINT"},
 		"ibm_cos":                     {iam, catalog, controller, "IBMCLOUD_COS_ENDPOINT"},
 		"ibm_direct_link":             {iam, "IBMCLOUD_DL_API_ENDPOINT", "IBMCLOUD_DL_PROVIDER_API_ENDPOINT"},
 		"ibm_iam":                     {iam, "IBMCLOUD_USER_MANAGEMENT_ENDPOINT"},
-		"ibm_kp":                      {iam, catalog, controller, kms},
+		"ibm_kp":                      {iam, catalog, controller, kmsEndpoint},
 		"ibm_private_dns":             {iam, catalog, controller, "IBMCLOUD_PRIVATE_DNS_API_ENDPOINT"},
 		"ibm_satellite_control_plane": {iam, "IBMCLOUD_SATELLITE_API_ENDPOINT"},
 		"ibm_satellite_data_plane":    {iam, vpc},
@@ -77,12 +80,18 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 	token := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + claims + ".c2lnbmF0dXJl"
 
 	var mu sync.Mutex
-	var used []string
+	used = new([]string)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		mu.Lock()
-		used = append(used, name)
+		*used = append(*used, name)
+		refused := refuse != nil && refuse(name, r)
 		mu.Unlock()
+		if refused {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
 		body := `{}`
 		switch {
 		case name == iam && path == "identity/token":
@@ -94,14 +103,14 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 		case name == controller:
 			crn := "crn:v1:bluemix:public:service:eu-de:a/account:" + guid + "::"
 			body = fmt.Sprintf(`{"resources":[{"id":%q,"crn":%[1]q,"guid":%q,"name":"one","region_id":"eu-de"}]}`, crn, guid)
-		case name == kms && path != "api/v2/keys":
+		case name == kmsEndpoint && path != "api/v2/keys":
 			t.Errorf("unexpected Key Protect request for %s", path)
 		case name == "IBMCLOUD_TOOLCHAIN_ENDPOINT":
 			body = `{"tools":[{"id":"` + guid + `","tool_type_id":"pipeline","name":"deploy","parameters":{"name":"deploy","type":"tekton"}}]}`
 		}
 		jsonResponse(body)(w, r)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
 	refuseNames(t)
 	t.Setenv("IC_API_KEY", testAPIKey)
 	t.Setenv("IBM_CD_TOOLCHAIN_INCLUDE_S2S", "1") // It reads policies of IAM.
@@ -114,9 +123,17 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 	for _, name := range []string{"IBMCLOUD_IS_API_ENDPOINT", "IBMCLOUD_IAMPAP_API_ENDPOINT"} {
 		t.Setenv(name, server.URL+"/"+name)
 	}
+	return services, used
+}
+
+// Discovery must read the variables that the provider plugin reads during the
+// refresh, and no others:
+// https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.11.0/website/docs/guides/custom-service-endpoints.html.md
+func TestEndpointVariablesOfTheProvider(t *testing.T) {
+	services, used := useEndpoints(t, nil)
 	check := func(service string, want []string) {
 		t.Helper()
-		used = nil
+		*used = nil
 		p := &IBMProvider{Region: "eu-de", VPC: "vpc"}
 		if err := p.InitService(service, false); err != nil {
 			t.Fatal(err)
@@ -126,9 +143,9 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "no network in tests") {
 			t.Errorf("%s ignores a variable: %v", service, err)
 		}
-		slices.Sort(used)
+		slices.Sort(*used)
 		slices.Sort(want)
-		if got := slices.Compact(used); !slices.Equal(got, want) {
+		if got := slices.Compact(*used); !slices.Equal(got, want) {
 			t.Errorf("%s uses %q, want %q: %v", service, got, want, err)
 		}
 	}
@@ -136,7 +153,7 @@ func TestEndpointVariablesOfTheProvider(t *testing.T) {
 		check(service, want)
 	}
 	// The provider accepts this form too.
-	t.Setenv(kms, server.URL+"/"+kms+"/api/v2/keys")
+	t.Setenv(kmsEndpoint, os.Getenv(kmsEndpoint)+"/api/v2/keys")
 	check("ibm_kp", services["ibm_kp"])
 }
 
@@ -170,5 +187,45 @@ func TestVariablesThatTheProviderIgnores(t *testing.T) {
 				t.Errorf("refused the right variable: %v", err)
 			}
 		})
+	}
+}
+
+// Every client of the IBM SDK must send a refused request again. Those of
+// bluemix-go do not.
+func TestServicesRepeatRefusedReads(t *testing.T) {
+	requests := make(map[string]int)
+	useEndpoints(t, func(name string, r *http.Request) bool {
+		if r.Method != http.MethodGet || strings.HasPrefix(name, "IBMCLOUD_RESOURCE_") || name == "IBMCLOUD_USER_MANAGEMENT_ENDPOINT" || strings.Contains(r.URL.Path, "/v2/groups") {
+			return false
+		}
+		requests[r.URL.String()]++
+		return requests[r.URL.String()] == 1
+	})
+	for service, clients := range map[string][]string{
+		"ibm_cd_toolchain":    {"/IBMCLOUD_IAM_API_ENDPOINT/v1/policies", "/IBMCLOUD_TOOLCHAIN_ENDPOINT/", "/IBMCLOUD_TEKTON_PIPELINE_ENDPOINT/"},
+		"ibm_direct_link":     {"/IBMCLOUD_DL_API_ENDPOINT/", "/IBMCLOUD_DL_PROVIDER_API_ENDPOINT/"},
+		"ibm_iam":             {"/IBMCLOUD_IAM_API_ENDPOINT/v1/serviceids", "/IBMCLOUD_IAM_API_ENDPOINT/v1/policies"},
+		"ibm_transit_gateway": {"/IBMCLOUD_TG_API_ENDPOINT/"},
+	} {
+		clear(requests)
+		p := &IBMProvider{Region: "eu-de"}
+		if err := p.InitService(service, false); err != nil {
+			t.Fatal(err)
+		}
+		err := p.Service.InitResources() // Empty answers are errors for some services.
+		for _, client := range clients {
+			found := false
+			for url := range requests {
+				found = found || strings.HasPrefix(url, client)
+			}
+			if !found {
+				t.Errorf("%s sent nothing to %s: %v", service, client, err)
+			}
+		}
+		for url, count := range requests {
+			if count < 2 {
+				t.Errorf("%s did not repeat %s: %v", service, url, err)
+			}
+		}
 	}
 }

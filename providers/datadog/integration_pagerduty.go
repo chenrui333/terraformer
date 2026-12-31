@@ -11,6 +11,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -91,7 +92,11 @@ func (s *DatadogService) pagerDutyIntegration() (*pagerDutyIntegration, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("datadog API returned %d for PagerDuty integration", resp.StatusCode)
+		err := fmt.Errorf("datadog API returned %d for PagerDuty integration", resp.StatusCode)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return nil, importreport.WithReason(importreport.ReasonRateLimit, err)
+		}
+		return nil, err
 	}
 
 	var integration pagerDutyIntegration

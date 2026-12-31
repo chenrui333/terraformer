@@ -3,6 +3,10 @@
 package gitlab
 
 import (
+	"context"
+	"net/http"
+	"time"
+
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
@@ -10,8 +14,22 @@ import (
 
 const gitLabDefaultURL = "https://gitlab.com/api/v4/"
 
+// Most limits of GitLab count the requests of one minute, some those of a day.
+const longestRetryAfter = 2 * time.Minute
+
 type GitLabService struct { //nolint
 	terraformutils.Service
+	ctx context.Context
+}
+
+// UseContext ends requests, and waits between them, with the command.
+func (g *GitLabService) UseContext(ctx context.Context) { g.ctx = ctx }
+
+func (g *GitLabService) context() context.Context {
+	if g.ctx == nil {
+		return context.Background()
+	}
+	return g.ctx
 }
 
 // TfSanitize encodes punctuation as -HEX-. Escape a literal introduction
@@ -44,16 +62,14 @@ func keepOneTagGrantee(item map[string]any) {
 }
 
 func (g *GitLabService) createClient() (*gitlab.Client, error) {
-	if g.GetArgs()["base_url"].(string) == gitLabDefaultURL {
-		return g.createRegularClient()
+	options := []gitlab.ClientOptionFunc{
+		// Some limits only name the time to wait. Without these options, the
+		// client ignores it and gives up after a few seconds.
+		gitlab.WithRetryAfterBackoff(), gitlab.WithRetryAfterMax(longestRetryAfter),
+		gitlab.WithHTTPClient(http.DefaultClient),
 	}
-	return g.createEnterpriseClient()
-}
-
-func (g *GitLabService) createRegularClient() (*gitlab.Client, error) {
-	return gitlab.NewClient(g.Args["token"].(string))
-}
-
-func (g *GitLabService) createEnterpriseClient() (*gitlab.Client, error) {
-	return gitlab.NewClient(g.Args["token"].(string), gitlab.WithBaseURL(g.GetArgs()["base_url"].(string)))
+	if baseURL := g.GetArgs()["base_url"].(string); baseURL != gitLabDefaultURL {
+		options = append(options, gitlab.WithBaseURL(baseURL))
+	}
+	return gitlab.NewClient(g.Args["token"].(string), options...)
 }

@@ -50,8 +50,8 @@ func (g RegionAutoscalersGenerator) createResources(ctx context.Context, regionA
 // from each regionAutoscalers create 1 TerraformResource
 // Need regionAutoscalers name as ID for terraform resource
 func (g *RegionAutoscalersGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

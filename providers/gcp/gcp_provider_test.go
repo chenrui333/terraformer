@@ -133,7 +133,7 @@ func TestGCPProviderInitClearsProviderTypeWhenOmitted(t *testing.T) {
 func TestGCPProviderInitReturnsNonGlobalRegionLookupError(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "test-project")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "{\"error\":{\"message\":\"private remote text\"}}", http.StatusServiceUnavailable)
+		http.Error(w, "{\"error\":{\"message\":\"private remote text\"}}", http.StatusForbidden)
 	}))
 	t.Cleanup(server.Close)
 

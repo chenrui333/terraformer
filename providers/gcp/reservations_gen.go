@@ -52,7 +52,7 @@ func (g ReservationsGenerator) createResources(ctx context.Context, reservations
 // from each reservations create 1 TerraformResource
 // Need reservations name as ID for terraform resource
 func (g *ReservationsGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	g.Resources = nil
 	computeService, err := newComputeService(ctx)
 	if err != nil {

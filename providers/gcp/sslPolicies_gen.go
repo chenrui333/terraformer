@@ -50,8 +50,8 @@ func (g SslPoliciesGenerator) createResources(ctx context.Context, sslPoliciesLi
 // from each sslPolicies create 1 TerraformResource
 // Need sslPolicies name as ID for terraform resource
 func (g *SslPoliciesGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

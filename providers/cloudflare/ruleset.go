@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"time"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -68,8 +67,7 @@ func listRulesets(ctx context.Context, api *cf.API, rc *cf.ResourceContainer) ([
 }
 
 func (g *RulesetGenerator) InitResources() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
+	ctx := g.context()
 
 	api, err := g.initializeAPI()
 	if err != nil {

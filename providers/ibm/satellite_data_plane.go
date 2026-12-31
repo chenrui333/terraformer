@@ -143,6 +143,7 @@ func vpcClient(region string, sess *session.Session) (*vpcv1.VpcV1, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error occurred while configuring vpc service: %w ", err)
 	}
+	vpcclient.EnableRetries(readRetries, longestRetryWait)
 
 	return vpcclient, nil
 }

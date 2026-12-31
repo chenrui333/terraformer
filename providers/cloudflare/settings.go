@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chenrui333/terraformer/internal/parallel"
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -122,7 +123,7 @@ var cloudflareZoneSettingIgnoredKeys = []string{
 }
 
 func (g *SettingsGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
@@ -139,10 +140,27 @@ func (g *SettingsGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	for _, zone := range zones {
-		if err := g.appendZoneSettingsResources(ctx, api, zone); err != nil {
-			return err
-		}
+	return g.appendZones(ctx, api, zones)
+}
+
+// parallelZones shortens an import that stays below Cloudflare's limit. Every
+// zone needs 33 requests, so more than 36 zones take the time that the limit
+// takes, whatever this number is.
+const parallelZones = 4
+
+// appendZones keeps the order of the zones.
+func (g *SettingsGenerator) appendZones(ctx context.Context, api *cf.API, zones []cf.Zone) error {
+	found, err := parallel.Each(ctx, parallelZones, zones, func(ctx context.Context, zone cf.Zone) ([]terraformutils.Resource, error) {
+		one := *g
+		one.Resources = nil
+		err := one.appendZoneSettingsResources(ctx, api, zone)
+		return one.Resources, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, resources := range found {
+		g.Resources = append(g.Resources, resources...)
 	}
 	return nil
 }

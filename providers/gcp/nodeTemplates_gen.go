@@ -50,8 +50,8 @@ func (g NodeTemplatesGenerator) createResources(ctx context.Context, nodeTemplat
 // from each nodeTemplates create 1 TerraformResource
 // Need nodeTemplates name as ID for terraform resource
 func (g *NodeTemplatesGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

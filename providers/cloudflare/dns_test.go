@@ -173,13 +173,13 @@ func TestDNSDiscoveryPropagatesFailures(t *testing.T) {
 				t.Fatalf("got %d resources, error %v; want no resources and %q", len(resources), err, tc.wantError)
 			}
 			var authErr *cf.AuthorizationError
-			var requestErr *cf.RequestError
+			var limitErr *cf.TooManyRequestsError
 			if tc.responses[len(tc.responses)-1].status == 403 {
 				if !errors.As(err, &authErr) {
 					t.Fatalf("expected authorization error, got %v", err)
 				}
-			} else if !errors.As(err, &requestErr) {
-				t.Fatalf("expected request error, got %v", err)
+			} else if !errors.As(err, &limitErr) {
+				t.Fatalf("expected throttling, got %v", err)
 			}
 		})
 	}

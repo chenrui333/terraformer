@@ -54,7 +54,9 @@ What can be missing from an import:
 
 With `--strict`, a service or object that cannot be read leads to 8, because
 the command still finishes its check. An error that ends the command leads to 1,
-also if another region would lead to 8.
+also if another region would lead to 8. One exception: if a GitHub rate limit
+lasts longer than `--rate-limit-wait`, discovery ends early, and the exit code is
+still 8.
 
 Codes 2 to 7 belong to the [review commands](getting-started.md#automation).
 

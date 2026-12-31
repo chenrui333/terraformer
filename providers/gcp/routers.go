@@ -56,7 +56,7 @@ func (g RoutersGenerator) createResources(ctx context.Context, list *compute.Rou
 }
 
 func (g *RoutersGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := newComputeService(ctx)
 	if err != nil {
 		return err

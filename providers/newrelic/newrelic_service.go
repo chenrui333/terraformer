@@ -33,6 +33,9 @@ func (s *NewRelicService) newClient() (*apiClient, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if status, ok := s.Args["status"].(*lastStatus); ok {
+		cfg.HTTPTransport = status
+	}
 	return &apiClient{
 		Alerts:     alerts.New(cfg),
 		NerdGraph:  nerdgraph.New(cfg),

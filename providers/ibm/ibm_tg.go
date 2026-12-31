@@ -67,6 +67,7 @@ func (g *TGGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	tgclient.EnableRetries(readRetries, longestRetryWait)
 	return g.discoverTransitGateways(tgclient)
 }
 

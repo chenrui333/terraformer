@@ -52,7 +52,7 @@ func (g TargetInstancesGenerator) createResources(ctx context.Context, targetIns
 // from each targetInstances create 1 TerraformResource
 // Need targetInstances name as ID for terraform resource
 func (g *TargetInstancesGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	g.Resources = nil
 	computeService, err := newComputeService(ctx)
 	if err != nil {

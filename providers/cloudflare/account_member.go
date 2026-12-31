@@ -3,8 +3,6 @@
 package cloudflare
 
 import (
-	"context"
-
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -20,7 +18,7 @@ func (g *AccountMemberGenerator) createAccountMemberResources(api *cf.API) ([]te
 		PerPage: 10}
 
 	for {
-		members, info, err := api.AccountMembers(context.Background(), g.accountID(), pageOpt)
+		members, info, err := api.AccountMembers(g.context(), g.accountID(), pageOpt)
 		if err != nil {
 			return resources, err
 		}

@@ -687,5 +687,5 @@ func (g *ZeroTrustDeviceDLPGenerator) InitResources() error {
 	if accountID == "" {
 		return errors.New("set CLOUDFLARE_ACCOUNT_ID env var")
 	}
-	return g.appendZeroTrustDeviceDLPResources(context.Background(), api, accountID)
+	return g.appendZeroTrustDeviceDLPResources(g.context(), api, accountID)
 }

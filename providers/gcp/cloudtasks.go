@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/iterator"
 
 	cloudtasks "cloud.google.com/go/cloudtasks/apiv2"
@@ -31,7 +32,7 @@ func (g *CloudTaskGenerator) loadCloudTaskQueues(ctx context.Context, client *cl
 		Parent: fmt.Sprintf("projects/%s/locations/%s", project, region),
 	}
 
-	queueIterator := client.ListQueues(ctx, req)
+	queueIterator := client.ListQueues(ctx, req, grpcRetry(ctx), gax.WithTimeout(callTimeout))
 	for {
 		resp, err := queueIterator.Next()
 		if errors.Is(err, iterator.Done) {
@@ -64,7 +65,7 @@ func (g *CloudTaskGenerator) loadCloudTaskQueues(ctx context.Context, client *cl
 // Generate TerraformResources from GCP API,
 // from each cloud task queue create 1 TerraformResource
 func (g *CloudTaskGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := cloudtasks.NewClient(ctx)
 	if err != nil {
 		return err

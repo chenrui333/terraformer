@@ -256,6 +256,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	countDropped(processReport, provider, options.dropped)
 	wildcard := slices.Contains(options.Resources, "*")
 	providerWrapper, options, err := initOptionsAndWrapper(provider, options, args)
+	err = limited(provider, err)
 	recognizeServices(processReport, provider, options.Resources)
 	if err == nil {
 		acceptTarget(processReport, provider)
@@ -275,6 +276,9 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 			Error:    err.Error(),
 			Reason:   importreport.ReasonFor(err, importreport.ReasonOperatorInput),
 		})
+		if _, stop := errors.AsType[*importreport.StopError](err); stop {
+			return options.endDiscovery(processReport, err)
+		}
 		return err
 	}
 	defer providerWrapper.Kill()
@@ -294,9 +298,12 @@ func importScope(provider terraformutils.ProviderGenerator, options ImportOption
 		}
 		return failPublication(processReport, processReport.CurrentScope(), provider.GetName(), err)
 	}
-	initAllServicesResources(providerMapping, options, sessionKey, providerWrapper, processReport)
+	stopped := initAllServicesResources(providerMapping, options, sessionKey, providerWrapper, processReport)
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if stopped != nil {
+		return options.endDiscovery(processReport, stopped)
 	}
 
 	err := refreshScope(ctx, providerMapping, providerWrapper, processReport, sessionKey)
@@ -366,6 +373,9 @@ func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options Im
 	if _, err := target.withPublicTarget(target.Provider); err != nil {
 		return nil, options, err
 	}
+	if provider, ok := provider.(interface{ UseContext(context.Context) }); ok {
+		provider.UseContext(options.context())
+	}
 	err := provider.Init(args)
 	if err != nil {
 		return nil, options, err
@@ -424,12 +434,12 @@ func validateImport(provider terraformutils.ProviderGenerator, resources []strin
 	return nil
 }
 
-func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping, options ImportOptions, sessionKey string, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
+func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping, options ImportOptions, sessionKey string, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) error {
 	provider := providersMapping.GetBaseProvider()
 	seen := make(map[string]bool, len(options.Resources))
 	for _, service := range options.Resources {
-		if options.context().Err() != nil {
-			return
+		if err := options.context().Err(); err != nil {
+			return err
 		}
 		if seen[service] {
 			continue
@@ -458,7 +468,7 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 				Error:    "discovery was interrupted",
 				Reason:   importreport.ReasonCancelled,
 			})
-			return
+			return options.context().Err()
 		}
 		if err != nil {
 			cat := importreport.ClassifyError(err)
@@ -472,6 +482,9 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 				Error:    err.Error(),
 				Reason:   importreport.ReasonFor(err, importreport.ReasonIncompleteDiscovery),
 			})
+			if _, stop := errors.AsType[*importreport.StopError](err); stop {
+				return err
+			}
 		} else {
 			providersMapping.AddService(service, provider.GetService())
 			providersMapping.CheckFilters(service, check)
@@ -481,6 +494,26 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 			})
 		}
 	}
+	return nil
+}
+
+// endDiscovery ends the command without a refresh of what it already found:
+// the provider plugin would meet the same limit. The failure is in the report.
+func (options ImportOptions) endDiscovery(report *importreport.Report, err error) error {
+	if run := options.run; run != nil && run.strict {
+		report.SetStopped()
+		return run.publishPending() // It refuses, with the exit code of --strict.
+	}
+	return err
+}
+
+// limited marks an error as throttling if the provider can tell. Many SDKs have
+// their own error for it.
+func limited(provider terraformutils.ProviderGenerator, err error) error {
+	if p, ok := provider.(interface{ Throttled(error) bool }); ok && err != nil && p.Throttled(err) {
+		return importreport.WithReason(importreport.ReasonRateLimit, err)
+	}
+	return err
 }
 
 func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options ImportOptions, args []string, report *importreport.Report, eventStart int) error {
@@ -698,7 +731,7 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	if initializer, ok := selected.(contextResourceInitializer); ok {
 		discover = func() error { return initializer.InitResourcesContext(options.context()) }
 	}
-	if err := interruptible(options.context(), discover); err != nil {
+	if err := limited(provider, interruptible(options.context(), discover)); err != nil {
 		return nil, importreport.ProviderFailure("resource discovery", err)
 	}
 	if err := terraformutils.CheckFilters(provider.GetName(), filters, terraformutils.ResourceTypes(selected.GetResources())); err != nil {

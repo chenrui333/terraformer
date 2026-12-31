@@ -45,8 +45,11 @@ func TestDiscoveryDiagnosticPrivacy(t *testing.T) {
 		var out bytes.Buffer
 		old := log.Writer()
 		log.SetOutput(&out)
-		initAllServicesResources(terraformutils.NewProvidersMapping(provider), ImportOptions{Resources: []string{"first", "second"}, Verbose: verbose}, "session", nil, report)
+		err := initAllServicesResources(terraformutils.NewProvidersMapping(provider), ImportOptions{Resources: []string{"first", "second"}, Verbose: verbose}, "session", nil, report)
 		log.SetOutput(old)
+		if err != nil {
+			t.Errorf("a failed service ended the discovery: %v", err)
+		}
 		if err := report.WriteJSON(&out); err != nil {
 			t.Fatal(err)
 		}

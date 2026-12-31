@@ -50,8 +50,8 @@ func (g PacketMirroringsGenerator) createResources(ctx context.Context, packetMi
 // from each packetMirrorings create 1 TerraformResource
 // Need packetMirrorings name as ID for terraform resource
 func (g *PacketMirroringsGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

@@ -81,8 +81,12 @@ func (g *SecretManagerGenerator) loadSecrets(ctx context.Context, client *secret
 }
 
 func (g *SecretManagerGenerator) InitResources() error {
-	ctx := context.Background()
-	client, err := secretmanager.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, secretmanagerAPI)
+	if err != nil {
+		return err
+	}
+	client, err := secretmanager.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

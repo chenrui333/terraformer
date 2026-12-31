@@ -3,8 +3,6 @@
 package cloudflare
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/cloudflare/cloudflare-go/v7/turnstile"
 )
@@ -14,7 +12,7 @@ type TurnstileGenerator struct {
 }
 
 func (g *TurnstileGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	opts, err := g.cloudflareV7Options()
 	if err != nil {
 		return err

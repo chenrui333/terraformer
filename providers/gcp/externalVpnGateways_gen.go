@@ -50,8 +50,8 @@ func (g ExternalVpnGatewaysGenerator) createResources(ctx context.Context, exter
 // from each externalVpnGateways create 1 TerraformResource
 // Need externalVpnGateways name as ID for terraform resource
 func (g *ExternalVpnGatewaysGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

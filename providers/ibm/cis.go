@@ -421,6 +421,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 		if err != nil {
 			return err
 		}
+		zService.EnableRetries(readRetries, longestRetryWait)
 
 		zones, err := cisPages(func(number int64) (page[zonesv1.ZoneDetails], error) {
 			list, _, err := zService.ListZones(&zonesv1.ListZonesOptions{Page: &number, PerPage: &maxPerPage})
@@ -444,6 +445,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 		if err != nil {
 			return err
 		}
+		rulesetService.EnableRetries(readRetries, longestRetryWait)
 		instanceScope := &cisScope{service: rulesetService, crn: crn, name: c.Name, dependsOn: cisDependsOn, seen: map[string]bool{}}
 		rulesets, err := g.readRulesets(instanceScope)
 		if err != nil {
@@ -464,6 +466,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 		if err != nil {
 			return err
 		}
+		gblService.EnableRetries(readRetries, longestRetryWait)
 
 		gblPoolList, _, err := gblService.ListAllLoadBalancerPools(&globalloadbalancerpoolsv0.ListAllLoadBalancerPoolsOptions{})
 		if err != nil {
@@ -495,6 +498,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 		if err != nil {
 			return err
 		}
+		gblmService.EnableRetries(readRetries, longestRetryWait)
 
 		gblmList, _, err := gblmService.ListAllLoadBalancerMonitors(&globalloadbalancermonitorv1.ListAllLoadBalancerMonitorsOptions{})
 		if err != nil {
@@ -545,6 +549,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			dnsService.EnableRetries(readRetries, longestRetryWait)
 
 			dnsRecords, err := cisPages(func(number int64) (page[dnsrecordsv1.DnsrecordDetails], error) {
 				list, _, err := dnsService.ListAllDnsRecords(&dnsrecordsv1.ListAllDnsRecordsOptions{Page: &number, PerPage: &maxPerPage})
@@ -583,6 +588,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			rateLimitService.EnableRetries(readRetries, longestRetryWait)
 			var response *core.DetailedResponse
 			rateLimits, err := cisPages(func(number int64) (page[zoneratelimitsv1.RatelimitObject], error) {
 				list, current, err := rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{Page: &number, PerPage: &perPage})
@@ -618,6 +624,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			fService.EnableRetries(readRetries, longestRetryWait)
 
 			lockdowns, err := cisPages(func(number int64) (page[zonelockdownv1.LockdownObject], error) {
 				list, _, err := fService.ListAllZoneLockownRules(&zonelockdownv1.ListAllZoneLockownRulesOptions{Page: &number, PerPage: &perPage})
@@ -652,6 +659,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			fAccessService.EnableRetries(readRetries, longestRetryWait)
 
 			accessRules, err := cisPages(func(number int64) (page[zonefirewallaccessrulesv1.ZoneAccessRuleObject], error) {
 				list, _, err := fAccessService.ListAllZoneAccessRules(&zonefirewallaccessrulesv1.ListAllZoneAccessRulesOptions{Page: &number, PerPage: &perPage})
@@ -688,6 +696,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			fUAService.EnableRetries(readRetries, longestRetryWait)
 
 			userAgentRules, err := cisPages(func(number int64) (page[useragentblockingrulesv1.UseragentRuleObject], error) {
 				list, _, err := fUAService.ListAllZoneUserAgentRules(&useragentblockingrulesv1.ListAllZoneUserAgentRulesOptions{Page: &number, PerPage: &perPage})
@@ -724,6 +733,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			cisEdgeFunctionClient.EnableRetries(readRetries, longestRetryWait)
 			edgeActionResonse, _, err := cisEdgeFunctionClient.ListEdgeFunctionsActions(&edgefunctionsapiv1.ListEdgeFunctionsActionsOptions{})
 			if err != nil {
 				return err
@@ -762,6 +772,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			rangeAppClient.EnableRetries(readRetries, longestRetryWait)
 			apps, err := cisPages(func(number int64) (page[rangeapplicationsv1.RangeApplicationObject], error) {
 				list, current, err := rangeAppClient.ListRangeApps(&rangeapplicationsv1.ListRangeAppsOptions{Page: &number, PerPage: &perPage})
 				if number == 1 {
@@ -793,6 +804,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			pageRuleClient.EnableRetries(readRetries, longestRetryWait)
 			pageRuleList, _, err := pageRuleClient.ListPageRules(&pageruleapiv1.ListPageRulesOptions{})
 			if err != nil {
 				return err
@@ -816,6 +828,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			customPageClient.EnableRetries(readRetries, longestRetryWait)
 			customPageList, _, err := customPageClient.ListInstanceCustomPages(&custompagesv1.ListInstanceCustomPagesOptions{})
 			if err != nil {
 				return err
@@ -848,6 +861,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			sslClient.EnableRetries(readRetries, longestRetryWait)
 			sslList, _, err := sslClient.ListCertificates(&sslcertificateapiv1.ListCertificatesOptions{})
 			if err != nil {
 				return err
@@ -878,6 +892,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			routingClient.EnableRetries(readRetries, longestRetryWait)
 
 			routingList, response, err := routingClient.GetSmartRouting(&routingv1.GetSmartRoutingOptions{})
 			if err := g.skipUnavailable("cis_routing", response, err); err != nil {
@@ -900,6 +915,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			filterClient.EnableRetries(readRetries, longestRetryWait)
 
 			filterList, response, err := filterClient.ListAllFilters(&filtersv1.ListAllFiltersOptions{
 				Crn:            &crn,
@@ -950,6 +966,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
+			gblService.EnableRetries(readRetries, longestRetryWait)
 
 			gblList, _, err := gblService.ListAllLoadBalancers(&globalloadbalancerv1.ListAllLoadBalancersOptions{})
 			if err != nil {
@@ -984,12 +1001,14 @@ func (g *CISGenerator) addWAFPackages(endpoint, token, crn, zoneID string, migra
 	if err != nil {
 		return err
 	}
+	packages.EnableRetries(readRetries, longestRetryWait)
 	groups, err := wafrulegroupsapiv1.NewWafRuleGroupsApiV1(&wafrulegroupsapiv1.WafRuleGroupsApiV1Options{
 		URL: endpoint, Authenticator: authenticator, Crn: &crn, ZoneID: &zoneID,
 	})
 	if err != nil {
 		return err
 	}
+	groups.EnableRetries(readRetries, longestRetryWait)
 	var response *core.DetailedResponse
 	listed, err := cisPages(func(number int64) (page[wafrulepackagesapiv1.WafPackagesResponseResultItem], error) {
 		list, current, err := packages.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{Page: &number, PerPage: &perPage})

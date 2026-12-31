@@ -187,7 +187,7 @@ func (g *TunnelGenerator) appendTunnelVirtualNetworkResources(ctx context.Contex
 }
 
 func (g *TunnelGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

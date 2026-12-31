@@ -323,6 +323,19 @@ own clusters imports yours and logs the Composer cluster.
 GKE, Cloud Functions, Memorystore and BigQuery imports fail while Google reports
 a selected location as unreachable. Retry later.
 
+#### Throttled and failed requests
+
+Terraformer repeats a read if Google limits the request rate, if the service
+answers 500, 502, 503 or 504, or if the connection breaks. It tries up to 8
+times. The waits grow from about 1 to 32 seconds, or follow the time that Google
+asks for. They end after 2 minutes for one request, and after 10 minutes for all
+requests of a command. An interrupt ends a wait too.
+
+If the retries do not help, the service fails and the import is incomplete. The
+reason is `rate-limit` if Google still limits the requests, or else
+`incomplete-discovery`. A denied, invalid or missing request is never repeated.
+There is no option for this. To send fewer requests, select fewer services.
+
 #### Names shared across locations
 
 `gke` imports the clusters of each selected region and its zones.

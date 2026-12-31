@@ -427,14 +427,37 @@ for the current discovery, then stops and publishes nothing. The output of
 this scope has the status `withheld`. A service that
 does not take the context can still send requests until the process exits. The
 command passes its context to services that implement `InitResourcesContext`,
-such as Myra Security and Octopus Deploy. Implement the method in new services
+such as Myra Security and Octopus Deploy, or `UseContext`, such as Google Cloud,
+GitHub, Cloudflare and Datadog. Implement the method in new services
 and pass the context to every request, instead of calling
 `context.Background()`.
 
 **Concurrency.** Limit parallel requests by a constant, not by the number of
 objects in the account. Return results in listing order, cancel the remaining
-reads on the first error, and do not return while a read is running. `readEach`
-in `providers/ibm` does this.
+reads on the first error, and do not return while a read is running.
+`internal/parallel` does this.
+
+**Retries.** Do not put retries around a client that has its own. Repeat only
+reads, bound the attempts and the total wait, and end a wait with the context.
+Never repeat a denied or invalid request. `internal/apiwait` reads `Retry-After`
+and waits. Each provider decides the rest, because their limits differ:
+
+| Provider | Repeated | Limits | Time that the service names | Known gaps |
+| --- | --- | --- | --- | --- |
+| `google` | 429, 500, 502 to 504, 403 for a rate limit, broken connections and timeouts; the same codes for gRPC | 8 attempts; 2 minutes of waits for a request and 10 minutes for a command, without the time of the requests | `Retry-After`, gRPC `RetryInfo` | A connection that breaks while the answer is read |
+| `github` | Primary and secondary limits, also those that GraphQL reports with status 200; 502 to 504 | 5 attempts, `--rate-limit-wait` for a command | `Retry-After`, `X-RateLimit-Reset` | Broken connections; the token request of a GitHub App |
+| `cloudflare` | SDK: 408, 409, 429, 5xx, broken connections | 5 attempts, or 3 for Turnstile; 2 minutes for an attempt; for a command, 1,200 requests in 5 minutes or the limit that Cloudflare names | `Retry-After`, without a maximum | Requests of other tools and of the provider plugin count too, and are not known |
+| `gitlab` | SDK: 429, 5xx except 501, broken connections | 6 attempts | `Ratelimit-Reset`, `Retry-After` up to 2 minutes | `Ratelimit-Reset` has no maximum |
+| `okta` | SDK: 429, a connection that ends early | 4 attempts, 90 seconds for a wait; for factors and policy rules, which use an older client, 3 attempts and 30 seconds | `X-Rate-Limit-Reset` | 5xx; no wait between attempts after an early end, for up to 15 minutes |
+| `azure` | SDK: 408, 429, 500, 502 to 504, broken connections | 4 attempts | `Retry-After` up to 60 seconds | A longer `Retry-After` fails at once |
+| `datadog` | SDK: 429, 5xx | 4 attempts; no retry starts later than 1 minute after the first attempt | `X-RateLimit-Reset`, `Retry-After` | Broken connections |
+| `ibm` | SDK: 429, 5xx except 501, broken connections | 5 attempts | `Retry-After`: seconds without a maximum, a date up to 30 seconds | Clients of `bluemix-go` repeat only timeouts; most services do not take the context |
+| `newrelic` | SDK: 429, 500, 502 and higher, broken connections | 4 attempts, for some errors 4 times again | `Retry-After` | Two loops inside the SDK, which ignores the context of a request |
+
+If requests are still limited after that, the import report must say `rate-limit`.
+Return an error with that reason, or implement `Throttled(error) bool` on the
+provider for the error type of its SDK. Return an `importreport.StopError` if all
+other requests of the command would meet the same limit.
 
 ## Testing expectations
 

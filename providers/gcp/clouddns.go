@@ -77,8 +77,12 @@ func (g CloudDNSGenerator) createRecordsResources(ctx context.Context, svc *dns.
 // Generate TerraformResources from GCP API,
 // create terraform resource for each zone + each record
 func (g *CloudDNSGenerator) InitResources() error {
-	ctx := context.Background()
-	svc, err := dns.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, dnsAPI)
+	if err != nil {
+		return err
+	}
+	svc, err := dns.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

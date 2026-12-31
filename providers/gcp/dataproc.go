@@ -52,8 +52,12 @@ func (g DataprocGenerator) createClusterResources(ctx context.Context, clusterLi
 // from each DataprocGenerator create 1 TerraformResource
 // Need DataprocGenerator name as ID for terraform resource
 func (g *DataprocGenerator) InitResources() error {
-	ctx := context.Background()
-	dataprocService, err := dataproc.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, dataprocAPI)
+	if err != nil {
+		return err
+	}
+	dataprocService, err := dataproc.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

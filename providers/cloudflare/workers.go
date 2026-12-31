@@ -33,7 +33,7 @@ var cloudflareWorkerComputedKeys = []string{
 }
 
 func (g *WorkersGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

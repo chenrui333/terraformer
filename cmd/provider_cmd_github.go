@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	github_terraforming "github.com/chenrui333/terraformer/providers/github"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -24,6 +25,7 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 	token := ""
 	baseURL := ""
 	owner := []string{}
+	rateLimitWait := time.Duration(0)
 	cmd := &cobra.Command{
 		Use:   "github",
 		Short: "Import current state to Terraform configuration from GitHub",
@@ -32,6 +34,10 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 			if options.Plan && token != "" {
 				return fmt.Errorf("github: --token cannot be saved in a plan; use GITHUB_TOKEN instead")
 			}
+			if rateLimitWait < 0 {
+				return fmt.Errorf("github: --rate-limit-wait cannot be negative")
+			}
+			waits := github_terraforming.NewRateLimitWait(rateLimitWait)
 			endpoint := baseURL
 			if endpoint == "" {
 				endpoint = os.Getenv("GITHUB_BASE_URL")
@@ -41,7 +47,7 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 			for i, organization := range owner {
-				provider := newGitHubProvider()
+				provider := &github_terraforming.GithubProvider{RateLimitWait: waits}
 				log.Println(provider.GetName() + " importing organization " + organization)
 				err := Import(provider, scopes[i], []string{organization, token, endpoint})
 				if err != nil {
@@ -56,6 +62,7 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 	cmd.PersistentFlags().StringVarP(&token, "token", "t", "", "YOUR_GITHUB_TOKEN or env param GITHUB_TOKEN")
 	cmd.PersistentFlags().StringSliceVarP(&owner, "owner", "", []string{}, "")
 	cmd.PersistentFlags().StringVarP(&baseURL, "base-url", "", "", "")
+	cmd.PersistentFlags().DurationVar(&rateLimitWait, "rate-limit-wait", github_terraforming.DefaultRateLimitWait, "longest time in total to wait when GitHub limits the request rate or is not available, such as 1h; 0 never waits")
 	return cmd
 }
 

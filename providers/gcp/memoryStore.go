@@ -57,8 +57,12 @@ func (g MemoryStoreGenerator) createResources(ctx context.Context, redisInstance
 // from each redis create 1 TerraformResource
 // Need Redis name as ID for terraform resource
 func (g *MemoryStoreGenerator) InitResources() error {
-	ctx := context.Background()
-	redisService, err := redis.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, redisAPI)
+	if err != nil {
+		return err
+	}
+	redisService, err := redis.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

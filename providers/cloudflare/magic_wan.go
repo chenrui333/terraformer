@@ -3,7 +3,6 @@
 package cloudflare
 
 import (
-	"context"
 	"strconv"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
@@ -88,7 +87,7 @@ func magicWANStaticRouteAttributes(accountID string, route cf.MagicTransitStatic
 }
 
 func (g *MagicWANGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
