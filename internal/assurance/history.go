@@ -102,7 +102,11 @@ func collect(review [2]side) [2]findings {
 	}
 	for i, s := range review {
 		f := &result[i]
-		*f = findings{vague: map[scope]bool{}, unverified: map[scope]bool{}, other: map[scope]bool{}}
+		reasons := 0
+		for j := range s.report.Nodes {
+			reasons += len(s.report.Nodes[j].Reasons)
+		}
+		*f = findings{exact: make([]finding, 0, reasons), vague: map[scope]bool{}, unverified: map[scope]bool{}, other: map[scope]bool{}}
 		lineages := func(o *migration.Observation, states []int, n *migration.Node, reason string) {
 			for _, state := range states {
 				if o == nil || state < 1 || state > len(o.Lineages) || o.Lineages[state-1] == "" {

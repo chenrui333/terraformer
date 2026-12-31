@@ -42,7 +42,7 @@ plugin: nil
       export GOPATH=$PWD
       cd src/github.com/chenrui333/terraformer
       env CGO_ENABLED=0 GOOS=linux \
-      go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn -trimpath -gcflags=all=-l -gcflags=std= -gcflags=github.com/aws/...= -gcflags=github.com/aws/aws-sdk-go-v2/service/.../types=-l -gcflags=github.com/chenrui333/terraformer/cmd/...= -gcflags=github.com/chenrui333/terraformer/internal/...= -gcflags=github.com/chenrui333/terraformer/terraformutils/...= --ldflags "-s -w \
+      go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn -trimpath -gcflags=all=-l -gcflags=std= -gcflags=github.com/aws/...= -gcflags=github.com/aws/aws-sdk-go-v2/service/.../types=-l -gcflags=github.com/chenrui333/terraformer/cmd/...= -gcflags=github.com/chenrui333/terraformer/internal/...= -gcflags=github.com/chenrui333/terraformer/terraformutils/...= -gcflags=go.opentelemetry.io/otel/attribute= -gcflags=go.opentelemetry.io/otel/semconv/...= --ldflags "-s -w \
         -X 'github.com/chenrui333/terraformer/version.GitCommit=$(git rev-list -1 HEAD)' \
         -X 'github.com/chenrui333/terraformer/version.Version=$(git describe --tags --abbrev=0)'" \
         -a -installsuffix cgo -o $SNAPCRAFT_PART_INSTALL/bin/terraformer

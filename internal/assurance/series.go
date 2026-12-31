@@ -183,14 +183,24 @@ func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, 
 			return err
 		}
 	}
-	now := reviewed{PrivateReview: next}
-	r := &now.Report
-	var err error
-	if now.sequence, err = r.Sequence(); err != nil {
+	now, err := derive(next)
+	if err != nil {
 		return err
 	}
-	found := collect(sides(r))
-	now.found = &found
+	return s.add(now, supplied, outdated)
+}
+
+func derive(review migration.PrivateReview) (reviewed, error) {
+	sequence, err := review.Report.Sequence()
+	if err != nil {
+		return reviewed{}, err
+	}
+	found := collect(sides(&review.Report))
+	return reviewed{review, sequence, &found}, nil
+}
+
+func (s *Series) add(now reviewed, supplied [2]map[string]bool, outdated bool) error {
+	r := &now.Report
 	var lost migration.Lost
 	if len(s.points) > 0 {
 		lost = s.memory.Next(&s.last.Report, r, supplied)
@@ -201,7 +211,7 @@ func (s *Series) Add(next migration.PrivateReview, supplied [2]map[string]bool, 
 	point := ReviewPoint{Review: at, EvidenceComplete: r.ExitCode != 3 && !outdated && !lost.Incomplete(), Source: tally(r.Nodes, &now.sequence, lost.Owners[0])}
 	s.latest = comparison{}
 	if at > 1 {
-		progress, err := s.last.Compare(next, settled)
+		progress, err := s.last.Compare(now.PrivateReview, settled)
 		if err != nil {
 			return err
 		}
