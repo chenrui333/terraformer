@@ -40,6 +40,7 @@ type remoteState struct {
 	Written   int64  `json:"written_generation"`
 	object    *storage.ObjectHandle
 	rejected  bool
+	submitted bool // The last request of the current upload may have been sent.
 }
 
 // The attempt marker is saved before a request can be sent.
@@ -159,6 +160,10 @@ func (remote *remoteState) backup(ctx context.Context, root outputRoot, expected
 }
 
 func (remote *remoteState) writeObject(ctx context.Context, tx *transaction, cond storage.Conditions, file, expected, attempt string) (int64, error) {
+	remote.submitted = false
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	f, err := tx.openRegular(file)
 	if err != nil {
 		return 0, err
@@ -174,10 +179,16 @@ func (remote *remoteState) writeObject(ctx context.Context, tx *transaction, con
 	if err == nil && fmt.Sprintf("%x", h.Sum(nil)) != expected {
 		err = fmt.Errorf("state file changed during upload: %s", file)
 	}
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err := errors.Join(err, f.Close()); err != nil {
 		cancel()
 		return 0, errors.Join(err, writer.Close())
 	}
+	// GCS creates the object only with the last request. The client cannot know
+	// which one that is, and does not send it, before Close.
+	remote.submitted = true
 	if err := writer.Close(); err != nil {
 		return 0, err
 	}
@@ -215,6 +226,10 @@ func (remote *remoteState) upload(ctx context.Context, tx *transaction) error {
 	cond := storage.Conditions{DoesNotExist: remote.Prior == 0, GenerationMatch: remote.Prior, MetagenerationMatch: remote.PriorMeta}
 	var err error
 	remote.Written, err = remote.writeObject(ctx, tx, cond, staged+stateName, tx.Next.Remote, remote.Attempt)
+	if err != nil && !remote.submitted {
+		remote.Attempt = "" // There is no answer to wait for.
+		return errors.Join(err, tx.save())
+	}
 	if err != nil {
 		var apiErr *googleapi.Error
 		remote.rejected = !retried.Load() && errors.As(err, &apiErr) && apiErr.Code >= http.StatusBadRequest &&

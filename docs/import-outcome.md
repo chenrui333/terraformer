@@ -133,7 +133,8 @@ error lists the status of each one. See
 [how an import writes its output](publication.md) for what to do next.
 
 `terraformer import plan` does not accept `--strict`, because it does not repeat
-the discovery. Use `--strict` with `terraformer plan`.
+the discovery. Use `--strict` with `terraformer plan`. A replay always
+[checks its output](publication.md#replay-a-saved-plan) before it writes.
 
 ## Read the summary
 

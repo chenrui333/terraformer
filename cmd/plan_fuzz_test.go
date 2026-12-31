@@ -34,7 +34,7 @@ func FuzzSavedPlanReplay(f *testing.F) {
 		}
 		p := &initializationTrackingProvider{}
 		create := func() terraformutils.ProviderGenerator { return p }
-		_, err = plan.initProvider(map[string]func() terraformutils.ProviderGenerator{"google": create, "aws": create})
+		_, err = initSavedPlan(plan, map[string]func() terraformutils.ProviderGenerator{"google": create, "aws": create})
 		if err != nil {
 			if p.initCalled {
 				t.Fatal("rejected plan initialized a provider")

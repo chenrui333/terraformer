@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -132,9 +133,9 @@ func settle(t *testing.T, paths []string, old, next map[string]string, failure e
 	return recovered
 }
 
-// eachChange calls stop with 0, 1, 2 and so on until the publication ends before
-// that many changes, for new folders and for folders with an earlier import.
-func eachChange(t *testing.T, stop func(t *testing.T, step int, paths []string) (finished bool, err error)) {
+// eachChange calls stop with 0, every, 2*every and so on until the publication
+// ends before that many changes, for new folders and for folders with an earlier import.
+func eachChange(t *testing.T, every int, stop func(t *testing.T, step int, paths []string) (finished bool, err error)) {
 	first := emptyOrCopied(t, nil)
 	if err := Publish(t.Context(), batch(first, "before"), nil); err != nil {
 		t.Fatal(err)
@@ -147,7 +148,7 @@ func eachChange(t *testing.T, stop func(t *testing.T, step int, paths []string) 
 	for name, old := range map[string]map[string]string{"new": {}, "existing": earlier} {
 		t.Run(name, func(t *testing.T) {
 			recoveries := 0
-			for step := 0; ; step++ {
+			for step := 0; ; step += every {
 				paths := emptyOrCopied(t, old)
 				finished, err := stop(t, step, paths)
 				if finished && (step == 0 || err != nil || !maps.Equal(generated(t, paths), next)) {
@@ -170,38 +171,127 @@ func eachChange(t *testing.T, stop func(t *testing.T, step int, paths []string) 
 	}
 }
 
-// Each fault starts at one change and stays. The command must report it and
-// leave the old output, or a journal and the way out.
+// Each fault starts at one change and stays.
+var publicationFaults = map[string]func(op string) error{
+	"disk full": func(op string) error {
+		if op == "mkdir" || op == "open" || op == "link" {
+			return syscall.ENOSPC
+		}
+		return nil
+	},
+	"permission": func(op string) error {
+		if op == "sync" {
+			return syscall.EIO
+		}
+		return os.ErrPermission
+	},
+	"SIGTERM": nil,
+}
+
+// stride takes samples where a sync of the disk is slow. Linux tests all changes.
+func stride() int {
+	if runtime.GOOS == "linux" {
+		return 1
+	}
+	return 16
+}
+
+func publishWithFault(t *testing.T, step int, paths []string, bucket *BucketState, inject func(op string) error) (finished bool, err error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if inject == nil {
+		inject = func(string) error { cancel(); return nil }
+	}
+	count := from(t, step, inject)
+	err = Publish(ctx, batch(paths, "after"), bucket)
+	fault = nil
+	return *count <= step, err
+}
+
+// The command must report a fault and leave the old output, or a journal and
+// the way out.
 func TestPublicationFaults(t *testing.T) {
-	for name, inject := range map[string]func(op string) error{
-		"disk full": func(op string) error {
-			if op == "mkdir" || op == "open" || op == "link" {
-				return syscall.ENOSPC
-			}
-			return nil
-		},
-		"permission": func(op string) error {
-			if op == "sync" {
-				return syscall.EIO
-			}
-			return os.ErrPermission
-		},
-		"SIGTERM": nil,
-	} {
+	for name, inject := range publicationFaults {
 		t.Run(name, func(t *testing.T) {
-			eachChange(t, func(t *testing.T, step int, paths []string) (bool, error) {
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				act := inject
-				if act == nil {
-					act = func(string) error { cancel(); return nil }
-				}
-				count := from(t, step, act)
-				err := Publish(ctx, batch(paths, "after"), nil)
-				fault = nil
-				return *count <= step, err
+			eachChange(t, 1, func(t *testing.T, step int, paths []string) (bool, error) {
+				return publishWithFault(t, step, paths, nil, inject)
 			})
 		})
+	}
+}
+
+// Recovery can fail at any change, again and again, and each time a little
+// later. It must reach the same output, and then have nothing left to do.
+func TestRepeatedRecovery(t *testing.T) {
+	denied := func(string) error { return os.ErrPermission } // Like a process that is gone.
+	eachChange(t, stride(), func(t *testing.T, step int, paths []string) (bool, error) {
+		want := generated(t, paths)
+		finished, err := publishWithFault(t, step, paths, nil, denied)
+		if err == nil { // The new output is live, and only the cleanup is left.
+			want = generated(t, paths)
+		}
+		if !hasJournal(paths) {
+			return finished, err
+		}
+		for stop := 0; hasJournal(paths); stop += stride() {
+			from(t, stop, denied)
+			err := Recover(t.Context(), paths, nil)
+			fault = nil
+			if err == nil && hasJournal(paths) {
+				t.Fatalf("recovery with %d changes ended early", stop)
+			}
+		}
+		if live := generated(t, paths); !maps.Equal(want, live) {
+			t.Fatalf("change %d: recovery chose other output: %v", step, live)
+		}
+		for range 2 {
+			if err := Recover(t.Context(), paths, nil); err == nil || !strings.Contains(err.Error(), "no interrupted publication found") {
+				t.Errorf("nothing is left to recover: %v", err)
+			}
+		}
+		return finished, err
+	})
+}
+
+// Another import, and a recovery of a user who is too early, can start between
+// any two changes. Exactly one import is live, and it is whole.
+func TestRivalsAtEachChange(t *testing.T) {
+	whole := map[string]map[string]string{}
+	first := emptyOrCopied(t, nil)
+	for _, value := range []string{"before", "rival", "after"} {
+		if err := Publish(t.Context(), batch(first, value), nil); err != nil {
+			t.Fatal(err)
+		}
+		whole[value] = generated(t, first)
+	}
+	for step, finished := 0, false; !finished; step += stride() {
+		paths := emptyOrCopied(t, whole["before"])
+		var rival, recovery error
+		started := false
+		count := from(t, step, func(string) error {
+			if !started {
+				started = true
+				hook := fault
+				fault = nil
+				rival, recovery = Publish(t.Context(), batch(paths, "rival"), nil), Recover(t.Context(), paths, nil)
+				fault = hook
+			}
+			return nil
+		})
+		err := Publish(t.Context(), batch(paths, "after"), nil)
+		fault = nil
+		finished = *count <= step
+		if hasJournal(paths) || started && (recovery == nil || (err == nil) == (rival == nil)) || !started && err != nil {
+			t.Fatalf("change %d: import %v, rival %v, recovery %v", step, err, rival, recovery)
+		}
+		winner := "after"
+		if err != nil {
+			winner = "rival"
+		}
+		if live := generated(t, paths); !maps.Equal(live, whole[winner]) {
+			t.Fatalf("change %d: %s is not whole: %v", step, winner, live)
+		}
 	}
 }
 
@@ -257,7 +347,7 @@ func TestPublicationKilled(t *testing.T) {
 		}
 		return
 	}
-	eachChange(t, func(t *testing.T, step int, paths []string) (bool, error) {
+	eachChange(t, 1, func(t *testing.T, step int, paths []string) (bool, error) {
 		finished := !killed(t, "TestPublicationKilled", step, paths)
 		// Kill the recovery too, at a point that moves with the first one.
 		if hasJournal(paths) {

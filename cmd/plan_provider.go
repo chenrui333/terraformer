@@ -10,50 +10,53 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-func (plan *ImportPlan) initProvider(factories map[string]func() terraformutils.ProviderGenerator) (terraformutils.ProviderGenerator, error) {
-	name, args := plan.Provider, plan.Args
-	options := plan.Options
-	factoryName := name
-	// Only Google selects a different plugin by argument. Resolve its exact
-	// variant through the build's registry, without linking Google in other builds.
-	switch name {
+// checkSettings checks the target and the options of a saved plan.
+func (plan *ImportPlan) checkSettings() error {
+	args, options := plan.Args, plan.Options
+	switch plan.Provider {
 	case "aws":
 		if len(args) != 2 || (len(options.Regions) > 0 && !slices.Contains(options.Regions, args[0])) || options.Profile != args[1] {
-			return nil, fmt.Errorf("invalid AWS plan: expected the selected region and profile")
+			return fmt.Errorf("invalid AWS plan: expected the selected region and profile")
 		}
 	case "google-beta":
 		if len(args) != 3 || args[0] == "" || args[1] == "" || args[2] != "beta" {
-			return nil, fmt.Errorf(`invalid google-beta plan: expected region, project and provider type "beta"`)
+			return fmt.Errorf(`invalid google-beta plan: expected region, project and provider type "beta"`)
 		}
-		factoryName = "google"
 	case "google":
 		if len(args) < 2 || len(args) > 3 || args[0] == "" || args[1] == "" || (len(args) == 3 && args[2] != "") {
-			return nil, fmt.Errorf("invalid google plan: expected region, project and no provider type")
+			return fmt.Errorf("invalid google plan: expected region, project and no provider type")
 		}
 	}
-	create, ok := factories[factoryName]
-	if !ok {
-		return nil, fmt.Errorf("unsupported provider: %s", name)
-	}
-	if factoryName == "google" {
+	if plan.Provider == "google" || plan.Provider == "google-beta" {
 		if (len(options.Regions) > 0 && !slices.Contains(options.Regions, args[0])) ||
 			(len(options.Projects) > 0 && !slices.Contains(options.Projects, args[1])) {
-			return nil, fmt.Errorf("invalid Google plan: expected the selected region and project")
+			return fmt.Errorf("invalid Google plan: expected the selected region and project")
 		}
 	}
-	if err := options.validateReplay(); err != nil {
+	return options.validateReplay()
+}
+
+// selectProvider returns the provider of a valid plan before its Init, which may
+// reach a cloud API or change the process environment.
+func (plan *ImportPlan) selectProvider(factories map[string]func() terraformutils.ProviderGenerator) (terraformutils.ProviderGenerator, error) {
+	name := plan.Provider
+	if name == "google-beta" {
+		// Only Google selects a different plugin by argument. Resolve its exact
+		// variant through the build's registry, without linking Google in other builds.
+		name = "google"
+	}
+	create, ok := factories[name]
+	if !ok {
+		return nil, fmt.Errorf("unsupported provider: %s", plan.Provider)
+	}
+	if err := plan.checkSettings(); err != nil {
 		return nil, err
 	}
 	provider := create()
-	// Init may reach a cloud API or change process environment. Reject
-	// incomplete inventories and obsolete provider ownership first.
 	if err := plan.validateForPublication(provider); err != nil {
 		return nil, err
 	}
 	if err := plan.checkScope(); err != nil {
-		return nil, err
-	}
-	if err := initSavedProvider(provider, args); err != nil {
 		return nil, err
 	}
 	return provider, nil

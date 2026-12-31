@@ -31,7 +31,7 @@ func TestGooglePlanProvider(t *testing.T) {
 		{"google", []string{"global", "demo", ""}},
 		{"google-beta", []string{"global", "demo", "beta"}},
 	} {
-		p, err := googlePlanFixture(tt.name, tt.args).initProvider(factories)
+		p, err := initSavedPlan(googlePlanFixture(tt.name, tt.args), factories)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func TestGooglePlanProvider(t *testing.T) {
 			t.Fatalf("lost plan project: %v", err)
 		}
 	}
-	if _, err := googlePlanFixture("google-beta", []string{"global", "demo", "beta"}).initProvider(nil); err == nil {
+	if _, err := initSavedPlan(googlePlanFixture("google-beta", []string{"global", "demo", "beta"}), nil); err == nil {
 		t.Fatal("accepted beta in a build without Google")
 	}
 }
@@ -68,7 +68,7 @@ func TestGoogleSavedStateMatchesVariant(t *testing.T) {
 			row.Item["provider"] = tc.override
 		}
 		plan.ImportedResource["networks"] = []terraformutils.Resource{row}
-		_, err := plan.initProvider(map[string]func() terraformutils.ProviderGenerator{
+		_, err := initSavedPlan(plan, map[string]func() terraformutils.ProviderGenerator{
 			"google": func() terraformutils.ProviderGenerator { return &gcp.GCPProvider{} },
 		})
 		if (err != nil) != tc.wantErr {
@@ -98,7 +98,7 @@ func TestGooglePlanRejectsInvalidVariantBeforeInit(t *testing.T) {
 		{"google", []string{"global", "demo", "beta"}},
 		{"google-alpha", []string{"global", "demo", "alpha"}},
 	} {
-		if _, err := googlePlanFixture(tt.name, tt.args).initProvider(factories); err == nil {
+		if _, err := initSavedPlan(googlePlanFixture(tt.name, tt.args), factories); err == nil {
 			t.Errorf("accepted invalid plan %s %q", tt.name, tt.args)
 		} else if tt.name == "google-beta" && !strings.Contains(err.Error(), `provider type "beta"`) {
 			t.Errorf("missing required variant in error: %v", err)

@@ -318,7 +318,7 @@ func (options ImportOptions) beginScope(report *importreport.Report, provider te
 		filters = nil // the import reports them
 	}
 	report.BeginScope(provider.GetName(), countIDs(filters, nil), output)
-	options.nameScope(report, provider)
+	options.nameScope(report, provider.GetName())
 }
 
 // publicLocation keeps only the placeholders of a path pattern. Other folders

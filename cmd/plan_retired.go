@@ -5,6 +5,7 @@ package cmd
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,12 +18,21 @@ import (
 // edited or come from another build of the same version.
 func (plan *ImportPlan) checkCredentials() error {
 	var filters []terraformutils.ResourceFilter
-	for _, raw := range plan.Options.Filter {
-		// Discovery and checkSelectors report invalid filters. Without them,
-		// the check accepts less.
-		if parsed, err := terraformutils.ParseFilter(raw); err == nil {
-			filters = append(filters, parsed...)
+	var provider terraformutils.ProviderGenerator
+	if len(plan.Options.Filter) != 0 {
+		provider = registeredProvider(plan.Provider)
+	}
+	for i, raw := range plan.Options.Filter {
+		parsed, err := parseFilters(provider, []string{raw})
+		if err != nil && provider == nil {
+			// The filter can have the syntax of a provider that this build does
+			// not have. Check only what the general syntax can read.
+			continue
 		}
+		if err != nil {
+			return plan.invalidFilter(i, err) // Nobody can tell what it contains.
+		}
+		filters = append(filters, parsed...)
 	}
 	types := map[string]bool(nil)
 	if len(filters) != 0 {
@@ -32,6 +42,26 @@ func (plan *ImportPlan) checkCredentials() error {
 		return err
 	}
 	return terraformutils.CheckCredentials(plan.ImportedResource, filters)
+}
+
+// invalidFilter reports a syntax error without the filter. Even a redacted filter
+// can include user-supplied keys.
+func (plan *ImportPlan) invalidFilter(index int, err error) error {
+	if cause, ok := errors.AsType[*terraformutils.FilterParseError](err); ok {
+		return fmt.Errorf("invalid %s plan filter at index %d: %w; regenerate the plan", plan.Provider, index, cause)
+	}
+	return fmt.Errorf("invalid %s plan filter at index %d; regenerate the plan", plan.Provider, index)
+}
+
+// registeredProvider returns a provider before its Init, or nil if this build
+// does not have it.
+func registeredProvider(name string) terraformutils.ProviderGenerator {
+	for _, descriptor := range providers {
+		if provider := descriptor.create(); provider.GetName() == name {
+			return provider
+		}
+	}
+	return nil
 }
 
 func checkSavedRow(r *terraformutils.Resource) error {

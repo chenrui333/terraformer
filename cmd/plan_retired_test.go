@@ -86,6 +86,30 @@ func TestPlansCannotPublishCredentials(t *testing.T) {
 	}
 }
 
+// A build with few providers, or a Go caller with an own provider, does not know
+// the syntax of each filter. That is no reason to refuse a plan.
+func TestPlanFiltersWithoutTheirProvider(t *testing.T) {
+	registered := providers
+	defer func() { providers = registered }()
+	providers = nil
+	for filter, refused := range map[string]bool{
+		"acl=User:producer|*|Read|Allow|Group|orders;archive|Literal":                              false,
+		"acl='User:producer|*|Read|Allow|Group|orders|Literal'":                                    false,
+		"acl='User:producer|*|Read|Allow|Group|https://user:canary-password@example.test|Literal'": true,
+	} {
+		_, plan, dir := replayFixture(t)
+		plan.Version, plan.Provider, plan.Args = version.Version, "kafka", []string{`{"BootstrapServers":["broker:9092"]}`}
+		plan.Options.Resources, plan.Options.Filter = []string{"acls"}, []string{filter}
+		plan.ImportedResource = map[string][]terraformutils.Resource{"acls": nil}
+		_, loaded := LoadPlanfile(writeReplayPlan(t, *plan))
+		for step, err := range map[string]error{"load": loaded, "export": ExportPlanFile(plan, dir, "plan.json")} {
+			if (err != nil) != refused || err != nil && (!strings.Contains(err.Error(), "a filter value has a credential") || strings.Contains(err.Error(), "canary")) {
+				t.Errorf("%s %s: %v", step, filter, err)
+			}
+		}
+	}
+}
+
 func TestStorageContainerPlanMigration(t *testing.T) {
 	row := terraformutils.NewSimpleResource("https://example.blob.core.windows.net/container", "item", "azurerm_storage_container", "azurerm", nil)
 	plan := ImportPlan{Provider: "azurerm", Options: ImportOptions{Resources: []string{"app_service", "storage_container"}}, ImportedResource: map[string][]terraformutils.Resource{"storage_container": {row}}}

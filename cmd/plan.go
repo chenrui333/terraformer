@@ -23,7 +23,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var errProviderVersion = errors.New("invalid provider version in the plan; regenerate the plan")
+var errProviderVersion = errors.New("invalid provider version in the plan")
 
 // releaseVersion accepts only the full and usual form of a version, with the
 // parser that Terraform uses for constraints. Its input can be an edited plan.
@@ -109,7 +109,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 			}
 			report := options.startReport()
 			service, provider := "plan", "" // The outcome prints only a verified provider.
-			reason, unfinished := importreport.ReasonOperatorInput, false
+			reason := importreport.ReasonOperatorInput
 			begin := func() {
 				output := importreport.Output{Kind: "configuration", State: "local", Location: publicLocation(DefaultPathPattern)}
 				if plan != nil {
@@ -134,7 +134,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 						Category: importreport.ClassifyError(err), Error: "plan replay failed",
 						Reason: importreport.ReasonFor(err, reason),
 					})
-					if unfinished {
+					if _, unfinished := errors.AsType[*terraformoutput.UnfinishedError](err); unfinished {
 						report.ScopeUnfinished(report.CurrentScope())
 					}
 				}
@@ -149,12 +149,21 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 			service = plan.Provider
-			target, err := plan.initProvider(providerGenerators())
+			target, err := plan.selectProvider(providerGenerators())
 			if err != nil {
 				return err
 			}
-			provider = target.GetName()
+			provider = plan.Provider
 			begin()
+			plan.Options.nameScope(report, provider)
+			// Another command can write while the provider and its services start.
+			if err := plan.Options.inspectFolders(provider); err != nil {
+				reason = importreport.ReasonPublication
+				return err
+			}
+			if err := initSavedProvider(target, plan.Args); err != nil {
+				return err
+			}
 
 			for _, name := range plan.Options.Resources {
 				if err := options.context().Err(); err != nil {
@@ -169,7 +178,6 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 
 			reason = importreport.ReasonPublication
 			if err := publishPlan(target, plan); err != nil {
-				_, unfinished = errors.AsType[*terraformoutput.UnfinishedError](err)
 				return err
 			}
 			for name, resources := range plan.ImportedResource {
@@ -188,7 +196,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 }
 
 func LoadPlanfile(path string) (*ImportPlan, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G703 -- the operator selects the file
 	if err != nil {
 		return nil, err
 	}
@@ -210,11 +218,69 @@ func inputSize(input io.Reader) int64 {
 }
 
 func decodePlan(input io.Reader) (*ImportPlan, error) {
+	plan := &ImportPlan{decoded: true}
+	if err := plan.decode(input); err != nil {
+		// Another version can have other fields. That is not damage.
+		if file, ok := input.(io.ReadSeeker); ok && plan.Version == "" {
+			if _, err := file.Seek(0, io.SeekStart); err == nil {
+				plan.Version = findVersion(file)
+			}
+		}
+		if plan.Version != "" {
+			if err := plan.checkVersion(); err != nil {
+				return nil, err
+			}
+		}
+		return nil, fmt.Errorf("the plan is damaged, or not a plan file: %w; regenerate the plan", err)
+	}
+	if err := plan.checkCompatibility(); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// findVersion reads only the version of a plan, wherever it is. It keeps no more
+// than one value at a time, and returns "" if there is none.
+func findVersion(input io.Reader) (version string) {
+	dec := json.NewDecoder(input)
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return ""
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		if name, ok := key.(string); ok && strings.EqualFold(name, "Version") {
+			if dec.Decode(&version) != nil {
+				return ""
+			}
+			return version
+		}
+		for depth := 0; ; {
+			token, err := dec.Token()
+			if err != nil {
+				return ""
+			}
+			switch token {
+			case json.Delim('{'), json.Delim('['):
+				depth++
+			case json.Delim('}'), json.Delim(']'):
+				depth--
+			}
+			if depth == 0 {
+				break
+			}
+		}
+	}
+	return ""
+}
+
+func (plan *ImportPlan) decode(input io.Reader) error {
 	// JSON null decoded directly into a string becomes "", which can select
 	// a different provider variant or fall back to environment credentials.
 	var args []*string
 	versioned := false
-	plan := &ImportPlan{decoded: true}
 	dec := json.NewDecoder(input)
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
@@ -222,15 +288,15 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 	// decoder retains at most the largest resource or metadata field.
 	token, err := dec.Token()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if token != json.Delim('{') {
-		return nil, errors.New("expected a plan object")
+		return errors.New("expected a plan object")
 	}
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		name := key.(string) // Object keys are always strings.
 		var dst any
@@ -243,11 +309,11 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 			dst = &plan.ProviderSource
 		case strings.EqualFold(name, "ProviderVersion"):
 			if versioned {
-				return nil, errProviderVersion
+				return errProviderVersion
 			}
 			var value *string // Only an older plan has no version at all.
 			if err := dec.Decode(&value); err != nil || value == nil || !releaseVersion(*value) {
-				return nil, errProviderVersion
+				return errProviderVersion
 			}
 			versioned, plan.ProviderVersion = true, *value
 			continue
@@ -259,35 +325,32 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 			dst = &args
 		case strings.EqualFold(name, "ImportedResource"):
 			if err := plan.decodeInventory(dec, inputSize(input)); err != nil {
-				return nil, err
+				return err
 			}
 			continue
 		default:
-			return nil, fmt.Errorf("json: unknown field %q", name)
+			return fmt.Errorf("json: unknown field %q", name)
 		}
 		if err := dec.Decode(dst); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if _, err := dec.Token(); err != nil { // }
-		return nil, err
+		return err
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("unexpected content after the plan; regenerate the plan")
+		return errors.New("unexpected content after the plan")
 	}
 	if args != nil {
 		plan.Args = make([]string, len(args))
 		for i, arg := range args {
 			if arg == nil {
-				return nil, fmt.Errorf("invalid plan argument at index %d; regenerate the plan", i)
+				return fmt.Errorf("invalid plan argument at index %d", i)
 			}
 			plan.Args[i] = *arg
 		}
 	}
-	if err := plan.checkCompatibility(); err != nil {
-		return nil, err
-	}
-	return plan, nil
+	return nil
 }
 
 const rowsPerPiece = 1024
@@ -379,13 +442,20 @@ func (plan *ImportPlan) checkCompatibility() error {
 		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
 	}
 	if plan.ProviderVersion != "" && !releaseVersion(plan.ProviderVersion) {
-		return errProviderVersion
+		return fmt.Errorf("%w; regenerate the plan", errProviderVersion)
 	}
-	if plan.Version != terraformerVersion.Version {
-		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)
+	if err := plan.checkVersion(); err != nil {
+		return err
 	}
 	if _, key := plan.missingTarget(); key != "" {
 		return fmt.Errorf("%s: missing discovery target %s; regenerate the plan", plan.Provider, key)
+	}
+	return nil
+}
+
+func (plan *ImportPlan) checkVersion() error {
+	if plan.Version != terraformerVersion.Version {
+		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)
 	}
 	return nil
 }
@@ -436,6 +506,37 @@ func (plan *ImportPlan) stamped() (*ImportPlan, error) {
 	return &saved, err
 }
 
+// checkReplay repeats the checks of a replay that need no plugin.
+func (plan *ImportPlan) checkReplay(provider terraformutils.ProviderGenerator) error {
+	if err := plan.checkSettings(); err != nil {
+		return err
+	}
+	if err := plan.validateForPublication(provider); err != nil {
+		return err
+	}
+	if err := plan.checkScope(); err != nil {
+		return err
+	}
+	_, err := savedPlanArgs(plan.Provider, plan.Args, false)
+	return err
+}
+
+// loadPrevious reads a plan that a new one would replace. A command also passes
+// its provider, and gets an error for a plan that no replay accepts. Go callers
+// can export plans without the settings of a replay, and replace them.
+func loadPrevious(path string, provider terraformutils.ProviderGenerator) (*ImportPlan, error) {
+	old, err := LoadPlanfile(path)
+	if err == nil && provider != nil {
+		err = old.checkReplay(provider)
+	} else if err == nil {
+		err = old.validateResources()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("refusing to replace %s, because this Terraformer version cannot use it. Move the file away, then run the command again: %w", path, err)
+	}
+	return old, nil
+}
+
 // checkPrevious refuses to replace a file that is not a plan of the same scope,
 // or that has more resources. The result is nil if there is no file.
 func (plan *ImportPlan) checkPrevious(planfilePath string) (os.FileInfo, error) {
@@ -449,12 +550,9 @@ func (plan *ImportPlan) checkPrevious(planfilePath string) (os.FileInfo, error) 
 	if !previous.Mode().IsRegular() {
 		return nil, fmt.Errorf("refusing to replace non-regular plan %s", planfilePath)
 	}
-	old, err := LoadPlanfile(planfilePath)
-	if err == nil {
-		err = old.validateResources()
-	}
+	old, err := loadPrevious(planfilePath, nil)
 	if err != nil {
-		return nil, fmt.Errorf("refusing to replace unrecognized plan %s: %w", planfilePath, err)
+		return nil, err
 	}
 	if err := terraformoutput.CheckReplacement(old.outputOwner(), plan.outputOwner(), old.serviceCounts(), plan.serviceCounts()); err != nil {
 		return nil, fmt.Errorf("cannot replace %s: %w", planfilePath, err)
