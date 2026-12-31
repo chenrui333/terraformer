@@ -260,9 +260,8 @@ A planfile records the provider version that converted its resources, because
 some arguments depend on the defaults of that version. `import plan` writes this
 version as the constraint. It stops if another minor version or an earlier patch
 of the provider is installed or locked, or if it cannot tell which plugin
-Terraform would use. A prerelease has to match exactly. Older planfiles do not have the version. For them
-the constraint still comes from the installed provider, or is left out if there
-is none.
+Terraform would use. A prerelease has to match exactly. `import plan` refuses a planfile that another
+Terraformer version saved. Save a new one after you upgrade Terraformer.
 
 ### Resource structure
 
