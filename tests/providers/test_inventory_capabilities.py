@@ -55,7 +55,10 @@ class InventoryCapabilitiesTest(unittest.TestCase):
 
     def test_move_only_fixture_is_not_import_evidence(self):
         imports, moves = proposal_types()
-        self.assertEqual(moves - imports, {'aws_autoscaling_group', 'aws_db_instance', 'aws_eks_cluster', 'aws_rds_cluster'})
+        self.assertEqual(moves - imports, {
+            'aws_autoscaling_group', 'aws_db_instance', 'aws_docdb_cluster', 'aws_docdb_cluster_instance',
+            'aws_eks_addon', 'aws_eks_cluster', 'aws_eks_fargate_profile', 'aws_eks_identity_provider_config', 'aws_kms_alias',
+            'aws_neptune_cluster', 'aws_neptune_cluster_instance', 'aws_rds_cluster', 'aws_redshift_cluster'})
 
     def test_plan_claim_cannot_borrow_opt_in_fixture(self):
         pin = {'version': '1', 'families': {'aws_sqs_queue': 'P'},

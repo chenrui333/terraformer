@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Proxies whose targets are a registered instance and a tracked cluster."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 from aws_xml import items, xml
 
 
@@ -64,6 +64,8 @@ def case(key):
                 "TargetGroupArn": f"{arn}:target-group:prx-tg-{name}", "ConnectionPoolConfig": {
                     "ConnectionBorrowTimeout": 0, "MaxConnectionsPercent": 80, "MaxIdleConnectionsPercent": 0,
                     "SessionPinningFilters": items("member", "EXCLUDE_VARIABLE_SETS")}}))
+        if action == "DescribeDBProxyEndpoints" and not params:
+            return xml(DBProxyEndpoints=items("member", endpoint))  # Only an inventory lists those of all proxies.
         if name in proxies and action == "DescribeDBProxyEndpoints":
             if params == {"DBProxyName": name}:
                 return xml(DBProxyEndpoints=items("member", {
@@ -115,4 +117,4 @@ def case(key):
                "DescribeDBProxyEndpoints", "ListTagsForResource"],
     )
     result["identity"] = identity
-    return result
+    return adoptable(result, {"aws_db_proxy": sorted(proxies), "aws_db_proxy_endpoint": ["fixture-aurora/fixture-reader"]})

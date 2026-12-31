@@ -58,6 +58,13 @@ func vettedReaders() []vettedReader {
 		responses["/clusters"] = `{"clusters":["dev"]}`
 		return vettedReader{kind: kind, empty: `,"tags":{}`, tag: mapTag, responses: responses}
 	}
+	document := func(kind, engine string) vettedReader {
+		body := query("DescribeDBClusters", `<DBClusters><DBCluster><Engine>`+engine+`</Engine><DBClusterIdentifier>app</DBClusterIdentifier><DBClusterArn>arn:aws:rds:us-east-1:123456789012:cluster:app</DBClusterArn><Status>available</Status>%t</DBCluster></DBClusters>`)
+		if strings.HasSuffix(kind, "_instance") {
+			body = query("DescribeDBInstances", `<DBInstances><DBInstance><Engine>`+engine+`</Engine><DBInstanceIdentifier>node</DBInstanceIdentifier><DBClusterIdentifier>app</DBClusterIdentifier><DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:node</DBInstanceArn><DBInstanceStatus>available</DBInstanceStatus>%t</DBInstance></DBInstances>`)
+		}
+		return vettedReader{kind: kind, empty: `<TagList/>`, tag: `<TagList><Tag><Key>%k</Key><Value>private-response</Value></Tag></TagList>`, responses: map[string]string{"": body}}
+	}
 	return []vettedReader{
 		describe("aws_route_table", "DescribeRouteTables", "routeTableSet", `<routeTableId>rtb-12345678</routeTableId>`+vpc+owner),
 		describe("aws_network_acl", "DescribeNetworkAcls", "networkAclSet", `<networkAclId>acl-12345678</networkAclId><default>false</default>`+vpc+owner),
@@ -79,6 +86,10 @@ func vettedReaders() []vettedReader {
 			<requesterTgwInfo><transitGatewayId>tgw-12345678</transitGatewayId><region>us-east-1</region>`+owner+`</requesterTgwInfo><accepterTgwInfo><transitGatewayId>tgw-87654321</transitGatewayId><region>us-west-2</region>`+owner+`</accepterTgwInfo>`),
 		{kind: "aws_rds_cluster_instance", empty: `<TagList/>`, tag: `<TagList><Tag><Key>%k</Key><Value>private-response</Value></Tag></TagList>`, responses: map[string]string{"": query("DescribeDBInstances",
 			`<DBInstances><DBInstance><Engine>aurora-mysql</Engine><DBInstanceIdentifier>node</DBInstanceIdentifier><DBClusterIdentifier>app</DBClusterIdentifier><DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:node</DBInstanceArn><DBInstanceStatus>available</DBInstanceStatus>%t</DBInstance></DBInstances>`)}},
+		document("aws_docdb_cluster", "docdb"), document("aws_docdb_cluster_instance", "docdb"),
+		document("aws_neptune_cluster", "neptune"), document("aws_neptune_cluster_instance", "neptune"),
+		{kind: "aws_redshift_cluster", empty: `<Tags/>`, tag: `<Tags><Tag><Key>%k</Key><Value>private-response</Value></Tag></Tags>`, responses: map[string]string{"": query("DescribeClusters",
+			`<Clusters><Cluster><ClusterIdentifier>app</ClusterIdentifier><ClusterNamespaceArn>arn:aws:redshift:us-east-1:123456789012:namespace:uuid</ClusterNamespaceArn><ClusterStatus>available</ClusterStatus>%t</Cluster></Clusters>`)}},
 		{kind: "aws_autoscaling_group", empty: `<Tags/>`, tag: queryTag, responses: map[string]string{"": query("DescribeAutoScalingGroups",
 			`<AutoScalingGroups><member><AutoScalingGroupName>pool</AutoScalingGroupName><AutoScalingGroupARN>arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:uuid:autoScalingGroupName/pool</AutoScalingGroupARN><MinSize>0</MinSize><MaxSize>1</MaxSize><DesiredCapacity>0</DesiredCapacity>%t</member></AutoScalingGroups>`)}},
 		balancer("aws_lb", testELB, map[string]string{"DescribeLoadBalancers": query("DescribeLoadBalancers", strings.Replace(testELBLBs, "<VpcId>", "<State><Code>active</Code></State><VpcId>", 1))}),

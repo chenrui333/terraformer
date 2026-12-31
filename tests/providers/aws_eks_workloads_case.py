@@ -69,7 +69,7 @@ def case(key):
                     "identityProviderConfigArn": f"{arn}:identityproviderconfig/{name}/oidc/workforce/fixture",
                     "clientId": "workload-client", "issuerUrl": "https://issuer.example.test/tenant",
                     "groupsClaim": "teams", "groupsPrefix": "team:", "usernameClaim": "email",
-                    "requiredClaims": {"tenant": "platform"},
+                    "requiredClaims": {"tenant": "platform"}, "tags": {"Environment": "fixture"},
                 }}}
         if method != "GET" or body:
             return None
@@ -143,5 +143,7 @@ def case(key):
         return (200, settled[path]) if path in settled else handle(method, host, path, query, body)
 
     return adoptable(fixture, {"aws_eks_node_group": [f"{name}:batch", f"{name}:core"], "aws_eks_fargate_profile": [f"{name}:serverless"],
+                               "aws_eks_identity_provider_config": [f"{name}:workforce"],
                                "aws_eks_pod_identity_association": {pod: f"{name},{pod}"}},
+                     moves_only=["aws_eks_fargate_profile", "aws_eks_identity_provider_config"],
                      scan=api_case(key, "", "eks", scan, expected={}, discovery=[], reads=[]))

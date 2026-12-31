@@ -43,7 +43,7 @@ This is a check of stacks and tags in one region, **not proof that nothing else 
 The option reads two things:
 
 - **Stacks:** all resources of all CloudFormation stacks in the region, including nested stacks and the stacks that a stack set has there. An object that a stack has becomes `external`. The comparison uses the name or ID that CloudFormation documents for the type, but not the type itself, so it can also exclude an object that shares its name with one in a stack.
-- **Tags:** those of the types in the table below, with at least one request for each account-owned object. AWS Backup can return the tags of one object on several pages.
+- **Tags:** those of the types in the table below, with at least one request for each account-owned object. AWS Backup and Route 53 Resolver can return the tags of one object on several pages.
 
 It is off by default because of its permissions and requests. A snapshot without it stays valid, but gives no suggestion for the [types that need the proof](adoption.md#objects-that-another-tool-manages).
 
@@ -81,13 +81,20 @@ These are all permissions that the option needs in addition to those of a plain 
         "cloudformation:ListStacks",
         "cloudformation:ListStackResources",
         "backup:ListTags",
+        "dms:ListTagsForResource",
         "ecs:DescribeClusters",
+        "eks:DescribeAddon",
+        "eks:DescribeIdentityProviderConfig",
         "events:DescribeRule",
         "events:ListTagsForResource",
+        "lambda:ListTags",
         "rds:ListTagsForResource",
+        "route53resolver:ListTagsForResource",
         "s3:GetBucketTagging",
         "scheduler:ListTagsForResource",
-        "secretsmanager:DescribeSecret"
+        "secretsmanager:DescribeSecret",
+        "states:DescribeStateMachine",
+        "states:ListTagsForResource"
       ],
       "Resource": "*"
     }
@@ -105,6 +112,15 @@ These are all permissions that the option needs in addition to those of a plain 
 | `aws_cloudwatch_event_bus` | `events:ListTagsForResource` |
 | `aws_cloudwatch_event_rule` | `events:ListTagsForResource`, `events:DescribeRule` |
 | `aws_scheduler_schedule_group` | `scheduler:ListTagsForResource` |
+| `aws_db_proxy`, `aws_db_proxy_endpoint` | `rds:ListTagsForResource`. The scan also describes each object again, for its ARN. |
+| `aws_eks_addon` | `eks:DescribeAddon` |
+| `aws_eks_identity_provider_config` | `eks:DescribeIdentityProviderConfig` |
+| `aws_lambda_event_source_mapping` | `lambda:ListTags` |
+| `aws_route53_resolver_firewall_domain_list`, `aws_route53_resolver_firewall_rule_group`, `aws_route53_resolver_query_log_config` | `route53resolver:ListTagsForResource` |
+| `aws_dms_replication_subnet_group` | `dms:ListTagsForResource` |
+| `aws_sfn_state_machine` | `states:DescribeStateMachine`, `states:ListTagsForResource`. The scan asks for the metadata only, without the definition. |
+
+The lists of EKS add-ons, identity provider configurations and DMS subnet groups name no owner. Without the option they stay `unknown`. The additional read proves the account by the ARN. `eks:DescribeAddon` also returns the configuration values of the add-on. The scan never copies them.
 
 Another account can put an EventBridge rule on a bus of this account. The ARN and the list of rules then name only this account, but a stack of the other account can manage the rule. Only `events:DescribeRule` tells [who created it](https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_DescribeRule.html). A rule of another account is `external` with the evidence `foreign-creator`. A rule without a creator in the response is `unknown` with the evidence `creator-unverified`. For the other types that can get a proposal, AWS documents no way to create the object in another account. EFS access points are the least certain: AWS names their owner, but does not say that only the owner of the file system can create them.
 

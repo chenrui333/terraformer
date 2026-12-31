@@ -5,7 +5,7 @@ package inventory
 import "github.com/chenrui333/terraformer/internal/lazyregexp"
 
 func init() {
-	Register("aws_eks_fargate_profile", Capability{Service: "eks", fields: "namespaces", StateID: lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}:[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`), ImportByID: true})
+	Register("aws_eks_fargate_profile", Capability{Service: "eks", fields: "namespaces", StateID: lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}:[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)})
 	// Policy names in state are not unique across Auto Scaling groups. The
 	// colon that AWS forbids in group names keeps the two names separable.
 	Register("aws_autoscaling_policy", Capability{Service: "auto_scaling", fields: "policy_type enabled adjustment_type target_value", StateID: lazyregexp.New(`^arn:aws[a-z0-9-]*:autoscaling:[a-z0-9-]+:[0-9]{12}:scalingPolicy:[^:]+:autoScalingGroupName/[^:[:cntrl:]]{1,255}:policyName/[^[:cntrl:]]{1,255}$`)})

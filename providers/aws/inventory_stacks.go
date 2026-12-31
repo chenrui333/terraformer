@@ -43,6 +43,11 @@ var stackTypes = func() map[string]string {
 		aws_cloudwatch_event_rule Events::Rule
 		aws_db_instance RDS::DBInstance
 		aws_db_parameter_group RDS::DBParameterGroup
+		aws_db_proxy RDS::DBProxy
+		aws_db_proxy_endpoint RDS::DBProxyEndpoint
+		aws_dms_replication_subnet_group DMS::ReplicationSubnetGroup
+		aws_docdb_cluster DocDB::DBCluster
+		aws_docdb_cluster_instance DocDB::DBInstance
 		aws_ec2_managed_prefix_list EC2::PrefixList
 		aws_ec2_transit_gateway EC2::TransitGateway
 		aws_ec2_transit_gateway_peering_attachment EC2::TransitGatewayPeeringAttachment
@@ -53,26 +58,37 @@ var stackTypes = func() map[string]string {
 		aws_efs_access_point EFS::AccessPoint
 		aws_efs_file_system EFS::FileSystem
 		aws_egress_only_internet_gateway EC2::EgressOnlyInternetGateway
+		aws_eks_addon EKS::Addon
 		aws_eks_cluster EKS::Cluster
 		aws_eks_fargate_profile EKS::FargateProfile
+		aws_eks_identity_provider_config EKS::IdentityProviderConfig
 		aws_eks_node_group EKS::Nodegroup
 		aws_eks_pod_identity_association EKS::PodIdentityAssociation
 		aws_flow_log EC2::FlowLog
 		aws_internet_gateway EC2::InternetGateway
 		aws_kms_alias KMS::Alias
+		aws_lambda_event_source_mapping Lambda::EventSourceMapping
 		aws_lb ElasticLoadBalancingV2::LoadBalancer
 		aws_nat_gateway EC2::NatGateway
+		aws_neptune_cluster Neptune::DBCluster
+		aws_neptune_cluster_instance Neptune::DBInstance
 		aws_network_acl EC2::NetworkAcl
 		aws_networkfirewall_firewall NetworkFirewall::Firewall
 		aws_networkfirewall_firewall_policy NetworkFirewall::FirewallPolicy
+		aws_networkfirewall_rule_group NetworkFirewall::RuleGroup
 		aws_rds_cluster RDS::DBCluster
 		aws_rds_cluster_instance RDS::DBInstance
 		aws_rds_cluster_parameter_group RDS::DBClusterParameterGroup
+		aws_redshift_cluster Redshift::Cluster
+		aws_route53_resolver_firewall_domain_list Route53Resolver::FirewallDomainList
+		aws_route53_resolver_firewall_rule_group Route53Resolver::FirewallRuleGroup
+		aws_route53_resolver_query_log_config Route53Resolver::ResolverQueryLoggingConfig
 		aws_route_table EC2::RouteTable
 		aws_s3_bucket S3::Bucket
 		aws_scheduler_schedule_group Scheduler::ScheduleGroup
 		aws_secretsmanager_secret SecretsManager::Secret
 		aws_security_group EC2::SecurityGroup
+		aws_sfn_state_machine StepFunctions::StateMachine
 		aws_subnet EC2::Subnet
 		aws_vpc EC2::VPC
 		aws_vpc_dhcp_options EC2::DHCPOptions

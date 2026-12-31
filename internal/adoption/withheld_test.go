@@ -105,7 +105,7 @@ func TestWithheldProposals(t *testing.T) {
 
 // tag_evidence.json records why no manager's tag is evidence for a type: the
 // CloudFormation type whose schema has cloudFormationSystemTags true, and the
-// ACK resource that writes its default tags. Both were read on 2026-12-27.
+// ACK resource that writes its default tags. Both were read on 2026-12-29.
 func tagEvidence(t *testing.T) string {
 	data, err := os.ReadFile("tag_evidence.json")
 	if err != nil {

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """A provisioned cluster with its own parameter and subnet groups."""
 
-from aws_api import ACCOUNT, REGION, query_case, unchanged_after
+from aws_api import ACCOUNT, REGION, adoptable, query_case, unchanged_after
 from aws_xml import items, xml
 
 
@@ -69,4 +69,4 @@ def case(key):
     result["check_changes"] = unchanged_after({
         "a cluster is relocated": (warehouse, {**warehouse, "AvailabilityZone": f"{REGION}b"}),
     })
-    return result
+    return adoptable(result, {"aws_redshift_cluster": [cluster]}, moves_only=["aws_redshift_cluster"])

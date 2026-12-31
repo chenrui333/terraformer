@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Resolver endpoints, rules, query logs and DNS Firewall next to objects that others manage."""
 
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 from aws_json import json_case
 
 
@@ -119,6 +119,10 @@ def case(key):
                 return page(name, items, request)
         if operation == "ListTagsForResource" and set(request) == {"ResourceArn"} and request["ResourceArn"] in tagged:
             return {"Tags": [{"Key": "Environment", "Value": "fixture"}]}
+        if operation == "GetFirewallRuleGroup" and request == {"FirewallRuleGroupId": foreign_group}:
+            # An inventory reads every listed group. RAM allows it for a shared one.
+            return {"FirewallRuleGroup": described(foreign_group, "firewall-rule-group", Name="shared", RuleCount=1, Status="COMPLETE",
+                                                   OwnerId=other, ShareStatus="SHARED_WITH_ME")}
         if operation in objects:
             field, name, items = objects[operation]
             if set(request) == {field} and request[field] in items:
@@ -173,4 +177,5 @@ def case(key):
         reads=[*objects, *single, "ListResolverConfigs", "ListResolverDnssecConfigs", "ListFirewallConfigs", "ListTagsForResource"],
     )
     result.update(identity=identity, imports={(kind, id): id for kind, ids in expected.items() for id in ids})
-    return result
+    return adoptable(result, {f"aws_route53_resolver_{kind}": expected[f"aws_route53_resolver_{kind}"]
+                              for kind in ("firewall_domain_list", "firewall_rule_group", "query_log_config")})

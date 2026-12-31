@@ -2,7 +2,7 @@
 """DMS subnet groups, event subscriptions and serverless replications. No endpoint is read."""
 import json
 
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 from aws_json import json_case
 
 
@@ -108,4 +108,4 @@ def case(key):
     fixture["identity"] = identity
     fixture["check_hcl"] = check_hcl
     fixture["imports"] = {(kind, identifier): identifier for kind, identifiers in expected.items() for identifier in identifiers}
-    return fixture
+    return adoptable(fixture, {"aws_dms_replication_subnet_group": ["fixture-private"]})

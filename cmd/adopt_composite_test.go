@@ -110,7 +110,7 @@ func TestAdoptPodScopeAndAlias(t *testing.T) {
 	for _, tc := range []struct{ snapshot, raw, key string }{
 		{inv, strings.Replace(state, `,"cluster_name":"green"`, "", 1), kind + ".new=blue,a-123"},
 		{strings.Replace(inv, meta, meta+`,"links":[{"relation":"managed-by","type":"aws_eks_addon","id":"blue:agent"}]`, 1), state, kind + ".new=blue,a-123"},
-		{fmt.Sprintf(compositeInventory, "us-east-1", "aws_kms_alias", "alias/aws/s3", `,"evidence":["caller-account"],"config":{"target_key_id":"12345678-1234-1234-1234-123456789abc"}`), `{"version":4,"resources":[]}`, "aws_kms_alias.new=alias/aws/s3"},
+		{fmt.Sprintf(compositeInventory, "us-east-1", "aws_kms_alias", "alias/aws/s3", `,"evidence":["caller-account"],"config":{"target_key_id":"12345678-1234-1234-1234-123456789abc"}`), fmt.Sprintf(compositeState, "aws_kms_alias", `"attributes":{"id":"alias/aws/s3"}`), "aws_kms_alias.new=alias/aws/s3"},
 	} {
 		r := readAdoption(t, "--inventory", adoptFile(t, tc.snapshot), "--state", adoptFile(t, tc.raw), "--bind", networkScope, "--target", "1:"+tc.key)
 		if len(r.Findings) == 0 || r.Findings[0].Block != "" || r.Findings[0].Withheld == "" {
@@ -120,20 +120,27 @@ func TestAdoptPodScopeAndAlias(t *testing.T) {
 }
 
 func TestAdoptBoundProposals(t *testing.T) {
-	for _, tc := range []struct{ kind, key, config, attrs string }{
-		{"aws_eks_pod_identity_association", "blue,a-123", `"cluster_name":"blue"`, `"id":"a-123","cluster_name":"blue","association_id":"a-123"`},
-		{"aws_kms_alias", "alias/team/app", `"target_key_id":"12345678-1234-1234-1234-123456789abc"`, `"id":"alias/team/app","name":"alias/team/app"`},
+	for _, tc := range []struct {
+		kind, key, config, attrs string
+		moveOnly                 bool
+	}{
+		{"aws_eks_pod_identity_association", "blue,a-123", `"cluster_name":"blue"`, `"id":"a-123","cluster_name":"blue","association_id":"a-123"`, false},
+		{"aws_kms_alias", "alias/team/app", `"target_key_id":"12345678-1234-1234-1234-123456789abc"`, `"id":"alias/team/app","name":"alias/team/app"`, true},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			meta := `,"config":{` + tc.config + `},"evidence":["caller-account"]`
 			inv := fmt.Sprintf(compositeInventory, "us-east-1", tc.kind, tc.key, meta)
 			owned := fmt.Sprintf(compositeState, tc.kind, `"attributes":{`+tc.attrs+`}`)
 			const empty = `{"version":4,"resources":[]}`
+			imported := `id = "` + tc.key + `"`
+			if tc.moveOnly {
+				imported = ""
+			}
 			for _, tt := range []struct {
 				inventory, state, want string
 				incomplete             bool
 			}{
-				{inv, empty, `id = "` + tc.key + `"`, false},
+				{inv, empty, imported, false},
 				{inv, owned, "from = " + tc.kind + ".old", false},
 				{strings.Replace(inv, meta, "", 1), empty, "", false},
 				{strings.Replace(inv, `"caller-account"`, `"caller-account","controller-managed"`, 1), owned, "", false},

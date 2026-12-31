@@ -57,6 +57,17 @@ var inventoryTagReads = map[string]inventoryTagRead{
 	"aws_cloudwatch_event_bus":        eventTags("event-bus/"),
 	"aws_cloudwatch_event_rule":       eventTags("rule/"),
 	"aws_scheduler_schedule_group":    scheduleGroupTags,
+
+	"aws_eks_addon":                             addonTags,
+	"aws_eks_identity_provider_config":          identityProviderTags,
+	"aws_lambda_event_source_mapping":           eventSourceTags,
+	"aws_route53_resolver_firewall_domain_list": resolverTags("firewall-domain-list/"),
+	"aws_route53_resolver_firewall_rule_group":  resolverTags("firewall-rule-group/"),
+	"aws_route53_resolver_query_log_config":     resolverTags("resolver-query-log-config/"),
+	"aws_db_proxy":                              proxyTags,
+	"aws_db_proxy_endpoint":                     proxyEndpointTags,
+	"aws_dms_replication_subnet_group":          replicationSubnetTags,
+	"aws_sfn_state_machine":                     stateMachineTags,
 }
 
 // inventoryManagers looks for the managers of all collections of one scan.
@@ -167,7 +178,8 @@ func inventoryTags(ctx context.Context, cfg aws.Config, account string, c *inven
 		if c.Type == "aws_ecs_capacity_provider" && r.Ownership == "unknown" && len(r.Evidence) == 0 && r.Config["status"] == string(ecstypes.CapacityProviderStatusActive) {
 			r.Ownership, r.Evidence = "account", []string{"caller-account"}
 		}
-		if r.Ownership != "account" {
+		unowned := tagReadProvesOwner[c.Type] && r.Ownership == "unknown" && len(r.Evidence) == 0
+		if r.Ownership != "account" && !unowned {
 			continue
 		}
 		//listcheck:allow error an inactive object keeps no owner, and other errors return
@@ -181,6 +193,9 @@ func inventoryTags(ctx context.Context, cfg aws.Config, account string, c *inven
 		}
 		if tags == nil {
 			return errMissingTags
+		}
+		if unowned {
+			r.Ownership, r.Evidence = "account", []string{"caller-account"}
 		}
 		r.VetControllers(tags)
 	}
@@ -242,30 +257,13 @@ func ecsCapacityProviderTags(ctx context.Context, cfg aws.Config, _, id string) 
 func backupTags(prefix string) inventoryTagRead {
 	return func(ctx context.Context, cfg aws.Config, account, id string) (map[string]string, error) {
 		client := (*backupSDKReader)(backup.NewFromConfig(cfg))
-		input := &backup.ListTagsInput{ResourceArn: inventoryARN(cfg, "backup", account, prefix+id)}
-		tags := map[string]string{}
-		seen := map[string]bool{}
-		for {
-			out, err := client.ListTags(ctx, input)
+		return tagPages(func(token *string) (map[string]string, *string, error) {
+			out, err := client.ListTags(ctx, &backup.ListTagsInput{ResourceArn: inventoryARN(cfg, "backup", account, prefix+id), NextToken: token})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			if out.Tags == nil {
-				return nil, errMissingTags
-			}
-			for key, value := range out.Tags {
-				addTag(tags, key, value)
-			}
-			next := aws.ToString(out.NextToken)
-			if next == "" {
-				return tags, nil
-			}
-			if seen[next] || strings.TrimSpace(next) == "" {
-				return nil, errors.New("repeated tag page token")
-			}
-			seen[next] = true
-			input.NextToken = &next
-		}
+			return out.Tags, out.NextToken, nil
+		})
 	}
 }
 

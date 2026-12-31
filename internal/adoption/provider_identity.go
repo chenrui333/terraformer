@@ -86,7 +86,7 @@ func (i *instance) directKey(typ string, s scope) (string, error) {
 		// The importer accepts a key ARN and leaves it as the state ID.
 		service, kind = "kms", "key/"
 		id = strings.TrimPrefix(id, s.arn(service)+kind)
-	case "aws_eks_node_group", "aws_eks_fargate_profile", "aws_autoscaling_group":
+	case "aws_eks_node_group", "aws_eks_fargate_profile", "aws_autoscaling_group", "aws_eks_addon", "aws_eks_identity_provider_config":
 		return i.generatedKey(typ, s)
 	default:
 		return id, nil
@@ -128,9 +128,29 @@ func (i *instance) settingKey(typ, raw string, s scope, partition *string) (stri
 	case "aws_backup_vault_policy", "aws_backup_vault_notifications":
 		service, kind = "backup", "backup-vault:"
 	case "aws_db_proxy_default_target_group":
-		// AWS generates this name, and nothing else in the state has it.
+		// AWS generates the names in these three ARNs. Nothing else has them.
 		service, kind = "rds", "target-group:"
 		name = strings.TrimPrefix(arn[5], kind)
+	case "aws_db_proxy":
+		service, kind = "rds", "db-proxy:"
+		name = strings.TrimPrefix(arn[5], kind)
+	case "aws_db_proxy_endpoint":
+		service, kind = "rds", "db-proxy-endpoint:"
+		name = strings.TrimPrefix(arn[5], kind)
+	case "aws_docdb_cluster", "aws_neptune_cluster":
+		service, kind = "rds", "cluster:"
+	case "aws_docdb_cluster_instance", "aws_neptune_cluster_instance":
+		service, kind = "rds", "db:"
+	case "aws_redshift_cluster":
+		service, kind = "redshift", "cluster:"
+	case "aws_dms_replication_subnet_group":
+		service, kind = "dms", "subgrp:"
+	case "aws_lambda_event_source_mapping":
+		service, kind = "lambda", "event-source-mapping:"
+	case "aws_route53_resolver_firewall_rule_group":
+		service, kind = "route53resolver", "firewall-rule-group/"
+	case "aws_route53_resolver_query_log_config":
+		service, kind = "route53resolver", "resolver-query-log-config/"
 	}
 	if arn[0] != "arn" || !s.acceptPartition(arn[1], partition) || arn[2] != service || arn[3] != region || arn[4] != s.Account {
 		return "", conflict
@@ -157,11 +177,16 @@ func (i *instance) generatedKey(typ string, s scope) (string, error) {
 	}
 	prefix, suffix := s.arn("autoscaling")+"autoScalingGroup:", ":autoScalingGroupName/"+id
 	if typ != "aws_autoscaling_group" {
-		kind := "nodegroup/"
-		if typ == "aws_eks_fargate_profile" {
+		kind, infix := "nodegroup/", "/"
+		switch typ {
+		case "aws_eks_fargate_profile":
 			kind = "fargateprofile/"
+		case "aws_eks_addon":
+			kind = "addon/"
+		case "aws_eks_identity_provider_config":
+			kind, infix = "identityproviderconfig/", "/oidc/"
 		}
-		prefix, suffix = s.arn("eks")+kind+strings.Replace(id, ":", "/", 1)+"/", ""
+		prefix, suffix = s.arn("eks")+kind+strings.Replace(id, ":", infix, 1)+"/", ""
 	}
 	generated, ok := strings.CutPrefix(i.Attributes.ARN, prefix)
 	generated, scoped := strings.CutSuffix(generated, suffix)

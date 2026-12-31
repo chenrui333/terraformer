@@ -25,14 +25,24 @@ func TestCompetingDatabaseOwners(t *testing.T) {
 		scans                    []inventory.Collection
 		moves                    bool
 	}{
+		{name: "RDS owns a DocumentDB cluster", kind: "aws_docdb_cluster", owner: cluster("aws_docdb_cluster"), other: cluster("aws_rds_cluster")},
+		{name: "RDS owns a Neptune cluster", kind: "aws_neptune_cluster", owner: cluster("aws_neptune_cluster"), other: cluster("aws_rds_cluster")},
 		{name: "DocumentDB owns an RDS cluster", kind: "aws_rds_cluster", owner: cluster("aws_rds_cluster"), other: cluster("aws_docdb_cluster")},
-		{name: "Neptune owns an RDS cluster", kind: "aws_rds_cluster", owner: cluster("aws_rds_cluster"), other: cluster("aws_neptune_cluster")},
-		{name: "another cluster", kind: "aws_rds_cluster", owner: cluster("aws_rds_cluster"), other: `aws_docdb_cluster "attributes":{"id":"reports"}`, moves: true},
-		{name: "DocumentDB owns an RDS member", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: member("aws_docdb_cluster_instance")},
+		{name: "another cluster", kind: "aws_docdb_cluster", owner: cluster("aws_docdb_cluster"), other: `aws_rds_cluster "attributes":{"id":"reports"}`, moves: true},
+		{name: "RDS owns a DocumentDB member", kind: "aws_docdb_cluster_instance", owner: member("aws_docdb_cluster_instance"), other: member("aws_rds_cluster_instance")},
+		{name: "RDS owns it, both scanned", kind: "aws_docdb_cluster_instance", owner: member("aws_docdb_cluster_instance"), other: member("aws_rds_cluster_instance"), scans: []inventory.Collection{standalone}},
 		{name: "Neptune owns an RDS member", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: member("aws_neptune_cluster_instance")},
+		{name: "standalone instance", kind: "aws_docdb_cluster_instance", owner: member("aws_docdb_cluster_instance"), other: instance("orders", "docdb")},
+		{name: "renamed instance", kind: "aws_docdb_cluster_instance", owner: member("aws_docdb_cluster_instance"), other: instance("old", "docdb")},
+		{name: "renamed instance, resolved", kind: "aws_docdb_cluster_instance", owner: member("aws_docdb_cluster_instance"), other: instance("old", "docdb"), scans: []inventory.Collection{standalone}},
+		{name: "unknown engine", kind: "aws_neptune_cluster_instance", owner: member("aws_neptune_cluster_instance"), other: instance("orders", "")},
+		{name: "other engine", kind: "aws_docdb_cluster_instance", owner: member("aws_docdb_cluster_instance"), other: instance("orders", "postgres"), moves: true},
+		{name: "Neptune owns an RDS cluster", kind: "aws_rds_cluster", owner: cluster("aws_rds_cluster"), other: cluster("aws_neptune_cluster")},
+		{name: "another cluster, RDS scanned", kind: "aws_rds_cluster", owner: cluster("aws_rds_cluster"), other: `aws_docdb_cluster "attributes":{"id":"reports"}`, moves: true},
+		{name: "DocumentDB owns an RDS member", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: member("aws_docdb_cluster_instance")},
 		{name: "Neptune owns it, both scanned", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: member("aws_neptune_cluster_instance"), scans: []inventory.Collection{standalone}},
-		{name: "standalone instance", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: instance("orders", "aurora-mysql")},
-		{name: "other engine", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: instance("orders", "postgres"), moves: true},
+		{name: "standalone instance, RDS scanned", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: instance("orders", "aurora-mysql")},
+		{name: "other engine, RDS scanned", kind: "aws_rds_cluster_instance", owner: member("aws_rds_cluster_instance"), other: instance("orders", "postgres"), moves: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := inventory.Resource{ID: "orders", Name: "orders", Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}, Config: map[string]string{"engine": "aurora-mysql"}}
@@ -74,18 +84,25 @@ func TestUnprovenDatabaseOwners(t *testing.T) {
 		second     []string // In a state without a binding.
 		moves      bool
 	}{
-		{name: "keyed cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, "aws_neptune_cluster" + keyed}},
+		{name: "keyed cluster alone", kind: "aws_docdb_cluster", first: []string{"aws_neptune_cluster" + keyed}},
+		{name: "keyed cluster", kind: "aws_docdb_cluster", first: []string{`aws_docdb_cluster "attributes":{"id":"orders"}`, "aws_neptune_cluster" + keyed}},
+		{name: "keyed cluster, RDS scanned", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, "aws_neptune_cluster" + keyed}},
 		{name: "ARN of another cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, `aws_neptune_cluster "attributes":{"id":"` + arn + `reports","arn":"` + arn + `reports"}`}, moves: true},
 		{name: "unbound ARN of another cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_docdb_cluster "attributes":{"id":"` + arn + `reports"}`}, moves: true},
 		{name: "ARN of the cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, `aws_neptune_cluster "attributes":{"id":"` + arn + `orders"}`}},
 		{name: "unbound ARN of the cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_neptune_cluster "attributes":{"id":"` + arn + `orders"}`}},
 		{name: "ARN of a snapshot", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`, `aws_neptune_cluster "attributes":{"id":"arn:aws:rds:us-east-1:` + testAccount + `:cluster-snapshot:reports"}`}},
-		{name: "keyed member alone", kind: "aws_rds_cluster_instance", first: []string{"aws_neptune_cluster_instance" + keyed}},
+		{name: "keyed member alone", kind: "aws_docdb_cluster_instance", first: []string{"aws_neptune_cluster_instance" + keyed}},
+		{name: "unbound member", kind: "aws_docdb_cluster_instance", first: []string{`aws_docdb_cluster_instance "attributes":{"id":"orders"}`}, second: []string{vpc, member("aws_rds_cluster_instance", "orders")}},
+		{name: "unbound other member", kind: "aws_docdb_cluster_instance", first: []string{`aws_docdb_cluster_instance "attributes":{"id":"orders"}`}, second: []string{vpc, member("aws_rds_cluster_instance", "reports")}, moves: true},
+		{name: "unbound cluster", kind: "aws_docdb_cluster", first: []string{`aws_docdb_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_neptune_cluster "attributes":{"id":"orders"}`}},
+		{name: "unbound cluster with an unreadable ID", kind: "aws_docdb_cluster", first: []string{`aws_docdb_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_neptune_cluster "attributes":{"id":"Orders,1"}`}},
+		{name: "keyed member alone, RDS scanned", kind: "aws_rds_cluster_instance", first: []string{"aws_neptune_cluster_instance" + keyed}},
 		{name: "keyed member", kind: "aws_rds_cluster_instance", first: []string{member("aws_rds_cluster_instance", "orders"), "aws_docdb_cluster_instance" + keyed}},
-		{name: "unbound member", kind: "aws_rds_cluster_instance", first: []string{member("aws_rds_cluster_instance", "orders")}, second: []string{vpc, member("aws_neptune_cluster_instance", "orders")}},
-		{name: "unbound other member", kind: "aws_rds_cluster_instance", first: []string{member("aws_rds_cluster_instance", "orders")}, second: []string{vpc, member("aws_neptune_cluster_instance", "reports")}, moves: true},
-		{name: "unbound cluster", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_docdb_cluster "attributes":{"id":"orders"}`}},
-		{name: "unbound cluster with an unreadable ID", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_docdb_cluster "attributes":{"id":"Orders,1"}`}},
+		{name: "unbound member, RDS scanned", kind: "aws_rds_cluster_instance", first: []string{member("aws_rds_cluster_instance", "orders")}, second: []string{vpc, member("aws_neptune_cluster_instance", "orders")}},
+		{name: "unbound other member, RDS scanned", kind: "aws_rds_cluster_instance", first: []string{member("aws_rds_cluster_instance", "orders")}, second: []string{vpc, member("aws_neptune_cluster_instance", "reports")}, moves: true},
+		{name: "unbound cluster, RDS scanned", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_docdb_cluster "attributes":{"id":"orders"}`}},
+		{name: "unbound cluster with an unreadable ID, RDS scanned", kind: "aws_rds_cluster", first: []string{`aws_rds_cluster "attributes":{"id":"orders"}`}, second: []string{vpc, `aws_docdb_cluster "attributes":{"id":"Orders,1"}`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := inventory.Resource{ID: "orders", Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}
@@ -102,5 +119,30 @@ func TestUnprovenDatabaseOwners(t *testing.T) {
 				t.Fatalf("%+v", f)
 			}
 		})
+	}
+}
+
+func TestReplicationSubnetGroupIdentity(t *testing.T) {
+	const kind = "aws_dms_replication_subnet_group"
+	vetted := func(id string) inventory.Collection {
+		return inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: id, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}}}
+	}
+	review := func(id, arn string) (Report, error) {
+		state := identityState(t, "", kind+` "attributes":{"id":"`+id+`","replication_subnet_group_arn":"`+arn+`"}`)
+		return CompareSnapshot(identitySnapshot(t, "us-east-1", vetted(id)), []string{state}, []string{"1:aws:" + testAccount + ":us-east-1"}, []string{"1:" + kind + ".new=" + id}, "")
+	}
+	const prefix = "arn:aws:dms:us-east-1:" + testAccount + ":subgrp:"
+	if out, err := review("private", prefix+"private"); err != nil || out.Findings[0].Block == "" {
+		t.Fatalf("no move: %+v, %v", out, err)
+	}
+	for _, arn := range []string{prefix + "other", "arn:aws:dms:us-east-1:210987654321:subgrp:private", "arn:aws:dms:eu-west-1:" + testAccount + ":subgrp:private"} {
+		if _, err := review("private", arn); err == nil {
+			t.Errorf("accepted %s", arn)
+		}
+	}
+	for _, id := range []string{"default", "default-vpc-0123456789abcdef0"} {
+		if out, err := review(id, prefix+id); err != nil || out.Findings[0].Block != "" {
+			t.Errorf("proposed the group that DMS creates: %+v, %v", out, err)
+		}
 	}
 }

@@ -67,7 +67,7 @@ A foreign owner in a validated resource ARN is recorded in `owner_account`, not 
 | `aws_s3_bucket_inventory` | `s3:ListAllMyBuckets`, `s3:GetInventoryConfiguration` | `bucket:name`, enabled flag, frequency, object versions, format and optional fields. No destination. |
 | `aws_s3_bucket_metric` | `s3:ListAllMyBuckets`, `s3:GetMetricsConfiguration` | `bucket:name` and whether it has a filter. No prefixes or tags. |
 | `aws_s3_access_point` | `s3:ListAccessPoints`, `s3:GetAccessPoint` | `account:name`, network origin, public access block flags and whether the bucket belongs to another account. Links to the bucket and VPC. No aliases, endpoints or policies. Access points for directory buckets and Outposts have separate lists and are not included. |
-| `aws_dms_replication_subnet_group` | `dms:DescribeReplicationSubnetGroups` | Group identifier, supported network types and number of Availability Zones. No owner ARN; read-only groups are external and other groups remain unverified. |
+| `aws_dms_replication_subnet_group` | `dms:DescribeReplicationSubnetGroups` | Group identifier, supported network types and number of Availability Zones. No owner ARN; read-only groups are external and other groups remain unverified without `--inspect-managers`. |
 | `aws_dms_replication_instance` | `dms:DescribeReplicationInstances` | Instance identifier, class, version, Multi-AZ, storage, public access, subnet group, security groups and KMS reference. |
 | `aws_dms_replication_config` | `dms:DescribeReplications` | **Incomplete even on success.** Only provisioned serverless replications can be observed this way. Reports configuration ARN and replication type, not all configurations. DMS-managed zero-ETL replications are external. |
 

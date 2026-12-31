@@ -13,21 +13,21 @@ Each type requires `eks:ListClusters`, plus the following EKS actions. IDs inclu
 | Type | Inventory ID | Additional actions | Observations |
 | --- | --- | --- | --- |
 | `aws_eks_cluster` | name | `DescribeCluster` | Version, support type, authentication mode, endpoint access flags and public CIDRs, IP family, deletion protection, enabled control plane log types, `secrets_kms_encryption` (a KMS key configured for the cluster), network, KMS key, cluster role, Auto Mode node role and inferred IAM OIDC provider links |
-| `aws_eks_identity_provider_config` | `cluster:config` | `ListIdentityProviderConfigs` | External OIDC login configuration name, type and cluster link; ownership unknown |
+| `aws_eks_identity_provider_config` | `cluster:config` | `ListIdentityProviderConfigs` | External OIDC login configuration name, type and cluster link; ownership unknown without `--inspect-managers` |
 | `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, minimum and maximum size, disk size, instance types, node role, subnets, remote access security groups, backing groups and launch template IDs |
 | `aws_eks_fargate_profile` | `cluster:profile` | `ListFargateProfiles`, `DescribeFargateProfile` | Selected namespaces, cluster, subnets and pod execution role, not the application's identity. Selector labels are omitted. |
-| `aws_eks_addon` | `cluster:addon` | `ListAddons` | Name and cluster link only; ownership unknown |
+| `aws_eks_addon` | `cluster:addon` | `ListAddons` | Name and cluster link only; ownership unknown without `--inspect-managers` |
 | `aws_eks_pod_identity_association` | `cluster,association-id` | `ListPodIdentityAssociations`, `DescribePodIdentityAssociation` | Namespace, service account, IAM role and optional target role; add-on owners are external |
 | `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type, Kubernetes groups and global IAM principal, including its account |
 | `aws_eks_access_policy_association` | `cluster#principal-arn#policy-arn` | `ListAccessEntries`, `ListAssociatedAccessPolicies` | Access entry, cluster and IAM principal links, scope and sorted namespaces |
 
 The EKS platform version is not recorded because AWS upgrades it automatically. Node groups report their disk size and instance types as `(not set)` when a launch template can supply them. Their desired size is omitted because autoscalers change it.
 
-A cluster's service-account issuer suggests a possible same-account IAM OIDC provider. The link does not establish that the provider exists or that any role trusts it. An unrecognized issuer makes the collection incomplete: inventory omits the inferred link, retains the cluster and continues scanning. External OIDC login configurations are separate: inventory lists their names without reading issuer settings, client IDs or required claims.
+A cluster's service-account issuer suggests a possible same-account IAM OIDC provider. The link does not establish that the provider exists or that any role trusts it. An unrecognized issuer makes the collection incomplete: inventory omits the inferred link, retains the cluster and continues scanning. External OIDC login configurations are separate: a plain scan lists their names without reading issuer settings, client IDs or required claims. With [`--inspect-managers`](inventory.md#looking-for-other-managers), `eks:DescribeIdentityProviderConfig` returns these settings together with the tags. The snapshot leaves them out.
 
 [Adoption](adoption.md) matches pod identities by cluster name and association ID together. Only account-owned associations with explicit caller evidence and no add-on owner are eligible for targeted review blocks. Nonstandard access entries, policy attachments and non-active clusters and groups have unknown ownership. A cluster that rejects access APIs (for example, ConfigMap-only authentication) makes the requested access collection incomplete, not empty.
 
-Inventory avoids `DescribeAddon` because it returns the full add-on configuration. Pod identity role ARNs are not in the list response. `DescribePodIdentityAssociation` can incidentally return an inline IAM policy alongside those ARNs. The snapshot excludes the policy, tags, certificate data and diagnostic messages.
+A plain scan avoids `DescribeAddon` because it returns the full add-on configuration. With `--inspect-managers`, inventory calls it for the ARN, status and tags, and leaves the configuration out of the snapshot. Pod identity role ARNs are not in the list response. `DescribePodIdentityAssociation` can incidentally return an inline IAM policy alongside those ARNs. The snapshot excludes the policy, tags, certificate data and diagnostic messages.
 
 ## Auto Scaling and EC2
 
@@ -102,6 +102,6 @@ Both IDs are the full repository name, including any namespace. Neither observat
 - **Event invoke configurations** record the maximum event age, the number of retries and the service of each destination. They link the function and the destination: an SNS topic, an SQS queue, a function or an event bus, and for failures also an S3 bucket. A bucket ARN names no account or region, so that link is inferred. The version of a destination function is part of the setting, for example `lambda:7`. A destination that inventory cannot read makes the collection incomplete. The configuration of `$LATEST` has the ID of the function, because Lambda reports both the same way.
 - **Provisioned concurrency** records the requested number and the status. Terraform state has the [allocated number](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lambda/provisioned_concurrency_config.go) instead, which is lower while Lambda starts instances. Application Auto Scaling can change the number.
 
-None of these types recommends an import or a move.
+Only an event source mapping can get an [adoption suggestion](adoption.md), with `--inspect-managers`. None of the other types recommends an import or a move.
 
 [Lambda ListFunctions](https://docs.aws.amazon.com/lambda/latest/api/API_ListFunctions.html) can return environment variables and does not support selecting fields. Inventory therefore never calls it, reads function configuration directly, fetches code or falls back to a broader query. Config observations do not establish ownership or support reconstruction of function deployment packages.

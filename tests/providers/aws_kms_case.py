@@ -104,4 +104,4 @@ def case(key):
                        reads=["DescribeKey", "ListAliases", "GetKeyPolicy", "GetKeyRotationStatus", "ListResourceTags"])
     result["identity"] = identity
     result["imports"] = {("aws_kms_alias", alias): alias}
-    return adoptable(result, {"aws_kms_alias": [alias, detached_alias]})
+    return adoptable(result, {"aws_kms_alias": [alias, detached_alias]}, moves_only=["aws_kms_alias"])

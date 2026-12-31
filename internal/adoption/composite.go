@@ -66,6 +66,7 @@ type parts struct {
 	Namespace   string `json:"service_namespace"`
 	Scaled      string `json:"resource_id"`
 	Dimension   string `json:"scalable_dimension"`
+	SubnetGroup string `json:"replication_subnet_group_arn"`
 }
 
 // ProvesAbsence reports whether a complete scan shows every resource of a type.
@@ -143,7 +144,10 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", nil
 		}
 	case "aws_cloudfront_function", "aws_cloudfront_key_value_store", "aws_route53_resolver_firewall_domain_list",
-		"aws_route53_resolver_dnssec_config", "aws_ec2_transit_gateway_policy_table":
+		"aws_route53_resolver_dnssec_config", "aws_ec2_transit_gateway_policy_table",
+		"aws_route53_resolver_firewall_rule_group", "aws_route53_resolver_query_log_config",
+		"aws_docdb_cluster", "aws_docdb_cluster_instance", "aws_neptune_cluster", "aws_neptune_cluster_instance", "aws_redshift_cluster",
+		"aws_db_proxy", "aws_db_proxy_endpoint", "aws_lambda_event_source_mapping":
 		return i.settingKey(typ, arn, s, partition)
 	case "aws_eks_pod_identity_association", "aws_autoscaling_schedule", "aws_ecs_task_definition",
 		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration",
@@ -159,7 +163,7 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		"aws_sqs_queue", "aws_cloudwatch_event_rule", "aws_autoscaling_policy",
 		"aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal",
 		"aws_lambda_function_url", "aws_ecs_cluster_capacity_providers",
-		"aws_appautoscaling_target", "aws_appautoscaling_policy":
+		"aws_appautoscaling_target", "aws_appautoscaling_policy", "aws_dms_replication_subnet_group":
 	default:
 		return i.directKey(typ, s)
 	}
@@ -203,6 +207,8 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", conflict
 		}
 		return i.settingKey(typ, a.VaultARN, s, partition)
+	case "aws_dms_replication_subnet_group":
+		return i.settingKey(typ, a.SubnetGroup, s, partition)
 	case "aws_cloudfront_monitoring_subscription":
 		if conflicts(a.Edge, id) {
 			return "", conflict

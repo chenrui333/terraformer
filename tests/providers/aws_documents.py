@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """DocumentDB and Neptune share the RDS API. Each service must keep to its own engine."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 from aws_xml import items, xml
 
 
@@ -10,6 +10,7 @@ def document_case(key, engine, family, *, instance_groups):
     cluster, node, group, params, tuned = (f"fixture-{name}" for name in ("graph", "graph-0", "private", "cluster", "instance"))
     kms = f"arn:aws:kms:{REGION}:{ACCOUNT}:key/c780d554-9980-4c7a-8ebd-39b3765d2baf"
     port = 27017 if engine == "docdb" else 8182
+    tags = items("Tag", {"Key": "Environment", "Value": "fixture"})
     windows = {"PreferredBackupWindow": "03:00-04:00", "PreferredMaintenanceWindow": "sun:05:00-sun:06:00"}
 
     def clusters(name=cluster, kind=engine):
@@ -25,7 +26,7 @@ def document_case(key, engine, family, *, instance_groups):
             "DBClusterMembers": items("DBClusterMember", {
                 "DBInstanceIdentifier": node, "IsClusterWriter": True, "DBClusterParameterGroupStatus": "in-sync", "PromotionTier": 1}),
             "VpcSecurityGroups": items("VpcSecurityGroupMembership", {"VpcSecurityGroupId": "sg-0123456789abcdef0", "Status": "active"}),
-            **windows})
+            "TagList": tags, **windows})
 
     instance = {
         "DBInstanceIdentifier": node, "DBInstanceArn": f"{arn}:db:{node}", "DBClusterIdentifier": cluster, "Engine": engine,
@@ -33,7 +34,7 @@ def document_case(key, engine, family, *, instance_groups):
         "AutoMinorVersionUpgrade": True, "AvailabilityZone": f"{REGION}a", "PubliclyAccessible": False, "StorageEncrypted": True,
         "KmsKeyId": kms, "CopyTagsToSnapshot": False, "DbiResourceId": "db-ABCDEFGHIJKLMNOPQRSTUVWXYZ",
         "Endpoint": {"Address": f"{node}.example.test", "Port": port},
-        "DBSubnetGroup": {"DBSubnetGroupName": group}, **windows,
+        "DBSubnetGroup": {"DBSubnetGroupName": group}, "TagList": tags, **windows,
         "DBParameterGroups": items("DBParameterGroup", {"DBParameterGroupName": tuned, "ParameterApplyStatus": "in-sync"})
         if instance_groups else [],
         **({"CACertificateIdentifier": "rds-ca-rsa2048-g1"} if engine == "docdb" else {"StorageType": "aurora"}),
@@ -98,7 +99,7 @@ def document_case(key, engine, family, *, instance_groups):
         if action == "DescribeDBParameters" and params_.get("DBParameterGroupName") == tuned:
             return parameters("neptune_query_timeout", "60000")
         if action == "ListTagsForResource" and params_.get("ResourceName") in arns:
-            return xml(TagList=items("Tag", {"Key": "Environment", "Value": "fixture"}))
+            return xml(TagList=tags)
         return None
 
     prefix = f"aws_{engine}_"
@@ -125,4 +126,5 @@ def document_case(key, engine, family, *, instance_groups):
         reads=["DescribeDBClusters", "DescribeDBInstances", "DescribeDBClusterParameterGroups", "DescribeDBClusterParameters",
                "DescribeDBSubnetGroups", "DescribeGlobalClusters", "ListTagsForResource"])
     result["identity"] = identity
-    return result
+    owned = {prefix + "cluster": [cluster], prefix + "cluster_instance": [node]}
+    return adoptable(result, owned, moves_only=owned)

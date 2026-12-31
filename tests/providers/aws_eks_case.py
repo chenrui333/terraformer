@@ -89,4 +89,4 @@ def case(key):
         reads=[cluster, entry, associations, f"{identities}/{pod}", *(f"{addons}/{addon}" for addon in versions)],
     )
     fixture["identity"] = identity
-    return adoptable(fixture, {"aws_eks_cluster": [name]}, moves_only=["aws_eks_cluster"])
+    return adoptable(fixture, {"aws_eks_cluster": [name], "aws_eks_addon": [f"{name}:{addon}" for addon in versions]}, moves_only=["aws_eks_cluster", "aws_eks_addon"])

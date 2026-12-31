@@ -135,6 +135,22 @@ func TestStackPhysicalNames(t *testing.T) {
 		"aws_rds_cluster_parameter_group":            same("rds-dbclusterparametergroup", "app"),
 		"aws_cloudwatch_event_bus":                   same("events-eventbus", "orders"),
 		"aws_scheduler_schedule_group":               same("scheduler-schedulegroup", "reports"),
+		"aws_docdb_cluster":                          same("docdb-dbcluster", "mycluster"),
+		"aws_docdb_cluster_instance":                 same("docdb-dbinstance", "sample-cluster-instance"),
+		"aws_neptune_cluster":                        same("neptune-dbcluster", "graph"),
+		"aws_neptune_cluster_instance":               same("neptune-dbinstance", "graph-1"),
+		"aws_redshift_cluster":                       same("redshift-cluster", "mycluster"),
+		"aws_db_proxy":                               same("rds-dbproxy", "edge"),
+		"aws_db_proxy_endpoint":                      {"rds-dbproxyendpoint", "edge/read", "read", []string{"read"}},
+		"aws_dms_replication_subnet_group":           same("dms-replicationsubnetgroup", "mystack-myrepsubnetgroup-0a12bc456789de0fg"),
+		"aws_sfn_state_machine":                      same("stepfunctions-statemachine", "arn:aws:states"+scoped+"stateMachine:HelloWorld-StateMachine"),
+		"aws_eks_addon":                              {"eks-addon", "cluster-name:vpc-cni", "vpc-cni", []string{"cluster-name|vpc-cni", "vpc-cni"}},
+		"aws_eks_identity_provider_config":           {"eks-identityproviderconfig", "cluster-name:staff", "staff", []string{"cluster-name/oidc/staff", "staff|cluster-name|oidc"}},
+		"aws_lambda_event_source_mapping":            same("lambda-eventsourcemapping", plan),
+		"aws_networkfirewall_rule_group":             same("networkfirewall-rulegroup", "arn:aws:network-firewall"+scoped+"stateful-rulegroup/myStatefulRuleGroupName"),
+		"aws_route53_resolver_firewall_domain_list":  same("route53resolver-firewalldomainlist", "rslvr-fdl-0123456789abcdef"),
+		"aws_route53_resolver_firewall_rule_group":   same("route53resolver-firewallrulegroup", "rslvr-frg-0123456789abcdef"),
+		"aws_route53_resolver_query_log_config":      same("route53resolver-resolverqueryloggingconfig", "rqlc-0123456789abcdef"),
 	}
 	for kind, tc := range rows {
 		spec, _ := inventory.Lookup(kind)
