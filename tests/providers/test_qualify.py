@@ -21,9 +21,24 @@ def schema(block):
 
 
 class DriftTest(unittest.TestCase):
+    def test_decision_about_a_default(self):
+        decisions = {'test_a': {'default name': 'refused later', 'default gone': 'refused later'}}
+        results = [{'type': 'test_a', 'defaults': ['name']}]
+        self.assertEqual(list(state_errors(decisions, ['test_a'], results)), ['test_a: default gone: decision in state.json without a finding'])
+
+    def test_no_exception_replaces_an_object(self):
+        # Without the empty value, the next plan changes the argument to its default.
+        replaced = {(kind, path) for kind, versions in read_replacements(REPLACEMENTS).items() for changes in versions.values() for path in changes.get('changed', [])}
+        decisions = json.loads(qualify.STATE_DECISIONS.read_text())
+        excepted = {(kind, key.removeprefix('default ')) for types in decisions.values() for kind, keys in types.items() for key in keys if key.startswith('default ')}
+        self.assertEqual(sorted(excepted & replaced), [])
+        record = json.loads(qualify.DEFAULTS.parents[1].joinpath('tests/providers/empty_values.json').read_text())
+        self.assertEqual([(kind, path) for kind, paths in record['types'].items() for path, reason in paths.items()
+                          if (kind, path) in replaced and reason != 'replaces the object'], [])
+
     def test_no_exception_opens_something(self):
         # Without the empty value, the next plan has the default, such as ACTIVE or ANYWHERE.
-        names = re.compile(r'(^|[._])(status|state|enabled|active|public|access|permissions?|connection|scheme|usage|ssl_required)$')
+        names = re.compile(r'(^|[._])(status|state|enabled|active|public|access|permissions?|connection|scheme|usage|ssl_required|scope|switch)$')
 
         def opening(types):
             return [(kind, key) for kind, keys in types.items() for key in keys
@@ -126,7 +141,7 @@ class DefaultsTest(unittest.TestCase):
                    ('vultr', '2.1.0', [result('vultr_a', 'name', 'zone')]), ('vultr', '2.1.0', [result('vultr_a', 'zone')])]  # A later patch.
         decisions = {'openstack': {'openstack_a': {'default zone': 'the API refuses it'}}}
         self.assertEqual(find_defaults(reports, decisions), {
-            'google_a': {'8.1.0': ['ttl']}, 'openstack_a': {'1.5.0': ['name'], '3.5.0': ['name']}, 'vultr_a': {'2.1.0': ['zone']}})
+            'google_a': {'8.1.0': ['name', 'size', 'ttl']}, 'openstack_a': {'1.5.0': ['name'], '3.5.0': ['name']}, 'vultr_a': {'2.1.0': ['zone']}})
 
     def test_newest_patch(self):
         releases = ['1.2.3', '1.2.10', '1.2.11-rc1', '1.20.4', '1.3.0', '2.0.0']
@@ -179,11 +194,13 @@ class JudgeTest(unittest.TestCase):
             (directory / f'test-{file}.json').write_text(json.dumps({'provider': 'test', 'version': version, 'connection': '', 'types': types,
                                                                            'later': None, 'exit': 0}))
 
-    def judge(self, *changes, extra=None, **files):
+    def judge(self, *changes, extra=None, replaced=None, pins=PINS, inventory=INVENTORY, **files):
         with tempfile.TemporaryDirectory() as work:
             directory, defaults, replacements = Path(work, 'report'), Path(work, 'defaults.json'), Path(work, 'replacements')
             directory.mkdir()
             replacements.mkdir()
+            for name, text in dump_replacements(replaced or {}).items():
+                (replacements / name).write_text(text)
             self.reports(directory, **files)
             for file, change in changes:
                 file = directory / f'test-{file}.json'
@@ -191,7 +208,7 @@ class JudgeTest(unittest.TestCase):
             defaults.write_text(dump_defaults({'test_a': {'2.0.0': ['name']}, 'test_b': {'2.0.0': ['gone']}, **(extra or {})}))
             with (mock.patch.object(qualify, 'DEFAULTS', defaults), mock.patch.object(qualify, 'REPLACEMENTS', replacements),
                   mock.patch.object(matrix, 'stale', return_value=[]), mock.patch('builtins.print')):
-                return list(qualify.judge(self.PINS, self.INVENTORY, {}, ['test'], directory))
+                return list(qualify.judge(pins, inventory, {}, ['test'], directory))
 
     def test_every_type_once(self):
         stale = "defaults.json: test_b: has {'2.0.0': ['gone']}, but the plugins need None"
@@ -200,6 +217,17 @@ class JudgeTest(unittest.TestCase):
                          ['test 2.0.0: test_b: no result', 'test: test_b: the state check did not finish', stale])
         self.assertEqual(self.judge(old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a', 'test_b']), two=('2.0.0', ['test_b'])),
                          ['test 2.0.0: test_b: 2 results', stale])
+
+    def test_defaults_of_a_type_that_another_provider_has(self):
+        pins, inventory = {**self.PINS, 'test-beta': {'version': '2.0.0'}}, {**self.INVENTORY, 'test-beta': {'test_a': '2.0.0'}}
+        files = {'old': ('1.0.0', ['test_old']), 'new': ('2.0.0', ['test_a', 'test_b'])}
+        # Only test-beta needs the zone, and this run does not have it.
+        extra = {'test_a': {'2.0.0': ['name', 'zone']}, 'test_b': {}}
+        errors = self.judge(extra=extra, pins=pins, inventory=inventory, **files)
+        self.assertFalse([error for error in errors if 'test_a' in error], errors)
+        missing = self.judge(extra={**extra, 'test_a': {'2.0.0': ['zone']}}, pins=pins, inventory=inventory, **files)
+        self.assertIn("defaults.json: test_a: has {'2.0.0': ['zone']}, but the plugins need {'2.0.0': ['name', 'zone']}", missing)
+        self.assertTrue([error for error in self.judge(extra=extra, **files) if 'test_a' in error])
 
     def test_a_later_patch_needs_evidence(self):
         files = {'old': ('1.0.0', ['test_old']), 'new': ('2.0.0', ['test_a', 'test_b']), 'later': ('2.0.1', ['test_a'])}
@@ -234,6 +262,23 @@ class JudgeTest(unittest.TestCase):
                            for kind in ('test_a', 'test_b')]}
         self.assertIn("replacements: test_b: has None, but the plugins need {'2.0.0': {'changed': ['zone']}}",
                       self.judge(('one', found), old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a', 'test_b'])))
+
+    def test_replacements_of_a_type_that_another_provider_has(self):
+        pins, inventory = {**self.PINS, 'test-beta': {'version': '2.0.0'}}, {**self.INVENTORY, 'test-beta': {'test_a': '2.0.0'}}
+        files = {'old': ('1.0.0', ['test_old']), 'new': ('2.0.0', ['test_a', 'test_b'])}
+
+        def errors(*changed, recorded=('zone',), **options):
+            types = [{'type': 'test_a', 'stages': {}, 'defaults': ['name'], 'replaces': {'changed': list(changed)}}, {'type': 'test_b', 'stages': {}}]
+            found = self.judge(('new', {'types': types}), replaced={'test_a': {'2.0.0': {'changed': list(recorded)}}}, **options, **files)
+            return [error for error in found if error.startswith('replacements')]
+
+        both = {'pins': pins, 'inventory': inventory}
+        # Only this provider replaces the object for the name, so both do not agree on it.
+        self.assertEqual(errors('name', 'zone', **both), [])
+        self.assertTrue(errors('name', 'zone'))
+        self.assertEqual(errors('name', recorded=('name', 'zone'), **both),
+                         ["replacements: test_a: has {'2.0.0': {'changed': ['name', 'zone']}}, but the plugins need {'2.0.0': {'changed': ['name']}}"])
+        self.assertTrue(errors(**both))
 
     def test_a_full_run_drops_types_without_evidence(self):
         self.assertIn("defaults.json: test_gone: has {'2.0.0': ['name']}, but the plugins need None",

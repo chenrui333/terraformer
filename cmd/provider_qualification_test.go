@@ -142,15 +142,9 @@ func TestProviderQualificationInventory(t *testing.T) {
 	}
 }
 
-// discovery is what the offline check has to know about code that it does not run.
-type discovery struct {
-	// Seeded types get arguments from discovery that the source does not show.
-	Seeded []string `json:"seeded"`
-	// Empty has the rules for empty values of the other types.
-	Empty map[string][]string `json:"empty"`
-}
-
-func discoveryRules(t *testing.T, inventory map[string]map[string]string) discovery {
+// discoveryRules reads what discovery adds to each type. The offline check does
+// not run it.
+func discoveryRules(t *testing.T, inventory map[string]map[string]string) statecompat.Discovery {
 	t.Helper()
 	kinds := make(map[string]bool)
 	for _, types := range inventory {
@@ -163,35 +157,29 @@ func discoveryRules(t *testing.T, inventory map[string]map[string]string) discov
 		t.Fatal(err)
 	}
 	names := slices.Sorted(maps.Keys(kinds))
-	seeded, empty := make(map[string]bool), make(map[string][]string)
+	all := statecompat.Discovery{Rules: make(map[string][]statecompat.Rules), Unclear: make(map[string]string)}
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		directory := filepath.Join("..", "providers", entry.Name())
-		changed, err := statecompat.Seeded(directory, names)
+		found, err := statecompat.ReadDiscovery(filepath.Join("..", "providers", entry.Name()), names)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rules, unclear, err := statecompat.EmptyRules(directory, names)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, kind := range append(changed, unclear...) {
-			seeded[kind] = true
-		}
-		maps.Copy(empty, rules)
+		maps.Copy(all.Rules, found.Rules)
+		maps.Copy(all.Unclear, found.Unclear)
 	}
-	for kind := range kinds {
-		if _, ok := empty[kind]; !ok {
-			seeded[kind] = true
-		}
-	}
-	for kind := range seeded {
-		delete(empty, kind)
-	}
-	if len(seeded) == 0 || len(empty) == 0 {
+	if len(all.Rules) == 0 {
 		t.Fatal("the source of the providers has no resources")
 	}
-	return discovery{slices.Sorted(maps.Keys(seeded)), empty}
+	for _, kind := range names {
+		if all.Rules[kind] == nil && all.Unclear[kind] == "" {
+			all.Unclear[kind] = "the source does not name the type"
+		}
+		if reason := all.Unclear[kind]; reason != "" {
+			delete(all.Rules, kind)
+			t.Logf("%s: %s", kind, reason)
+		}
+	}
+	return all
 }

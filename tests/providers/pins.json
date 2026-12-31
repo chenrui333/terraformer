@@ -827,7 +827,13 @@
     "version": "1.22.2",
     "protocol": "5.0",
     "families": {
-      "octopusdeploy_environment": "P"
+      "octopusdeploy_environment": "P",
+      "octopusdeploy_library_variable_set": "P",
+      "octopusdeploy_lifecycle": "P",
+      "octopusdeploy_project": "P",
+      "octopusdeploy_project_deployment_target_trigger": "P",
+      "octopusdeploy_project_group": "P",
+      "octopusdeploy_tag_set": "P"
     }
   },
   "okta": {
@@ -904,10 +910,12 @@
       "types": [
         "panos_address",
         "panos_application",
+        "panos_custom_url_category",
         "panos_external_dynamic_list",
         "panos_nat_policy_rules",
         "panos_schedule",
         "panos_security_policy_rules",
+        "panos_security_profile_group",
         "panos_service",
         "panos_virtual_router_static_route_ipv4",
         "panos_virtual_router_static_route_ipv6"
@@ -919,13 +927,11 @@
         "panos_anti_spyware_security_profile",
         "panos_antivirus_security_profile",
         "panos_application_group",
-        "panos_custom_url_category",
         "panos_dynamic_user_group",
         "panos_ethernet_interface",
         "panos_file_blocking_security_profile",
         "panos_log_forwarding_profile",
         "panos_loopback_interface",
-        "panos_security_profile_group",
         "panos_service_group",
         "panos_tunnel_interface",
         "panos_url_filtering_security_profile",

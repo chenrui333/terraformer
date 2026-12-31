@@ -46,9 +46,51 @@ func (t tree) clone() tree {
 type shape struct {
 	attributes map[string]*configschema.Attribute
 	blocks     map[string]*configschema.NestedBlock
+	// A large schema has thousands of nested types, and each call needs them.
+	kids   map[string]nested    // blocks, and attributes with nested ones, that a user can write
+	absent map[string]cty.Value // of each attribute and block that is not set
 }
 
-func shapeOf(block *configschema.Block) shape { return shape{block.Attributes, block.BlockTypes} }
+func shapeOf(block *configschema.Block) shape { return newShape(block.Attributes, block.BlockTypes) }
+
+func newShape(attributes map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock) shape {
+	s := shape{attributes: attributes, blocks: blocks, kids: make(map[string]nested), absent: make(map[string]cty.Value, len(attributes)+len(blocks))}
+	for name, attr := range attributes {
+		s.absent[name] = plainNull(attr)
+		if attr.NestedType != nil && configurable(attr) {
+			child := nestedAttribute(attr)
+			if attr.Required {
+				child.minItems = 1
+			}
+			s.kids[name] = child
+		}
+	}
+	for name, block := range blocks {
+		child := nested{shape: shapeOf(&block.Block), nesting: block.Nesting, minItems: block.MinItems, maxItems: block.MaxItems, block: true, typ: blockType(&block.Block)}
+		switch block.Nesting {
+		case configschema.NestingList:
+			child.typ = cty.List(child.typ)
+		case configschema.NestingSet:
+			child.typ = cty.Set(child.typ)
+		case configschema.NestingMap:
+			child.typ = cty.Map(child.typ)
+		}
+		s.kids[name] = child
+		switch block.Nesting {
+		case configschema.NestingSingle:
+			s.absent[name] = cty.NullVal(child.typ)
+		case configschema.NestingGroup:
+			s.absent[name] = child.shape.value(nil)
+		default:
+			s.absent[name] = child.value([]tree(nil))
+		}
+	}
+	return s
+}
+
+func nestedAttribute(attr *configschema.Attribute) nested {
+	return nested{shape: newShape(attr.NestedType.Attributes, nil), nesting: attr.NestedType.Nesting, typ: plainType(attr.NestedType.ImpliedType())}
+}
 
 // A nested child is a block type or an attribute with nested attributes.
 type nested struct {
@@ -64,63 +106,23 @@ func plainType(typ cty.Type) cty.Type { return typ.WithoutOptionalAttributesDeep
 
 func blockType(block *configschema.Block) cty.Type { return plainType(block.ImpliedType()) }
 
-// children lists the nested blocks and attributes that a user can write.
-func (s shape) children() map[string]nested {
-	out := make(map[string]nested)
-	for name, attr := range s.attributes {
-		if attr.NestedType != nil && configurable(attr) {
-			child := nested{shape: shape{attributes: attr.NestedType.Attributes}, nesting: attr.NestedType.Nesting}
-			if attr.Required {
-				child.minItems = 1
-			}
-			out[name] = child
-		}
-	}
-	for name, block := range s.blocks {
-		out[name] = nested{shape: shapeOf(&block.Block), nesting: block.Nesting, minItems: block.MinItems, maxItems: block.MaxItems, block: true}
-	}
-	return out
-}
-
 func configurable(attr *configschema.Attribute) bool { return attr.Optional || attr.Required }
 
 // value converts a tree to the type of its schema.
 func (s shape) value(t tree) cty.Value {
-	out := make(map[string]cty.Value, len(s.attributes)+len(s.blocks))
-	for name, attr := range s.attributes {
+	out := make(map[string]cty.Value, len(s.absent))
+	for name, absent := range s.absent {
 		switch child := t[name].(type) {
 		case cty.Value:
 			out[name] = child
 		case nil:
-			out[name] = plainNull(attr)
+			out[name] = absent
 		default:
-			out[name] = nested{
-				shape: shape{attributes: attr.NestedType.Attributes}, nesting: attr.NestedType.Nesting,
-				typ: plainType(attr.NestedType.ImpliedType()),
-			}.value(child)
-		}
-	}
-	for name, block := range s.blocks {
-		child := nested{shape: shapeOf(&block.Block), nesting: block.Nesting, block: true, typ: blockType(&block.Block)}
-		switch block.Nesting {
-		case configschema.NestingList:
-			child.typ = cty.List(child.typ)
-		case configschema.NestingSet:
-			child.typ = cty.Set(child.typ)
-		case configschema.NestingMap:
-			child.typ = cty.Map(child.typ)
-		}
-		if t[name] != nil {
-			out[name] = child.value(t[name])
-			continue
-		}
-		switch block.Nesting {
-		case configschema.NestingSingle:
-			out[name] = cty.NullVal(child.typ)
-		case configschema.NestingGroup:
-			out[name] = child.shape.value(nil)
-		default:
-			out[name] = child.value([]tree(nil))
+			kid, ok := s.kids[name]
+			if !ok { // Computed, so only a state has it.
+				kid = nestedAttribute(s.attributes[name])
+			}
+			out[name] = kid.value(child)
 		}
 	}
 	return cty.ObjectVal(out)
@@ -237,10 +239,10 @@ func (f *filler) fill(s shape, depth int) tree {
 			out[name] = f.value(plainType(attr.Type))
 		}
 	}
-	kids := s.children()
+	kids := maps.Clone(s.kids)
 	for name, attr := range s.attributes {
 		if attr.NestedType != nil && !configurable(attr) {
-			kids[name] = nested{shape: shape{attributes: attr.NestedType.Attributes}, nesting: attr.NestedType.Nesting}
+			kids[name] = nestedAttribute(attr)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(kids)) {
@@ -346,7 +348,7 @@ func (s shape) desired(state cty.Value, legacy bool) cty.Value {
 		case !configurable(attr) || attr.WriteOnly:
 			fields[name] = cty.NullVal(value.Type())
 		case attr.NestedType != nil:
-			fields[name] = eachItem(value, shape{attributes: attr.NestedType.Attributes}, legacy)
+			fields[name] = eachItem(value, s.kids[name].shape, legacy)
 		case legacy:
 			fields[name] = withoutEmpty(value)
 		}
@@ -355,9 +357,9 @@ func (s shape) desired(state cty.Value, legacy bool) cty.Value {
 			fields[name] = cty.NullVal(value.Type())
 		}
 	}
-	for name, block := range s.blocks {
+	for name := range s.blocks {
 		if value, ok := fields[name]; ok {
-			fields[name] = eachItem(value, shapeOf(&block.Block), legacy)
+			fields[name] = eachItem(value, s.kids[name].shape, legacy)
 		}
 	}
 	return cty.ObjectVal(fields)

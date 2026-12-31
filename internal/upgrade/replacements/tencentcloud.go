@@ -12,7 +12,7 @@ cbs_storage_attachment instance_id,storage_id
 cdn_domain domain,service_type
 cfs_file_system availability_zone,encrypted,kms_key_id,mount_ip,protocol,storage_type,subnet_id,vpc_id
 clb_attachment clb_id,listener_id,rule_id-
-clb_instance cluster_id-,network_type,subnet_id-,vip,vip_isp,vpc_id
+clb_instance cluster_id-,network_type,subnet_id-,vip,vip_isp,vpc_id exclusive_cluster.classical_cluster.cluster_id,cluster_name,zone exclusive_cluster.l4_clusters.cluster_id,cluster_name-,zone- exclusive_cluster.l7_clusters.cluster_id,cluster_name-,zone-
 clb_listener clb_id,end_port,h2c_switch,port-,protocol,sni_switch
 clb_listener_rule certificate_ssl_mode-,listener_id,target_type multi_cert_info.ssl_mode
 dnspod_domain_instance group_id-,is_mark
@@ -22,10 +22,10 @@ eip_association eip_id,instance_id,network_interface_id,private_ip
 gaap_http_domain domain,group_id-,listener_id
 gaap_http_rule domain,listener_id,realserver_type
 gaap_layer4_listener client_ip_method,port,protocol,proxy_id,realserver_type
-gaap_layer7_listener auth_type,forward_protocol-,group_id,port,protocol
+gaap_layer7_listener auth_type,forward_protocol-,group_id,port,protocol,proxy_id
 gaap_proxy access_region,network_type,realserver_region
 gaap_realserver domain-,ip-,project_id
-instance allocate_public_ip,anti_ddos_package_id,availability_zone,cdh_host_id,dedicated_cluster_id-,dedicated_resource_pack_tenancy-,hpc_cluster_id,ipv4_address_type,ipv6_address_count,ipv6_address_type,launch_template_id-,launch_template_version-,spot_max_price-,system_disk_encrypt,system_disk_kms_key_id
+instance allocate_public_ip,anti_ddos_package_id,availability_zone,cdh_host_id,dedicated_cluster_id-,dedicated_resource_pack_tenancy-,hpc_cluster_id,ipv4_address_type,ipv6_address_count,ipv6_address_type,launch_template_id-,launch_template_version-,spot_max_price-,system_disk_encrypt,system_disk_kms_key_id cpu_topology.core_count,thread_per_core data_disks.data_disk_snapshot_id-,data_disk_type,delete_with_instance,delete_with_instance_prepaid,encrypt,kms_key_id,throughput_performance
 key_pair project_id,public_key
 mongodb_instance charge_type,machine_type
 mysql_instance charge_type,disk_encryption,disk_type

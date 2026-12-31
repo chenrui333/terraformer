@@ -38,6 +38,7 @@ service_account_application_key service_account_id
 service_level_objective type
 slo_correction slo_id
 spans_metric compute.path- name
+team_connection connected_team.id,type source team.id
 team_hierarchy_links parent_team_id,sub_team_id
 team_link team_id
 team_membership team_id,user_id

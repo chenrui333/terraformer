@@ -9,8 +9,8 @@ func init() {
 	tables["linode"] = `4.10.0
 domain type
 domain_record domain_id,record_type
-image cloud_init,file_hash-
-instance authorized_keys-,authorized_users-,backup_id-,boot_size-,disk_encryption,firewall_id-,image-,interface_generation,ipv4,kernel-,network_helper
+image cloud_init,disk_id,file_hash-,linode_id
+instance authorized_keys-,authorized_users-,backup_id-,boot_size-,disk_encryption,firewall_id-,image-,interface_generation,ipv4,kernel-,network_helper disk.filesystem,read_only linode_interfaces.default_route.ipv4,ipv6 linode_interfaces.firewall_id- linode_interfaces.public.ipv4.addresses.address-,primary linode_interfaces.public.ipv6.ranges.range linode_interfaces.rdma_vpc.ipv4.addresses.address,primary linode_interfaces.rdma_vpc.subnet_id linode_interfaces.vlan.ipam_address-,vlan_label linode_interfaces.vpc.ipv4.addresses.address-,nat_1_1_address-,primary linode_interfaces.vpc.ipv4.ranges.range linode_interfaces.vpc.subnet_id metadata.user_data-
 nodebalancer backend_connectivity,firewall_id-,region,type vpcs.ipv4_range,ipv6_range,subnet_id
 nodebalancer_config nodebalancer_id
 nodebalancer_node config_id,nodebalancer_id,subnet_id-

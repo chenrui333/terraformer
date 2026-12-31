@@ -8,5 +8,6 @@ package replacements
 func init() {
 	tables["commercetools"] = `1.23.2
 store key
-subscription format.type-`
+subscription format.type-
+type resource_type_ids`
 }

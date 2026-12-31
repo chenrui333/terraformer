@@ -13,5 +13,6 @@ dataset name
 derived_column alias,dataset-
 query dataset
 query_annotation dataset,query_id
-slo datasets`
+slo dataset,datasets
+trigger dataset`
 }

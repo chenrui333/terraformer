@@ -4,6 +4,7 @@ package statecompat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	hcplugin "github.com/hashicorp/go-plugin"
@@ -135,7 +137,13 @@ func answer(types map[string]fakeType, method string, in []byte) ([]byte, error)
 		after := proposed.AsValueMap()
 		var replace bool
 		if kind.plan != nil {
-			if replace, err = kind.plan(before, after); err != nil {
+			replace, err = kind.plan(before, after)
+			var refused refusal
+			if errors.As(err, &refused) {
+				diag := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 1)
+				return appendBytes(nil, 4, appendBytes(diag, 2, []byte(refused[0].Message))), nil
+			}
+			if err != nil {
 				return nil, err
 			}
 		} else if before != nil && withoutEmpty(prior).RawEquals(withoutEmpty(proposed)) {
@@ -447,7 +455,7 @@ func TestPlannedChanges(t *testing.T) {
 		},
 		"API while planning": {
 			typ: fakeType{block: block(cty.Number), plan: func(_, _ map[string]cty.Value) (bool, error) {
-				return false, status.Error(codes.Unknown, "Get \"https://example.com\": dial tcp: lookup example.com: connection refused")
+				return false, refusal{{Message: "Get \"https://example.com\": dial tcp: lookup example.com: connection refused"}}
 			}},
 			stages: Stages{stagePlan: untested + "the provider asks its API while it plans", stageStable: untested + "the provider asks its API while it plans"},
 		},
@@ -515,6 +523,36 @@ func TestPluginDoesNotInheritTheEnvironment(t *testing.T) {
 
 // The provider itself says what replaces an object. Only a change that does so
 // with other values and in both directions counts.
+// The search for another configuration has the same limits as the other probes.
+func TestReplacementsAfterCrashes(t *testing.T) {
+	text := &configschema.Attribute{Type: cty.String, Optional: true}
+	attributes := map[string]*configschema.Attribute{"id": legacyID, "area": text}
+	for _, name := range []string{"b", "c", "d", "e", "f", "g"} {
+		attributes[name] = text
+	}
+	crashes := 0
+	typ := fakeType{block: &configschema.Block{Attributes: attributes}, validate: func(config cty.Value) []Problem {
+		for name := range attributes {
+			if name != "id" && name != "area" && !config.GetAttr(name).IsNull() && config.GetAttr("area").IsNull() {
+				return []Problem{{Message: name + " and area must be set together"}}
+			}
+		}
+		return nil
+	}, plan: func(_, next map[string]cty.Value) (bool, error) {
+		for name := range attributes {
+			if name != "id" && name != "area" && !next[name].IsNull() {
+				crashes++
+				return false, status.Error(codes.Unavailable, "error reading from server: EOF")
+			}
+		}
+		return false, nil
+	}}
+	check(t, typ)
+	if crashes > maxCrashes {
+		t.Errorf("%d crashes", crashes)
+	}
+}
+
 func TestReplacements(t *testing.T) {
 	text := func() *configschema.Attribute { return &configschema.Attribute{Type: cty.String, Optional: true} }
 	block := func(names ...string) *configschema.Block {
@@ -615,6 +653,20 @@ func TestReplacements(t *testing.T) {
 		// Some providers list the accepted values in a random order.
 		"values in one order":     {typ: fakeType{block: block("name"), validate: oneOf("soft", "hard-b", "hard-a"), plan: hard}, want: Replaces{Changed: []string{"name"}, Removed: []string{"name"}}},
 		"values in another order": {typ: fakeType{block: block("name"), validate: oneOf("hard-a", "soft", "hard-b"), plan: hard}, want: Replaces{Changed: []string{"name"}, Removed: []string{"name"}}},
+		"arguments that exclude each other": {typ: fakeType{block: block("group", "key", "user"), validate: func(config cty.Value) []Problem {
+			set := 0
+			for _, name := range []string{"group", "key", "user"} {
+				if !config.GetAttr(name).IsNull() {
+					set++
+				}
+			}
+			if set == 1 {
+				return nil
+			}
+			return []Problem{{Message: fmt.Sprintf("Invalid Attribute Combination: %d attributes specified when one (and only one) of [group,key,user] is required", set)}}
+		}, plan: func(prior, next map[string]cty.Value) (bool, error) {
+			return prior != nil && (differ("group", prior, next) || differ("key", prior, next) || differ("user", prior, next)), nil
+		}}, want: Replaces{Changed: []string{"group", "key", "user"}}},
 		// Only the probe uses this value.
 		"crash with another value": {typ: fakeType{block: block("name"), plan: func(prior, next map[string]cty.Value) (bool, error) {
 			if next["name"].RawEquals(cty.StringVal("example-2")) {
@@ -663,17 +715,43 @@ func TestUnprovenStages(t *testing.T) {
 		seeded   bool
 		stage    string // the first one that does not pass
 		reason   string
+		cause    string
 		findings []string
 	}{
 		"hook that imports nothing": {
 			typ: fakeType{block: plain}, hook: func(s *fakeService) error { s.Resources = nil; return nil },
-			stage: stageBuilt, reason: "untested: the service does not import the generated object",
+			stage: stageBuilt, reason: "untested: the service does not import the generated object", cause: causeUnknown,
+		},
+		"hook that refuses invented values": {
+			typ:  fakeType{block: plain, validate: func(cty.Value) []Problem { return []Problem{{Path: []string{"name"}, Message: "not a color"}} }},
+			hook: func(s *fakeService) error { s.Resources = nil; return nil },
+			// The hook does not say why, but the provider names its argument.
+			stage: stageBuilt, reason: "untested: the service does not import the generated object", cause: causeUnknown + " " + causeValue,
+		},
+		"hook that leaves out a credential": {
+			typ: fakeType{block: plain}, hook: func(s *fakeService) error {
+				s.CountObjects(importreport.ReasonCredential, "example_thing", 1)
+				s.Resources = nil
+				return nil
+			},
+			stage: stageBuilt, reason: "untested: the service does not import the generated object", cause: causeExcluded,
+		},
+		"credential in an object that needs the API": {
+			typ: fakeType{block: plain, plan: func(_, _ map[string]cty.Value) (bool, error) {
+				return false, refusal{{Message: "dial tcp: connection refused"}}
+			}},
+			hook: func(s *fakeService) error {
+				s.CountObjects(importreport.ReasonCredential, "example_thing", 1)
+				s.Resources = nil
+				return nil
+			},
+			stage: stageBuilt, reason: "untested: the service does not import the generated object", cause: causeExcluded + " " + causeAPI,
 		},
 		"arguments from discovery": {
-			typ: fakeType{block: plain}, seeded: true, stage: stageBuilt, reason: "untested: discovery decides about some arguments, and it does not run here",
+			typ: fakeType{block: plain}, seeded: true, stage: stageBuilt, reason: "untested: discovery decides about some arguments, and it does not run here", cause: causeDiscovery,
 		},
 		"reference to itself": {
-			typ: fakeType{block: plain}, hook: set("name", "${example_thing.tfer--example.name}"), stage: stageValid, reason: "the configuration is not valid", findings: []string{"config", "invalid"},
+			typ: fakeType{block: plain}, hook: set("name", "${example_thing.tfer--example.name}"), stage: stageValid, reason: "the configuration is not valid", cause: causeReference, findings: []string{"config", "invalid"},
 		},
 		"replacement next to an update": {
 			typ: fakeType{block: nested, plan: func(prior, proposed map[string]cty.Value) (bool, error) {
@@ -699,7 +777,7 @@ func TestUnprovenStages(t *testing.T) {
 				}
 				return false, nil
 			}},
-			stage: stagePlan, reason: "untested: with rule: the provider crashes while it plans",
+			stage: stagePlan, reason: "untested: with rule: the provider crashes while it plans", cause: causeCrash,
 		},
 		"block without a valid configuration": {
 			typ: fakeType{block: nested, validate: func(config cty.Value) []Problem {
@@ -708,7 +786,7 @@ func TestUnprovenStages(t *testing.T) {
 				}
 				return nil
 			}},
-			stage: stageValid, reason: "untested: with rule: " + noConfiguration,
+			stage: stageValid, reason: "untested: with rule: " + noConfiguration, cause: causeUnknown,
 		},
 	} {
 		t.Run(title, func(t *testing.T) {
@@ -718,8 +796,12 @@ func TestUnprovenStages(t *testing.T) {
 			if tc.hook == nil {
 				tc.hook = func(*fakeService) error { return nil }
 			}
+			var discovery Discovery
+			if tc.seeded {
+				discovery.Unclear = map[string]string{"example_thing": "too many conditions"}
+			}
 			checker := &Checker{
-				Plugin: startFake(t, map[string]fakeType{"example_thing": tc.typ}), Provider: "example", Seeded: map[string]bool{"example_thing": tc.seeded},
+				Plugin: startFake(t, map[string]fakeType{"example_thing": tc.typ}), Provider: "example", Discovery: discovery,
 				Owners: map[string][]string{"example_thing": {"things"}},
 				Services: func() map[string]terraformutils.ServiceGenerator {
 					return map[string]terraformutils.ServiceGenerator{"things": &fakeService{hook: tc.hook}}
@@ -732,6 +814,9 @@ func TestUnprovenStages(t *testing.T) {
 			}
 			if !maps.Equal(result.Stages, want) {
 				t.Errorf("stages = %q, want %q", result.Stages, want)
+			}
+			if got := strings.Join(result.Causes, " "); got != tc.cause {
+				t.Errorf("causes = %q, want %q", got, tc.cause)
 			}
 			if got := keys(result.Findings); !slices.Equal(got, tc.findings) {
 				t.Errorf("findings = %+v, want %q", result.Findings, tc.findings)
@@ -811,9 +896,9 @@ func TestCrashesAreListed(t *testing.T) {
 	result := checkService(t, fakeType{block: block, validate: func(cty.Value) []Problem { return nil }, plan: func(_, proposed map[string]cty.Value) (bool, error) {
 		switch {
 		case has(proposed, "broken"):
-			return false, status.Error(codes.Unavailable, "error reading from server: EOF")
+			return false, status.Error(codes.Unavailable, "dial unix /tmp/plugin1: connect: connection refused")
 		case has(proposed, "api"):
-			return false, errors.New("dial tcp: connection refused")
+			return false, refusal{{Message: "dial tcp: connection refused"}}
 		}
 		return false, nil
 	}}, &fakeService{hook: func(*fakeService) error { return nil }})
@@ -837,11 +922,68 @@ func TestEmptyValueRulesOfDiscovery(t *testing.T) {
 		return false, nil
 	}}
 	for _, rules := range [][]string{nil, {"^note$"}} {
-		checker := &Checker{Plugin: startFake(t, map[string]fakeType{"example_thing": typ}), Provider: "example", AllowEmpty: map[string][]string{"example_thing": rules}}
+		checker := &Checker{Plugin: startFake(t, map[string]fakeType{"example_thing": typ}), Provider: "example", Discovery: Discovery{Rules: map[string][]Rules{"example_thing": {{Empty: rules}}}}}
 		result := checker.Check("example_thing")
 		if _, changes := result.Stages[stageStable]; changes != (rules != nil) {
 			t.Errorf("rules %q: stages = %q", rules, result.Stages)
 		}
+	}
+}
+
+// Discovery can give one of several sets of rules to an object.
+func TestAlternativeRulesOfDiscovery(t *testing.T) {
+	text := &configschema.Attribute{Type: cty.String, Optional: true}
+	typ := fakeType{
+		block: &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": legacyID, "name": text}},
+		validate: func(config cty.Value) []Problem {
+			if config.GetAttr("name").IsNull() {
+				return []Problem{{Path: []string{"name"}, Message: "name is needed"}}
+			}
+			return nil
+		},
+		plan: func(prior, proposed map[string]cty.Value) (bool, error) {
+			if prior == nil {
+				proposed["id"] = cty.UnknownVal(cty.String)
+				return false, nil
+			}
+			return !proposed["name"].RawEquals(prior["name"]), nil
+		},
+	}
+	ignored, null := Rules{Ignore: []string{"^name$"}}, json.RawMessage("null")
+	for name, tc := range map[string]struct {
+		rules         []Rules
+		stage, reason string // the first one that does not pass
+		assumed       []string
+	}{
+		"no effect":        {rules: []Rules{{Ignore: []string{"^note$"}}, {}}},
+		"one breaks it":    {rules: []Rules{ignored, {}}, stage: stageValid, reason: "untested: discovery decides about some arguments, and it does not run here"},
+		"all break it":     {rules: []Rules{ignored, {Ignore: []string{"^name$", "^note$"}}}, stage: stageValid, reason: "the provider does not accept the configuration: name is needed"},
+		"restored":         {rules: []Rules{{Ignore: ignored.Ignore, Fields: map[string]json.RawMessage{"name": null}}}, assumed: []string{"name"}},
+		"constant":         {rules: []Rules{{Fields: map[string]json.RawMessage{"name": json.RawMessage(`"other"`)}}}, stage: stageStable, reason: "replace name"},
+		"irrelevant rules": {rules: []Rules{{Empty: []string{"^missing$"}}, {}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checker := &Checker{
+				Plugin: startFake(t, map[string]fakeType{"example_thing": typ}), Provider: "example", Discovery: Discovery{Rules: map[string][]Rules{"example_thing": tc.rules}},
+				Owners: map[string][]string{"example_thing": {"things"}},
+				Services: func() map[string]terraformutils.ServiceGenerator {
+					return map[string]terraformutils.ServiceGenerator{"things": &fakeService{hook: func(*fakeService) error { return nil }}}
+				},
+			}
+			result, want := checker.Check("example_thing"), make(Stages)
+			if tc.stage != "" {
+				want.stop(tc.stage, tc.reason)
+			}
+			if !maps.Equal(result.Stages, want) {
+				t.Errorf("stages = %q, want %q", result.Stages, want)
+			}
+			if faulty := tc.stage != "" && !strings.HasPrefix(tc.reason, untested); faulty != (len(result.Findings) != 0) {
+				t.Errorf("findings = %+v", result.Findings)
+			}
+			if !slices.Equal(result.Assumed, tc.assumed) {
+				t.Errorf("assumed = %q, want %q", result.Assumed, tc.assumed)
+			}
+		})
 	}
 }
 

@@ -117,7 +117,9 @@ def state_errors(table, types, results, stale=True):
             yield f'{kind}: {key}: {found[kind, key]}'
     if not stale:
         return
-    for kind, key in sorted(decided - found.keys()):
+    # The provider can have a default for a value that no plan of an import shows.
+    needed = {(result['type'], f'default {path}') for result in results for path in result.get('defaults') or []}
+    for kind, key in sorted(decided - found.keys() - needed):
         yield f'{kind}: {key}: decision in state.json without a finding'
     for key in sorted(shared.keys() - {key for _, key in found}):
         yield f'*: {key}: decision in state.json without a finding'
@@ -126,17 +128,18 @@ def state_errors(table, types, results, stale=True):
 def find_defaults(reports, decisions):
     """List the arguments that an import has to write even if they are empty.
 
-    The check asks only the plugins, not the table that imports use. Each provider
-    and patch release with the same type has to agree."""
+    The check asks only the plugins, not the table that imports use. Each patch
+    release has to agree. Another provider with the same type can lack an argument,
+    so one of them is enough. If it plans a change instead, that is a finding."""
     found = {}
     for name, version, results in reports:
         for result in results:
             decided = decisions.get(name, {}).get(result['type'], {})
             paths = {path for path in result.get('defaults') or [] if f'default {path}' not in decided}
-            found.setdefault((result['type'], version), []).append(paths)
+            found.setdefault((result['type'], version), {}).setdefault(name, []).append(paths)
     table = {}
-    for (kind, version), sets in sorted(found.items()):
-        if paths := reduce(set.intersection, sets):
+    for (kind, version), providers in sorted(found.items()):
+        if paths := set().union(*(reduce(set.intersection, sets) for sets in providers.values())):
             table.setdefault(kind, {})[version] = sorted(paths)
     return table
 
@@ -159,6 +162,21 @@ def find_replacements(reports):
 
 def dump_defaults(table):
     return '{\n' + ',\n'.join(f'{json.dumps(kind)}: {json.dumps(versions)}' for kind, versions in sorted(table.items())) + '\n}\n'
+
+
+def keep_agreement(old, table, shared):
+    """Another provider with these types was not checked. So a partial run can show
+    that a recorded argument is wrong, but not that both providers agree on a new one.
+    shared has the checked version of each type."""
+    kept = {kind: versions for kind, versions in table.items() if kind not in shared}
+    for kind in shared.keys() & old.keys():
+        for version, changes in old[kind].items():
+            if version == shared[kind]:
+                found = table.get(kind, {}).get(version, {})
+                changes = {change: both for change, paths in changes.items() if (both := [path for path in paths if path in found.get(change, [])])}
+            if changes:
+                kept.setdefault(kind, {})[version] = changes
+    return kept
 
 
 def dump_replacements(table):
@@ -422,6 +440,13 @@ def judge(pins, inventory, decisions, names, directory):
         if set(names) != set(pins):  # The other providers were not checked.
             checked = {kind for name in names for kind in inventory[name]}
             table = {kind: versions for kind, versions in old.items() if kind not in checked} | table
+            if file is DEFAULTS:  # A provider that was not checked can need more for the same type.
+                others = {kind for name in set(pins) - set(names) for kind in inventory.get(name, {})}
+                for kind in checked & others & old.keys():
+                    table[kind] = {version: sorted({*old[kind].get(version, []), *table.get(kind, {}).get(version, [])}) for version in sorted(old[kind].keys() | table.get(kind, {}).keys())}
+            else:
+                others = {kind for name in set(pins) - set(names) for kind in inventory.get(name, {})}
+                table = keep_agreement(old, table, {kind: version for name in names for kind, version in inventory[name].items() if kind in others})
         if file is REPLACEMENTS:
             (directory / file.name).mkdir(exist_ok=True)
             for name, text in dump_replacements(table).items():

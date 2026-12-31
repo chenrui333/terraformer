@@ -8,10 +8,11 @@ package replacements
 func init() {
 	tables["azurerm"] = `5.16.0
 analysis_services_server location,name,resource_group_name
-container_group container.commands,cpu,environment_variables-,image,memory,name,secure_environment_variables- container.liveness_probe.exec-,failure_threshold-,initial_delay_seconds-,period_seconds-,success_threshold-,timeout_seconds- diagnostics.log_analytics.log_type-,metadata-,workspace_key dns_config.nameservers,options-,search_domains- dns_name_label-,dns_name_label_reuse_policy,exposed_port,ip_address_type,location,name,os_type,-priority,resource_group_name,restart_policy,sku,-subnet_ids,zones- image_registry_credential.password-,server,-user_assigned_identity_id,username- init_container.commands,environment_variables-,image,name,secure_environment_variables-
+application_gateway location,name,resource_group_name,zones-
+container_group container.commands,cpu,environment_variables-,image,memory,name,secure_environment_variables- container.liveness_probe.exec-,failure_threshold-,initial_delay_seconds-,period_seconds-,success_threshold-,timeout_seconds- container.liveness_probe.http_get.http_headers-,path-,port-,scheme- container.ports.port-,protocol container.readiness_probe.exec-,failure_threshold-,initial_delay_seconds-,period_seconds-,success_threshold-,timeout_seconds- container.readiness_probe.http_get.http_headers-,path-,port-,scheme- container.security.privilege_enabled container.volume.empty_dir,mount_path,name,read_only,secret-,share_name-,storage_account_key-,storage_account_name- container.volume.git_repo.directory-,revision-,url diagnostics.log_analytics.log_type-,metadata-,workspace_key dns_config.nameservers,options-,search_domains- dns_name_label-,dns_name_label_reuse_policy,exposed_port,ip_address_type,location,name,os_type,-priority,resource_group_name,restart_policy,sku,-subnet_ids,zones- image_registry_credential.password-,server,-user_assigned_identity_id,username- init_container.commands,environment_variables-,image,name,secure_environment_variables- init_container.security.privilege_enabled init_container.volume.empty_dir,mount_path,name,read_only,secret-,share_name-,storage_account_key-,storage_account_name- init_container.volume.git_repo.directory-,revision-,url
 container_registry location,name,resource_group_name
 container_registry_webhook location,name,registry_name,resource_group_name
-cosmosdb_account create_mode,free_tier_enabled,kind,location,name,resource_group_name
+cosmosdb_account create_mode,free_tier_enabled,kind,location,name,resource_group_name restore.database.collection_names-,name restore.gremlin_database.graph_names-,name restore.tables_to_restore-
 cosmosdb_sql_container account_name,-analytical_storage_ttl,database_name,name,partition_key_kind,partition_key_paths,partition_key_version-,resource_group_name unique_key.paths
 cosmosdb_sql_database account_name,name,resource_group_name
 cosmosdb_table account_name,name,resource_group_name
@@ -73,14 +74,14 @@ eventhub_namespace -dedicated_cluster_id,location,name,resource_group_name,sku
 eventhub_namespace_authorization_rule name,namespace_name,resource_group_name
 federated_identity_credential name
 key_vault location,name,resource_group_name
-kubernetes_cluster_node_pool -capacity_reservation_group_id,eviction_policy-,gpu_driver-,gpu_instance-,-host_group_id,name,os_type,priority,-proximity_placement_group_id,spot_max_price node_network_profile.node_public_ip_tags- windows_profile.outbound_nat_enabled
+kubernetes_cluster_node_pool -capacity_reservation_group_id,eviction_policy-,gpu_driver-,gpu_instance-,-host_group_id,name,os_type,priority,-proximity_placement_group_id,spot_max_price node_network_profile.node_public_ip_tags- upgrade_settings.-drain_timeout_in_minutes,-undrainable_node_behavior windows_profile.outbound_nat_enabled
 lb edge_zone-,location,name,resource_group_name,sku,sku_tier frontend_ip_configuration.zones-
 lb_backend_address_pool name
 lb_nat_rule name,resource_group_name
 lb_outbound_rule name
 lb_probe name
 lb_rule name
-linux_virtual_machine -availability_set_id,disable_password_authentication,edge_zone-,eviction_policy-,location,name,priority,resource_group_name,secure_boot_enabled,vtpm_enabled,zone- os_disk.-secure_vm_disk_encryption_set_id,security_encryption_type-
+linux_virtual_machine -availability_set_id,disable_password_authentication,edge_zone-,eviction_policy-,location,name,priority,resource_group_name,secure_boot_enabled,vtpm_enabled,zone- os_disk.-secure_vm_disk_encryption_set_id,security_encryption_type- plan.name,product,publisher source_image_reference.offer,publisher,sku,version
 log_analytics_workspace location,name,resource_group_name
 managed_disk create_option,edge_zone-,-gallery_image_reference_id,hyper_v_generation-,image_reference_id-,location,logical_sector_size,name,performance_plus_enabled,resource_group_name,-secure_vm_disk_encryption_set_id,security_type-,source_resource_id-,source_uri,storage_account_id-,trusted_launch_enabled,upload_size_bytes-,zone-
 management_lock lock_level,name,notes-,scope
@@ -105,20 +106,22 @@ private_dns_txt_record name
 private_dns_zone name,resource_group_name
 private_dns_zone_virtual_network_link name
 private_endpoint custom_network_interface_name-,edge_zone-,location,name,resource_group_name ip_configuration.member_name,name,private_ip_address,subresource_name- private_service_connection.name,subresource_names-
+private_link_service location,name,resource_group_name
 public_ip domain_name_label_scope-,edge_zone-,ip_tags-,ip_version,location,name,-public_ip_prefix_id,resource_group_name,sku,sku_tier,zones-
 public_ip_prefix -custom_ip_prefix_id,edge_zone,ip_version,location,name,prefix_length,resource_group_name,sku_tier,zones-
 purview_account location,managed_resource_group_name,name,resource_group_name
 redis_cache location,name,private_static_ip_address,resource_group_name,-subnet_id,zones-
 resource_group location,managed_by-,name
-role_assignment -delegated_managed_identity_resource_id,principal_type,role_definition_id,scope
+role_assignment -delegated_managed_identity_resource_id,principal_type,role_definition_id,role_definition_name,scope
 route name,resource_group_name,route_table_name
 route_filter location,resource_group_name
 route_table location,name,resource_group_name
 security_center_contact name
 security_center_subscription_pricing subplan-
+ssh_public_key location,name,resource_group_name
 storage_account account_kind,account_tier,dns_endpoint_type,edge_zone-,infrastructure_encryption_enabled,is_hns_enabled,location,name,nfsv3_enabled,-provisioned_billing_model_version,queue_encryption_key_type,resource_group_name,table_encryption_key_type
 storage_blob content_md5-,encryption_scope-,name,parallelism,size,source-,source_content-,source_uri-,storage_container_id,type
-storage_container default_encryption_scope,name,storage_account_id
+storage_container default_encryption_scope,encryption_scope_override_enabled,name,storage_account_id
 subnet name,resource_group_name,virtual_network_name
 subnet_service_endpoint_storage_policy location,name,resource_group_name
 synapse_firewall_rule name
@@ -129,8 +132,8 @@ synapse_sql_pool create_mode,name
 synapse_workspace -compute_subnet_id,data_exfiltration_protection_enabled,location,managed_resource_group_name,managed_virtual_network_enabled,name,resource_group_name,sql_administrator_login-,storage_data_lake_gen2_filesystem_id
 user_assigned_identity location,name,resource_group_name
 virtual_machine_packet_capture filter.local_ip_address-,local_port-,protocol,remote_ip_address-,remote_port- maximum_bytes_per_packet,maximum_bytes_per_session,maximum_capture_duration_in_seconds,name
-virtual_machine_scale_set eviction_policy-,location,name,priority-,proximity_placement_group_id-,resource_group_name,single_placement_group,zones- os_profile.computer_name_prefix
+virtual_machine_scale_set eviction_policy-,location,name,priority-,proximity_placement_group_id-,resource_group_name,single_placement_group,zones- os_profile.computer_name_prefix os_profile_linux_config.disable_password_authentication os_profile_linux_config.ssh_keys.key_data,path
 virtual_machine_scale_set_packet_capture filter.local_ip_address-,local_port-,protocol,remote_ip_address-,remote_port- machine_scope.exclude_instance_ids-,include_instance_ids- maximum_bytes_per_packet,maximum_bytes_per_session,maximum_capture_duration_in_seconds,name
 virtual_network edge_zone-,location,name,resource_group_name
-windows_virtual_machine -availability_set_id,edge_zone-,eviction_policy-,location,name,priority,resource_group_name,secure_boot_enabled,vtpm_enabled,zone- os_disk.-secure_vm_disk_encryption_set_id,security_encryption_type-`
+windows_virtual_machine -availability_set_id,edge_zone-,eviction_policy-,location,name,priority,resource_group_name,secure_boot_enabled,vtpm_enabled,zone- os_disk.-secure_vm_disk_encryption_set_id,security_encryption_type- plan.name,product,publisher`
 }

@@ -7,7 +7,7 @@ package replacements
 
 func init() {
 	tables["auth0"] = `1.64.0
-client client_id
+client client_id jwt_configuration.secret_encoded
 client_grant audience,client_id,subject_type
 custom_domain domain,type
 hook trigger_id

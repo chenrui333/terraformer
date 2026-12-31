@@ -9,6 +9,7 @@ func init() {
 	tables["cloudflare"] = `5.30.0
 access_rule account_id-,zone_id-
 account_dns_settings_internal_view account_id
+account_member account_id,email,status
 address_map account_id
 api_shield zone_id
 api_shield_operation endpoint,host,method,zone_id

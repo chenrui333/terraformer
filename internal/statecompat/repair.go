@@ -3,12 +3,15 @@
 package statecompat
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"maps"
 	"regexp"
 	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
@@ -21,12 +24,62 @@ type builder struct {
 	validate func(cty.Value) ([]Problem, error)
 	fixed    string // argument that has to stay in the configuration
 	last     bool   // start with the last problem
+	learned  *learned
+	needed   map[string]bool // arguments that a problem has asked for
+	dropped  map[string]bool // needed ones that were removed again
+	detour   *detour         // the first one for the current problem
+	taken    map[string]bool // each detour is taken once
 }
 
 const (
 	maxRepairs = 40
 	maxText    = 2000
+	maxHints   = 3 // messages that lead from one value to the next
 )
+
+// learned remembers which values solve a kind of problem, so that the next block
+// with the same one needs fewer calls.
+type learned struct {
+	good map[string]cty.Value
+	bad  map[string]bool
+}
+
+func newLearned() *learned { return &learned{make(map[string]cty.Value), make(map[string]bool)} }
+
+var volatile = regexp.MustCompile(`[0-9]+|[a-z0-9]+(?:_[a-z0-9]+)+`)
+
+// problemKind describes a problem without the names and values in it.
+func problemKind(problem Problem, l location, value cty.Value) string {
+	text := strings.ReplaceAll(problem.Message, l.name, "")
+	if texts := textsOf(value); len(texts) != 0 && texts[0] != "" {
+		text = whole(texts[0]).ReplaceAllString(text, "$1$2")
+	}
+	return l.name + " " + l.shape.attributes[l.name].Type.GoString() + " " + volatile.ReplaceAllString(text, "")
+}
+
+// quoting is a message about an old value with a new one instead.
+func quoting(message string, old, value cty.Value) string {
+	texts, more := textsOf(old), textsOf(value)
+	for i := range min(len(texts), len(more)) {
+		if texts[i] != "" {
+			message = strings.ReplaceAll(message, texts[i], more[i])
+		}
+	}
+	return message
+}
+
+// textsOf lists the texts in a value.
+func textsOf(value any) (out []string) {
+	if value, ok := value.(cty.Value); ok && value != cty.NilVal {
+		_ = cty.Walk(value, func(_ cty.Path, item cty.Value) (bool, error) {
+			if item.Type() == cty.String && item.IsKnown() && !item.IsNull() {
+				out = append(out, item.AsString())
+			}
+			return true, nil
+		})
+	}
+	return out
+}
 
 // repair changes a tree until the provider accepts it.
 func (b *builder) repair(t tree) (tree, []Problem, error) {
@@ -49,27 +102,244 @@ func (b *builder) fixAny(t tree, found []Problem) (tree, []Problem, error) {
 	if b.last {
 		slices.Reverse(order)
 	}
+	if b.needed == nil {
+		b.needed, b.dropped, b.taken = make(map[string]bool), make(map[string]bool), make(map[string]bool)
+	}
 	for _, problem := range order {
-		for _, target := range b.targets(t, problem) {
-			for _, change := range b.changes(target, problem) {
-				next := t.clone()
-				if !change(next) {
-					continue
+		targets := b.targets(t, problem)
+		steps := []func(tree, []Problem, Problem, location) (tree, []Problem, error){b.set, b.remove}
+		if exclusiveMessage.MatchString(problem.Message) {
+			slices.Reverse(steps)
+		}
+		b.detour = nil
+		for _, step := range steps {
+			for _, target := range targets {
+				if next, remaining, err := step(t, found, problem, target); err != nil || next != nil {
+					return next, remaining, err
 				}
-				remaining, err := b.validate(b.shape.value(next))
-				if err != nil {
-					return nil, nil, err
-				}
-				// A new block can have required arguments of its own.
-				_, nested := target.shape.children()[target.name]
-				added := nested && !target.set && !hasProblem(remaining, problem)
-				if added || len(remaining) < len(found) || len(remaining) == len(found) && !hasProblem(remaining, problem) && !samePath(remaining, problem) {
-					return next, remaining, nil
-				}
+			}
+		}
+		if next, remaining, err := b.setAll(t, found, problem, targets); err != nil || next != nil {
+			return next, remaining, err
+		}
+		if b.detour != nil {
+			if key := b.shape.value(b.detour.tree).GoString(); !b.taken[key] {
+				b.taken[key] = true
+				return b.detour.tree, b.detour.found, nil
 			}
 		}
 	}
 	return nil, nil, nil
+}
+
+// setAll sets all unset arguments that a message names, if no single one solves
+// the problem.
+func (b *builder) setAll(t tree, found []Problem, problem Problem, targets []location) (tree, []Problem, error) {
+	next, names := t.clone(), []string(nil)
+	for _, l := range targets {
+		attr := l.shape.attributes[l.name]
+		if l.set || attr == nil || attr.NestedType != nil || attr.Type == cty.NilType {
+			continue
+		}
+		if block := l.in(next); block != nil {
+			block[l.name] = sample(attr, "example")
+			names = append(names, l.plain())
+		}
+	}
+	if len(names) == 0 || len(names) == 1 && !problem.planned {
+		return nil, nil, nil
+	}
+	ok, remaining, err := b.try(next, found, problem, true, names...)
+	if err != nil || !ok {
+		return nil, nil, err
+	}
+	for _, name := range names {
+		b.needed[name] = true
+	}
+	return next, remaining, nil
+}
+
+// A detour solves a problem, but it needs more arguments. For example, a kind
+// asks for the block with its settings.
+type detour struct {
+	tree  tree
+	found []Problem
+}
+
+const maxDetour = 3 // new problems
+
+func (b *builder) consider(next tree, remaining, found []Problem, problem Problem) {
+	hidden := problem.planned && slices.ContainsFunc(remaining, func(other Problem) bool { return !other.planned })
+	if b.detour == nil && !hidden && !hasProblem(remaining, problem) && !samePath(remaining, problem) && len(remaining) <= len(found)+maxDetour {
+		b.detour = &detour{next, remaining}
+	}
+}
+
+// try tells if a change solves a problem without a new one in the same place.
+//
+// A provider plans only a valid configuration. An invalid one hides a problem of
+// the plan and does not solve it, except if only the new arguments are invalid.
+func (b *builder) try(next tree, found []Problem, problem Problem, added bool, names ...string) (bool, []Problem, error) {
+	remaining, err := b.validate(b.shape.value(next))
+	if err != nil {
+		return false, nil, err
+	}
+	if problem.planned && slices.ContainsFunc(remaining, func(other Problem) bool {
+		return !other.planned && !slices.ContainsFunc(names, func(name string) bool { return within(other, name) })
+	}) {
+		return false, remaining, nil
+	}
+	solved := !hasProblem(remaining, problem)
+	return added && solved || len(remaining) < len(found) || len(remaining) == len(found) && solved && !samePath(remaining, problem), remaining, nil
+}
+
+// set looks for a value that solves a problem.
+func (b *builder) set(t tree, found []Problem, problem Problem, l location) (tree, []Problem, error) {
+	attr := l.shape.attributes[l.name]
+	child, isNested := l.shape.kids[l.name]
+	with := func(value any) tree {
+		next := t.clone()
+		l.in(next)[l.name] = value
+		return next
+	}
+	if isNested {
+		var value any
+		if match := itemMinimum.FindStringSubmatch(problem.Message); match != nil {
+			n, _ := strconv.Atoi(match[1])
+			child.minItems = min(max(n, 1), 5)
+			value = child.minimal()
+		} else if !l.set {
+			value = child.minimal()
+		} else {
+			return nil, nil, nil
+		}
+		// A new block can have required arguments of its own.
+		next := with(value)
+		ok, remaining, err := b.try(next, found, problem, !l.set, l.plain())
+		if err != nil || !ok {
+			return nil, nil, err
+		}
+		b.needed[l.plain()] = b.needed[l.plain()] || !l.set
+		return next, remaining, nil
+	}
+	if attr == nil || attr.Type == cty.NilType {
+		return nil, nil, nil
+	}
+	current, _ := l.in(t)[l.name].(cty.Value)
+	kind := problemKind(problem, l, current)
+	// Without its path, the message can mean another argument with this name.
+	known := l.path() == strings.Join(problem.Path, ".")
+	var values []cty.Value
+	if b.learned != nil {
+		if b.learned.bad[kind] && known && l.set {
+			return nil, nil, nil
+		}
+		if good, ok := b.learned.good[kind]; ok {
+			values = append(values, good)
+		}
+	}
+	if !l.set {
+		values = append(values, sample(attr, "example"))
+	}
+	size := 1 // A list keeps its length.
+	if l.set && current.Type().IsCollectionType() && !current.Type().IsMapType() && current.LengthInt() > 1 {
+		size = current.LengthInt()
+	}
+	if more := severalItems(attr.Type, problem.Message); more != nil {
+		size = max(size, more[0].LengthInt())
+		values = append(values, more...)
+	}
+	values = append(values, candidates(attr.Type, problem.Message, size)...)
+	hints, seen := maxHints, map[string]bool{kind: true}
+	for i := 0; i < len(values); i++ {
+		if slices.ContainsFunc(values[:i], values[i].RawEquals) {
+			continue
+		}
+		next := with(values[i])
+		ok, remaining, err := b.try(next, found, problem, !l.set)
+		if err != nil {
+			return nil, nil, err
+		}
+		// Without a path, a message about the new value is the same problem.
+		if ok && !slices.ContainsFunc(remaining, func(other Problem) bool {
+			return len(problem.Path) == 0 && len(other.Path) == 0 && mentions(other.Message, values[i]) &&
+				quoting(problem.Message, current, values[i]) == other.Message
+		}) {
+			if b.learned != nil {
+				b.learned.good[kind] = values[i]
+			}
+			b.needed[l.plain()] = b.needed[l.plain()] || !l.set
+			return next, remaining, nil
+		}
+		b.consider(next, remaining, found, problem)
+		if l.set && !attr.Type.IsMapType() && !values[i].RawEquals(current) && hasProblem(remaining, problem) && mentions(problem.Message, current) {
+			return nil, nil, nil // The message still has the old value, so it means another argument.
+		}
+		// The next message can say more about the value.
+		for _, other := range remaining {
+			about := slices.Equal(other.Path, problem.Path) || problem.planned && !other.planned && within(other, l.plain())
+			if !about || other.String() == problem.String() || hints == 0 {
+				continue
+			}
+			if text := problemKind(other, l, values[i]); !seen[text] {
+				seen[text] = true
+				hints--
+				more := typed(attr.Type, hinted(other.Message), size)
+				values = slices.Insert(values, i+1, more...)
+			}
+		}
+	}
+	if b.learned != nil && known {
+		b.learned.bad[kind] = true
+	}
+	return nil, nil, nil
+}
+
+// remove leaves out an argument if nothing needs it.
+func (b *builder) remove(t tree, found []Problem, problem Problem, l location) (tree, []Problem, error) {
+	attr := l.shape.attributes[l.name]
+	child, path := l.shape.kids[l.name], l.plain()
+	required := attr != nil && attr.Required || attr == nil && child.minItems > 0
+	if !l.set || required || path == b.fixed || strings.HasPrefix(b.fixed, path+".") {
+		return nil, nil, nil
+	}
+	if b.needed[path] {
+		// Two needed arguments can exclude each other. Try once without this one.
+		if b.dropped[path] || !exclusiveMessage.MatchString(problem.Message) {
+			return nil, nil, nil
+		}
+		b.dropped[path] = true
+	}
+	next := t.clone()
+	delete(l.in(next), l.name)
+	ok, remaining, err := b.try(next, found, problem, false)
+	if err != nil || !ok {
+		b.consider(next, remaining, found, problem)
+		return nil, nil, err
+	}
+	return next, remaining, nil
+}
+
+// mentions tells if a message has one of the texts in a value.
+func mentions(message string, value any) bool {
+	return slices.ContainsFunc(textsOf(value), func(text string) bool {
+		return text != "" && whole(text).MatchString(message)
+	})
+}
+
+// within tells whether a problem is about an argument or a part of it. The path
+// of a problem in a set can end at the set, and some problems have no path.
+func within(problem Problem, name string) bool {
+	if len(problem.Path) == 0 {
+		return slices.Contains(wordPattern.FindAllString(problem.Message, -1), name[strings.LastIndex(name, ".")+1:])
+	}
+	plain := strings.Join(slices.DeleteFunc(slices.Clone(problem.Path), isIndex), ".") + "."
+	return strings.HasPrefix(plain, name+".") || strings.HasPrefix(name+".", plain)
+}
+
+// whole finds a text that is not a part of a longer word.
+func whole(text string) *regexp.Regexp {
+	return regexp.MustCompile(`(^|[^\w-])` + regexp.QuoteMeta(text) + `($|[^\w-])`)
 }
 
 func hasProblem(all []Problem, one Problem) bool {
@@ -120,7 +390,7 @@ func (s shape) locations(t tree, parent []string) []location {
 			out = append(out, location{parent, s, name, t[name] != nil})
 		}
 	}
-	kids := s.children()
+	kids := s.kids
 	for _, name := range slices.Sorted(maps.Keys(kids)) {
 		here := append(slices.Clip(parent), name)
 		switch child := t[name].(type) {
@@ -144,7 +414,7 @@ var (
 	indexes     = regexp.MustCompile(`\.[0-9]+`)
 )
 
-var fullPath = regexp.MustCompile(`"((?:[a-z][a-z0-9_]*\.[0-9]+\.)+[a-z][a-z0-9_]*)"`)
+var fullPath = regexp.MustCompile(`((?:[a-z][a-z0-9_]*\.[0-9]+\.)+[a-z][a-z0-9_]*)`)
 
 // named corrects the last name of a path. Nested checks of the old plugin SDK
 // share memory, so a path can end in a neighbor of the argument that the message
@@ -153,6 +423,11 @@ var fullPath = regexp.MustCompile(`"((?:[a-z][a-z0-9_]*\.[0-9]+\.)+[a-z][a-z0-9_
 // says it, too.
 func (s shape) named(problem Problem, legacy bool) []string {
 	path := problem.Path
+	if len(path) == 1 { // The answer lacks the place in a set, but the message can have it.
+		if match := fullPath.FindStringSubmatch(problem.Message); match != nil && strings.HasPrefix(match[1], path[0]+".") {
+			return strings.Split(match[1], ".")
+		}
+	}
 	if len(path) < 2 {
 		return path
 	}
@@ -171,7 +446,7 @@ func (s shape) named(problem Problem, legacy bool) []string {
 	}
 	last := len(path) - 1
 	for _, step := range path[:last] {
-		if child, ok := s.children()[step]; ok {
+		if child, ok := s.kids[step]; ok {
 			s = child.shape
 		}
 	}
@@ -224,7 +499,7 @@ func (b *builder) targets(t tree, problem Problem) []location {
 	path := strings.Join(problem.Path, ".")
 	words := make(map[string]bool)
 	for _, word := range wordPattern.FindAllString(problem.Message, -1) {
-		words[word] = true
+		words[word], words[strings.ToLower(word)] = true, true
 	}
 	type scored struct {
 		location
@@ -232,8 +507,8 @@ func (b *builder) targets(t tree, problem Problem) []location {
 	}
 	var all []scored
 	for _, l := range b.shape.locations(t, nil) {
-		score := 0
-		switch own := l.path(); {
+		score, own := 0, l.path()
+		switch {
 		case path != "" && (own == path || strings.HasPrefix(path, own+".") && !strings.Contains(path[len(own)+1:], "_")):
 			score = 4
 		case words[l.name] && path != "" && strings.HasPrefix(own, path+"."):
@@ -242,9 +517,31 @@ func (b *builder) targets(t tree, problem Problem) []location {
 			score = 2
 		case words[l.name]:
 			score = 1
+		case path != "" && strings.HasPrefix(own, path+".") && slices.ContainsFunc(strings.Split(l.name, "_"), func(part string) bool { return words[part] }):
+			score = 1 // "State must be one of" means state_value.
+		}
+		// Some messages name only the value. Every generated one is similar, so
+		// prefer the arguments next to the path.
+		if value, _ := l.in(t)[l.name].(cty.Value); score == 0 && l.set && !slices.Equal(textsOf(value), []string{"a"}) && mentions(problem.Message, value) {
+			switch {
+			case path == "":
+				score = 1 // Rather an argument that the message names.
+			case strings.HasPrefix(own, path+"."):
+				score = 3
+			case strings.HasPrefix(own, strings.Join(problem.Path[:len(problem.Path)-1], ".")):
+				score = 2
+			}
 		}
 		if score > 0 {
 			all = append(all, scored{l, score})
+		}
+	}
+	if len(all) == 0 && path == "" {
+		// The message names nothing, so it can mean each text.
+		for _, l := range b.shape.locations(t, nil) {
+			if value, ok := l.in(t)[l.name].(cty.Value); ok && value.Type() == cty.String {
+				all = append(all, scored{l, 1})
+			}
 		}
 	}
 	slices.SortStableFunc(all, func(a, b scored) int { return b.score - a.score })
@@ -255,54 +552,18 @@ func (b *builder) targets(t tree, problem Problem) []location {
 	return out
 }
 
-// changes lists what could resolve a problem with an argument.
-func (b *builder) changes(l location, problem Problem) []func(tree) bool {
-	attr := l.shape.attributes[l.name]
-	child, isNested := l.shape.children()[l.name]
-	set := func(value any) func(tree) bool {
-		return func(t tree) bool { l.in(t)[l.name] = value; return true }
-	}
-	var out []func(tree) bool
-	if !l.set {
-		if isNested {
-			return append(out, set(child.minimal()))
-		}
-		out = append(out, set(sample(attr, "example")))
-	}
-	if match := itemMinimum.FindStringSubmatch(problem.Message); match != nil {
-		n, _ := strconv.Atoi(match[1])
-		if isNested {
-			child.minItems = min(n, 5)
-			out = append(out, set(child.minimal()))
-		} else if attr.Type.IsListType() || attr.Type.IsSetType() {
-			items := make([]cty.Value, min(max(n, 1), 5))
-			for i := range items {
-				items[i] = sampleType(plainType(attr.Type).ElementType(), "example-"+strconv.Itoa(i), int64(i+1))
-			}
-			if attr.Type.IsSetType() {
-				out = append(out, set(cty.SetVal(items)))
-			} else {
-				out = append(out, set(cty.ListVal(items)))
-			}
-		}
-	}
-	if !isNested && attr != nil {
-		for _, value := range candidates(attr.Type, problem.Message) {
-			out = append(out, set(value))
-		}
-	}
-	required := attr != nil && attr.Required || attr == nil && child.minItems > 0
-	if l.set && !required && indexes.ReplaceAllString(l.path(), "") != b.fixed && !strings.HasPrefix(b.fixed, indexes.ReplaceAllString(l.path(), "")+".") {
-		out = append(out, func(t tree) bool { delete(l.in(t), l.name); return true })
-	}
-	return out
-}
-
 // minimal is one block with only what the schema requires.
 func (n nested) minimal() any {
 	items := make([]tree, max(1, n.minItems))
 	for i := range items {
 		items[i] = n.shape.minimal()
+		if i > 0 && n.nesting == configschema.NestingSet { // Equal items are one item.
+			for name, value := range items[i] {
+				if text, ok := value.(cty.Value); ok && text.Type() == cty.String && text.AsString() == "example" {
+					items[i][name] = cty.StringVal("example-" + strconv.Itoa(i))
+				}
+			}
+		}
 	}
 	return n.one(items...)
 }
@@ -315,13 +576,16 @@ func (s shape) minimal() tree {
 	for name, attr := range s.attributes {
 		if attr.Required && attr.NestedType == nil {
 			text := "example"
+			if strings.HasPrefix(name, "parent") {
+				text = "parent" // Not the object itself.
+			}
 			if policyName.MatchString(name) {
 				text = `{"Statement":[],"Version":"2012-10-17"}`
 			}
 			out[name] = sample(attr, text)
 		}
 	}
-	for name, child := range s.children() {
+	for name, child := range s.kids {
 		if child.minItems > 0 {
 			out[name] = child.minimal()
 		}
@@ -376,17 +640,31 @@ var (
 		"{}", "[]", `{"a":"b"}`, `[{"a":"b"}]`, `{"Version":"2012-10-17","Statement":[]}`, "a: b", "ZXhhbXBsZQ==",
 		"5m", "1h", "60s", "PT5M", "P1D", "1d", "UTC", "America/New_York", "rate(1 day)", "cron(0 0 * * ? *)", "0 0 * * *", "sun:01:00-sun:02:00", "01:00-02:00",
 		"/", "/example", "/example/", "example/example", "example/example/example", "example:example", "projects/example/topics/example", "gs://example", "s3://example",
-		"#ffffff", "*", "tcp", "1.0", "1.2.3", "ami-12345678", "0.5", "10%",
+		"#ffffff", "*", "tcp", "1.0", "1.2.3", "ami-12345678", "0.5", "10%", "US", "en", "USD",
+		"169.254.6.0/29", "169.254.6.0/30", "ingress", "IPv4", sshKey(),
+		"TCP:80", "03:00", "https://example.vault.azure.net/keys/example/00000000000000000000000000000000",
 	}
 )
 
-// candidates reads the accepted values from a message, then guesses.
 var (
-	itemMinimum = regexp.MustCompile(`requires ([0-9]+) item minimum`)
+	itemMinimum = regexp.MustCompile(`(?i)(?:requires|at least|minimum(?: of)?|not less than) ([0-9]+) (?:\w+ )?(?:item|element|block|entr|value)`)
 	valueList   = regexp.MustCompile(`(?:types|values|options)(?: are)?: ([\w.-]+(?:, [\w.-]+)+)`)
-	affix       = regexp.MustCompile(`must (start|end) with (?:extension name )?["']([^"']+)["']`)
-	pattern     = regexp.MustCompile(`match regexp (\S+)`)
+	choices     = regexp.MustCompile(`(?i)(?:one of|either|(?:valid|allowed|supported|accepted|possible|available)(?: \w+)?(?: are| is)?|must be)(?: the following)?(?: \w+)?:?\s+([^.;\n]+)`)
+	affix       = regexp.MustCompile(`(?:must |should )?(start|begin|end)s? with (?:extension name |a |an |the )?(?:prefix |suffix )?["'` + "`" + `]([^"'` + "`" + `]+)["'` + "`" + `]`)
+	pattern     = regexp.MustCompile(`(?i)(?:match(?:es)?|satisfy|comply with|pattern|regexp?)(?: the| a)?(?: regexp?| regular expression| pattern)?(?: pattern)?:?\s+["'` + "`" + `/]?(\^?[^\s"'` + "`" + `]*[\[\\^$(][^\s"'` + "`" + `]*)`)
+	lengths     = regexp.MustCompile(`(?i)length|characters|long`)
+	layout      = regexp.MustCompile(`\S*2006\S*`)
+	capitals    = regexp.MustCompile(`\b[A-Z][A-Z0-9_]{2,}\b`)
 )
+
+// sshKey builds a public key that belongs to nobody.
+func sshKey() string {
+	field := func(value string) string {
+		return string(binary.BigEndian.AppendUint32(nil, uint32(len(value)))) + value //nolint:gosec // short
+	}
+	key := field("ssh-rsa") + field("\x01\x00\x01") + field("\x00"+strings.Repeat("\xc5", 256))
+	return "ssh-rsa " + base64.StdEncoding.EncodeToString([]byte(key)) + " example"
+}
 
 // matching returns a short text for a simplified expression.
 func matching(re *syntax.Regexp) string {
@@ -394,6 +672,16 @@ func matching(re *syntax.Regexp) string {
 	case syntax.OpLiteral:
 		return string(re.Rune)
 	case syntax.OpCharClass:
+		for _, want := range "a1A" { // Rather a letter than a sign.
+			for i := 0; i+1 < len(re.Rune); i += 2 {
+				if re.Rune[i] <= want && want <= re.Rune[i+1] {
+					return string(want)
+				}
+			}
+		}
+		if len(re.Rune) == 0 {
+			return ""
+		}
 		return string(re.Rune[0])
 	case syntax.OpAnyChar, syntax.OpAnyCharNotNL:
 		return "a"
@@ -409,17 +697,41 @@ func matching(re *syntax.Regexp) string {
 	return ""
 }
 
-func candidates(typ cty.Type, message string) []cty.Value {
-	if typ == cty.NilType {
-		typ = cty.DynamicPseudoType
+// severalItems builds a list with as many items as a message asks for.
+func severalItems(typ cty.Type, message string) []cty.Value {
+	match := itemMinimum.FindStringSubmatch(message)
+	if typ = plainType(typ); match == nil || !typ.IsListType() && !typ.IsSetType() {
+		return nil
 	}
-	typ = plainType(typ)
-	var texts []string
-	var ints []int64
+	n, _ := strconv.Atoi(match[1])
+	items := make([]cty.Value, min(max(n, 1), 5))
+	for i := range items {
+		items[i] = sampleType(typ.ElementType(), "example-"+strconv.Itoa(i), int64(i+1))
+	}
+	if typ.IsSetType() {
+		return []cty.Value{cty.SetVal(items)}
+	}
+	return []cty.Value{cty.ListVal(items)}
+}
+
+// A hint is what a message says about the accepted values.
+type hint struct {
+	texts   []string
+	numbers []int64
+}
+
+func hinted(message string) hint {
+	var h hint
 	add := func(text string) {
 		// A message quotes the last value, so derived ones could grow forever.
-		if text = strings.TrimSpace(text); text != "" && len(text) <= maxText && !slices.Contains(texts, text) {
-			texts = append(texts, text)
+		if text = strings.TrimSpace(text); text != "" && len(text) <= maxText && len(h.texts) < 40 && !slices.Contains(h.texts, text) {
+			h.texts = append(h.texts, text)
+		}
+	}
+	for _, match := range pattern.FindAllStringSubmatch(message, 2) {
+		expression := strings.TrimRight(match[1], ",.")
+		if re, err := syntax.Parse(expression, syntax.Perl); err == nil {
+			add(matching(re.Simplify()))
 		}
 	}
 	for _, match := range bracketed.FindAllStringSubmatch(message, -1) {
@@ -438,23 +750,49 @@ func candidates(typ cty.Type, message string) []cty.Value {
 			add(text)
 		}
 	}
-	if match := affix.FindStringSubmatch(message); match != nil {
-		add(match[2] + "1")
-		add("example" + match[2])
-	}
-	if match := pattern.FindStringSubmatch(message); match != nil {
-		if re, err := syntax.Parse(match[1], syntax.Perl); err == nil {
-			add(matching(re.Simplify()))
+	for _, match := range affix.FindAllStringSubmatch(message, 3) {
+		if match[1] == "end" {
+			add("example" + match[2])
+		} else {
+			add(match[2] + "1")
+			add(match[2] + "example")
 		}
 	}
-	if len(texts) > 40 {
-		texts = texts[:40]
+	for _, text := range layout.FindAllString(message, 2) {
+		add(time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC).Format(strings.Trim(text, "\"'`(),.")))
 	}
 	for _, match := range numbers.FindAllString(message, 12) {
 		if number, err := strconv.ParseInt(match, 10, 64); err == nil {
-			ints = append(ints, number, number+1)
+			h.numbers = append(h.numbers, number, number+1)
 		}
 	}
+	if lengths.MatchString(message) {
+		for _, number := range h.numbers {
+			if number > 1 && number <= maxText {
+				add(strings.Repeat("a", int(number)))
+				add(strings.Repeat("0", int(number)))
+			}
+		}
+	}
+	for _, match := range choices.FindAllStringSubmatch(message, 3) {
+		for _, text := range strings.FieldsFunc(match[1], func(r rune) bool { return strings.ContainsRune(" ,|/()[]", r) }) {
+			if text = strings.Trim(text, "\"'`:"); text != "or" && text != "and" {
+				add(text)
+			}
+		}
+	}
+	for _, text := range capitals.FindAllString(message, -1) {
+		add(text)
+	}
+	for _, number := range h.numbers {
+		add(strconv.FormatInt(number, 10))
+	}
+	return h
+}
+
+// typed turns texts and numbers into values of a type.
+func typed(typ cty.Type, h hint, size int) []cty.Value {
+	typ = plainType(typ)
 	base := typ
 	for base.IsCollectionType() {
 		base = base.ElementType()
@@ -462,19 +800,52 @@ func candidates(typ cty.Type, message string) []cty.Value {
 	var out []cty.Value
 	switch {
 	case base == cty.Number:
-		for _, number := range append(ints, 1, 5, 10, 60, 100, 300, 1024, 3600, 86400) {
-			out = append(out, sampleType(typ, "", number))
+		for _, number := range h.numbers {
+			out = append(out, sampleItems(typ, "", number, size))
 		}
-	case base == cty.String || base == cty.DynamicPseudoType:
-		for _, text := range append(texts, plainTexts...) {
-			out = append(out, sampleType(typ, text, 1))
-		}
-	case base == cty.Bool && typ == cty.Bool:
+	case typ == cty.Bool:
 		out = append(out, cty.True, cty.False)
 	default:
-		for _, text := range append(texts, plainTexts...) {
-			out = append(out, sampleType(typ, text, 1))
+		for _, text := range h.texts {
+			out = append(out, sampleItems(typ, text, 1, size))
 		}
+	}
+	return out
+}
+
+// sampleItems builds different items for a longer list.
+func sampleItems(typ cty.Type, text string, number int64, size int) cty.Value {
+	if size < 2 {
+		return sampleType(typ, text, number)
+	}
+	items := make([]cty.Value, size)
+	for i := range items {
+		suffix := ""
+		if i > 0 {
+			suffix = strconv.Itoa(i)
+		}
+		items[i] = sampleType(typ.ElementType(), text+suffix, number+int64(i))
+	}
+	if typ.IsSetType() {
+		return cty.SetVal(items)
+	}
+	return cty.ListVal(items)
+}
+
+// candidates reads the accepted values from a message, then guesses.
+func candidates(typ cty.Type, message string, size int) []cty.Value {
+	if typ == cty.NilType {
+		typ = cty.DynamicPseudoType
+	}
+	h := hinted(message)
+	out := typed(typ, h, size)
+	if typ.IsMapType() && typ.ElementType() == cty.String {
+		for _, key := range []string{"en", "a", "1"} { // The key can be what is wrong.
+			out = append(out, cty.MapVal(map[string]cty.Value{key: cty.StringVal("example")}))
+		}
+	}
+	if plainType(typ) != cty.Bool {
+		out = append(out, typed(typ, hint{plainTexts, []int64{1, 5, 10, 60, 100, 300, 1024, 3600, 86400}}, size)...)
 	}
 	return out
 }
