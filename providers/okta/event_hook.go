@@ -34,12 +34,7 @@ func (g EventHookGenerator) createResources(eventHookList []okta.EventHook) []te
 			g.CountSkipped(importreport.ReasonCredential, "okta_event_hook", eventHook.GetId())
 			continue
 		}
-		resources = append(resources, terraformutils.NewSimpleResource(
-			eventHook.GetId(),
-			"event_hook_"+eventHook.GetName(),
-			"okta_event_hook",
-			"okta",
-			[]string{}))
+		resources = append(resources, withStatus(eventHook.GetId(), "event_hook_"+eventHook.GetName(), "okta_event_hook", eventHook.GetStatus()))
 	}
 	return resources
 }
@@ -47,6 +42,7 @@ func (g EventHookGenerator) createResources(eventHookList []okta.EventHook) []te
 // Recheck the refreshed endpoint in case credentials were added after discovery.
 // The shared credential rules check the authentication and headers.
 func (g *EventHookGenerator) PostConvertHook() error {
+	g.skipUnknownStatus()
 	for _, resource := range g.Resources {
 		if !safeEventHookURL(resource.InstanceState.Attributes["channel.uri"]) {
 			return importreport.WithReason(importreport.ReasonCredential, errors.New("okta: cannot safely export refreshed event hook URL"))

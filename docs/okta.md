@@ -44,12 +44,27 @@ These selectors can emit different or additional Terraform types:
 | `okta_policy_password` | `okta_policy_password`, `okta_policy_password_default` |
 | `okta_user_schema` | `okta_user_schema_property`, `okta_user_base_schema_property` |
 
-#### Inactive identity providers
+#### Rate limits
 
-The Okta provider does not read the `status` of `okta_idp_oidc` and
-`okta_idp_social`. An import writes `status = ""`, also for an inactive identity
-provider. Set the real value, `ACTIVE` or `INACTIVE`, before you change such a
-resource. Without the argument, the provider uses its default `ACTIVE`.
+If Okta limits the request rate, Terraformer waits up to 90 seconds and tries up to
+three times again. `OKTA_CLIENT_RATE_LIMIT_MAX_BACKOFF` (in seconds) and
+`OKTA_CLIENT_RATE_LIMIT_MAX_RETRIES` change this. Factors and policy rules use an
+older client. It reads the same variables, but its defaults are 30 seconds and two
+retries.
+
+#### Object status
+
+Identity providers, event hooks and group rules keep their status, also if they are
+inactive. If the provider reads none, the import uses the status from the list, also
+for a filter by status. If the list has none either, the import skips the object as
+`unsupported`: the provider would use its default `ACTIVE` and could activate an
+inactive object.
+
+The Okta provider never reads the `status` of `okta_idp_oidc` and `okta_idp_social`.
+Terraformer 0.23.0 wrote `status = ""` for them, and older versions left the argument
+out. Without it, the provider uses its default `ACTIVE`, also for an inactive identity
+provider. Import again, or set the real value, `ACTIVE` or `INACTIVE`, before you
+change such a resource. With older state, the first plan shows this value as a change.
 
 #### Hook migration
 

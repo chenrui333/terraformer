@@ -16,14 +16,14 @@ type IdpSocialGenerator struct {
 func (g IdpSocialGenerator) createResources(idpSocialList []okta.IdentityProvider) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, idp := range idpSocialList {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			idp.GetId(),
-			"idp_"+normalizeResourceName(idp.GetType()+"_"+idp.GetName()),
-			"okta_idp_social",
-			"okta",
-			[]string{}))
+		resources = append(resources, withStatus(idp.GetId(), "idp_"+normalizeResourceName(idp.GetType()+"_"+idp.GetName()), "okta_idp_social", idp.GetStatus()))
 	}
 	return resources
+}
+
+func (g *IdpSocialGenerator) PostConvertHook() error {
+	g.skipUnknownStatus()
+	return nil
 }
 
 // Generate Terraform Resources from Okta API,

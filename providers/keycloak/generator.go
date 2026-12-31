@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -382,6 +383,15 @@ func (g *RealmGenerator) InitResources() error {
 func (g *RealmGenerator) PostConvertHook() error {
 	// The provider reads -1 for a cache without a fixed time, but refuses it.
 	g.OmitValue("keycloak_ldap_user_federation", "-1", "cache.eviction_day", "cache.eviction_hour", "cache.eviction_minute")
+	// Without an SSL policy, the provider would set its default, which can be weaker,
+	// and it refuses each update with an empty one.
+	g.Resources = slices.DeleteFunc(g.Resources, func(r terraformutils.Resource) bool {
+		if r.InstanceInfo.Type != "keycloak_realm" || r.InstanceState.Attributes["ssl_required"] != "" {
+			return false
+		}
+		g.CountSkipped(importreport.ReasonUnsupported, "keycloak_realm", r.InstanceState.ID)
+		return true
+	})
 	mapRealmIDs := map[string]string{}
 	mapUserFederationIDs := map[string]string{}
 	mapGroupIDs := map[string]string{}

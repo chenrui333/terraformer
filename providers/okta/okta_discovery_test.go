@@ -86,9 +86,11 @@ func TestOktaInlineHookCannotSelectEventHooks(t *testing.T) {
 
 func TestOktaEventHookImportBoundaries(t *testing.T) {
 	id := "wh-1"
+	inactive := "INACTIVE"
 	safe := oktasdk.EventHook{
-		Id:   &id,
-		Name: "events",
+		Id:     &id,
+		Status: &inactive,
+		Name:   "events",
 		Channel: oktasdk.EventHookChannel{
 			Type:    "HTTP",
 			Version: "1.0.0",
@@ -122,7 +124,84 @@ func TestOktaEventHookImportBoundaries(t *testing.T) {
 		got[1].Reason != importreport.ReasonUnsupported || got[1].Objects != 2 {
 		t.Fatalf("counted %v, want 4 hooks with credentials and 2 unsupported ones", got)
 	}
-	assertOktaResource(t, resources[0], id, "event_hook_events", "okta_event_hook", map[string]string{})
+	assertOktaResource(t, resources[0], id, "event_hook_events", "okta_event_hook", map[string]string{"status": "INACTIVE"})
+}
+
+// The provider activates an object without a status.
+func TestOktaUnknownStatus(t *testing.T) {
+	for kind, g := range map[string]terraformutils.ServiceGenerator{
+		"okta_idp_oidc": &IdpOIDCGenerator{}, "okta_idp_saml": &IdpSAMLGenerator{}, "okta_idp_social": &IdpSocialGenerator{},
+		"okta_event_hook": &EventHookGenerator{}, "okta_group_rule": &GroupRuleGenerator{},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			skips := &importreport.Skips{}
+			g.CollectSkips(skips)
+			unknown, inactive := withStatus("unknown", "unknown", kind, ""), withStatus("inactive", "inactive", kind, "INACTIVE")
+			for _, r := range []terraformutils.Resource{unknown, inactive} {
+				r.InstanceState.Attributes["channel.uri"] = "https://example.com/events"
+			}
+			g.SetResources([]terraformutils.Resource{unknown, inactive})
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			if got := g.GetResources(); len(got) != 1 || got[0].InstanceState.ID != "inactive" {
+				t.Errorf("got %v", got)
+			}
+			if got := skips.All(); len(got) != 1 || got[0].Reason != importreport.ReasonUnsupported || got[0].Objects != 1 {
+				t.Errorf("counted %v", got)
+			}
+		})
+	}
+}
+
+// The list has the status, but the response for one object can miss it.
+func TestOktaStatusAfterRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		read cty.Value
+		want string // the status after the refresh
+	}{
+		{"missing", cty.NullVal(cty.String), "INACTIVE"},
+		{"empty", cty.StringVal(""), "INACTIVE"},
+		{"changed", cty.StringVal("ACTIVE"), "ACTIVE"},
+	} {
+		for _, filter := range []string{"", "INACTIVE"} {
+			t.Run(tc.name+filter, func(t *testing.T) {
+				id, name, status := "rule-1", "Assign editors", "INACTIVE"
+				g := &GroupRuleGenerator{}
+				skips := &importreport.Skips{}
+				g.CollectSkips(skips)
+				g.Resources = g.createResources([]oktasdk.GroupRule{{Id: &id, Name: &name, Status: &status}})
+				if filter != "" {
+					g.Filter = []terraformutils.ResourceFilter{{FieldPath: "status", AcceptableValues: []string{filter}}}
+				}
+				g.InitialCleanup()
+				if len(g.Resources) != 1 {
+					t.Fatal("the filter removed the rule before the refresh")
+				}
+				r := &g.Resources[0]
+				read := cty.ObjectVal(map[string]cty.Value{"id": cty.StringVal(id), "status": tc.read})
+				r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(r.InstanceState.RestoreDiscovered(read), read.Type(), 0)
+				g.PostRefreshCleanup()
+				if err := g.PostConvertHook(); err != nil {
+					t.Fatal(err)
+				}
+				if filter != "" && tc.want != filter {
+					if len(g.Resources) != 0 {
+						t.Errorf("kept %v against the filter", g.Resources)
+					}
+					return
+				}
+				if len(g.Resources) != 1 || len(skips.All()) != 0 {
+					t.Fatalf("got %d rules, skipped %v", len(g.Resources), skips.All())
+				}
+				state := g.Resources[0].InstanceState
+				if state.Attributes["status"] != tc.want || !strings.Contains(string(state.TypedAttributes), `"status":"`+tc.want+`"`) {
+					t.Errorf("got %v and %s, want %s", state.Attributes, state.TypedAttributes, tc.want)
+				}
+			})
+		}
+	}
 }
 
 func TestOktaEventHookRefreshBoundaries(t *testing.T) {
@@ -147,7 +226,8 @@ func TestOktaEventHookRefreshBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := cty.ObjectVal(map[string]cty.Value{
-				"id": cty.StringVal("wh-1"),
+				"id":     cty.StringVal("wh-1"),
+				"status": cty.StringVal("ACTIVE"),
 				"channel": cty.MapVal(map[string]cty.Value{
 					"type":    cty.StringVal("HTTP"),
 					"version": cty.StringVal("1.0.0"),
@@ -197,7 +277,7 @@ func TestOktaIDPCreateResources(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertOktaResource(t, tt.resource, tt.resource.InstanceState.ID, tt.wantName, tt.wantType, map[string]string{})
+			assertOktaResource(t, tt.resource, tt.resource.InstanceState.ID, tt.wantName, tt.wantType, map[string]string{"status": "INACTIVE"})
 		})
 	}
 }
@@ -361,9 +441,9 @@ func TestGetIdpOIDCPaginates(t *testing.T) {
 		switch r.URL.Query().Get("after") {
 		case "":
 			w.Header().Set("Link", fmt.Sprintf("<%s/api/v1/idps?after=second>; rel=\"next\"", testOktaRequestBaseURL(r)))
-			writeOktaJSON(t, w, []map[string]string{{"id": "idp-1", "type": "OIDC", "name": "First"}})
+			writeOktaJSON(t, w, []map[string]string{{"id": "idp-1", "type": "OIDC", "name": "First", "status": "ACTIVE"}})
 		case "second":
-			writeOktaJSON(t, w, []map[string]string{{"id": "idp-2", "type": "OIDC", "name": "Second"}})
+			writeOktaJSON(t, w, []map[string]string{{"id": "idp-2", "type": "OIDC", "name": "Second", "status": "INACTIVE"}})
 		default:
 			t.Errorf("after query = %q, want empty or second", r.URL.Query().Get("after"))
 			writeOktaError(t, w, http.StatusBadRequest, "unexpected page")
@@ -381,8 +461,8 @@ func TestGetIdpOIDCPaginates(t *testing.T) {
 	if len(resources) != 2 {
 		t.Fatalf("resources length = %d, want 2", len(resources))
 	}
-	assertOktaResource(t, resources[0], "idp-1", "idp_"+normalizeResourceName("OIDC_First"), "okta_idp_oidc", map[string]string{})
-	assertOktaResource(t, resources[1], "idp-2", "idp_"+normalizeResourceName("OIDC_Second"), "okta_idp_oidc", map[string]string{})
+	assertOktaResource(t, resources[0], "idp-1", "idp_"+normalizeResourceName("OIDC_First"), "okta_idp_oidc", map[string]string{"status": "ACTIVE"})
+	assertOktaResource(t, resources[1], "idp-2", "idp_"+normalizeResourceName("OIDC_Second"), "okta_idp_oidc", map[string]string{"status": "INACTIVE"})
 }
 
 func TestGetIdpOIDCEmptyResponse(t *testing.T) {
@@ -410,7 +490,7 @@ func TestGetIdpOIDCPropagatesNextPageError(t *testing.T) {
 		switch r.URL.Query().Get("after") {
 		case "":
 			w.Header().Set("Link", fmt.Sprintf("<%s/api/v1/idps?after=second>; rel=\"next\"", testOktaRequestBaseURL(r)))
-			writeOktaJSON(t, w, []map[string]string{{"id": "idp-1", "type": "OIDC", "name": "First"}})
+			writeOktaJSON(t, w, []map[string]string{{"id": "idp-1", "type": "OIDC", "name": "First", "status": "ACTIVE"}})
 		case "second":
 			sawSecondPage = true
 			writeOktaError(t, w, http.StatusInternalServerError, "second page failed")
@@ -493,6 +573,7 @@ func testIdentityProvider(id, idpType, name string) oktasdk.IdentityProvider {
 	idp.SetId(id)
 	idp.SetType(idpType)
 	idp.SetName(name)
+	idp.SetStatus("INACTIVE")
 	return idp
 }
 

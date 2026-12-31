@@ -309,7 +309,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		result = verified
 	}
 
-	next := tfcompat.NewInstanceStateShimmedFromValue(result.NewState, schema.ResourceType(resourceSchema.Block), int(resourceSchema.Version))
+	next := tfcompat.NewInstanceStateShimmedFromValue(state.RestoreDiscovered(result.NewState), schema.ResourceType(resourceSchema.Block), int(resourceSchema.Version))
 	next.Private = result.Private
 	next.Identity = result.Identity
 	preserveKubernetesManifestID(info.Type, next, state)
