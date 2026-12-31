@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/gofrs/flock"
 
@@ -115,6 +116,12 @@ type transaction struct {
 	payload    []journalEntry
 }
 
+// copyBuffers lets a replay check and write its folders with one buffer.
+var copyBuffers = sync.Pool{New: func() any {
+	buffer := make([]byte, 32<<10)
+	return &buffer
+}}
+
 // Publish is PublishBatch for callers that need no details. It only logs that
 // live output still has a journal.
 func Publish(ctx context.Context, generations []Generation, bucket *BucketState) error {
@@ -150,6 +157,10 @@ func PublishBatch(ctx context.Context, generations []Generation, bucket *BucketS
 	if err := checkDestinations(paths); err != nil {
 		return false, err
 	}
+	// All file operations in a batch are sequential, including rollback, which
+	// runs before the buffer goes back.
+	scratch := copyBuffers.Get().(*[]byte)
+	defer copyBuffers.Put(scratch)
 	var transactions []*transaction
 	var client io.Closer
 	committed := false
@@ -188,8 +199,6 @@ func PublishBatch(ctx context.Context, generations []Generation, bucket *BucketS
 		}
 	}()
 	id := rand.Text()
-	// All file operations in a batch are sequential, including rollback.
-	scratch := make([]byte, 32<<10)
 	for _, g := range generations {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -201,7 +210,7 @@ func PublishBatch(ctx context.Context, generations []Generation, bucket *BucketS
 		transactions = append(transactions, tx)
 		tx.ID, tx.Leader, tx.Path = id, paths[0], g.Path
 		tx.replay = g.Replay
-		tx.scratch = scratch
+		tx.scratch = *scratch
 		if err := tx.prepare(ctx, g, bucket != nil); err != nil {
 			return false, fmt.Errorf("preparing %s: %w", g.Path, err)
 		}

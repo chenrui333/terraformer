@@ -5,9 +5,11 @@
 package terraformoutput
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -31,11 +33,17 @@ type fakeBucket struct {
 	objects map[string]storedObject
 	uploads int
 	arrival func() // runs once before the next upload
+	// answer replaces the answer to a request that carries the end of a state.
+	// The object is stored first if lost is true. Status 0 closes the connection.
+	answer   func(request int) (status int, lost, replace bool)
+	corrupt  bool // Change the next state on its way.
+	requests []string
+	sessions map[string]*uploadSession
 }
 
 func startBucket(t *testing.T) *fakeBucket {
 	t.Helper()
-	b := &fakeBucket{objects: map[string]storedObject{}, last: 10}
+	b := &fakeBucket{objects: map[string]storedObject{}, last: 10, sessions: map[string]*uploadSession{}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { b.serve(t, w, r) }))
 	t.Cleanup(server.Close)
 	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
@@ -45,10 +53,20 @@ func startBucket(t *testing.T) *fakeBucket {
 func (b *fakeBucket) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	if arrival := b.arrival; arrival != nil && r.Method == http.MethodPost {
 		b.arrival = nil
+		// It can cancel the client, which then stops sending.
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		arrival()
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if session := b.sessions[r.URL.Query().Get("upload_id")]; session != nil {
+		b.resume(t, w, r, session)
+		return
+	}
 	name := r.URL.Query().Get("name")
 	if name == "" {
 		_, name, _ = strings.Cut(r.URL.Path, "/example/")
@@ -60,17 +78,14 @@ func (b *fakeBucket) serve(t *testing.T, w http.ResponseWriter, r *http.Request)
 		match = r.Header.Get("x-goog-if-generation-match")
 	}
 	metadata := r.URL.Query().Get("ifMetagenerationMatch")
-	if match != "" && match != strconv.Itoa(object.generation) || metadata != "" && metadata != strconv.Itoa(object.metageneration) {
+	// An upload is compared when it is complete.
+	if r.Method != http.MethodPost && (match != "" && match != strconv.Itoa(object.generation) || metadata != "" && metadata != strconv.Itoa(object.metageneration)) {
 		http.Error(w, "generation", http.StatusPreconditionFailed)
 		return
 	}
 	switch r.Method {
 	case http.MethodPost:
-		marker, data := readBucketUpload(t, r)
-		b.uploads++
-		b.last++
-		b.objects[name] = storedObject{b.last, 1, marker, data}
-		fmt.Fprintf(w, `{"generation":"%d","metageneration":"1"}`, b.last)
+		b.receive(t, w, r, name)
 	case http.MethodDelete:
 		delete(b.objects, name)
 		w.WriteHeader(http.StatusNoContent)

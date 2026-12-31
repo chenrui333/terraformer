@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/retired"
@@ -103,11 +102,7 @@ func (plan *ImportPlan) checkSelectors() error {
 	for i, raw := range plan.Options.Filter {
 		filters, err := terraformutils.ParseFilter(raw)
 		if err != nil {
-			// Even a redacted filter can include user-supplied keys.
-			if cause, ok := errors.AsType[*terraformutils.FilterParseError](err); ok {
-				return fmt.Errorf("invalid %s plan filter at index %d: %w; regenerate the plan", plan.Provider, i, cause)
-			}
-			return fmt.Errorf("invalid %s plan filter at index %d; regenerate the plan", plan.Provider, i)
+			return plan.invalidFilter(i, err)
 		}
 		// FastlyService expands the service_v1=ID shorthand to both VCL
 		// and Compute. Type= selectors still name actual Terraform types.

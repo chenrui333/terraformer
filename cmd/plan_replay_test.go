@@ -230,7 +230,7 @@ func TestSavedPlanPreflightBeforeProviderInit(t *testing.T) {
 			plan.ImportedResource["svc"][0].Provider = "aws"
 			mutate(plan)
 			p := &initializationTrackingProvider{}
-			_, err := plan.initProvider(map[string]func() terraformutils.ProviderGenerator{
+			_, err := initSavedPlan(plan, map[string]func() terraformutils.ProviderGenerator{
 				"aws": func() terraformutils.ProviderGenerator { return p },
 			})
 			if err == nil || p.initCalled {
@@ -444,6 +444,15 @@ func TestReplayProviderRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+// initSavedPlan starts the provider of a plan like terraformer import plan.
+func initSavedPlan(plan *ImportPlan, factories map[string]func() terraformutils.ProviderGenerator) (terraformutils.ProviderGenerator, error) {
+	provider, err := plan.selectProvider(factories)
+	if err != nil {
+		return nil, err
+	}
+	return provider, initSavedProvider(provider, plan.Args)
 }
 
 func writeReplayPlan(t *testing.T, plan ImportPlan) string {

@@ -28,21 +28,33 @@ type earlierOutput struct {
 // inspectOutput finds, before discovery, what must stop the publication of a
 // scope anyway. It leaves nothing behind.
 func (options *ImportOptions) inspectOutput(provider terraformutils.ProviderGenerator) error {
-	bucket, err := options.bucketState()
-	if err != nil {
+	if !options.Plan {
+		return options.inspectFolders(provider.GetName())
+	}
+	if _, err := options.bucketState(); err != nil {
 		return err
 	}
-	if options.Plan {
-		folder := options.folder(provider, "terraformer")
-		path := filepath.Join(folder, planFile)
-		if err := checkPlanLock(path); err != nil {
-			return err
-		}
-		if err := terraformoutput.CheckWritable(folder); err != nil {
-			return err
-		}
-		digest, err := planDigest(path)
-		options.earlier = &earlierOutput{plan: digest}
+	folder := options.folder(provider.GetName(), "terraformer")
+	path := filepath.Join(folder, planFile)
+	if err := checkPlanLock(path); err != nil {
+		return err
+	}
+	if err := terraformoutput.CheckWritable(folder); err != nil {
+		return err
+	}
+	digest, err := planDigest(path)
+	options.earlier = &earlierOutput{plan: digest}
+	if err == nil && digest != "" {
+		_, err = loadPrevious(path, provider)
+	}
+	return err
+}
+
+// inspectFolders does this for configuration and state. A replay needs the name
+// of its provider before the provider is ready.
+func (options *ImportOptions) inspectFolders(provider string) error {
+	bucket, err := options.bucketState()
+	if err != nil {
 		return err
 	}
 	var paths []string
@@ -56,13 +68,13 @@ func (options *ImportOptions) inspectOutput(provider terraformutils.ProviderGene
 	return err
 }
 
-func (options *ImportOptions) folder(provider terraformutils.ProviderGenerator, service string) string {
-	return Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
+func (options *ImportOptions) folder(provider, service string) string {
+	return Path(options.PathPattern, provider, service, options.PathOutput)
 }
 
 // nameScope keeps the folder of the current scope for messages on stderr. The
 // options of a provider can change its name, for example to google-beta.
-func (options *ImportOptions) nameScope(report *importreport.Report, provider terraformutils.ProviderGenerator) {
+func (options *ImportOptions) nameScope(report *importreport.Report, provider string) {
 	run := options.run
 	if run == nil {
 		return
@@ -196,7 +208,10 @@ func (run *importRun) status() string {
 		}
 		recovery = true
 	}
-	text.WriteString("\nregions, projects or accounts that are not in this list were not reached.\n")
+	if run.command != importreport.CommandReplay { // A saved plan has one scope.
+		text.WriteString("\nregions, projects or accounts that are not in this list were not reached.")
+	}
+	text.WriteString("\n")
 	if recovery {
 		text.WriteString("first recover the interrupted import, as the message above says. ")
 	}

@@ -36,10 +36,11 @@ func Preflight(ctx context.Context, generations []Generation, bucket *BucketStat
 	if err := checkDestinations(paths); err != nil {
 		return err
 	}
-	scratch := make([]byte, 32<<10)
+	scratch := copyBuffers.Get().(*[]byte)
+	defer copyBuffers.Put(scratch)
 	states := make([]string, len(generations))
 	for i, g := range generations {
-		old, err := preflight(g, bucket != nil, scratch)
+		old, err := preflight(g, bucket != nil, *scratch)
 		if err != nil {
 			return fmt.Errorf("checking %s: %w", g.Path, locate(err, paths, bucket))
 		}

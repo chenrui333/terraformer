@@ -287,7 +287,7 @@ func importScope(provider terraformutils.ProviderGenerator, options ImportOption
 	providerMapping := terraformutils.NewProvidersMapping(provider)
 	eventStart := processReport.EventCount()
 
-	options.nameScope(processReport, provider)
+	options.nameScope(processReport, provider.GetName())
 	if err := options.inspectOutput(provider); err != nil {
 		if options.run != nil && options.run.strict {
 			err = fmt.Errorf("nothing was published: %w", err)
@@ -562,15 +562,20 @@ func (plan *ImportPlan) preflight(provider terraformutils.ProviderGenerator) err
 	if checked.Options.Plan {
 		return checked.checkPlanDestination(checked.planFolder(provider), planFile)
 	}
-	bucket, err := checked.Options.bucketState()
+	return checked.preflightFolders(provider)
+}
+
+// preflightFolders needs a plan that is bound to its scope.
+func (plan *ImportPlan) preflightFolders(provider terraformutils.ProviderGenerator) error {
+	bucket, err := plan.Options.bucketState()
 	if err != nil {
 		return err
 	}
-	return terraformoutput.Preflight(plan.Options.context(), checked.destinations(provider), bucket)
+	return terraformoutput.Preflight(plan.Options.context(), plan.destinations(provider), bucket)
 }
 
 func (plan *ImportPlan) planFolder(provider terraformutils.ProviderGenerator) string {
-	return plan.Options.folder(provider, "terraformer")
+	return plan.Options.folder(provider.GetName(), "terraformer")
 }
 
 func (plan *ImportPlan) publish(provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
@@ -857,9 +862,6 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 		if err := plan.checkCompatibility(); err != nil {
 			return err
 		}
-		if plan.Provider != provider.GetName() {
-			return fmt.Errorf("saved plan provider %q does not match the initialized provider %q", plan.Provider, provider.GetName())
-		}
 		if err := plan.Options.validateReplay(); err != nil {
 			return err
 		}
@@ -867,7 +869,18 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 	if err := plan.validateForPublication(provider); err != nil {
 		return err
 	}
-	return publishPlan(provider, plan)
+	if !plan.isReplay() {
+		return publishPlan(provider, plan)
+	}
+	// What the folders contain now concerns only this replay. The caller can use
+	// the plan again.
+	replay := *plan
+	if err := replay.Options.inspectFolders(plan.Provider); err != nil {
+		return err
+	}
+	err := publishPlan(provider, &replay)
+	plan.unfinished = replay.unfinished
+	return err
 }
 
 func (plan *ImportPlan) bindScope(provider terraformutils.ProviderGenerator) error {
@@ -888,7 +901,12 @@ func (plan *ImportPlan) bindScope(provider terraformutils.ProviderGenerator) err
 	return plan.checkScope()
 }
 
+// publishPlan needs the result of inspectFolders for a replay. A fresh import got
+// it before its discovery.
 func publishPlan(provider terraformutils.ProviderGenerator, original *ImportPlan) error {
+	if original.isReplay() && original.Provider != provider.GetName() {
+		return fmt.Errorf("saved plan provider %q does not match the initialized provider %q", original.Provider, provider.GetName())
+	}
 	plan, err := original.withPublicTarget(provider.GetName())
 	if err != nil {
 		return err
@@ -898,7 +916,12 @@ func publishPlan(provider terraformutils.ProviderGenerator, original *ImportPlan
 	}
 	version, err := providerwrapper.Constraint(provider.GetName(), plan.ProviderVersion)
 	if err != nil {
-		return err
+		return importreport.WithReason(importreport.ReasonOperatorInput, err)
+	}
+	if plan.isReplay() {
+		if err := plan.preflightFolders(provider); err != nil {
+			return err
+		}
 	}
 	options := plan.Options
 	importedResource := plan.ImportedResource
@@ -976,7 +999,7 @@ func publishPlan(provider terraformutils.ProviderGenerator, original *ImportPlan
 func (plan *ImportPlan) destinations(provider terraformutils.ProviderGenerator) []terraformoutput.Generation {
 	options, owner := plan.Options, plan.outputOwner()
 	generation := func(service string, counts map[string]int) terraformoutput.Generation {
-		g := terraformoutput.Generation{Path: options.folder(provider, service), Owner: owner, Counts: counts, Replay: plan.isReplay()}
+		g := terraformoutput.Generation{Path: options.folder(provider.GetName(), service), Owner: owner, Counts: counts, Replay: plan.isReplay()}
 		if options.earlier != nil {
 			if folder, ok := options.earlier.folders[g.Path]; ok {
 				g.Since = &folder
