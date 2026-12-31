@@ -288,6 +288,7 @@ func (n *Node) owned() bool {
 	})
 }
 
+//go:noinline
 func (n *Node) any(reasons ...string) bool {
 	return slices.ContainsFunc(n.Reasons, func(reason string) bool { return slices.Contains(reasons, reason) })
 }

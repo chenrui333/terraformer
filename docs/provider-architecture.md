@@ -652,6 +652,24 @@ the result for each one, and a test fails for an argument without one:
    For example, the default of a status is often `ACTIVE`. A test looks for names of
    such arguments.
 
+The check also asks which arguments replace an object, because no schema says it.
+It changes one argument at a time between two values that the provider accepts, in
+both directions, and removes optional ones. As in Terraform and OpenTofu, an
+argument that the provider names as a reason counts only if its planned value is
+another one or unknown, or if it is write-only. The list has only arguments that
+are themselves the reason. The same configuration must not
+replace the object. It asks at most 1,500 times for a type, and stops at a plan
+that waits for the API of the provider. The report has a new version of
+`internal/upgrade/replacements`, and the run fails if the two differ. Copy its files.
+Each has one provider, and the binary for one provider contains only that one.
+`upgrade-review` reads this file. An argument that is not in it is unknown.
+
+`internal/upgrade/arns.json` says what the `arn` attribute of an AWS type proves.
+Under `identity`, it is the whole resource identity in the provider schema, so equal
+ARNs mean one object. Under `argument`, only the user sets it, to the ARN of another object, such
+as the function that an event rule calls. The schema check compares the file with the
+pinned provider.
+
 `tests/providers/matrix.json` records the result. It has one line per type, which
 names the stages that the type does not pass and the reason for each:
 
@@ -731,12 +749,17 @@ The `upgrade` job checks [`upgrade-review`](upgrade-review.md) on real files.
 It imports the same synthetic objects with released binaries and with
 this source. Then it reviews both outputs, also after an object was deleted and
 another one changed, and with plans made as the guide says. Every report must be
-as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases
-with 0.21.0. The monthly run has all of them, also with 0.22.0.
+as in `tests/providers/upgrade_expected.json`. On a development
+branch, the job runs the `quick` cases with the oldest release of each. On `main` and
+once a month it runs all cases with all releases, and keeps a short report as
+`upgrade-report`. Select cases by name or `all` with the `upgrade` option:
+
+```sh
+gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH -f upgrade=aws_glue,opal
+```
 
 If an import changes on purpose, a failed case prints the new reports. Check that
-each line is true before you record it. To compare with a newer release, change
-the version in `functional.sh` and the digests in `upgrade.sha256`.
+each line is true before you record it. RELEASE.md says how to add a newer release.
 
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select

@@ -82,7 +82,30 @@
     },
     "inferred": {
       "$ref": "#/$defs/section",
-      "description": "Only what state, configuration and manifests show."
+      "description": "Only what state, configuration and manifests show: risks, not facts."
+    },
+    "unsupported": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/comparison"
+      },
+      "description": "Since v0.24.0. Comparisons that files alone do not allow. They are no findings. One without a plan makes the result incomplete."
+    },
+    "plan_coverage": {
+      "type": "object",
+      "required": [
+        "resources",
+        "planned"
+      ],
+      "properties": {
+        "resources": {
+          "$ref": "#/$defs/count"
+        },
+        "planned": {
+          "$ref": "#/$defs/count"
+        }
+      },
+      "description": "Since v0.24.0. Resources of the old state, and how many of them a plan covers together with the new configuration."
     },
     "declared": {
       "$ref": "#/$defs/count",
@@ -142,6 +165,26 @@
             "type": "integer",
             "minimum": 1
           },
+          "types": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "resources"
+              ],
+              "properties": {
+                "type": {
+                  "$ref": "#/$defs/type"
+                },
+                "resources": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "description": "The resource types that lack the evidence, if it is about resources. Types of other providers are left out."
+          },
           "meaning": {
             "type": "string",
             "minLength": 1
@@ -166,6 +209,7 @@
           "code": {
             "enum": [
               "values-not-compared",
+              "no-provider-schema",
               "static-files",
               "requested-only",
               "equal-ids",
@@ -181,7 +225,7 @@
     },
     "changed_state": {
       "$ref": "#/$defs/count",
-      "description": "Matched resources with other attributes in state. Values are not compared."
+      "description": "Matched resources with other attributes in state. Only a plan shows what that means."
     }
   },
   "$defs": {
@@ -277,7 +321,13 @@
             "possible-move",
             "removed-block",
             "new-address",
-            "already-gone"
+            "already-gone",
+            "changed-value",
+            "changed-provider-source",
+            "changed-provider-alias",
+            "changed-id",
+            "changed-import-id",
+            "several-owners"
           ]
         },
         "side": {
@@ -308,6 +358,9 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,63}$"
         },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
         "rule": {
           "enum": [
             "credential",
@@ -320,7 +373,14 @@
             "keep",
             "wrong-service",
             "state-only",
-            "timeouts-only"
+            "timeouts-only",
+            "forces-replacement",
+            "module",
+            "renamed",
+            "same-name",
+            "other-state",
+            "same-object",
+            "other-object"
           ],
           "description": "Why, if it is known for these resources."
         },
@@ -335,6 +395,11 @@
         "references": {
           "$ref": "#/$defs/count",
           "description": "References to these resources in the same folder."
+        },
+        "without_plan": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many of the resources no plan covers. Only inferred findings have it."
         },
         "meaning": {
           "type": "string",
@@ -369,6 +434,67 @@
             "unsupported"
           ],
           "description": "A reason that --outcome gives for the resource type. It can belong to other objects of the type."
+        }
+      }
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}(\\.[a-z][a-z0-9_]{0,63})+$",
+      "description": "The path of an argument inside of blocks, for example root_block_device.volume_size. It never has the key of a map."
+    },
+    "comparison": {
+      "type": "object",
+      "required": [
+        "number",
+        "code",
+        "resources",
+        "without_plan",
+        "meaning",
+        "action"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The private report of the same run has the addresses for this number."
+        },
+        "code": {
+          "enum": [
+            "expression",
+            "form-only",
+            "credential-value",
+            "other-syntax",
+            "other-type",
+            "provider-unclear",
+            "import-id-form",
+            "unclear-move"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "argument": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "resources": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "without_plan": {
+          "$ref": "#/$defs/count",
+          "description": "How many of the resources no plan covers."
+        },
+        "meaning": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }

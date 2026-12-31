@@ -150,6 +150,7 @@ type Bucket struct {
 	Items []Item `json:"items"`
 }
 
+//go:noinline
 func (b *Bucket) add(i Item) {
 	b.Items = append(b.Items, i)
 	b.Count++

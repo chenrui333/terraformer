@@ -1,5 +1,77 @@
 {
+ "v0.20.0": {
+  "aws_organizations": {
+   "same": [
+    "inferred duplicate-owner destroy aws_organizations_organization x2",
+    "inferred several-owners destroy aws_organizations_organization x1",
+    "inferred changed-address replace aws_organizations_organization x1",
+    "inferred changed-id unknown aws_organizations_organization x1"
+   ],
+   "same, plans": [
+    "planned planned-destroy destroy aws_organizations_organization still-imported x2",
+    "planned planned-create create aws_organizations_organization x1",
+    "planned planned-update none aws_organizations_account state-only x2"
+   ],
+   "later": [
+    "inferred duplicate-owner destroy aws_organizations_organization x2",
+    "inferred several-owners destroy aws_organizations_organization x1",
+    "inferred changed-address replace aws_organizations_organization x1",
+    "inferred changed-id unknown aws_organizations_organization x1",
+    "inferred changed-value unknown aws_organizations_policy content x1"
+   ],
+   "later, plans": [
+    "planned planned-destroy destroy aws_organizations_organization still-imported x2",
+    "planned planned-create create aws_organizations_organization x1",
+    "planned planned-update none aws_organizations_account state-only x2"
+   ]
+  },
+  "cloudflare_firewall": {
+   "same": [
+    "inferred removed-integration destroy cloudflare_filter x1"
+   ],
+   "same, plans": [
+    "planned already-gone none cloudflare_filter x1"
+   ]
+  }
+ },
  "v0.21.0": {
+  "aws_network": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_subnet unknown ownership x1",
+    "inferred changed-value unknown aws_vpc tags x2",
+    "inferred changed-value unknown aws_vpc tags_all x2"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_subnet x1"
+   ]
+  },
+  "aws_organizations": {
+   "same": [],
+   "same, plans": [
+    "planned planned-update none aws_organizations_account state-only x2"
+   ],
+   "later": [
+    "inferred changed-value unknown aws_organizations_policy content x1"
+   ],
+   "later, plans": [
+    "planned planned-update none aws_organizations_account state-only x2"
+   ]
+  },
+  "aws_glue": {
+   "same": [
+    "inferred argument-removed unknown aws_glue_catalog_table partition_index x1",
+    "inferred argument-removed unknown aws_glue_crawler s3_target.sample_size x1"
+   ],
+   "same, plans": [],
+   "later": [
+    "inferred argument-removed unknown aws_glue_catalog_table partition_index x1",
+    "inferred argument-removed unknown aws_glue_crawler s3_target.sample_size x1",
+    "inferred changed-value unknown aws_glue_catalog_database description x1"
+   ],
+   "later, plans": []
+  },
   "aws_databases": {
    "same": [
     "inferred duplicate-owner destroy aws_docdb_cluster keep x1",
@@ -7,6 +79,9 @@
     "inferred duplicate-owner destroy aws_neptune_cluster keep x1",
     "inferred duplicate-owner destroy aws_neptune_cluster wrong-service x3",
     "inferred duplicate-owner destroy aws_rds_cluster keep x2",
+    "inferred several-owners destroy aws_docdb_cluster wrong-service x1",
+    "inferred several-owners destroy aws_neptune_cluster wrong-service x1",
+    "inferred several-owners destroy aws_rds_cluster wrong-service x2",
     "inferred wrong-service destroy aws_docdb_cluster aws_neptune_cluster x1",
     "inferred wrong-service destroy aws_docdb_cluster aws_rds_cluster x2",
     "inferred wrong-service destroy aws_neptune_cluster aws_docdb_cluster x1",
@@ -25,12 +100,16 @@
     "inferred duplicate-owner destroy aws_neptune_cluster wrong-service x3",
     "inferred duplicate-owner destroy aws_rds_cluster keep x2",
     "inferred omitted destroy aws_rds_cluster unknown x1",
+    "inferred several-owners destroy aws_docdb_cluster wrong-service x1",
+    "inferred several-owners destroy aws_neptune_cluster wrong-service x1",
+    "inferred several-owners destroy aws_rds_cluster wrong-service x1",
     "inferred wrong-service destroy aws_docdb_cluster x1",
     "inferred wrong-service destroy aws_docdb_cluster aws_neptune_cluster x1",
     "inferred wrong-service destroy aws_docdb_cluster aws_rds_cluster x1",
     "inferred wrong-service destroy aws_neptune_cluster x1",
     "inferred wrong-service destroy aws_neptune_cluster aws_docdb_cluster x1",
-    "inferred wrong-service destroy aws_neptune_cluster aws_rds_cluster x1"
+    "inferred wrong-service destroy aws_neptune_cluster aws_rds_cluster x1",
+    "inferred changed-value unknown aws_rds_cluster backup_retention_period x1"
    ],
    "later, plans": [
     "planned planned-destroy destroy aws_docdb_cluster still-imported x2",
@@ -42,22 +121,21 @@
     "planned planned-update none aws_neptune_cluster state-only x1"
    ]
   },
-  "aws_dms": {
-   "same": [
-    "inferred argument-removed none aws_dms_replication_instance availability_zone changes-outside x1",
-    "gap new incomplete-import x1"
+  "aws_sqs": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_sqs_queue unknown x1",
+    "inferred changed-value unknown aws_sqs_queue delay_seconds x1"
    ],
-   "same, plans": []
-  },
-  "aws_emr": {
-   "same": [
-    "inferred argument-removed none aws_emr_cluster step changes-outside x1"
-   ],
-   "same, plans": []
+   "later, plans": [
+    "planned already-gone none aws_sqs_queue x1"
+   ]
   },
   "aws_instances": {
    "same": [
     "inferred omitted destroy aws_instance unknown unsupported x1",
+    "inferred argument-removed unknown aws_instance launch_template.name x1",
     "inferred argument-removed none aws_instance associate_public_ip_address rejected x8",
     "inferred argument-removed none aws_instance ebs_block_device changes-outside x1",
     "inferred argument-removed none aws_instance host_id changes-outside x2",
@@ -77,20 +155,24 @@
     "planned planned-update none aws_instance state-only x8"
    ]
   },
-  "aws_network": {
-   "same": [],
-   "same, plans": [],
-   "later": [
-    "inferred omitted destroy aws_subnet unknown ownership x1"
-   ],
-   "later, plans": [
-    "planned already-gone none aws_subnet x1"
-   ]
-  },
   "aws_rds": {
    "same": [
     "inferred argument-removed none aws_db_instance availability_zone changes-outside x4",
     "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_dms": {
+   "same": [
+    "inferred argument-removed none aws_dms_replication_instance availability_zone changes-outside x1",
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_emr": {
+   "same": [
+    "inferred argument-removed unknown aws_emr_cluster ec2_attributes.subnet_ids x1",
+    "inferred argument-removed none aws_emr_cluster step changes-outside x1"
    ],
    "same, plans": []
   },
@@ -102,16 +184,6 @@
     "planned planned-update none aws_redshift_cluster state-only x1"
    ]
   },
-  "aws_sqs": {
-   "same": [],
-   "same, plans": [],
-   "later": [
-    "inferred omitted destroy aws_sqs_queue unknown x1"
-   ],
-   "later, plans": [
-    "planned already-gone none aws_sqs_queue x1"
-   ]
-  },
   "cloudflare": {
    "same": [
     "inferred argument-added unknown cloudflare_dns_record tags x1"
@@ -119,7 +191,8 @@
    "same, plans": [],
    "later": [
     "inferred omitted destroy cloudflare_dns_record unknown x1",
-    "inferred argument-added unknown cloudflare_dns_record tags x1"
+    "inferred argument-added unknown cloudflare_dns_record tags x1",
+    "inferred changed-value unknown cloudflare_dns_record ttl x1"
    ],
    "later, plans": [
     "planned already-gone none cloudflare_dns_record x1"
@@ -131,12 +204,36 @@
    ],
    "same, plans": []
   },
+  "kubernetes_manifests": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy kubernetes_manifest unknown x1",
+    "inferred changed-value unknown kubernetes_manifest manifest x1"
+   ],
+   "later, plans": [
+    "planned planned-update update kubernetes_manifest x1",
+    "planned already-gone none kubernetes_manifest x1"
+   ]
+  },
   "kubernetes_secrets": {
    "same": [
     "inferred omitted destroy kubernetes_secret_v1 credential x1"
    ],
    "same, plans": [
     "planned planned-destroy destroy kubernetes_secret_v1 x1"
+   ]
+  },
+  "newrelic_monitors": {
+   "same": [
+    "inferred omitted destroy newrelic_synthetics_monitor unknown several x2",
+    "inferred changed-type replace newrelic_synthetics_monitor newrelic_synthetics_script_monitor x2",
+    "unsupported other-type newrelic_synthetics_monitor x2"
+   ],
+   "same, plans": [
+    "planned planned-destroy destroy newrelic_synthetics_monitor x2",
+    "planned planned-destroy destroy newrelic_synthetics_monitor still-imported x2",
+    "planned planned-create create newrelic_synthetics_script_monitor x2"
    ]
   },
   "opal": {
@@ -171,15 +268,70 @@
   }
  },
  "v0.22.0": {
+  "aws_network": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_subnet unknown ownership x1",
+    "inferred changed-value unknown aws_vpc tags x2",
+    "inferred changed-value unknown aws_vpc tags_all x2"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_subnet x1"
+   ]
+  },
+  "aws_organizations": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred changed-value unknown aws_organizations_policy content x1"
+   ],
+   "later, plans": []
+  },
+  "aws_glue": {
+   "same": [
+    "inferred argument-removed unknown aws_glue_catalog_table partition_index x1"
+   ],
+   "same, plans": [],
+   "later": [
+    "inferred argument-removed unknown aws_glue_catalog_table partition_index x1",
+    "inferred changed-value unknown aws_glue_catalog_database description x1"
+   ],
+   "later, plans": []
+  },
   "aws_databases": {
    "same": [],
    "same, plans": [],
    "later": [
-    "inferred omitted destroy aws_rds_cluster unknown x1"
+    "inferred omitted destroy aws_rds_cluster unknown x1",
+    "inferred changed-value unknown aws_rds_cluster backup_retention_period x1"
    ],
    "later, plans": [
     "planned already-gone none aws_rds_cluster x1"
    ]
+  },
+  "aws_sqs": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_sqs_queue unknown x1",
+    "inferred changed-value unknown aws_sqs_queue delay_seconds x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_sqs_queue x1"
+   ]
+  },
+  "aws_instances": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_rds": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
   },
   "aws_dms": {
    "same": [
@@ -191,47 +343,16 @@
    "same": [],
    "same, plans": []
   },
-  "aws_instances": {
-   "same": [
-    "gap new incomplete-import x1"
-   ],
-   "same, plans": []
-  },
-  "aws_network": {
-   "same": [],
-   "same, plans": [],
-   "later": [
-    "inferred omitted destroy aws_subnet unknown ownership x1"
-   ],
-   "later, plans": [
-    "planned already-gone none aws_subnet x1"
-   ]
-  },
-  "aws_rds": {
-   "same": [
-    "gap new incomplete-import x1"
-   ],
-   "same, plans": []
-  },
   "aws_redshift": {
    "same": [],
    "same, plans": []
-  },
-  "aws_sqs": {
-   "same": [],
-   "same, plans": [],
-   "later": [
-    "inferred omitted destroy aws_sqs_queue unknown x1"
-   ],
-   "later, plans": [
-    "planned already-gone none aws_sqs_queue x1"
-   ]
   },
   "cloudflare": {
    "same": [],
    "same, plans": [],
    "later": [
-    "inferred omitted destroy cloudflare_dns_record unknown x1"
+    "inferred omitted destroy cloudflare_dns_record unknown x1",
+    "inferred changed-value unknown cloudflare_dns_record ttl x1"
    ],
    "later, plans": [
     "planned already-gone none cloudflare_dns_record x1"
@@ -241,9 +362,33 @@
    "same": [],
    "same, plans": []
   },
+  "kubernetes_manifests": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy kubernetes_manifest unknown x1",
+    "inferred changed-value unknown kubernetes_manifest manifest x1"
+   ],
+   "later, plans": [
+    "planned planned-update update kubernetes_manifest x1",
+    "planned already-gone none kubernetes_manifest x1"
+   ]
+  },
   "kubernetes_secrets": {
    "same": [],
    "same, plans": []
+  },
+  "newrelic_monitors": {
+   "same": [
+    "inferred omitted destroy newrelic_synthetics_monitor unknown several x2",
+    "inferred changed-type replace newrelic_synthetics_monitor newrelic_synthetics_script_monitor x2",
+    "unsupported other-type newrelic_synthetics_monitor x2"
+   ],
+   "same, plans": [
+    "planned planned-destroy destroy newrelic_synthetics_monitor x2",
+    "planned planned-destroy destroy newrelic_synthetics_monitor still-imported x2",
+    "planned planned-create create newrelic_synthetics_script_monitor x2"
+   ]
   },
   "opal": {
    "same": [],

@@ -10,7 +10,8 @@ from unittest import mock
 import functional
 import matrix
 import qualify
-from qualify import DECISIONS, DEFAULTS, claims_for, condition_errors, dump_defaults, find_defaults, newest_patch, decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case
+from qualify import (ARNS, DECISIONS, DEFAULTS, REPLACEMENTS, arn_errors, arn_lists, claims_for, condition_errors, dump_defaults, dump_replacements, find_defaults, find_replacements, newest_patch, read_replacements,
+                     decision_errors, sensitive_paths, state_errors, types_for_version, verify, version_for_case)
 
 HERE = Path(__file__).parent
 
@@ -77,6 +78,28 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(list(verify(old, ['test_item'], old)), [])
 
 
+class ARNTest(unittest.TestCase):
+    def test_lists_come_from_the_schema(self):
+        def attribute(**flags):
+            return {'block': {'attributes': {'arn': {'type': 'string', **flags}}}}
+        schema = {'resource_schemas': {'aws_topic': attribute(computed=True), 'aws_topic_policy': attribute(required=True), 'aws_target': attribute(required=True),
+                                       'aws_vpc': attribute(computed=True), 'aws_stream': attribute(optional=True, computed=True), 'aws_eip': {'block': {}}},
+                  'resource_identity_schemas': {'aws_topic': {'attributes': {'arn': {}}}, 'aws_topic_policy': {'attributes': {'arn': {}}},
+                                                'aws_target': {'attributes': {'rule': {}, 'target_id': {}}}}}
+        types = schema['resource_schemas']
+        # A policy of a topic has no other identity than the topic.
+        want = {'argument': ['aws_target'], 'identity': ['aws_topic', 'aws_topic_policy']}
+        self.assertEqual(arn_lists(schema, types), want)
+        self.assertEqual(list(arn_errors(want, schema, types)), [])
+        self.assertEqual(list(arn_errors({'argument': [], 'identity': [*want['identity'], 'aws_vpc']}, schema, types)), [
+            'aws_target: arns.json lacks it in "argument", but the provider schema says otherwise',
+            'aws_vpc: arns.json has it in "identity", but the provider schema says otherwise'])
+
+    def test_no_type_is_in_both_lists(self):
+        recorded = json.loads(ARNS.read_text())
+        self.assertFalse(set(recorded['argument']) & set(recorded['identity']))
+
+
 class StateDecisionTest(unittest.TestCase):
     def test_new_stale_and_missing_results(self):
         table = {'test_a': {'config wait': 'no import sets it', 'zero size': 'fixed since'},
@@ -111,10 +134,39 @@ class DefaultsTest(unittest.TestCase):
         self.assertIsNone(newest_patch(releases, '1.2.10'))
 
     def test_recorded_defaults(self):
-        table, pins = json.loads(DEFAULTS.read_text()), json.loads((HERE / 'pins.json').read_text())
-        self.assertEqual(DEFAULTS.read_text(), dump_defaults(table))
+        pins = json.loads((HERE / 'pins.json').read_text())
         pinned = {pin[key]['version'] if key else pin['version'] for pin in pins.values() for key in ('', 'legacy', 'opt_in') if not key or key in pin}
-        self.assertLessEqual({version for versions in table.values() for version in versions}, pinned)
+        table = json.loads(DEFAULTS.read_text())
+        self.assertEqual(DEFAULTS.read_text(), dump_defaults(table))
+        replaced = read_replacements(REPLACEMENTS)
+        self.assertEqual({file.name: file.read_text() for file in REPLACEMENTS.glob('*.go') if not file.name.startswith('table')}, dump_replacements(replaced))
+        for versions in (*table.values(), *replaced.values()):
+            self.assertLessEqual(set(versions), pinned)
+
+    def test_replacements(self):
+        def result(kind, changed, removed=()):
+            return {'type': kind, 'replaces': {'changed': list(changed), 'removed': list(removed)}}
+        reports = [('google', '8.1.0', [result('google_a', ['zone', 'name'], ['zone']), {'type': 'google_b', 'replaces': {}}]),
+                   ('google-beta', '8.1.0', [result('google_a', ['name'], ['zone'])]),  # Only what both say.
+                   ('vultr', '2.1.0', [result('vultr_a', ['region'])]), ('vultr', '2.1.0', [result('vultr_a', [])])]  # A later patch.
+        self.assertEqual(find_replacements(reports), {'google_a': {'8.1.0': {'changed': ['name'], 'removed': ['zone']}}})
+
+    def test_replacement_files(self):
+        table = {'google_a': {'8.1.0': {'changed': ['a.b.name', 'a.zone', 'name'], 'removed': ['a.b.name', 'note']}, '7.2.0': {'removed': ['note']}},
+                 'google_a_b': {'8.1.0': {'changed': ['name']}}, 'azurerm_a': {'5.0.0': {'changed': ['name']}}}
+        files = dump_replacements(table)
+        self.assertEqual(sorted(files), ['azurerm.go', 'google.go'])
+        self.assertIn('//go:build !tfm_select || tfm_azure\n', files['azurerm.go'])
+        self.assertIn('`8.1.0\na@7.2.0 -note\na a.b.name- a.zone name,-note\na_b name`', files['google.go'])
+        with tempfile.TemporaryDirectory() as work:
+            for name, text in files.items():
+                Path(work, name).write_text(text)
+            self.assertEqual(read_replacements(Path(work)), table)
+
+    def test_every_file_belongs_to_a_build(self):
+        for file in REPLACEMENTS.glob('*.go'):
+            if tag := re.match(r'//go:build !tfm_select \|\| tfm_(\w+)\n', file.read_text()):
+                self.assertTrue((REPLACEMENTS.parents[2] / f'cmd/provider_cmd_{tag[1]}.go').exists(), file.name)
 
 
 class JudgeTest(unittest.TestCase):
@@ -129,14 +181,16 @@ class JudgeTest(unittest.TestCase):
 
     def judge(self, *changes, extra=None, **files):
         with tempfile.TemporaryDirectory() as work:
-            directory, defaults = Path(work, 'report'), Path(work, 'defaults.json')
+            directory, defaults, replacements = Path(work, 'report'), Path(work, 'defaults.json'), Path(work, 'replacements')
             directory.mkdir()
+            replacements.mkdir()
             self.reports(directory, **files)
             for file, change in changes:
                 file = directory / f'test-{file}.json'
                 file.write_text(json.dumps(json.loads(file.read_text()) | change))
             defaults.write_text(dump_defaults({'test_a': {'2.0.0': ['name']}, 'test_b': {'2.0.0': ['gone']}, **(extra or {})}))
-            with mock.patch.object(qualify, 'DEFAULTS', defaults), mock.patch.object(matrix, 'stale', return_value=[]), mock.patch('builtins.print'):
+            with (mock.patch.object(qualify, 'DEFAULTS', defaults), mock.patch.object(qualify, 'REPLACEMENTS', replacements),
+                  mock.patch.object(matrix, 'stale', return_value=[]), mock.patch('builtins.print')):
                 return list(qualify.judge(self.PINS, self.INVENTORY, {}, ['test'], directory))
 
     def test_every_type_once(self):
@@ -174,6 +228,12 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(errors[0], 'test 2.0.0: test_b: 2 results')
         errors = self.judge(old=old, one=('2.0.0', ['test_a', 'test_b', 'test_typo']))
         self.assertEqual(errors[0], 'test 2.0.0: test_typo: 1 result, but nothing asked for it')
+
+    def test_replacements_come_from_the_plugins(self):
+        found = {'types': [{'type': kind, 'stages': {}, 'defaults': ['name'] if kind == 'test_a' else None, 'replaces': {'changed': ['zone']} if kind == 'test_b' else {}}
+                           for kind in ('test_a', 'test_b')]}
+        self.assertIn("replacements: test_b: has None, but the plugins need {'2.0.0': {'changed': ['zone']}}",
+                      self.judge(('one', found), old=('1.0.0', ['test_old']), one=('2.0.0', ['test_a', 'test_b'])))
 
     def test_a_full_run_drops_types_without_evidence(self):
         self.assertIn("defaults.json: test_gone: has {'2.0.0': ['name']}, but the plugins need None",

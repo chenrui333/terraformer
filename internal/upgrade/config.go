@@ -16,11 +16,13 @@ import (
 	"github.com/chenrui333/terraformer/internal/hcltoken"
 )
 
-// A resourceBlock has the names in a resource, never its values.
+// A resourceBlock has the names in a resource and hashes of its values.
 type resourceBlock struct {
 	typ, name string
+	provider  string // the provider argument, such as aws.west
 	root      int32
-	args      []string
+	json      bool     // the syntax does not tell blocks from lists
+	args      []value  // by name
 	ignored   []string // by lifecycle.ignore_changes
 	ignoreAll bool
 	// open lists arguments whose presence only Terraform can decide.
@@ -34,12 +36,32 @@ type fragment struct {
 	resources  []resourceBlock
 	moved      [][2]string
 	removed    []removal
-	imports    []string // addresses with a literal ID
+	imports    []importBlock
 	references []string
-	providers  [][2]string // source or name, version constraint
+	providers  []requirement
 	modules    int
 	unknown    int // declarations that this reader does not understand
 }
+
+// An importBlock has a literal ID. The hashes are of the ID and of its parts,
+// because an import often needs the ID of a parent in front of that in state.
+type importBlock struct {
+	to  string
+	ids []uint64
+}
+
+func importIDs(id string) []uint64 {
+	ids := []uint64{hashText(id)}
+	for i, c := range id {
+		if strings.ContainsRune("/:,|#;", c) && i+1 < len(id) {
+			ids = append(ids, hashText(id[:i]), hashText(id[i+1:]))
+		}
+	}
+	return ids
+}
+
+// A requirement is an entry of required_providers.
+type requirement struct{ name, source, version string }
 
 // A removal is a removed block. Terraform destroys the object unless the block
 // says otherwise. OpenTofu keeps it by default.
@@ -281,24 +303,24 @@ func (p *tokens) topLevel() error {
 		p.f.modules++
 	case "import":
 		// Terraform adopts the object instead of creating it.
-		var to string
-		literal := false
+		var b importBlock
 		err := p.body(func(name string, _ []string, block bool) error {
 			if block {
 				return p.skipBody()
 			}
-			quoted := p.peek() == hcltoken.TokenOQuote
 			e, err := p.expression(false)
 			switch name {
 			case "to":
-				to = e.address
+				b.to = e.address
 			case "id":
-				literal = quoted && !e.open
+				if text, ok := e.literal(); ok {
+					b.ids = importIDs(text)
+				}
 			}
 			return err
 		})
-		if literal && to != "" {
-			p.f.imports = append(p.f.imports, to)
+		if b.ids != nil && b.to != "" {
+			p.f.imports = append(p.f.imports, b)
 		}
 		return err
 	case "provider", "data", "output", "variable", "locals", "check", "ephemeral":
@@ -351,6 +373,7 @@ func (p *tokens) endOfLine() error {
 	return errConfig
 }
 
+//go:noinline
 func (p *tokens) skipBody() error {
 	return p.body(func(_ string, _ []string, block bool) error {
 		if block {
@@ -371,7 +394,8 @@ func metaArgument(name string) bool {
 }
 
 func (p *tokens) resource(r *resourceBlock) error {
-	return p.body(func(name string, labels []string, block bool) error {
+	var b bodyBuilder
+	err := p.body(func(name string, labels []string, block bool) error {
 		switch {
 		case block && name == "lifecycle":
 			return p.body(func(name string, _ []string, block bool) error {
@@ -390,22 +414,31 @@ func (p *tokens) resource(r *resourceBlock) error {
 			}
 			r.open = append(r.open, labels[0])
 			return p.skipBody()
-		case block:
-			if !metaArgument(name) {
-				r.args = append(r.args, name)
-			}
+		case block && metaArgument(name):
 			return p.skipBody()
+		case block:
+			v, err := p.contents()
+			b.block(name, v)
+			return err
 		}
 		e, err := p.expression(watched(r.typ, name) != nil)
-		if err == nil {
-			r.argument(name, e)
+		if err == nil && r.argument(name, e) {
+			b.argument(name, build(e.tokens, false, 0))
+		}
+		if name == "provider" {
+			r.provider = strings.Trim(addressOf(e.tokens), `"`)
 		}
 		return err
 	})
+	r.args = b.entries()
+	return err
 }
 
-// argument records an argument by what is known about its value.
-func (r *resourceBlock) argument(name string, e expression) {
+func (r *resourceBlock) has(name string) bool { return find(r.args, name) != nil }
+
+// argument records what is known about the presence of an argument, and reports
+// if it has a value to compare.
+func (r *resourceBlock) argument(name string, e expression) bool {
 	switch {
 	case name == "count" || name == "for_each":
 		r.open = append(r.open, name)
@@ -413,14 +446,15 @@ func (r *resourceBlock) argument(name string, e expression) {
 	case e.open:
 		r.open = append(r.open, name)
 	default:
-		r.args = append(r.args, name)
 		if e.keys != nil {
 			if r.keys == nil {
 				r.keys = make(map[string][]string)
 			}
 			r.keys[name] = e.keys
 		}
+		return true
 	}
+	return false
 }
 
 // requirement reads one entry of required_providers.
@@ -432,7 +466,7 @@ func (p *tokens) requirement(name string) error {
 		if !ok {
 			return errConfig
 		}
-		p.f.providers = append(p.f.providers, [2]string{source, text})
+		p.f.providers = append(p.f.providers, requirement{name, source, text})
 		return nil
 	}
 	if p.take().Type != hcltoken.TokenOBrace {
@@ -443,7 +477,7 @@ func (p *tokens) requirement(name string) error {
 		switch t := p.take(); t.Type {
 		case hcltoken.TokenComma:
 		case hcltoken.TokenCBrace:
-			p.f.providers = append(p.f.providers, [2]string{source, version})
+			p.f.providers = append(p.f.providers, requirement{name, source, version})
 			return nil
 		case hcltoken.TokenIdent, hcltoken.TokenOQuote:
 			key := string(t.Bytes)
@@ -525,7 +559,8 @@ func isClosing(t hcltoken.TokenType) bool {
 
 // An expression says what tokens tell about a value.
 type expression struct {
-	null bool
+	tokens []hcltoken.Token
+	null   bool
 	// open values can turn out to be null: variables, calls and conditions.
 	open    bool
 	list    bool
@@ -533,6 +568,15 @@ type expression struct {
 	address string   // the whole value is a.b, module.a.b.c or a.b["key"]
 	names   []string // list entries that are only a name
 	keys    []string // of an object with literal keys only, not nil then
+}
+
+// literal returns a quoted text without templates.
+func (e *expression) literal() (string, bool) {
+	if len(e.tokens) == 0 || e.tokens[0].Type != hcltoken.TokenOQuote || end(e.tokens) != len(e.tokens)-1 {
+		return "", false
+	}
+	text, ok := plainTokens(e.tokens[1 : len(e.tokens)-1])
+	return unescape(text), ok
 }
 
 // expression reads the value of an argument, up to the end of its line.
@@ -599,12 +643,12 @@ func (p *tokens) expression(wantKeys bool) (expression, error) {
 	if len(stack) != 0 || !operand {
 		return e, errConfig
 	}
-	value := list[:n]
+	e.tokens = list[:n]
 	p.list = list[n:]
-	p.references(value)
-	e.describe(value)
+	p.references(e.tokens)
+	e.describe(e.tokens)
 	if wantKeys {
-		e.keys = objectKeys(value)
+		e.keys = objectKeys(e.tokens)
 		e.open = e.open || e.keys == nil && !e.null
 	}
 	return e, nil
@@ -743,7 +787,7 @@ func readJSONConfig(src io.Reader, visit func(*fragment)) error {
 		case "resource":
 			return members(d, func(typ string) error {
 				return members(d, func(name string) error {
-					r := resourceBlock{typ: typ, name: name}
+					r := resourceBlock{typ: typ, name: name, json: true}
 					f := fragment{}
 					var body map[string]jsontext.Value
 					if json.UnmarshalDecode(d, &body) != nil || body == nil {
@@ -808,6 +852,7 @@ func members(d *jsontext.Decoder, visit func(name string) error) error {
 }
 
 func (f *fragment) jsonResource(r *resourceBlock, body map[string]jsontext.Value) error {
+	var b bodyBuilder
 	for name, raw := range body {
 		f.jsonReferences(raw)
 		switch name {
@@ -858,10 +903,15 @@ func (f *fragment) jsonResource(r *resourceBlock, body map[string]jsontext.Value
 					}
 				}
 			}
-			r.argument(name, e)
+			if r.argument(name, e) {
+				b.argument(name, buildJSON(raw, false, 0))
+			}
+			if name == "provider" {
+				r.provider = text
+			}
 		}
 	}
-	slices.Sort(r.args)
+	r.args = b.entries()
 	slices.Sort(r.open)
 	return nil
 }
@@ -908,7 +958,7 @@ func (f *fragment) jsonProviders(raw jsontext.Value) {
 				if p.Source == "" {
 					p.Source = name
 				}
-				f.providers = append(f.providers, [2]string{p.Source, p.Version})
+				f.providers = append(f.providers, requirement{name, p.Source, p.Version})
 			}
 		}
 	}

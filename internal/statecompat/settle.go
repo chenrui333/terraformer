@@ -110,22 +110,7 @@ func (s *subject) settle(config cty.Value) (state cty.Value, own change, err err
 		}
 		return value.IsKnown(), nil
 	})
-	fill := func() cty.Value {
-		state, _ := cty.Transform(planned.State, func(path cty.Path, value cty.Value) (cty.Value, error) {
-			if value.IsKnown() {
-				return value, nil
-			}
-			if with, ok := chosen[pathName(path)]; ok && with.Type().Equals(value.Type()) {
-				return with, nil
-			}
-			if typ := value.Type(); planned.Legacy && typ.IsCollectionType() {
-				return emptyCollection(typ), nil // The old SDK plans to compute a missing one.
-			}
-			return cty.NullVal(value.Type()), nil
-		})
-		return state
-	}
-	state = fill()
+	state = planned.settled(chosen)
 	if own, err = s.change(state, config); err != nil || own.action != "" {
 		return state, own, err
 	}
@@ -133,7 +118,7 @@ func (s *subject) settle(config cty.Value) (state cty.Value, own change, err err
 		values := []cty.Value{invented(unknown[name])}
 		for i := 0; i < len(values); i++ {
 			chosen[name] = values[i]
-			next := fill()
+			next := planned.settled(chosen)
 			problem, err := s.objection(next, config)
 			if errors.Is(err, errTooMany) {
 				return state, own, nil // Without the other values it is a state, too.
@@ -151,6 +136,23 @@ func (s *subject) settle(config cty.Value) (state cty.Value, own change, err err
 		}
 	}
 	return state, own, nil
+}
+
+// settled replaces the values that only an API knows with chosen ones or null.
+func (planned Planned) settled(chosen map[string]cty.Value) cty.Value {
+	state, _ := cty.Transform(planned.State, func(path cty.Path, value cty.Value) (cty.Value, error) {
+		if value.IsKnown() {
+			return value, nil
+		}
+		if with, ok := chosen[pathName(path)]; ok && with.Type().Equals(value.Type()) {
+			return with, nil
+		}
+		if typ := value.Type(); planned.Legacy && typ.IsCollectionType() {
+			return emptyCollection(typ), nil // The old SDK plans to compute a missing one.
+		}
+		return cty.NullVal(value.Type()), nil
+	})
+	return state
 }
 
 // objection tells why a provider would never return a state for a configuration.

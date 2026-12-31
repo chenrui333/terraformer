@@ -182,6 +182,7 @@ func filled(value any) bool {
 	}
 }
 
+//go:noinline
 func holds(values any, paths ...string) bool {
 	return slices.ContainsFunc(paths, func(path string) bool { return each(values, path, filled) })
 }

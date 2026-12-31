@@ -45,6 +45,8 @@ type root struct {
 	file   bool
 	stated bool // it has a state of its own
 	unsure bool // its state is missing or not clear, so it can have more objects
+	// planned means that a plan has exactly the resources of the folder.
+	planned bool
 }
 
 // A side is one version of the output.
@@ -54,17 +56,19 @@ type side struct {
 	objects    []object
 	resources  []resourceBlock
 	blocks     map[place]int32
-	anywhere   map[string]int32 // the only block with an address, or -1
+	anywhere   map[string]int32 // the only block with an address, or -1, for separate state files
 	occupied   map[place]int32  // objects by address
 	moved      map[place]string
-	elsewhere  map[string]int32 // objects in separate state files, -1 if several
-	stateless  []place          // blocks without an object
-	unclear    []place          // blocks that several state files have
-	imports    map[place]bool
-	removed    map[place]bool // true if the block keeps the object
+	elsewhere  map[string]int32   // objects in separate state files, -1 if several
+	stateless  []place            // blocks without an object
+	unclear    []place            // blocks that several state files have
+	imports    map[place][]uint64 // hashes of the ID and its parts
+	removed    map[place]bool     // true if the block keeps the object
 	references map[place]int
-	providers  map[[2]string]bool
+	providers  map[requirement]bool  // without the local name
+	required   map[place]requirement // by local name
 	gaps       map[string]int
+	declared   int // resources in configuration
 	files      int // configuration files
 	states     int
 	manifests  int
@@ -74,12 +78,14 @@ type side struct {
 }
 
 func newSide(name string) *side {
-	return &side{name: name, blocks: make(map[place]int32), anywhere: make(map[string]int32), occupied: make(map[place]int32), elsewhere: make(map[string]int32),
-		moved: make(map[place]string), removed: make(map[place]bool), imports: make(map[place]bool), references: make(map[place]int),
-		providers: make(map[[2]string]bool), gaps: make(map[string]int), names: make(map[string]string)}
+	return &side{name: name, blocks: make(map[place]int32), occupied: make(map[place]int32), elsewhere: make(map[string]int32),
+		moved: make(map[place]string), removed: make(map[place]bool), imports: make(map[place][]uint64), references: make(map[place]int),
+		providers: make(map[requirement]bool), required: make(map[place]requirement), gaps: make(map[string]int), names: make(map[string]string)}
 }
 
 // intern keeps one copy of the few type and argument names.
+//
+//go:noinline
 func (s *side) intern(name string) string {
 	if known, ok := s.names[name]; ok {
 		return known
@@ -87,6 +93,15 @@ func (s *side) intern(name string) string {
 	name = strings.Clone(name)
 	s.names[name] = name
 	return name
+}
+
+func (s *side) internValues(list []value) {
+	for i := range list {
+		list[i].name = s.intern(list[i].name)
+		if p := list[i].parts; p != nil {
+			s.internValues(p.list)
+		}
+	}
 }
 
 // addFolder reads every folder below the given one. Links are not followed.
@@ -266,25 +281,31 @@ func (s *side) add(part *fragment, at int32) {
 	for _, block := range part.removed {
 		s.removed[place{at, block.from}] = block.keep
 	}
-	for _, address := range part.imports {
-		s.imports[place{at, address}] = true
+	for _, b := range part.imports {
+		s.imports[place{at, b.to}] = b.ids
 	}
 	for _, address := range part.references {
 		s.references[place{at, address}]++
 	}
 	for _, p := range part.providers {
-		s.providers[p] = true
+		s.providers[requirement{source: p.source, version: p.version}] = true
+		key := place{at, p.name}
+		if known, ok := s.required[key]; ok && known.source != p.source {
+			p.source = "" // Terraform refuses this.
+		}
+		s.required[key] = p
 	}
 	for _, r := range part.resources {
 		if len(r.open) != 0 {
 			s.gaps["undecided-configuration"]++
 		}
-		for _, names := range [][]string{r.args, r.ignored, r.open} {
+		for _, names := range [][]string{r.ignored, r.open} {
 			for i := range names {
 				names[i] = s.intern(names[i])
 			}
 		}
-		r.typ, r.root = s.intern(r.typ), at
+		s.internValues(r.args)
+		r.typ, r.provider, r.root = s.intern(r.typ), s.intern(r.provider), at
 		key := place{at, r.typ + "." + r.name}
 		if _, repeated := s.blocks[key]; repeated {
 			s.gaps["repeated-address"]++
@@ -293,15 +314,22 @@ func (s *side) add(part *fragment, at int32) {
 		i := int32(len(s.resources)) //nolint:gosec // bounded by memory
 		s.resources = append(s.resources, r)
 		s.blocks[key] = i
-		if _, repeated := s.anywhere[key.address]; repeated {
-			i = -1
-		}
-		s.anywhere[key.address] = i
+		s.declared++
 	}
+}
+
+// release drops what only the comparison of files needs. The checks of a plan
+// read the objects, the addresses of the configuration and the folders.
+func (s *side) release() {
+	s.resources, s.anywhere, s.occupied, s.elsewhere, s.moved = nil, nil, nil, nil, nil
+	s.imports, s.removed, s.references, s.required, s.names = nil, nil, nil, nil, nil
+	s.stateless, s.unclear = nil, nil
 }
 
 // block returns the configuration of an object. A separate state file can
 // belong to any folder that is the only one with the address.
+//
+//go:noinline
 func (s *side) block(at int32, base string) (r *resourceBlock, unclear bool) {
 	i, ok := s.blocks[place{at, base}]
 	if !ok && s.roots[at].file {
@@ -342,6 +370,8 @@ func (s *side) addManifest(path string, at int32) {
 
 // at returns the object with an address in a folder. The state of a folder can
 // also be a separate file.
+//
+//go:noinline
 func (s *side) at(folder int32, address string) (int32, bool) {
 	if i, ok := s.occupied[place{folder, address}]; ok {
 		return i, true
@@ -353,8 +383,64 @@ func (s *side) at(folder int32, address string) (int32, bool) {
 	return i, ok && i >= 0
 }
 
+// follow applies the moved blocks of a folder to an address, like Terraform: a
+// block can name an instance, a resource or a module. It fails if they never end.
+func (s *side) follow(at int32, address string) (to string, ok bool) {
+	for range len(s.moved) + 1 {
+		next := s.step(at, address)
+		if next == "" {
+			return address, true
+		}
+		address = next
+	}
+	return "", false
+}
+
+func (s *side) step(at int32, address string) string {
+	if at < 0 || len(s.moved) == 0 {
+		return ""
+	}
+	for end := len(address); end > 0; end = strings.LastIndexAny(address[:end], ".[") {
+		if to, ok := s.moved[place{at, address[:end]}]; ok {
+			return to + address[end:]
+		}
+	}
+	return ""
+}
+
+// resolve finds the ID or the ARN that a reference in a folder has.
+func (s *side) resolve(at int32) resolver {
+	return func(text string) (uint64, bool) {
+		dot := strings.LastIndexByte(text, '.')
+		if dot < 0 {
+			return 0, false
+		}
+		i, ok := s.at(at, text[:dot])
+		if !ok {
+			return 0, false
+		}
+		hash := uint64(0)
+		switch text[dot+1:] {
+		case "id":
+			hash = s.objects[i].hashes[0]
+		case "arn":
+			hash = s.objects[i].hashes[1]
+		}
+		return hash, hash != 0
+	}
+}
+
 // finish counts what the files of a side do not show about each other.
 func (s *side) finish() {
+	if slices.ContainsFunc(s.roots, func(r root) bool { return r.file }) {
+		s.anywhere = make(map[string]int32, len(s.blocks))
+		for key, i := range s.blocks {
+			if _, repeated := s.anywhere[key.address]; repeated {
+				i = -1
+			}
+			s.anywhere[key.address] = i
+		}
+	}
 	owned := make(map[place]bool, len(s.objects))
 	stated := make(map[string]int)
 	for i := range s.objects {
@@ -499,3 +585,9 @@ func readOutcome(path string) (outcome, error) {
 	}
 	return o, nil
 }
+
+// contains is slices.Contains without a copy of its loop in each caller. Every
+// released binary has this package.
+//
+//go:noinline
+func contains(list []string, text string) bool { return slices.Contains(list, text) }

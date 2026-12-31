@@ -322,7 +322,7 @@ func TestUpgradeDatabaseFolders(t *testing.T) {
 	old := tree(t, map[string]*output{"aws/rds": aurora(&output{}, "aws_rds_cluster"), "aws/docdb": cluster(aurora(&output{}, "aws_docdb_cluster"), "aws_docdb_cluster", "canary-c", "docdb")})
 	next := tree(t, map[string]*output{"aws/rds": aurora(&output{}, "aws_rds_cluster"), "aws/docdb": cluster(&output{}, "aws_docdb_cluster", "canary-c", "docdb")})
 	r := reviewUpgrade(t, 2, "--old", old, "--new", next)
-	expect(t, &r.Inferred, "duplicate-owner destroy aws_docdb_cluster wrong-service x2", "duplicate-owner destroy aws_rds_cluster keep x2", "wrong-service destroy aws_docdb_cluster aws_rds_cluster x2")
+	expect(t, &r.Inferred, "duplicate-owner destroy aws_docdb_cluster wrong-service x2", "duplicate-owner destroy aws_rds_cluster keep x2", "wrong-service destroy aws_docdb_cluster aws_rds_cluster x2", "several-owners destroy aws_rds_cluster wrong-service new x2")
 }
 
 // drifted is an entry of resource_drift: what a refresh found.
@@ -473,7 +473,8 @@ func TestUpgradeImportInAnotherFolder(t *testing.T) {
 }
 
 // An object that is forgotten under its old type and imported under the new one
-// is settled. The import alone is not: the old address is still there.
+// is settled, but for its arguments. The import alone settles nothing: the old
+// address is still there.
 func TestUpgradeImportUnderNewType(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
 	old := (&output{}).add("cloudflare_record", "canary", object{"id": id}).folder(t)
@@ -482,9 +483,10 @@ func TestUpgradeImportUnderNewType(t *testing.T) {
 		o.config.WriteString("import {\n  to = cloudflare_dns_record.canary\n  id = \"canary/" + id + "\"\n}\n" + more)
 		return o.folder(t)
 	}
-	r := reviewUpgrade(t, 2, "--old", old, "--new", next(""))
+	r := reviewUpgrade(t, 3, "--old", old, "--new", next(""))
 	expect(t, &r.Inferred, "changed-type replace cloudflare_record cloudflare_dns_record x1")
-	r = reviewUpgrade(t, 0, "--old", old, "--new", next("removed {\n  from = cloudflare_record.canary\n  lifecycle {\n    destroy = false\n  }\n}\n"))
+	r = reviewUpgrade(t, 3, "--old", old, "--new", next("removed {\n  from = cloudflare_record.canary\n  lifecycle {\n    destroy = false\n  }\n}\n"))
+	expectUnsupported(t, &r, "other-type cloudflare_record x1 open1")
 	if expect(t, &r.Inferred); r.Declared != 1 {
 		t.Errorf("declared %d", r.Declared)
 	}
@@ -708,7 +710,8 @@ func TestUpgradeForgottenWrongService(t *testing.T) {
 	}
 	const keep = "removed {\n  from = aws_docdb_cluster.canary-a\n  lifecycle {\n    destroy = false\n  }\n}\n"
 	r := reviewUpgrade(t, 2, "--old", old(true), "--new", next(""))
-	expect(t, &r.Inferred, "duplicate-owner destroy aws_docdb_cluster wrong-service x1", "duplicate-owner destroy aws_rds_cluster keep x1", "wrong-service destroy aws_docdb_cluster aws_rds_cluster x1")
+	expect(t, &r.Inferred, "duplicate-owner destroy aws_docdb_cluster wrong-service x1", "duplicate-owner destroy aws_rds_cluster keep x1", "wrong-service destroy aws_docdb_cluster aws_rds_cluster x1",
+		"several-owners destroy aws_rds_cluster wrong-service new x1")
 	if got := advice(t, &r.Inferred, "duplicate-owner", "keep"); !strings.Contains(got, "Keep this") {
 		t.Error(got)
 	}
@@ -720,7 +723,8 @@ func TestUpgradeForgottenWrongService(t *testing.T) {
 	r = reviewUpgrade(t, 2, "--old", old(false), "--new", next(keep))
 	expect(t, &r.Inferred, "new-object create aws_rds_cluster new x1")
 	r = reviewUpgrade(t, 2, "--old", old(true), "--new", next("removed {\n  from = aws_docdb_cluster.canary-a\n}\n"))
-	expect(t, &r.Inferred, "duplicate-owner destroy aws_docdb_cluster wrong-service x1", "duplicate-owner destroy aws_rds_cluster keep x1", "removed-block destroy aws_docdb_cluster x1")
+	expect(t, &r.Inferred, "duplicate-owner destroy aws_docdb_cluster wrong-service x1", "duplicate-owner destroy aws_rds_cluster keep x1", "removed-block destroy aws_docdb_cluster x1",
+		"several-owners destroy aws_rds_cluster wrong-service new x1")
 }
 
 // One block that was never applied says nothing about other folders.

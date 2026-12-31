@@ -19,10 +19,12 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/chenrui333/terraformer/tests/isolation"
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
+	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"github.com/zclconf/go-cty/cty/msgpack"
@@ -237,8 +239,9 @@ func (p *Plugin) Upgrade(kind string, version uint64, attributes []byte, typ cty
 // Planned is the answer to a plan request.
 type Planned struct {
 	State    cty.Value
-	Legacy   bool // the provider uses the old SDK, where an empty value means unset
-	Replace  bool // the change needs a new object
+	Legacy   bool     // the provider uses the old SDK, where an empty value means unset
+	Replace  bool     // Terraform and OpenTofu would replace the object
+	Reasons  []string // the arguments for that
 	Problems []Problem
 }
 
@@ -257,11 +260,92 @@ func (p *Plugin) Plan(kind string, prior, proposed, config cty.Value, typ cty.Ty
 	if err != nil {
 		return Planned{}, err
 	}
-	planned := Planned{Legacy: len(field(resp, 5)) != 0, Replace: field(resp, 2) != nil, Problems: problems(resp, 4)}
-	if len(planned.Problems) == 0 {
-		planned.State, err = decodeValue(field(resp, 1), typ)
+	planned := Planned{Legacy: len(field(resp, 5)) != 0, Problems: problems(resp, 4)}
+	if len(planned.Problems) != 0 {
+		return planned, nil
 	}
-	return planned, err
+	if planned.State, err = decodeValue(field(resp, 1), typ); err != nil || prior.IsNull() {
+		return planned, err
+	}
+	block := p.Schema().ResourceTypes[kind].Block
+	eachField(resp, func(number protowire.Number, raw []byte) {
+		if number != 2 {
+			return
+		}
+		path := attributePath(raw)
+		counts, err := replaces(prior, planned.State, path)
+		if err != nil {
+			planned.Problems = append(planned.Problems, Problem{Message: "replaces the object for an argument that does not exist: " + pathName(path)})
+		}
+		if counts || writeOnly(block, path) {
+			planned.Replace, planned.Reasons = true, append(planned.Reasons, pathName(path))
+		}
+	})
+	return planned, nil
+}
+
+// replaces reports whether Terraform and OpenTofu follow a provider that names
+// an argument as a reason to replace an object. They drop the reason if the
+// value stays the same. New plugin SDKs name many of those, because they
+// compare values before they know all of them.
+func replaces(prior, planned cty.Value, path cty.Path) (bool, error) {
+	was, missing := hcl.ApplyPath(prior, path, nil)
+	next, absent := hcl.ApplyPath(planned, path, nil)
+	if missing.HasErrors() && absent.HasErrors() {
+		return false, absent
+	}
+	if missing.HasErrors() {
+		was = cty.NullVal(next.Type())
+	}
+	if absent.HasErrors() {
+		next = cty.NullVal(was.Type())
+	}
+	same := next.Equals(was)
+	return !same.IsKnown() || same.False(), nil
+}
+
+// writeOnly reports an argument that no state has, so its values never differ.
+func writeOnly(block *configschema.Block, path cty.Path) bool {
+	var attributes map[string]*configschema.Attribute
+	var attribute *configschema.Attribute
+	if block != nil {
+		attributes = block.Attributes
+	}
+	for _, step := range path {
+		name, ok := step.(cty.GetAttrStep)
+		if !ok {
+			continue
+		}
+		if attribute, ok = attributes[name.Name]; ok {
+			if attributes, block = nil, nil; attribute.NestedType != nil {
+				attributes = attribute.NestedType.Attributes
+			}
+			continue
+		}
+		if block == nil || block.BlockTypes[name.Name] == nil {
+			return false
+		}
+		block = &block.BlockTypes[name.Name].Block
+		attributes = block.Attributes
+	}
+	return attribute != nil && attribute.WriteOnly
+}
+
+func attributePath(raw []byte) (path cty.Path) {
+	eachField(raw, func(_ protowire.Number, step []byte) {
+		eachField(step, func(selector protowire.Number, value []byte) {
+			switch selector {
+			case 1:
+				path = path.GetAttr(string(value))
+			case 2:
+				path = path.IndexString(string(value))
+			case 3:
+				index, _ := protowire.ConsumeVarint(value)
+				path = path.Index(cty.NumberUIntVal(index))
+			}
+		})
+	})
+	return path
 }
 
 func (p *Plugin) call(method string, req []byte) ([]byte, error) {

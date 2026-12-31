@@ -32,6 +32,7 @@ const defaultReason = "it holds a credential that would be written to configurat
 
 // A Rule has the decisions for one resource type.
 type Rule struct {
+	decided   []string // every path in the table
 	cleared   []string
 	skipped   []string
 	checked   []string
@@ -57,6 +58,7 @@ var rules = sync.OnceValue(func() map[string]*Rule {
 			for kind, paths := range types {
 				rule := get(kind)
 				for path, decision := range paths {
+					rule.decided = append(rule.decided, path)
 					switch decision {
 					case cleared:
 						rule.cleared = append(rule.cleared, path)
@@ -119,6 +121,13 @@ func (r *Rule) Credential(path, value string) bool {
 	values := map[string]any{steps[0]: item}
 	maps.Copy(values, r.alone)
 	return r.unsafe.test(values)
+}
+
+// Sensitive reports an argument path that can hold a credential, whatever its
+// value is. A path above one counts, too.
+func (r *Rule) Sensitive(path string) bool {
+	return r != nil && slices.ContainsFunc(slices.Concat(r.decided, r.unsafe.secrets),
+		func(known string) bool { return inside(path, known) || inside(known, path) })
 }
 
 // inside reports a path at or below the known one, with or without map keys.
