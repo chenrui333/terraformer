@@ -93,7 +93,7 @@ func inventoryDocumentClusters(ctx context.Context, cfg aws.Config, account stri
 			}
 			r := s.observe(name, v.DBClusterArn, "rds", "cluster:"+name, true, fields)
 			r.VetControllers(rdsTagMap(v.TagList))
-			checkInventoryDB(r, v.Status)
+			checkDocumentDB(r, v.Status)
 			for _, member := range v.DBClusterMembers {
 				dataLink(r, "member", c.Type+"_instance", aws.ToString(member.DBInstanceIdentifier))
 			}
@@ -106,6 +106,14 @@ func inventoryDocumentClusters(ctx context.Context, cfg aws.Config, account stri
 		}
 		return p.Marker, nil
 	})
+}
+
+// checkDocumentDB needs the settled status. RDS also reports states in which the
+// next read can differ, or in which somebody already deletes the database.
+func checkDocumentDB(r *inventory.Resource, status *string) {
+	if r.Ownership == "account" && aws.ToString(status) != "available" {
+		r.Ownership, r.Evidence = "unknown", []string{"database-not-ready"}
+	}
 }
 
 func inventoryDocumentInstances(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
@@ -146,7 +154,7 @@ func inventoryDocumentInstances(ctx context.Context, cfg aws.Config, account str
 				dataServiceOwned(r)
 			}
 			r.VetControllers(rdsTagMap(v.TagList))
-			checkInventoryDB(r, v.DBInstanceStatus)
+			checkDocumentDB(r, v.DBInstanceStatus)
 			dataLink(r, "cluster", strings.TrimSuffix(c.Type, "_instance"), cluster)
 			if r.Ownership != "external" {
 				dataKey(r, "encryption-key", v.KmsKeyId)

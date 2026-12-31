@@ -60,7 +60,7 @@ func estateCases() []estateCase {
 				"storage_type": "iopt1", "network_type": "IPV4", "enabled_log_exports": "audit", "serverless_min_capacity": estateNotSet, "serverless_max_capacity": estateNotSet},
 			links:    []string{"aws_kms_key/" + kms, "aws_" + engine + "_cluster_instance/node"},
 			external: []string{"<TagList/>", `<TagList><Tag><Key>aws:cloudformation:stack-id</Key><Value>x</Value></Tag></TagList>`},
-			unknown:  []string{"available", "creating"}}
+			unknown:  []string{"available", "modifying"}}
 	}
 	instance := func(engine string) estateCase {
 		return estateCase{kind: "aws_" + engine + "_cluster_instance", id: "node", owner: "account",
@@ -71,7 +71,7 @@ func estateCases() []estateCase {
 			empty:   query("DescribeDBInstances", `<DBInstances/>`)["DescribeDBInstances"],
 			want:    map[string]string{"engine_version": "5.0.0", "instance_class": "db.r6g.large", "cluster_identifier": "graph", "promotion_tier": "0", "auto_minor_version_upgrade": "false"},
 			links:   []string{"aws_" + engine + "_cluster/graph"},
-			unknown: []string{"available", "deleting"}}
+			unknown: []string{"available", "modifying"}}
 	}
 	docdb, neptune, docdbNode, neptuneNode := database("docdb"), database("neptune"), instance("docdb"), instance("neptune")
 	neptune.want["iam_database_authentication_enabled"], neptune.want["copy_tags_to_snapshot"] = "true", "false"

@@ -10,7 +10,7 @@ func init() {
 	Register("aws_db_parameter_group", Capability{Service: "rds", fields: "family default_group", StateID: group, ImportByID: true})
 	Register("aws_rds_cluster_parameter_group", Capability{Service: "rds", fields: "family default_group", StateID: group, ImportByID: true})
 	Register("aws_rds_cluster_instance", Capability{Service: "rds", fields: "engine engine_version instance_class cluster_identifier publicly_accessible promotion_tier", StateID: lazyregexp.New(`^[a-z][a-z0-9-]{0,62}$`), ImportByID: true})
-	Register("aws_db_proxy", Capability{Service: "rds", fields: "engine_family require_tls idle_client_timeout", StateID: lazyregexp.New(`^[A-Za-z][A-Za-z0-9-]{0,62}$`)})
+	Register("aws_db_proxy", Capability{Service: "rds", ImportByID: true, fields: "engine_family require_tls idle_client_timeout", StateID: lazyregexp.New(`^[A-Za-z][A-Za-z0-9-]{0,62}$`)})
 	Register("aws_db_proxy_target", Capability{Service: "rds", fields: "target_type", StateID: lazyregexp.New(`^[A-Za-z][A-Za-z0-9-]{0,62}/default/(RDS_INSTANCE|TRACKED_CLUSTER|RDS_SERVERLESS_ENDPOINT)/[a-zA-Z][a-zA-Z0-9-]{0,62}$`)})
 	Register("aws_elasticache_replication_group", Capability{Service: "elasticache", fields: "engine at_rest_encryption_enabled storage_encryption_type transit_encryption_enabled multi_az cluster_enabled cluster_mode automatic_failover node_type shard_count member_count global_role auth_token_enabled snapshot_retention_limit network_type", StateID: lazyregexp.New(`^[a-z][a-z0-9-]{0,39}$`)})
 	// Domain import takes a name but provider state records the ARN.

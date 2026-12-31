@@ -3,7 +3,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 from aws_json import json_case
 
 
@@ -36,6 +36,8 @@ def case(key):
         if operation == "DescribeActivity" and request == {"activityArn": activity}:
             return {"activityArn": activity, "name": "fixture-approval", "creationDate": 1700000000}
         machine = request.get("stateMachineArn")
+        if operation == "DescribeStateMachine" and machine in machines and request == {"stateMachineArn": machine, "includedData": "METADATA_ONLY"}:
+            return {**summary(machine), "status": "ACTIVE", "roleArn": role}
         if operation == "DescribeStateMachine" and set(request) == {"stateMachineArn"} and machine in machines:
             return {**summary(machine), **machines[machine], "status": "ACTIVE", "definition": definition, "roleArn": role}
         if operation == "ListStateMachineVersions" and machine in machines:
@@ -61,4 +63,4 @@ def case(key):
         discovery=["ListStateMachines", "ListActivities"],
         reads=["DescribeStateMachine", "DescribeActivity", "ListTagsForResource"])
     result["identity"] = identity
-    return result
+    return adoptable(result, {"aws_sfn_state_machine": [audit, orders]})

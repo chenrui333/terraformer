@@ -2,7 +2,7 @@
 """Qualified grants with a shared Sid, URL, provisioned concurrency and SQS mapping."""
 import json
 
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 def case(key):
@@ -89,4 +89,10 @@ def case(key):
         discovery=[functions, mappings, urls + "s"], reads=[*policies, urls, concurrency, f"{mappings}/{uuid}"],
     )
     result["identity"] = identity
-    return result
+
+    def scan(method, host, path, query, body):
+        # An inventory lists the mappings of all functions.
+        return (200, {"EventSourceMappings": [mapping]}) if path == mappings and not query else handle(method, host, path, query, body)
+
+    return adoptable(result, {"aws_lambda_event_source_mapping": [uuid]},
+                     scan=api_case(key, "", "lambda", scan, expected={}, discovery=[], reads=[]))

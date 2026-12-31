@@ -29,7 +29,7 @@ func TestProposalManagerEvidence(t *testing.T) {
 		"aws_eks_pod_identity_association": {resource: inventory.Resource{ID: "dev,a-123", Config: map[string]string{"cluster_name": "dev"}}},
 		"aws_iam_role":                     {resource: inventory.Resource{ID: "app"}, untagged: true},
 		"aws_iam_policy":                   {resource: inventory.Resource{ID: policy, Name: "Read", Config: map[string]string{"path": "/team/"}}, untagged: true},
-		"aws_kms_alias":                    {resource: inventory.Resource{ID: "alias/app", Config: map[string]string{"target_key_id": testKey}}, untagged: true},
+		"aws_kms_alias":                    {resource: inventory.Resource{ID: "alias/app", Config: map[string]string{"target_key_id": testKey}}, move: true, untagged: true},
 		"aws_route53_zone":                 {resource: inventory.Resource{ID: "Z0123456789EXAMPLE", Name: "example.test", Config: map[string]string{"private": "false"}}, untagged: true},
 	}
 	for _, kind := range inventory.Kinds() {

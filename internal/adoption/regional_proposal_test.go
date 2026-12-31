@@ -59,6 +59,10 @@ func vettedCases() []vettedCase {
 		wall   = "arn:aws:network-firewall" + scoped + "firewall/edge"
 		policy = "arn:aws:network-firewall" + scoped + "firewall-policy/edge"
 		lb     = "arn:aws:elasticloadbalancing" + scoped + "loadbalancer/app/web/0123456789abcdef"
+
+		machine  = "arn:aws:states" + scoped + "stateMachine:orders"
+		rules    = "arn:aws:network-firewall" + scoped + "stateful-rulegroup/edge"
+		resolver = "arn:aws:route53resolver" + scoped
 	)
 	link := func(kind, id, owner string, change func(*inventory.Link)) []inventory.Link {
 		l := inventory.Link{Relation: "parent", Type: kind, ID: id, Account: owner, Inferred: owner == ""}
@@ -150,7 +154,22 @@ func vettedCases() []vettedCase {
 		{kind: "aws_scheduler_schedule_group", arn: "arn:aws:scheduler" + scoped + "schedule-group/reports", resource: inventory.Resource{ID: "reports"}},
 		{kind: "aws_eks_cluster", arn: "arn:aws:eks" + scoped + "cluster/prod", moveOnly: true, resource: inventory.Resource{ID: "prod"}},
 		{kind: "aws_eks_node_group", arn: "arn:aws:eks" + scoped + "nodegroup/prod/web/" + uid, resource: inventory.Resource{ID: "prod:web"}},
-		{kind: "aws_eks_fargate_profile", arn: "arn:aws:eks" + scoped + "fargateprofile/prod/web/" + uid, resource: inventory.Resource{ID: "prod:web"}},
+		{kind: "aws_eks_fargate_profile", arn: "arn:aws:eks" + scoped + "fargateprofile/prod/web/" + uid, moveOnly: true, resource: inventory.Resource{ID: "prod:web"}},
+		{kind: "aws_eks_addon", arn: "arn:aws:eks" + scoped + "addon/prod/vpc-cni/" + uid, moveOnly: true, resource: inventory.Resource{ID: "prod:vpc-cni"}},
+		{kind: "aws_eks_identity_provider_config", arn: "arn:aws:eks" + scoped + "identityproviderconfig/prod/oidc/staff/" + uid, moveOnly: true, resource: inventory.Resource{ID: "prod:staff"}},
+		{kind: "aws_lambda_event_source_mapping", arn: "arn:aws:lambda" + scoped + "event-source-mapping:" + uid, resource: inventory.Resource{ID: uid}},
+		{kind: "aws_docdb_cluster", arn: "arn:aws:rds" + scoped + "cluster:orders", moveOnly: true, resource: inventory.Resource{ID: "orders"}},
+		{kind: "aws_docdb_cluster_instance", arn: "arn:aws:rds" + scoped + "db:orders-1", moveOnly: true, resource: inventory.Resource{ID: "orders-1"}},
+		{kind: "aws_neptune_cluster", arn: "arn:aws:rds" + scoped + "cluster:graph", moveOnly: true, resource: inventory.Resource{ID: "graph"}},
+		{kind: "aws_neptune_cluster_instance", arn: "arn:aws:rds" + scoped + "db:graph-1", moveOnly: true, resource: inventory.Resource{ID: "graph-1"}},
+		{kind: "aws_redshift_cluster", arn: "arn:aws:redshift" + scoped + "cluster:warehouse", moveOnly: true, resource: inventory.Resource{ID: "warehouse"}},
+		{kind: "aws_db_proxy", arn: "arn:aws:rds" + scoped + "db-proxy:prx-" + hex, resource: inventory.Resource{ID: "edge"}},
+		{kind: "aws_db_proxy_endpoint", arn: "arn:aws:rds" + scoped + "db-proxy-endpoint:prx-endpoint-" + hex, resource: inventory.Resource{ID: "edge/read"}},
+		{kind: "aws_dms_replication_subnet_group", resource: inventory.Resource{ID: "private"}},
+		{kind: "aws_sfn_state_machine", arn: machine, resource: inventory.Resource{ID: machine}},
+		{kind: "aws_route53_resolver_firewall_domain_list", arn: resolver + "firewall-domain-list/rslvr-fdl-" + hex, resource: inventory.Resource{ID: "rslvr-fdl-" + hex}},
+		{kind: "aws_route53_resolver_firewall_rule_group", arn: resolver + "firewall-rule-group/rslvr-frg-" + hex, resource: inventory.Resource{ID: "rslvr-frg-" + hex}},
+		{kind: "aws_route53_resolver_query_log_config", arn: resolver + "resolver-query-log-config/rqlc-" + hex, resource: inventory.Resource{ID: "rqlc-" + hex}},
 	}
 }
 
@@ -317,6 +336,8 @@ func TestReservedProposalNames(t *testing.T) {
 		{"aws_backup_plan", "aws/efs/11111111-2222-4333-8444-555555555555", ""},
 		{"aws_cloudwatch_event_bus", "aws.partner/example.com/orders", ""},
 		{"aws_autoscaling_group", "web%{if true}", "web%{if true}"},
+		{"aws_eks_addon", "prod:aws-guardduty-agent", "aws-guardduty-agent"},
+		{"aws_dms_replication_subnet_group", "default-vpc-0123456789abcdef0", "default-vpc-0123456789abcdef0"},
 	} {
 		c := inventory.Collection{Type: tc.kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: tc.id, Name: tc.name, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected, inventory.StacksInspected}}}}
 		s := identitySnapshot(t, "us-east-1", c)

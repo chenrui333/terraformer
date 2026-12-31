@@ -7,7 +7,8 @@ import "github.com/chenrui333/terraformer/internal/lazyregexp"
 func init() {
 	const id = `[0-9a-z]{8,64}$`
 	resolver := func(kind string, pattern string, fields string) {
-		Register("aws_route53_resolver_"+kind, Capability{Service: "route53_resolver", StateID: lazyregexp.New(`^` + pattern + id), fields: fields})
+		Register("aws_route53_resolver_"+kind, Capability{Service: "route53_resolver", StateID: lazyregexp.New(`^` + pattern + id), fields: fields,
+			ImportByID: kind == "firewall_rule_group" || kind == "query_log_config"})
 	}
 	resolver("endpoint", `rslvr-[a-z]+-`, "status direction resolver_endpoint_type protocols ip_address_count rni_enhanced_metrics_enabled target_name_server_metrics_enabled")
 	resolver("query_log_config", `rqlc-`, "status destination_service share_status")

@@ -105,10 +105,6 @@ func TestAddedStateIdentities(t *testing.T) {
 		if err != nil || r.Unsupported != 0 || len(r.Findings) != 1 || r.Findings[0].Status != "managed" {
 			t.Errorf("%s: %+v, %v", tc.kind, r, err)
 		}
-		// EFS owns this plan; TestReservedProposalNames covers it.
-		if canImport, canMove := ProposalEligibility(tc.kind); (canImport || canMove) && tc.kind != "aws_backup_plan" {
-			t.Errorf("%s: unreviewed proposal", tc.kind)
-		}
 	}
 }
 

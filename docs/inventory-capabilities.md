@@ -51,7 +51,7 @@ branch's table.
 
 | Type | Offline | Full | Core | Empty | Compare | Drift fields | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 218 | 218 | 6 | 218 | 218 | 814 | 218 | 44 | 48 | 217 | 217 |
+| **Total** | 218 | 218 | 6 | 218 | 218 | 814 | 218 | 50 | 63 | 217 | 217 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_api_gateway_rest_api` | yes | yes | no | yes | yes | 6 | yes | yes | yes | yes | yes |
 | `aws_apigatewayv2_api` | yes | yes | no | yes | yes | 6 | yes | yes | yes | yes | yes |
@@ -91,18 +91,18 @@ branch's table.
 | `aws_db_instance_role_association` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_db_option_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_db_parameter_group` | yes | yes | no | yes | yes | 2 | yes | yes | yes | yes | yes |
-| `aws_db_proxy` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_db_proxy` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_db_proxy_default_target_group` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
-| `aws_db_proxy_endpoint` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_db_proxy_endpoint` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_db_proxy_target` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_db_snapshot` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_db_subnet_group` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_dms_event_subscription` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_dms_replication_config` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_dms_replication_instance` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
-| `aws_dms_replication_subnet_group` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
-| `aws_docdb_cluster` | yes | yes | no | yes | yes | 11 | yes | no | no | yes | yes |
-| `aws_docdb_cluster_instance` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
+| `aws_dms_replication_subnet_group` | yes | yes | no | yes | yes | 2 | yes | yes | yes | yes | yes |
+| `aws_docdb_cluster` | yes | yes | no | yes | yes | 11 | yes | no | yes | yes | yes |
+| `aws_docdb_cluster_instance` | yes | yes | no | yes | yes | 7 | yes | no | yes | yes | yes |
 | `aws_dynamodb_global_table` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_dynamodb_table` | yes | yes | no | yes | yes | 6 | yes | no | no | yes | yes |
 | `aws_ebs_snapshot` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
@@ -135,10 +135,10 @@ branch's table.
 | `aws_eip` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_eks_access_entry` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_eks_access_policy_association` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
-| `aws_eks_addon` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
+| `aws_eks_addon` | yes | yes | no | yes | yes | 0 | yes | no | yes | yes | yes |
 | `aws_eks_cluster` | yes | yes | no | yes | yes | 10 | yes | no | yes | yes | yes |
-| `aws_eks_fargate_profile` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
-| `aws_eks_identity_provider_config` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_eks_fargate_profile` | yes | yes | no | yes | yes | 1 | yes | no | yes | yes | yes |
+| `aws_eks_identity_provider_config` | yes | yes | no | yes | yes | 1 | yes | no | yes | yes | yes |
 | `aws_eks_node_group` | yes | yes | no | yes | yes | 7 | yes | yes | yes | yes | yes |
 | `aws_eks_pod_identity_association` | yes | yes | no | yes | yes | 4 | yes | yes | yes | yes | yes |
 | `aws_elasticache_cluster` | yes | yes | no | yes | yes | 8 | yes | no | no | yes | yes |
@@ -168,10 +168,10 @@ branch's table.
 | `aws_instance` | yes | yes | no | yes | yes | 13 | yes | no | no | yes | yes |
 | `aws_internet_gateway` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
 | `aws_kinesis_stream` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
-| `aws_kms_alias` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
+| `aws_kms_alias` | yes | yes | no | yes | yes | 1 | yes | no | yes | yes | yes |
 | `aws_kms_key` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_lambda_alias` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
-| `aws_lambda_event_source_mapping` | yes | yes | no | yes | yes | 13 | yes | no | no | yes | yes |
+| `aws_lambda_event_source_mapping` | yes | yes | no | yes | yes | 13 | yes | yes | yes | yes | yes |
 | `aws_lambda_function` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_lambda_function_event_invoke_config` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_lambda_function_url` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
@@ -188,8 +188,8 @@ branch's table.
 | `aws_msk_configuration` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_msk_serverless_cluster` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_nat_gateway` | yes | yes | no | yes | yes | 4 | yes | yes | yes | yes | yes |
-| `aws_neptune_cluster` | yes | yes | no | yes | yes | 13 | yes | no | no | yes | yes |
-| `aws_neptune_cluster_instance` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
+| `aws_neptune_cluster` | yes | yes | no | yes | yes | 13 | yes | no | yes | yes | yes |
+| `aws_neptune_cluster_instance` | yes | yes | no | yes | yes | 7 | yes | no | yes | yes | yes |
 | `aws_network_acl` | yes | yes | no | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_network_interface` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_networkfirewall_firewall` | yes | yes | no | yes | yes | 4 | yes | yes | yes | yes | yes |
@@ -207,7 +207,7 @@ branch's table.
 | `aws_rds_cluster_parameter_group` | yes | yes | no | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_rds_cluster_role_association` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_rds_global_cluster` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
-| `aws_redshift_cluster` | yes | yes | no | yes | yes | 13 | yes | no | no | yes | yes |
+| `aws_redshift_cluster` | yes | yes | no | yes | yes | 13 | yes | no | yes | yes | yes |
 | `aws_route53_delegation_set` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_route53_health_check` | yes | yes | no | yes | yes | 6 | yes | no | no | yes | yes |
 | `aws_route53_query_log` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
@@ -216,11 +216,11 @@ branch's table.
 | `aws_route53_resolver_dnssec_config` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_route53_resolver_endpoint` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_route53_resolver_firewall_config` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
-| `aws_route53_resolver_firewall_domain_list` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
+| `aws_route53_resolver_firewall_domain_list` | yes | yes | no | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_route53_resolver_firewall_rule` | yes | yes | no | yes | yes | 8 | yes | no | no | yes | yes |
-| `aws_route53_resolver_firewall_rule_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_route53_resolver_firewall_rule_group` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_route53_resolver_firewall_rule_group_association` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
-| `aws_route53_resolver_query_log_config` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_route53_resolver_query_log_config` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_route53_resolver_query_log_config_association` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_route53_resolver_rule` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
 | `aws_route53_resolver_rule_association` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
@@ -251,7 +251,7 @@ branch's table.
 | `aws_scheduler_schedule_group` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
 | `aws_secretsmanager_secret` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_security_group` | yes | yes | yes | yes | yes | 3 | yes | yes | yes | yes | yes |
-| `aws_sfn_state_machine` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_sfn_state_machine` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
 | `aws_sns_topic` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_sns_topic_subscription` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_sqs_queue` | yes | yes | no | yes | yes | 9 | yes | no | no | yes | yes |

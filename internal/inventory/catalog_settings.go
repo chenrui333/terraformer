@@ -20,7 +20,7 @@ func init() {
 		"firewall_config":      {`(?:rslvr-[a-z]+|rdsc)-`, "firewall_fail_open"},
 		"firewall_domain_list": {`rslvr-fdl-`, "status domain_count"},
 	} {
-		Register("aws_route53_resolver_"+kind, Capability{Service: "route53_resolver", StateID: lazyregexp.New(`^` + setting.prefix + opaque + `$`), fields: setting.fields})
+		Register("aws_route53_resolver_"+kind, Capability{Service: "route53_resolver", StateID: lazyregexp.New(`^` + setting.prefix + opaque + `$`), fields: setting.fields, ImportByID: kind == "firewall_domain_list"})
 	}
 	Register("aws_route53_resolver_firewall_rule", Capability{Service: "route53_resolver", StateID: lazyregexp.New(`^rslvr-frg-` + opaque + `:rslvr-[a-z]+-` + opaque + `$`),
 		fields: "action priority block_response block_override_dns_type block_override_ttl confidence_threshold dns_threat_protection firewall_domain_redirection_action"})

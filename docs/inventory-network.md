@@ -59,7 +59,7 @@ terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws
 | `aws_route53_resolver_firewall_domain_list` | `route53resolver:ListFirewallDomainLists`, `route53resolver:GetFirewallDomainList` | Status and number of domains, not the domains. One detail read for each list of the account. Lists that AWS or Firewall Manager maintains are external and get no detail read. |
 | `aws_route53_resolver_config`, `aws_route53_resolver_firewall_config`, `aws_route53_resolver_dnssec_config` | `route53resolver:ListResolverConfigs`, `route53resolver:ListFirewallConfigs`, `route53resolver:ListResolverDnssecConfigs`, respectively | Reverse DNS rules, fail-open mode or DNSSEC validation, and a link to the VPC. A default value can be one that nobody chose, so its ownership is unknown. A VPC without DNSSEC validation has no row. |
 
-AWS returns no owner for rule and query log associations, so their ownership is unknown. A shared rule or log configuration does not show who made the association. None of these types suggests import.
+AWS returns no owner for rule and query log associations, so their ownership is unknown. A shared rule or log configuration does not show who made the association. With [`--inspect-managers`](inventory.md#looking-for-other-managers), firewall domain lists, firewall rule groups and query log configurations of this account can get a [proposal](adoption.md). The other types never suggest an import.
 
 ## VPN gateways, PrivateLink notifications, firewalls and DNS checks
 

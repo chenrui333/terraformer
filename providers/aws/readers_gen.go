@@ -789,6 +789,10 @@ func (c *databasemigrationserviceSDKReader) DescribeReplications(ctx context.Con
 	return (*databasemigrationservice.Client)(c).DescribeReplications(ctx, in, opts...)
 }
 
+func (c *databasemigrationserviceSDKReader) ListTagsForResource(ctx context.Context, in *databasemigrationservice.ListTagsForResourceInput, opts ...func(*databasemigrationservice.Options)) (*databasemigrationservice.ListTagsForResourceOutput, error) {
+	return (*databasemigrationservice.Client)(c).ListTagsForResource(ctx, in, opts...)
+}
+
 type devicefarmSDKReader devicefarm.Client
 
 func (c *devicefarmSDKReader) ListDevicePools(ctx context.Context, in *devicefarm.ListDevicePoolsInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListDevicePoolsOutput, error) {
@@ -1205,12 +1209,20 @@ func (c *eksSDKReader) DescribeAccessEntry(ctx context.Context, in *eks.Describe
 	return (*eks.Client)(c).DescribeAccessEntry(ctx, in, opts...)
 }
 
+func (c *eksSDKReader) DescribeAddon(ctx context.Context, in *eks.DescribeAddonInput, opts ...func(*eks.Options)) (*eks.DescribeAddonOutput, error) {
+	return (*eks.Client)(c).DescribeAddon(ctx, in, opts...)
+}
+
 func (c *eksSDKReader) DescribeCluster(ctx context.Context, in *eks.DescribeClusterInput, opts ...func(*eks.Options)) (*eks.DescribeClusterOutput, error) {
 	return (*eks.Client)(c).DescribeCluster(ctx, in, opts...)
 }
 
 func (c *eksSDKReader) DescribeFargateProfile(ctx context.Context, in *eks.DescribeFargateProfileInput, opts ...func(*eks.Options)) (*eks.DescribeFargateProfileOutput, error) {
 	return (*eks.Client)(c).DescribeFargateProfile(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribeIdentityProviderConfig(ctx context.Context, in *eks.DescribeIdentityProviderConfigInput, opts ...func(*eks.Options)) (*eks.DescribeIdentityProviderConfigOutput, error) {
+	return (*eks.Client)(c).DescribeIdentityProviderConfig(ctx, in, opts...)
 }
 
 func (c *eksSDKReader) DescribeNodegroup(ctx context.Context, in *eks.DescribeNodegroupInput, opts ...func(*eks.Options)) (*eks.DescribeNodegroupOutput, error) {
@@ -1719,6 +1731,10 @@ func (c *lambdaSDKReader) ListLayers(ctx context.Context, in *lambda.ListLayersI
 
 func (c *lambdaSDKReader) ListProvisionedConcurrencyConfigs(ctx context.Context, in *lambda.ListProvisionedConcurrencyConfigsInput, opts ...func(*lambda.Options)) (*lambda.ListProvisionedConcurrencyConfigsOutput, error) {
 	return (*lambda.Client)(c).ListProvisionedConcurrencyConfigs(ctx, in, opts...)
+}
+
+func (c *lambdaSDKReader) ListTags(ctx context.Context, in *lambda.ListTagsInput, opts ...func(*lambda.Options)) (*lambda.ListTagsOutput, error) {
+	return (*lambda.Client)(c).ListTags(ctx, in, opts...)
 }
 
 func (c *lambdaSDKReader) ListVersionsByFunction(ctx context.Context, in *lambda.ListVersionsByFunctionInput, opts ...func(*lambda.Options)) (*lambda.ListVersionsByFunctionOutput, error) {
@@ -2459,12 +2475,20 @@ func (c *sesv2SDKReader) ListEmailIdentities(ctx context.Context, in *sesv2.List
 
 type sfnSDKReader sfn.Client
 
+func (c *sfnSDKReader) DescribeStateMachine(ctx context.Context, in *sfn.DescribeStateMachineInput, opts ...func(*sfn.Options)) (*sfn.DescribeStateMachineOutput, error) {
+	return (*sfn.Client)(c).DescribeStateMachine(ctx, in, opts...)
+}
+
 func (c *sfnSDKReader) ListActivities(ctx context.Context, in *sfn.ListActivitiesInput, opts ...func(*sfn.Options)) (*sfn.ListActivitiesOutput, error) {
 	return (*sfn.Client)(c).ListActivities(ctx, in, opts...)
 }
 
 func (c *sfnSDKReader) ListStateMachines(ctx context.Context, in *sfn.ListStateMachinesInput, opts ...func(*sfn.Options)) (*sfn.ListStateMachinesOutput, error) {
 	return (*sfn.Client)(c).ListStateMachines(ctx, in, opts...)
+}
+
+func (c *sfnSDKReader) ListTagsForResource(ctx context.Context, in *sfn.ListTagsForResourceInput, opts ...func(*sfn.Options)) (*sfn.ListTagsForResourceOutput, error) {
+	return (*sfn.Client)(c).ListTagsForResource(ctx, in, opts...)
 }
 
 type sqsSDKReader sqs.Client

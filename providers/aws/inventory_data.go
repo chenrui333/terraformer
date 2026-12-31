@@ -511,6 +511,8 @@ func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *in
 				if aws.ToBool(v.IsReadOnly) {
 					r.Ownership = "external"
 					r.Evidence = []string{"read-only"}
+				} else if aws.ToString(v.SubnetGroupStatus) != "Complete" {
+					r.Evidence = []string{"not-active"}
 				}
 				dataNetwork(&r, v.VpcId, nil, nil)
 				zones := make([]string, 0, len(v.Subnets))

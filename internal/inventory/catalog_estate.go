@@ -45,7 +45,7 @@ func init() {
 		fields: "is_multi_region_trail is_organization_trail include_global_service_events enable_log_file_validation cloudwatch_logs_configured"})
 	Register("aws_kinesis_stream", Capability{Service: "kinesis", StateID: lazyregexp.New(partition + `kinesis` + scoped + `stream/[A-Za-z0-9_.-]{1,128}$`),
 		fields: "shard_count retention_period encryption_type stream_mode max_record_size_in_kib"})
-	Register("aws_sfn_state_machine", Capability{Service: "sfn", StateID: lazyregexp.New(partition + `states` + scoped + `stateMachine:[^:[:cntrl:]]{1,80}$`), fields: "type"})
+	Register("aws_sfn_state_machine", Capability{Service: "sfn", ImportByID: true, StateID: lazyregexp.New(partition + `states` + scoped + `stateMachine:[^:[:cntrl:]]{1,80}$`), fields: "type"})
 
 	Register("aws_api_gateway_rest_api", Capability{Service: "api_gateway", StateID: lazyregexp.New(`^[a-z0-9]{1,40}$`),
 		fields: "api_key_source endpoint_types ip_address_type disable_execute_api_endpoint minimum_compression_size binary_media_type_count", ImportByID: true})

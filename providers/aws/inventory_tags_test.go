@@ -7,6 +7,7 @@ package aws
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -64,6 +65,31 @@ func tagReads() []tagRead {
 				"DescribeRule": `{"Name":"nightly","EventBusName":"orders","Arn":"arn:aws:events` + scoped + `rule/orders/nightly","CreatedBy":"123456789012"}`}},
 		{kind: "aws_scheduler_schedule_group", id: "reports", tags: "/tags/arn:aws:scheduler" + scoped + "schedule-group/reports", tag: awsTag, body: `{"Tags":[%t]}`,
 			list: map[string]string{"/schedule-groups": `{"ScheduleGroups":[{"Name":"reports","State":"ACTIVE","Arn":"arn:aws:scheduler` + scoped + `schedule-group/reports"}]}`}},
+		{kind: "aws_eks_addon", id: "dev:vpc-cni", unowned: true, tags: "/clusters/dev/addons/vpc-cni", tag: `"%k":"private-response"`,
+			body: `{"addon":{"addonName":"vpc-cni","clusterName":"dev","addonArn":"arn:aws:eks` + scoped + `addon/dev/vpc-cni/` + plan + `","status":"ACTIVE","configurationValues":"private-response","tags":{%t}}}`,
+			list: map[string]string{"/clusters": `{"clusters":["dev"]}`, "/clusters/dev/addons": `{"addons":["vpc-cni"]}`}},
+		{kind: "aws_eks_identity_provider_config", id: "dev:staff", unowned: true, tags: "/clusters/dev/identity-provider-configs/describe", tag: `"%k":"private-response"`,
+			body: `{"identityProviderConfig":{"oidc":{"identityProviderConfigName":"staff","clusterName":"dev","identityProviderConfigArn":"arn:aws:eks` + scoped + `identityproviderconfig/dev/oidc/staff/` + plan + `","clientId":"private-response","status":"ACTIVE","tags":{%t}}}}`,
+			list: map[string]string{"/clusters": `{"clusters":["dev"]}`, "/clusters/dev/identity-provider-configs": `{"identityProviderConfigs":[{"type":"oidc","name":"staff"}]}`}},
+		{kind: "aws_lambda_event_source_mapping", id: plan, tags: "/2017-03-31/tags/arn:aws:lambda" + scoped + "event-source-mapping:" + plan, tag: `"%k":"private-response"`, body: `{"Tags":{%t}}`,
+			list: map[string]string{"/2015-03-31/event-source-mappings": `{"EventSourceMappings":[{"UUID":"` + plan + `","EventSourceMappingArn":"arn:aws:lambda` + scoped + `event-source-mapping:` + plan + `","FunctionArn":"arn:aws:lambda` + scoped + `function:orders","EventSourceArn":"arn:aws:sqs` + scoped + `orders","State":"Enabled","BatchSize":10}]}`}},
+		{kind: "aws_route53_resolver_firewall_domain_list", id: "rslvr-fdl-0123456789abcdef", tags: "ListTagsForResource arn:aws:route53resolver" + scoped + "firewall-domain-list/rslvr-fdl-0123456789abcdef", tag: awsTag, body: `{"Tags":[%t]}`,
+			list: map[string]string{"ListFirewallDomainLists": `{"FirewallDomainLists":[{"Id":"rslvr-fdl-0123456789abcdef","Name":"blocked","Arn":"arn:aws:route53resolver` + scoped + `firewall-domain-list/rslvr-fdl-0123456789abcdef"}]}`,
+				"GetFirewallDomainList": `{"FirewallDomainList":{"Id":"rslvr-fdl-0123456789abcdef","Name":"blocked","Arn":"arn:aws:route53resolver` + scoped + `firewall-domain-list/rslvr-fdl-0123456789abcdef","Status":"COMPLETE","DomainCount":2}}`}},
+		{kind: "aws_route53_resolver_firewall_rule_group", id: "rslvr-frg-0123456789abcdef", tags: "ListTagsForResource arn:aws:route53resolver" + scoped + "firewall-rule-group/rslvr-frg-0123456789abcdef", tag: awsTag, body: `{"Tags":[%t]}`,
+			list: map[string]string{"ListFirewallRuleGroups": `{"FirewallRuleGroups":[{"Id":"rslvr-frg-0123456789abcdef","Name":"edge","OwnerId":"123456789012","ShareStatus":"NOT_SHARED"}]}`,
+				"GetFirewallRuleGroup": `{"FirewallRuleGroup":{"Id":"rslvr-frg-0123456789abcdef","Status":"COMPLETE","RuleCount":1}}`}},
+		{kind: "aws_route53_resolver_query_log_config", id: "rqlc-0123456789abcdef", tags: "ListTagsForResource arn:aws:route53resolver" + scoped + "resolver-query-log-config/rqlc-0123456789abcdef", tag: awsTag, body: `{"Tags":[%t]}`,
+			list: map[string]string{"ListResolverQueryLogConfigs": `{"ResolverQueryLogConfigs":[{"Id":"rqlc-0123456789abcdef","OwnerId":"123456789012","Status":"CREATED","ShareStatus":"NOT_SHARED","Name":"queries","DestinationArn":"arn:aws:s3:::logs"}]}`}},
+		{kind: "aws_db_proxy", id: "edge", tags: "ListTagsForResource arn:aws:rds" + scoped + "db-proxy:prx-0a1b", tag: xmlTag, body: query("ListTagsForResource", `<TagList>%t</TagList>`),
+			list: map[string]string{"DescribeDBProxies": query("DescribeDBProxies", `<DBProxies><member><DBProxyName>edge</DBProxyName><DBProxyArn>arn:aws:rds`+scoped+`db-proxy:prx-0a1b</DBProxyArn><Status>available</Status><EngineFamily>MYSQL</EngineFamily></member></DBProxies>`)}},
+		{kind: "aws_db_proxy_endpoint", id: "edge/read", tags: "ListTagsForResource arn:aws:rds" + scoped + "db-proxy-endpoint:prx-endpoint-0a1b", tag: xmlTag, body: query("ListTagsForResource", `<TagList>%t</TagList>`),
+			list: map[string]string{"DescribeDBProxyEndpoints": query("DescribeDBProxyEndpoints", `<DBProxyEndpoints><member><DBProxyEndpointName>read</DBProxyEndpointName><DBProxyName>edge</DBProxyName><DBProxyEndpointArn>arn:aws:rds`+scoped+`db-proxy-endpoint:prx-endpoint-0a1b</DBProxyEndpointArn><Status>available</Status><IsDefault>false</IsDefault><TargetRole>READ_ONLY</TargetRole></member></DBProxyEndpoints>`)}},
+		{kind: "aws_dms_replication_subnet_group", id: "private", unowned: true, tags: "ListTagsForResource arn:aws:dms" + scoped + "subgrp:private", tag: awsTag, body: `{"TagList":[%t]}`,
+			list: map[string]string{"DescribeReplicationSubnetGroups": `{"ReplicationSubnetGroups":[{"ReplicationSubnetGroupIdentifier":"private","SubnetGroupStatus":"Complete"}]}`}},
+		{kind: "aws_sfn_state_machine", id: "arn:aws:states" + scoped + "stateMachine:orders", tags: "ListTagsForResource arn:aws:states" + scoped + "stateMachine:orders", tag: ecsTag, body: `{"tags":[%t]}`,
+			list: map[string]string{"ListStateMachines": `{"stateMachines":[{"stateMachineArn":"arn:aws:states` + scoped + `stateMachine:orders","name":"orders","type":"STANDARD","creationDate":1700000000}]}`,
+				"DescribeStateMachine": `{"stateMachineArn":"arn:aws:states` + scoped + `stateMachine:orders","name":"orders","status":"ACTIVE","type":"STANDARD","roleArn":"arn:aws:iam::123456789012:role/orders","creationDate":1700000000}`}},
 	}
 }
 
@@ -100,6 +126,9 @@ func tagRequest(t *testing.T, r *http.Request) string {
 			operation += " TAGS"
 		}
 		return strings.TrimSpace(operation + " " + in.ResourceARN)
+	}
+	if name != "/" {
+		return name // The operation of a REST API.
 	}
 	r.Body = io.NopCloser(strings.NewReader(string(body)))
 	if err := r.ParseForm(); err != nil {
@@ -187,7 +216,7 @@ func TestInventoryTags(t *testing.T) {
 				}
 			}
 			// A successful response without the list is not an empty list.
-			bare := strings.NewReplacer(`,"tags":[%t]`, "", `"Tags":[%t]`, "", `"Tags":{%t}`, "", `<TagSet>%t</TagSet>`, "", `<TagList>%t</TagList>`, "").Replace(v.body)
+			bare := strings.NewReplacer(`,"tags":[%t]`, "", `"tags":[%t]`, "", `,"tags":{%t}`, "", `"TagList":[%t]`, "", `"Tags":[%t]`, "", `"Tags":{%t}`, "", `<TagSet>%t</TagSet>`, "", `<TagList>%t</TagList>`, "").Replace(v.body)
 			c, read = v.scan(t, inventoryManagers(), func() (*http.Response, error) { return discoveryXML(200, bare) })
 			if bare == v.body || !read || c.Status != inventory.Incomplete || slices.Contains(c.Resources[0].Evidence, inventory.TagsInspected) {
 				t.Fatalf("a missing list proved that there are no tags: %+v", c)
@@ -211,6 +240,36 @@ func TestInventoryTags(t *testing.T) {
 		canImport, canMove := adoption.ProposalEligibility(kind)
 		if (inventoryTagReads[kind] != nil) != covered[kind] || covered[kind] && !canImport && !canMove {
 			t.Errorf("%s: test the tag read, and read tags only for proposals", kind)
+		}
+	}
+}
+
+// An object in deletion, or one whose status is missing, keeps no owner.
+func TestInventoryTagStatus(t *testing.T) {
+	for _, tc := range []struct {
+		kind, answer, old, new, status string
+	}{
+		{"aws_sfn_state_machine", "DescribeStateMachine", `"status":"ACTIVE"`, `"status":"DELETING"`, inventory.Complete},
+		{"aws_sfn_state_machine", "DescribeStateMachine", `"status":"ACTIVE",`, "", inventory.Complete},
+		{"aws_sfn_state_machine", "DescribeStateMachine", ":orders", ":other", inventory.Incomplete},
+		{"aws_dms_replication_subnet_group", "DescribeReplicationSubnetGroups", "Complete", "Modifying", inventory.Complete},
+		{"aws_dms_replication_subnet_group", "DescribeReplicationSubnetGroups", `,"SubnetGroupStatus":"Complete"`, "", inventory.Complete},
+		{"aws_db_proxy_endpoint", "DescribeDBProxyEndpoints", "<IsDefault>false</IsDefault>", "", inventory.Incomplete},
+	} {
+		for _, v := range tagReads() {
+			if v.kind != tc.kind {
+				continue
+			}
+			v.list = maps.Clone(v.list)
+			body := strings.Replace(v.list[tc.answer], tc.old, tc.new, 1)
+			if body == v.list[tc.answer] {
+				t.Fatalf("%s: nothing changed", tc.kind)
+			}
+			v.list[tc.answer] = body
+			c, read := v.scan(t, inventoryManagers(), func() (*http.Response, error) { return discoveryXML(200, strings.Replace(v.body, "%t", "", 1)) })
+			if read || c.Status != tc.status || len(c.Resources) != 1 || slices.Contains(c.Resources[0].Evidence, inventory.TagsInspected) || tc.status == inventory.Complete && c.Resources[0].Ownership != "unknown" {
+				t.Errorf("%s with %q: read tags %t, %+v", tc.kind, tc.new, read, c)
+			}
 		}
 	}
 }
@@ -249,6 +308,37 @@ func TestInventoryTagPages(t *testing.T) {
 	}
 }
 
+// A list without an owner leaves the proof to the ARN in the detail.
+func TestInventoryTagOwners(t *testing.T) {
+	covered := 0
+	for _, v := range tagReads() {
+		if !strings.HasPrefix(v.kind, "aws_eks_") {
+			continue
+		}
+		covered++
+		for name, edit := range map[string][2]string{
+			"another account":   {":123456789012:", ":210987654321:"},
+			"another region":    {":us-east-1:", ":us-west-2:"},
+			"another partition": {"arn:aws:", "arn:aws-cn:"},
+			"another cluster":   {"/dev/", "/prod/"},
+			"no generated part": {"/11111111-2222-4333-8444-555555555555", "/"},
+			"no ARN":            {`Arn":"arn`, `Other":"arn`},
+		} {
+			body := strings.Replace(v.body, edit[0], edit[1], 1)
+			if body == v.body {
+				t.Fatalf("%s: no %s", v.kind, edit[0])
+			}
+			c, _ := v.scan(t, inventoryManagers(), func() (*http.Response, error) { return discoveryXML(200, strings.Replace(body, "%t", "", 1)) })
+			if c.Status != inventory.Incomplete || len(c.Resources) != 1 || slices.Contains(c.Resources[0].Evidence, inventory.TagsInspected) || c.Resources[0].Ownership != "unknown" {
+				t.Errorf("%s, %s: %+v", v.kind, name, c)
+			}
+		}
+	}
+	if covered != 2 {
+		t.Fatal(covered)
+	}
+}
+
 func TestInventoryTagsScope(t *testing.T) {
 	if _, err := InventoryWithManagers(t.Context(), "", "global", []string{"aws_iam_role"}, inventory.Version); err == nil || !strings.Contains(err.Error(), "--inspect-managers") {
 		t.Fatal(err)
@@ -256,15 +346,19 @@ func TestInventoryTagsScope(t *testing.T) {
 }
 
 // ECS still describes a cluster or capacity provider after its deletion, but
-// the Terraform provider does not find it.
+// the Terraform provider does not find it. EKS deletes in the background.
 func TestInventoryInactive(t *testing.T) {
 	covered := 0
 	for _, v := range tagReads() {
-		if v.kind != "aws_ecs_cluster" && v.kind != "aws_ecs_capacity_provider" {
+		eks := strings.HasPrefix(v.kind, "aws_eks_")
+		if v.kind != "aws_ecs_cluster" && v.kind != "aws_ecs_capacity_provider" && !eks {
 			continue
 		}
 		covered++
 		states := []string{`"INACTIVE"`}
+		if eks {
+			states = []string{`"DELETING"`}
+		}
 		if v.kind == "aws_ecs_capacity_provider" {
 			states = append(states, `"ACTIVE","updateStatus":"DELETE_IN_PROGRESS"`)
 		}
@@ -277,7 +371,7 @@ func TestInventoryInactive(t *testing.T) {
 			}
 		}
 	}
-	if covered != 2 {
+	if covered != 4 {
 		t.Fatal(covered)
 	}
 }

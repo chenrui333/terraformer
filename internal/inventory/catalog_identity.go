@@ -21,7 +21,7 @@ func init() {
 	Register("aws_iam_instance_profile", Capability{Service: "iam", Global: true, fields: "path role", StateID: lazyregexp.New(`^[a-zA-Z0-9_+=,.@-]{1,128}$`), ImportByID: true})
 	Register("aws_iam_openid_connect_provider", Capability{Service: "iam", Global: true, StateID: lazyregexp.New(`^` + partition + `iam::[0-9]{12}:oidc-provider/[A-Za-z0-9_.:/-]+$`)})
 	Register("aws_kms_key", Capability{Service: "kms", fields: "key_manager key_state key_spec key_usage multi_region multi_region_key_type origin", StateID: lazyregexp.New(`^(?:` + uuid + `|mrk-[0-9a-f]{32})$`)})
-	Register("aws_kms_alias", Capability{Service: "kms", fields: "target_key_id", StateID: lazyregexp.New(`^alias/[a-zA-Z0-9_/-]+$`), ImportByID: true})
+	Register("aws_kms_alias", Capability{Service: "kms", fields: "target_key_id", StateID: lazyregexp.New(`^alias/[a-zA-Z0-9_/-]+$`)})
 	// Managed secrets reserve a ServiceID! prefix before the secret name.
 	Register("aws_secretsmanager_secret", Capability{Service: "secretsmanager", fields: "rotation_enabled rotation_schedule kms_key_id", StateID: lazyregexp.New(`^` + partition + `secretsmanager:` + regionAccount + `secret:(?:[A-Za-z0-9-]+!)?[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$`), ImportByID: true})
 	Register("aws_ssm_parameter", Capability{Service: "ssm", fields: "type tier key_id data_type", StateID: lazyregexp.New(`^/?[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*$`)})

@@ -98,6 +98,10 @@ func PhysicalIDs(kind string, r *Resource) []string {
 	case "aws_security_group":
 		// A template without a VPC gets the name.
 		return []string{r.ID, r.Name}
+	case "aws_eks_identity_provider_config":
+		// Cloud Control joins the parts of its key in this order.
+		cluster, name, _ := strings.Cut(r.ID, ":")
+		return []string{r.ID, name + "|" + cluster + "|oidc"}
 	}
 	return []string{r.ID}
 }

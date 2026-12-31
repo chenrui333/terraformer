@@ -41,16 +41,20 @@ var vettedTypes = []string{
 	"aws_s3_bucket", "aws_ecs_cluster", "aws_ecs_capacity_provider", "aws_backup_vault", "aws_backup_plan",
 	"aws_db_parameter_group", "aws_rds_cluster_parameter_group",
 	"aws_cloudwatch_event_bus", "aws_cloudwatch_event_rule", "aws_scheduler_schedule_group",
+	"aws_docdb_cluster", "aws_docdb_cluster_instance", "aws_neptune_cluster", "aws_neptune_cluster_instance", "aws_redshift_cluster",
+	"aws_db_proxy", "aws_db_proxy_endpoint", "aws_dms_replication_subnet_group", "aws_sfn_state_machine",
+	"aws_eks_addon", "aws_eks_identity_provider_config", "aws_lambda_event_source_mapping",
+	"aws_route53_resolver_firewall_domain_list", "aws_route53_resolver_firewall_rule_group", "aws_route53_resolver_query_log_config",
 }
 
 // untaggedTypes lists the import proposals whose object a common controller can
 // manage without a tag or stack. untagged_managers.json names the controllers.
 var untaggedTypes = []string{
 	"aws_api_gateway_rest_api", "aws_apigatewayv2_api", "aws_db_parameter_group", "aws_ec2_transit_gateway", "aws_ec2_transit_gateway_route_table",
-	"aws_ec2_transit_gateway_vpc_attachment", "aws_ecs_cluster", "aws_efs_access_point", "aws_efs_file_system", "aws_eks_fargate_profile",
-	"aws_eks_node_group", "aws_eks_pod_identity_association", "aws_flow_log", "aws_iam_policy", "aws_iam_role", "aws_internet_gateway", "aws_kms_alias",
+	"aws_ec2_transit_gateway_vpc_attachment", "aws_ecs_cluster", "aws_efs_access_point", "aws_efs_file_system",
+	"aws_eks_node_group", "aws_eks_pod_identity_association", "aws_flow_log", "aws_iam_policy", "aws_iam_role", "aws_internet_gateway",
 	"aws_lb", "aws_nat_gateway", "aws_rds_cluster_instance", "aws_rds_cluster_parameter_group", "aws_route53_zone", "aws_route_table", "aws_s3_bucket",
-	"aws_secretsmanager_secret", "aws_security_group", "aws_subnet", "aws_vpc", "aws_vpc_endpoint", "aws_vpc_endpoint_service",
+	"aws_secretsmanager_secret", "aws_security_group", "aws_sfn_state_machine", "aws_subnet", "aws_vpc", "aws_vpc_endpoint", "aws_vpc_endpoint_service",
 	"aws_vpc_peering_connection",
 }
 
@@ -191,6 +195,12 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 		return !strings.Contains(r.ID, "/")
 	case "aws_cloudwatch_event_bus":
 		return !strings.HasPrefix(r.ID, "aws.partner/")
+	case "aws_eks_addon":
+		// GuardDuty installs and updates its agent by itself.
+		return !strings.HasSuffix(r.ID, ":aws-guardduty-agent")
+	case "aws_dms_replication_subnet_group":
+		// DMS creates this group for a replication instance without one.
+		return r.ID != "default" && !strings.HasPrefix(r.ID, "default-")
 	}
 	return true
 }
