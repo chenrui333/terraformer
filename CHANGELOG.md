@@ -1,5 +1,205 @@
 # Changelog
 
+## Unreleased
+
+**Imports wait when a service limits their requests.** Google Cloud, GitHub, Okta
+and IBM Cloud imports no longer fail at the first limit. Cloudflare imports stay
+below the limit from the start.
+
+A saved plan is now checked completely before the first file is written. And
+`upgrade-review` compares values, so it shows more of what a new version changes
+before you use its output.
+
+### Upgrading from 0.23.0
+
+From an earlier version, follow the upgrade steps of the releases in between first.
+
+1. **Finish or repeat your saved plans.** Only the version that saved a plan can
+   replay it. Replay it with 0.23.0, or save a new one with this version. Move an
+   old `plan.json` away before you run `terraformer plan` for the same folder.
+   Otherwise the command stops.
+2. **Import into a new directory and compare.** Run `terraformer upgrade-review` on
+   your old and new output. Regenerated files can differ: they have more empty
+   values, most of them for Kubernetes workloads, Keycloak realms and Google Cloud.
+3. **Do not apply a plan that destroys objects missing from a new import.** Now left
+   out:
+   * Keycloak realms without a known SSL policy. Set the policy in Keycloak and
+     import again.
+   * Okta identity providers, event hooks and group rules without a known status.
+
+   Otherwise remove these objects from state, or manage them by hand. `--strict`
+   refuses such an import, unless you accept the reason `unsupported`.
+4. **Okta: check the `status` of OIDC and social identity providers in older
+   output.** Output of versions before 0.23.0 can miss it. The next plan then sets
+   `ACTIVE`, also for an inactive identity provider. Do not apply that. Set
+   `status = "INACTIVE"` yourself, or import again. 0.23.0 wrote an empty value, which
+   changes nothing. A new import writes [the real status](docs/okta.md#object-status),
+   and the first plan with older state shows it as a change.
+5. **Check the time limits of your jobs.** An import that failed at once can now
+   wait: up to 5 minutes in total for GitHub, and up to 10 minutes for Google Cloud.
+   Okta, IBM Cloud and GitLab have no limit for the whole command, so a large import
+   can wait much longer. Cloudflare imports with many zones can take hours. For
+   GitHub, `--rate-limit-wait=0` never waits. Google Cloud has no option for this.
+6. **Scripts that read the import outcome:** the reason can now be `rate-limit`
+   where it was `incomplete-discovery`.
+7. **`upgrade-review --detailed-exitcode` in CI:** the command can now exit 3 where
+   it exited 0 or 2, because it reports what files alone cannot compare. Add a plan
+   for each folder with `--plan`. The JSON report is still version 1, with new
+   properties and codes.
+8. **`adopt`:** it no longer proposes imports of KMS aliases and EKS Fargate
+   profiles. Ask the owners of your clusters if Crossplane, ACK or eksctl manages
+   the object. If not, write the `import` block yourself. Moves of both types are
+   still proposed.
+9. **`adopt` for the new types:** scan again with `--inspect-managers`. Depending on
+   the types, the scan also needs `dms:ListTagsForResource`, `eks:DescribeAddon`,
+   `eks:DescribeIdentityProviderConfig`, `lambda:ListTags`,
+   `route53resolver:ListTagsForResource`, `states:DescribeStateMachine` and
+   `states:ListTagsForResource`.
+
+### Replay and recovery
+
+* `terraformer import plan` checks all folders and state objects before it writes
+  the first one. If a check refuses one, it writes nothing. Before, it prepared the
+  folders one by one, and undid that if a later check failed. Some problems, such as
+  a full disk, only show later. If the folders have earlier output, the check reads it
+  once more, which takes about 50 ms for 100,000 resources.
+* It does not replace output that another command wrote after the replay started.
+  Before, only direct imports checked this. Errors name the folder.
+* `terraformer plan` finds a `plan.json` that it cannot use before discovery.
+  Before, it stopped only after the whole discovery.
+* The error for a damaged plan and the one for a plan of another version say what to
+  do.
+* Terraformer refuses a saved plan if a Kafka ACL filter in it has a credential, or
+  if its provider cannot read a filter. Before, the check could miss both.
+* An import to GCS that stops before the end of its first upload is undone at once.
+  Before, recovery could not finish.
+* The guide has [a table of what is checked, and
+  when](docs/publication.md#what-is-checked-and-when).
+
+### Retries and cancellation
+
+* **Google Cloud:** reads are repeated up to 7 times after a rate limit, after
+  status 500, 502, 503 or 504, and if the connection breaks. The waits end after 2
+  minutes for one request and after 10 minutes [for a
+  command](docs/gcp.md#throttled-and-failed-requests).
+* **GitHub:** imports wait for the limits of REST and GraphQL, and repeat reads
+  after status 502, 503 or 504. All owners of a command share one time budget. The
+  new option [`--rate-limit-wait`](docs/github.md#rate-limits) sets it, for example
+  `1h`.
+* If a rate limit of GitHub lasts longer than the budget, the import stops at once
+  and says when to run it again. It starts no other service or owner. Owners that it
+  already published stay. The exit code is 1, or 8 with `--strict`, which publishes
+  nothing.
+* **Cloudflare:** discovery stays below 1,200 requests in five minutes, or below
+  another limit that Cloudflare names. It reads the settings of four zones at the
+  same time. This saves time for up to about 36 zones. With more, the limit decides:
+  1,000 zones [take more than two hours](docs/cloudflare.md#many-zones).
+* **Okta and IBM Cloud:** imports wait and try again. Before, most services failed
+  at the first limit.
+* **GitLab:** imports also wait for limits that name a time to wait but no reset
+  time, if it is at most 2 minutes. Before, they gave up after a few seconds.
+* The outcome says `rate-limit` if one of these services still limits the requests
+  after all retries. This also works for Azure, Datadog and New Relic.
+* After Ctrl-C, requests and waits for Google Cloud, GitHub, Cloudflare, GitLab and
+  Okta end, too. Before, only the command stopped waiting for them.
+
+### AWS inventory and adoption
+
+* The inventory covers 218 types and 814 settings, up from 191 and 752. New are
+  settings of Route 53 Resolver, S3 buckets, CloudFront, Lambda and Backup vaults,
+  policy tables and prefix lists of transit gateways, RDS proxy target groups and
+  SAML providers. The [guides](docs/inventory-capabilities.md) list the permissions
+  of each type.
+* `adopt` proposes imports for 50 types and moves for 63, up from 44 and 48. All new
+  ones need a scan with `--inspect-managers`:
+  * **Imports and moves:** Lambda event source mappings, Step Functions state
+    machines, RDS proxies and their endpoints, DMS subnet groups, and firewall
+    domain lists, firewall rule groups and query log configurations of Route 53
+    Resolver.
+  * **Moves only:** EKS add-ons and identity provider configurations, Redshift
+    clusters, and DocumentDB and Neptune clusters and instances.
+* Imports of KMS aliases and Fargate profiles are withheld, because at least two
+  common tools can manage them without a sign. [The guide](docs/adoption.md) has the
+  rule for each type.
+* 327 imported types have a provider test that plans no change, up from 304. New
+  are, for example, IAM Identity Center, Organizations and Route 53 DNSSEC.
+
+### Check an upgrade
+
+* [`upgrade-review`](docs/upgrade-review.md) now also reports changed values,
+  another provider or `provider` block, several old resources for one object, and
+  changed IDs in state and in `import` blocks. It follows `moved` blocks through
+  modules, other types and several steps.
+* It marks a changed or removed argument if the provider replaced the object in a
+  test of such a change. The list has 1,651 resource types. A binary for one
+  provider knows only its own types, and `terraformer-review` knows all.
+* What files alone cannot compare is a list of its own, for example a value from a
+  variable. The report also says how many old resources your plans cover. It still
+  has no values, IDs or addresses.
+* It recognizes scripted New Relic monitors that 0.22.0 wrote with the wrong type,
+  and matches Kubernetes manifests, whose state has no ID.
+* The tests with output of released versions now include New Relic, AWS
+  Organizations, Glue, Kubernetes manifests and Cloudflare filters.
+
+### Generated files and state checks
+
+* The offline check now plans 1,783 of 2,033 resource types with the real provider
+  plugins, up from 1,322. 1,739 of them show no change. The other 44 can show one,
+  in most cases a default of the provider instead of an empty value. The
+  [matrix](tests/providers/matrix.json) names each of them, and the cause for each
+  type without a plan.
+* Imports write about 130 more empty arguments that a provider would otherwise
+  replace by its default. Examples are the termination message path of Kubernetes
+  containers, the activation policy of Cloud SQL and the security headers of
+  Keycloak realms.
+* **Okta:** identity providers, event hooks and group rules keep an inactive status,
+  also if the provider does not read it. Before, the output then had an empty
+  status. If the status is unknown, the object is left out, because the provider
+  could activate it.
+* **Keycloak:** a realm without a known SSL policy is left out, because the default
+  of the provider can be weaker. Its other objects are still imported.
+* Six more Octopus Deploy types have a provider test that plans no change, for
+  example projects and lifecycles.
+
+### Sizes and memory
+
+* `assess` needs about half the memory for JSON and Markdown and is faster, if you
+  name no earlier review. With 200,000 resources on each side, JSON needs 630
+  instead of 1,212 MiB and 5 instead of 9 seconds. HTML needs about a fifth less
+  memory.
+* The Linux binary for DigitalOcean shrinks from 23.2 to 22.8 MiB. The binaries for
+  AWS, for all providers and for `terraformer-review` keep about the same size.
+
+### Removed
+
+* The proposals of `adopt` to import `aws_kms_alias` and `aws_eks_fargate_profile`.
+
+### Known limits
+
+* Nothing of this ran against a live account. The tests use synthetic services, so
+  they do not prove how a real service limits requests or what it returns.
+* The waits cover discovery. After that, the provider plugin reads each object by
+  its own rules. The GitHub plugin can wait up to an hour, and `--rate-limit-wait`
+  does not change that. Terraformer does not know the requests of other tools that
+  use the same user.
+* Interrupts do not end the waits for Azure and New Relic, and for most IBM Cloud
+  services. The command itself still stops after about a second.
+* A saved plan does not know its age. An older plan can replace newer output of the
+  same scope, unless another check stops it.
+* If the process is killed during the first upload of a state to GCS, nobody can
+  tell if the upload arrives. `recover` then [stops and says
+  so](docs/publication.md#a-first-upload-without-an-answer).
+* An offline plan does not show if a service refuses an empty value in a later
+  update. For 67 more types, the plan needs values that only discovery knows, so
+  they do not count as planned.
+* `upgrade-review` compares the two configurations, not the live objects. An
+  argument without a mark can still replace an object. Only a plan can tell.
+* `adopt` matches RDS proxies and their endpoints by name. Compare the ARN yourself.
+  The classic Crossplane provider leaves no tag on state machines, so check this
+  yourself, too.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.23.0...main
+
 ## 0.23.0 — 2026-12-31
 
 **Filters could hide objects without a message.** In AWS, Fastly, Cloudflare and

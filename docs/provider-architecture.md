@@ -746,9 +746,9 @@ Tools and release notes use these words. Do not compare two different ones:
 | Functional claim | A matrix row with **P** in `pins.json`: a functional case reads the type from a synthetic API and plans no change. The table of [reviewed releases](#reviewed-releases) leaves out the claims in `opt_in` entries of `pins.json`. It counts `panos_address`, which is among the other types but belongs to the `opt_in` version 2.0.15. |
 | Executable case | One run of the functional harness. A case can prove several claims, and several cases can test one type. |
 
-On 2026-12-28, before the last changes for 0.23.0, there were 2,033 unique types
-(1,949 different names), 46 provider versions, 2,055 matrix rows, 642 functional
-claims (611 without the 31 of `opt_in` versions) and 247 executable cases. To count again:
+On 2026-12-29, before the last changes for 0.24.0, there were 2,033 unique types
+(1,949 different names), 46 provider versions, 2,053 matrix rows, 683 functional
+claims (652 without the 31 of `opt_in` versions) and 254 executable cases. To count again:
 
 ```sh
 # Unique types, matrix rows and provider versions. "refreshed" counts the claims.

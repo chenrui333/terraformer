@@ -29,7 +29,7 @@ does not run Terraform, use the network or change a file.
 Findings from a plan and guesses from files are separate lists. A report without
 findings does not mean that an apply changes nothing. With --detailed-exitcode, exit 2
 means findings and 3 means that evidence is incomplete, with or without findings.`,
-		Example: `  terraformer upgrade-review --old generated-0.21 --new generated-0.23 --format markdown
+		Example: `  terraformer upgrade-review --old generated-0.21 --new generated-0.24 --format markdown
   terraformer upgrade-review --old-state old.tfstate --new generated --plan plan.json --detailed-exitcode
   terraformer upgrade-review --old before --new after --private-report addresses.json --format html > review.html`,
 		// Cobra would echo the argument, which may be a private path.
