@@ -18,6 +18,8 @@ import (
 
 // arn returns the scope of a regional ARN, up to and including the colon
 // before its resource.
+//
+//go:noinline
 func (s scope) arn(service string) string {
 	return "arn:" + inventory.AWSPartition(s.Region) + ":" + service + ":" + s.Region + ":" + s.Account + ":"
 }
@@ -595,6 +597,8 @@ func (c *comparison) controlClaims(col *inventory.Collection) {
 }
 
 // unresolve records what an object could mean but does not prove.
+//
+//go:noinline
 func (c *comparison) unresolve(at slot, claims ...partial) {
 	if c.report.unresolved == nil {
 		c.report.unresolved = make(map[partial][]slot)

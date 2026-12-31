@@ -468,6 +468,7 @@ func newSkipCount(skip Skip, accept ...Reason) ReasonCount {
 	return row
 }
 
+//go:noinline
 func addReason(rows []ReasonCount, row ReasonCount) []ReasonCount {
 	for i := range rows {
 		if r := &rows[i]; r.Code == row.Code && r.Effect == row.Effect && r.Type == row.Type && r.Requested == row.Requested {

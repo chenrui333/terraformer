@@ -63,6 +63,8 @@ func ProvesAbsence(typ string) bool { return !positiveMatchOnly(typ) }
 
 // Complete means the collector finished, not that every variant retained
 // by provider refresh was observable. This also applies to older snapshots.
+//
+//go:noinline
 func positiveMatchOnly(typ string) bool {
 	if spec, _ := inventory.Lookup(typ); spec.Partial {
 		return true

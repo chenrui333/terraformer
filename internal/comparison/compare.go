@@ -359,6 +359,7 @@ func (report *comparison) addAbsence(f Finding, reason string) {
 	report.add(f, "drift", "presence", reason)
 }
 
+//go:noinline
 func (report *Report) add(f Finding, kind, field, reason string) {
 	f.Kind, f.Field, f.Reason = kind, field, reason
 	report.Findings = append(report.Findings, f)

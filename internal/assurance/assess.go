@@ -260,10 +260,13 @@ func sides(r *migration.Report) [2]side {
 // blocks leaves out active decisions. They are verified and unexpired, so a
 // person only has to confirm them. Other findings on the same resource, and
 // decisions in any other status, still block.
+//
+//go:noinline
 func blocks(reason string) bool {
 	return reason != "policy_active" && migration.Blocks(reason)
 }
 
+//go:noinline
 func blocked(n *migration.Node) bool {
 	return n.Blocked && slices.ContainsFunc(n.Reasons, blocks)
 }
@@ -283,6 +286,7 @@ func describe(n *migration.Node) (kind, service string) {
 	return kind, spec.Service
 }
 
+//go:noinline
 func item(side string, n *migration.Node, reasons []string) Item {
 	kind, service := describe(n)
 	return Item{Side: side, Node: n.Number, Type: kind, Service: service, Reasons: reasons}

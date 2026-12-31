@@ -40,6 +40,7 @@ type findings struct {
 	claims map[finding]string
 }
 
+//go:noinline
 func (f *findings) add(key, reason, detail string) {
 	f.exact = append(f.exact, finding{scope{key, reason}, detail})
 	if key == "" {
@@ -77,6 +78,8 @@ type position struct {
 }
 
 // byItem finds the resources that a side has under review.
+//
+//go:noinline
 func byItem(r *migration.Report) map[position]*migration.Node {
 	items := make(map[position]*migration.Node, len(r.Nodes))
 	for i := range r.Nodes {
@@ -301,6 +304,8 @@ func compareFindings(before, now *findings, primary map[string]bool) history {
 
 // wide sums by reason what belongs to the side itself or to context resources,
 // rather than to a resource under review. A context resource counts once.
+//
+//go:noinline
 func wide(counts map[scope]int, primary map[string]bool) map[string]int {
 	sum := make(map[string]int)
 	for at, n := range counts {

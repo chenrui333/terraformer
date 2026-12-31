@@ -140,6 +140,7 @@ func (p *tokens) peek() hcltoken.TokenType {
 	return p.list[0].Type
 }
 
+//go:noinline
 func (p *tokens) take() hcltoken.Token {
 	if len(p.list) == 0 {
 		return hcltoken.Token{Type: hcltoken.TokenEOF}
@@ -495,6 +496,7 @@ func (p *tokens) nested() error {
 	}
 }
 
+//go:noinline
 func closing(t hcltoken.TokenType) hcltoken.TokenType {
 	switch t {
 	case hcltoken.TokenOBrace:
@@ -667,6 +669,7 @@ func mayBeNull(value []hcltoken.Token) bool {
 	})
 }
 
+//go:noinline
 func addressOf(value []hcltoken.Token) string {
 	var text strings.Builder
 	for _, t := range value {

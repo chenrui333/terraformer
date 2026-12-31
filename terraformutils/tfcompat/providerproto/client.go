@@ -335,6 +335,7 @@ func schemaObjectNestingMode(n tfplugin6.Schema_Object_NestingMode) configschema
 	}
 }
 
+//go:noinline
 func diagnosticsFromProto(ds []*tfplugin6.Diagnostic) Diagnostics {
 	diags := make(Diagnostics, 0, len(ds))
 	for _, d := range ds {

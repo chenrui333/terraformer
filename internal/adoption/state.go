@@ -172,6 +172,7 @@ func canonical(typ string) string {
 	return typ
 }
 
+//go:noinline
 func conflicts(evidence, expected string) bool {
 	return evidence != "" && evidence != expected
 }
