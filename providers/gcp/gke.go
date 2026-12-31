@@ -3,7 +3,6 @@
 package gcp
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -89,8 +88,12 @@ func (g *GkeGenerator) initNodePools(nodePools []*container.NodePool, clusterNam
 
 // Generate TerraformResources from GCP API,
 func (g *GkeGenerator) InitResources() error {
-	ctx := context.Background()
-	service, err := container.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, containerAPI)
+	if err != nil {
+		return err
+	}
+	service, err := container.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}
@@ -101,7 +104,7 @@ func (g *GkeGenerator) listClusters(service *container.Service) error {
 	// A cluster is in a region or in one of its zones. The list for a region
 	// leaves out the zonal clusters, so list every location ("-") and select.
 	location := fmt.Sprintf("projects/%s/locations/%s", g.GetArgs()["project"].(string), "-")
-	clusters, err := service.Projects.Locations.Clusters.List(location).Do()
+	clusters, err := service.Projects.Locations.Clusters.List(location).Context(g.context()).Do()
 	if err != nil {
 		// The import reporter classifies the error without logging the API body.
 		return err

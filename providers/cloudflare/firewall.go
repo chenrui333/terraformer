@@ -3,7 +3,6 @@
 package cloudflare
 
 import (
-	"context"
 	"fmt"
 	"log"
 
@@ -15,10 +14,10 @@ type FirewallGenerator struct {
 	CloudflareService
 }
 
-func (*FirewallGenerator) createZoneLockdownsResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
+func (g *FirewallGenerator) createZoneLockdownsResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 
-	zonelockdowns, _, err := api.ListZoneLockdowns(context.Background(), cf.ZoneIdentifier(zoneID), cf.LockdownListParams{})
+	zonelockdowns, _, err := api.ListZoneLockdowns(g.context(), cf.ZoneIdentifier(zoneID), cf.LockdownListParams{})
 	if err != nil {
 		return resources, err
 	}
@@ -44,7 +43,7 @@ func (*FirewallGenerator) createZoneLockdownsResources(api *cf.API, zoneID, zone
 
 func (g *FirewallGenerator) createAccountAccessRuleResources(api *cf.API, accountID string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	rules, err := api.ListAccountAccessRules(context.Background(), accountID, cf.AccessRule{}, 1)
+	rules, err := api.ListAccountAccessRules(g.context(), accountID, cf.AccessRule{}, 1)
 	if err != nil {
 		return resources, err
 	}
@@ -65,7 +64,7 @@ func (g *FirewallGenerator) createAccountAccessRuleResources(api *cf.API, accoun
 	}
 
 	for page := 2; page <= totalPages; page++ {
-		rules, err := api.ListAccountAccessRules(context.Background(), accountID, cf.AccessRule{}, page)
+		rules, err := api.ListAccountAccessRules(g.context(), accountID, cf.AccessRule{}, page)
 		if err != nil {
 			return resources, err
 		}
@@ -93,9 +92,9 @@ func inheritedAccessRule(rule cf.AccessRule) bool {
 	return rule.Scope.Type == "organization" || rule.Scope.Type == "user"
 }
 
-func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
+func (g *FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	rules, err := api.ListZoneAccessRules(context.Background(), zoneID, cf.AccessRule{}, 1)
+	rules, err := api.ListZoneAccessRules(g.context(), zoneID, cf.AccessRule{}, 1)
 	if err != nil {
 		return resources, err
 	}
@@ -120,7 +119,7 @@ func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zon
 	}
 
 	for page := 2; page <= totalPages; page++ {
-		rules, err := api.ListZoneAccessRules(context.Background(), zoneID, cf.AccessRule{}, page)
+		rules, err := api.ListZoneAccessRules(g.context(), zoneID, cf.AccessRule{}, page)
 		if err != nil {
 			return resources, err
 		}
@@ -162,7 +161,7 @@ func (g *FirewallGenerator) InitResources() error {
 		g.Resources = append(g.Resources, resources...)
 	}
 
-	zones, err := scopedZones(context.Background(), api, accountID)
+	zones, err := scopedZones(g.context(), api, accountID)
 	if err != nil {
 		return err
 	}

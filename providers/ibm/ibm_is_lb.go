@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -119,16 +118,7 @@ func (g *LBGenerator) InitResources() error {
 		_ = rg.(string)
 	}
 
-	isURL := GetVPCEndPoint(region)
-	iamURL := GetAuthEndPoint()
-	vpcoptions := &vpcv1.VpcV1Options{
-		URL: isURL,
-		Authenticator: &core.IamAuthenticator{
-			ApiKey: apiKey,
-			URL:    iamURL,
-		},
-	}
-	vpcclient, err := vpcv1.NewVpcV1(vpcoptions)
+	vpcclient, err := newVPCClient(apiKey, region)
 	if err != nil {
 		return err
 	}

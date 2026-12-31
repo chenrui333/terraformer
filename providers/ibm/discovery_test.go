@@ -343,6 +343,7 @@ func TestSatelliteControlPlaneDiscovery(t *testing.T) {
 		}
 	}))
 	defer server.Close()
+	server.Config.Handler = throttleFirst(server.Config.Handler)
 	t.Setenv("IBMCLOUD_SATELLITE_API_ENDPOINT", server.URL+"/global/")
 	var g SatelliteControlPlaneGenerator
 	if err := g.discoverSatellite("Bearer test-token"); err != nil {

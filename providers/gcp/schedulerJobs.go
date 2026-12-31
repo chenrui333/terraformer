@@ -51,8 +51,12 @@ func (g SchedulerJobsGenerator) createResources(ctx context.Context, jobsList *c
 
 // Generate TerraformResources from GCP API,
 func (g *SchedulerJobsGenerator) InitResources() error {
-	ctx := context.Background()
-	cloudSchedulerService, err := cloudscheduler.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, cloudschedulerAPI)
+	if err != nil {
+		return err
+	}
+	cloudSchedulerService, err := cloudscheduler.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

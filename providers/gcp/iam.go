@@ -11,6 +11,7 @@ import (
 
 	admin "cloud.google.com/go/iam/admin/apiv1"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
+	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/iterator"
 
@@ -94,12 +95,13 @@ func (g *IamGenerator) createServiceAccountResources(accounts serviceAccountIter
 
 func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient, project string, accounts, roles bool) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
+	options := []gax.CallOption{grpcRetry(ctx), gax.WithTimeout(callTimeout)}
 	parent := "projects/" + project
 	if accounts {
 		prefix := parent + "/serviceAccounts/"
 		if emails := g.exactNames(iamAccount, prefix, "email"); emails != nil {
 			for _, email := range emails {
-				account, err := client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: prefix + email})
+				account, err := client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: prefix + email}, options...)
 				if err != nil {
 					if g.absent(iamAccount, prefix, email, err) {
 						continue
@@ -114,7 +116,7 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient
 				}
 			}
 		} else {
-			listed, err := g.createServiceAccountResources(client.ListServiceAccounts(ctx, &adminpb.ListServiceAccountsRequest{Name: parent}))
+			listed, err := g.createServiceAccountResources(client.ListServiceAccounts(ctx, &adminpb.ListServiceAccountsRequest{Name: parent}, options...))
 			if err != nil {
 				return nil, err
 			}
@@ -140,7 +142,7 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient
 		}
 		if ids := g.exactNames(iamRole, prefix, "role_id"); ids != nil {
 			for _, id := range ids {
-				role, err := client.GetRole(ctx, &adminpb.GetRoleRequest{Name: prefix + id})
+				role, err := client.GetRole(ctx, &adminpb.GetRoleRequest{Name: prefix + id}, options...)
 				if err != nil {
 					if g.absent(iamRole, prefix, id, err) {
 						continue
@@ -155,7 +157,7 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient
 				}
 			}
 		} else {
-			it := client.ListRolesIter(ctx, &adminpb.ListRolesRequest{Parent: parent})
+			it := client.ListRolesIter(ctx, &adminpb.ListRolesRequest{Parent: parent}, options...)
 			for {
 				role, err := it.Next()
 				if errors.Is(err, iterator.Done) {
@@ -202,7 +204,7 @@ func (g *IamGenerator) createIamMemberResources(policy *cloudresourcemanager.Pol
 }
 
 func (g *IamGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	project := g.GetArgs()["project"].(string)
 	accounts := g.selects(iamAccount, iamRole, iamMember)
 	roles := g.selects(iamRole, iamAccount, iamMember)
@@ -220,7 +222,11 @@ func (g *IamGenerator) InitResources() error {
 		resources = adminResources
 	}
 	if g.selects(iamMember, iamAccount, iamRole) {
-		cm, err := cloudresourcemanager.NewService(ctx)
+		options, err := restRetries(ctx, cloudresourcemanagerAPI)
+		if err != nil {
+			return err
+		}
+		cm, err := cloudresourcemanager.NewService(ctx, options...)
 		if err != nil {
 			return err
 		}

@@ -50,8 +50,8 @@ func (g TargetTcpProxiesGenerator) createResources(ctx context.Context, targetTc
 // from each targetTcpProxies create 1 TerraformResource
 // Need targetTcpProxies name as ID for terraform resource
 func (g *TargetTcpProxiesGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

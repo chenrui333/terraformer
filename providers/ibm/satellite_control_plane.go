@@ -138,6 +138,7 @@ func (g *SatelliteControlPlaneGenerator) discoverSatellite(token string) error {
 	if err != nil {
 		return err
 	}
+	client.EnableRetries(readRetries, longestRetryWait)
 	locations, err := satelliteList[satelliteLocation](client, "getControllers")
 	if err != nil {
 		return err

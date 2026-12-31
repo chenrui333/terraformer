@@ -763,7 +763,7 @@ func (g *StorageGenerator) appendD1DatabaseResources(ctx context.Context, api *c
 }
 
 func (g *StorageGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

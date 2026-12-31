@@ -52,7 +52,7 @@ func (g DisksGenerator) createResources(ctx context.Context, disksList *compute.
 // from each disks create 1 TerraformResource
 // Need disks name as ID for terraform resource
 func (g *DisksGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	g.Resources = nil
 	computeService, err := newComputeService(ctx)
 	if err != nil {

@@ -93,7 +93,6 @@ require (
 	github.com/google/jsonapi v1.0.0 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
-	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/hashicorp/go-azure-helpers v0.82.0 // indirect
@@ -190,7 +189,6 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/ini.v1 v1.68.0 // indirect
@@ -385,6 +383,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v94 v94.0.0
 	github.com/google/uuid v1.6.0
+	github.com/googleapis/gax-go/v2 v2.27.1
 	github.com/gophercloud/gophercloud/v2 v2.16.0
 	github.com/hashicorp/go-azure-sdk/sdk v0.20261120.1084759
 	github.com/hashicorp/go-cleanhttp v0.5.2
@@ -452,6 +451,7 @@ require (
 	gonum.org/v1/gonum v0.18.0
 	google.golang.org/api v0.319.0
 	google.golang.org/genproto v0.0.0-20261221170044-6871568f69e5
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/ns1/ns1-go.v2 v2.18.0

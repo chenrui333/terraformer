@@ -18,7 +18,7 @@ type MembersGenerator struct {
 
 // InitResources generates TerraformResources from Github API,
 func (g *MembersGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := g.createClient()
 	if err != nil {
 		return err

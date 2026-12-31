@@ -24,7 +24,7 @@ type CloudBuildGenerator struct {
 
 // InitResources generates TerraformResources from GCP API.
 func (g *CloudBuildGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := cloudbuild.NewClient(ctx)
 	if err != nil {
 		return err
@@ -43,7 +43,7 @@ func (g *CloudBuildGenerator) loadTriggers(ctx context.Context, client *cloudbui
 	}
 	parent := "projects/" + project + "/locations/" + location
 	var resources []terraformutils.Resource
-	triggers := client.ListBuildTriggers(ctx, &cloudbuildpb.ListBuildTriggersRequest{ProjectId: project, Parent: parent})
+	triggers := client.ListBuildTriggers(ctx, &cloudbuildpb.ListBuildTriggersRequest{ProjectId: project, Parent: parent}, grpcRetry(ctx))
 	for {
 		trigger, err := triggers.Next()
 		if errors.Is(err, iterator.Done) {
@@ -72,33 +72,37 @@ func (g *CloudBuildGenerator) loadTriggers(ctx context.Context, client *cloudbui
 	}
 	g.Resources = resources
 	if region != "" {
-		g.reportGlobalTriggers(ctx, client, project, region)
+		return g.reportGlobalTriggers(ctx, client, project, region)
 	}
 	return nil
 }
 
 // reportGlobalTriggers tells users who select only regions that the global
 // triggers are left out. Earlier releases imported them with any region.
-func (g *CloudBuildGenerator) reportGlobalTriggers(ctx context.Context, client *cloudbuild.Client, project, region string) {
+func (g *CloudBuildGenerator) reportGlobalTriggers(ctx context.Context, client *cloudbuild.Client, project, region string) error {
 	regions, _ := g.GetArgs()["regions"].([]string)
 	if len(regions) > 0 && regions[0] != region || slices.Contains(regions, "global") || g.values("cloudbuild_trigger", "id") != nil {
-		return // The first region reports for the whole command.
+		return nil // The first region reports for the whole command.
 	}
 	_, err := client.ListBuildTriggers(ctx, &cloudbuildpb.ListBuildTriggersRequest{
 		ProjectId: project, Parent: "projects/" + project + "/locations/global", PageSize: 1,
-	}).Next()
+	}, grpcRetry(ctx)).Next()
 	if errors.Is(err, iterator.Done) {
-		return
+		return nil
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // It says nothing about the triggers.
+		}
 		log.Printf("cloudbuild: could not check for global triggers, which are not imported; add global to --regions to import them")
 		if len(regions) > 0 {
-			g.CountUnread(importreport.ReasonFor(err, importreport.ReasonIncompleteDiscovery), "google_cloudbuild_trigger")
+			g.CountUnread(importreport.ReasonFor(explainOutage(err), importreport.ReasonIncompleteDiscovery), "google_cloudbuild_trigger")
 		}
-		return
+		return nil
 	}
 	log.Printf("cloudbuild: global triggers are not imported; add global to --regions to import them")
 	if len(regions) > 0 {
 		g.CountUnselected("google_cloudbuild_trigger")
 	}
+	return nil
 }

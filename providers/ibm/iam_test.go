@@ -186,7 +186,7 @@ func TestIAMAccessGroupPolicyPages(t *testing.T) {
 	sess := newIAMSession(t, map[string]http.HandlerFunc{
 		"/v2/groups":             jsonResponse(`{"groups":[{"id":"group","name":"admins"}]}`),
 		"/v2/groups/group/rules": jsonResponse(`{"rules":[{"id":"rule","name":"sso"}]}`),
-		"/v1/policies":           policyPages,
+		"/v1/policies":           throttleFirst(http.HandlerFunc(policyPages)).ServeHTTP,
 	})
 	var g IAMGenerator
 	if err := g.addAccessGroups(sess, "account"); err != nil {

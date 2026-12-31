@@ -693,7 +693,7 @@ func (g *SecurityGenerator) appendAccountSecurityResources(ctx context.Context, 
 }
 
 func (g *SecurityGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

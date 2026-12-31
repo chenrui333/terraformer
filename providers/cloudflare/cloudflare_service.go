@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -21,6 +22,30 @@ const cloudflarePageSize = 50
 
 type CloudflareService struct { //nolint
 	terraformutils.Service
+	ctx context.Context
+}
+
+// UseContext ends requests, and waits between them, with the command.
+func (s *CloudflareService) UseContext(ctx context.Context) { s.ctx = ctx }
+
+func (s *CloudflareService) context() context.Context {
+	if s.ctx == nil {
+		return context.Background()
+	}
+	return s.ctx
+}
+
+func (s *CloudflareService) httpClient() *http.Client {
+	limit, _ := s.Args["pacer"].(*pacer)
+	if limit == nil {
+		limit = new(pacer)
+	}
+	client := *http.DefaultClient
+	if client.Transport == nil {
+		client.Transport = http.DefaultTransport
+	}
+	client.Transport = pacedTransport{client.Transport, limit}
+	return &client
 }
 
 func (s *CloudflareService) initializeAPI() (*cf.API, error) {
@@ -35,10 +60,10 @@ func (s *CloudflareService) initializeAPI() (*cf.API, error) {
 	}
 
 	if apiToken != "" {
-		return cf.NewWithAPIToken(apiToken)
+		return cf.NewWithAPIToken(apiToken, cf.HTTPClient(s.httpClient()))
 	}
 
-	return cf.New(apiKey, apiEmail)
+	return cf.New(apiKey, apiEmail, cf.HTTPClient(s.httpClient()))
 }
 
 // A v7 service without a client has no default endpoint.
@@ -54,10 +79,10 @@ func (s *CloudflareService) cloudflareV7Options() ([]option.RequestOption, error
 	}
 
 	if apiToken != "" {
-		return []option.RequestOption{option.WithEnvironmentProduction(), option.WithAPIToken(apiToken)}, nil
+		return []option.RequestOption{option.WithEnvironmentProduction(), option.WithHTTPClient(s.httpClient()), option.WithAPIToken(apiToken)}, nil
 	}
 
-	return []option.RequestOption{option.WithEnvironmentProduction(), option.WithAPIKey(apiKey), option.WithAPIEmail(apiEmail)}, nil
+	return []option.RequestOption{option.WithEnvironmentProduction(), option.WithHTTPClient(s.httpClient()), option.WithAPIKey(apiKey), option.WithAPIEmail(apiEmail)}, nil
 }
 
 func (s *CloudflareService) accountID() string {

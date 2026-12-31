@@ -3,7 +3,6 @@
 package github
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 
@@ -18,7 +17,7 @@ type UserSSHKeyGenerator struct {
 
 // Generate TerraformResources from Github API,
 func (g *UserSSHKeyGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := g.createClient()
 	if err != nil {
 		return err

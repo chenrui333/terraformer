@@ -409,5 +409,5 @@ func (g *MediaPlatformGenerator) InitResources() error {
 	if accountID == "" {
 		return errors.New("set CLOUDFLARE_ACCOUNT_ID env var")
 	}
-	return g.appendMediaPlatformResources(context.Background(), api, accountID)
+	return g.appendMediaPlatformResources(g.context(), api, accountID)
 }

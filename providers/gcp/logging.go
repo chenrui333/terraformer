@@ -7,9 +7,11 @@ import (
 	"errors"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/iterator"
 
-	"cloud.google.com/go/logging/logadmin"
+	logging "cloud.google.com/go/logging/apiv2"
+	"cloud.google.com/go/logging/apiv2/loggingpb"
 )
 
 var loggingAllowEmptyValues = []string{}
@@ -20,8 +22,10 @@ type LoggingGenerator struct {
 	GCPService
 }
 
-func (g *LoggingGenerator) loadLoggingMetrics(ctx context.Context, client *logadmin.Client) error {
-	metricIterator := client.Metrics(ctx)
+func (g *LoggingGenerator) loadLoggingMetrics(ctx context.Context, client *logging.MetricsClient) error {
+	metricIterator := client.ListLogMetrics(ctx, &loggingpb.ListLogMetricsRequest{
+		Parent: "projects/" + g.GetArgs()["project"].(string),
+	}, grpcRetry(ctx), gax.WithTimeout(callTimeout))
 
 	for {
 		metric, err := metricIterator.Next()
@@ -33,12 +37,12 @@ func (g *LoggingGenerator) loadLoggingMetrics(ctx context.Context, client *logad
 			return err
 		}
 		g.Resources = append(g.Resources, terraformutils.NewResource(
-			metric.ID,
-			metric.ID,
+			metric.Name,
+			metric.Name,
 			"google_logging_metric",
 			g.ProviderName,
 			map[string]string{
-				"name":    metric.ID,
+				"name":    metric.Name,
 				"project": g.GetArgs()["project"].(string),
 			},
 			loggingAllowEmptyValues,
@@ -50,12 +54,12 @@ func (g *LoggingGenerator) loadLoggingMetrics(ctx context.Context, client *logad
 
 // Generate TerraformResources from GCP API
 func (g *LoggingGenerator) InitResources() error {
-	project := g.GetArgs()["project"].(string)
-	ctx := context.Background()
-	client, err := logadmin.NewClient(ctx, project)
+	ctx := g.context()
+	client, err := logging.NewMetricsClient(ctx)
 	if err != nil {
 		return err
 	}
+	defer client.Close()
 
 	if err := g.loadLoggingMetrics(ctx, client); err != nil {
 		return err

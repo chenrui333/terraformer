@@ -79,6 +79,9 @@ func ClassifyError(err error) ErrorCategory {
 	if failure, ok := errors.AsType[*providerFailure](err); ok {
 		return ClassifyError(failure.cause)
 	}
+	if limited, ok := errors.AsType[*reasonError](err); ok && limited.reason == ReasonRateLimit {
+		return CategoryRateLimit
+	}
 	return ClassifyErrorMessage(err.Error())
 }
 

@@ -42,8 +42,8 @@ func (g *RegionSslCertificatesGenerator) skipCertificates(ctx context.Context, l
 }
 
 func (g *RegionSslCertificatesGenerator) InitResources() error {
-	ctx := context.Background()
-	client, err := compute.NewService(ctx)
+	ctx := g.context()
+	client, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

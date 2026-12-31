@@ -128,7 +128,7 @@ func listAllLists(ctx context.Context, api *cf.API, account *cf.ResourceContaine
 }
 
 func (g *ListsGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

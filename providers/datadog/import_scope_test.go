@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestDatadogVerifiedImportScope(t *testing.T) {
@@ -30,6 +32,10 @@ func TestDatadogVerifiedImportScope(t *testing.T) {
 			org = ""
 		case "denied":
 			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"errors":["private-response"]}`)
+			return
+		case "limited":
+			w.WriteHeader(http.StatusTooManyRequests)
 			fmt.Fprint(w, `{"errors":["private-response"]}`)
 			return
 		case "rotated":
@@ -63,13 +69,21 @@ func TestDatadogVerifiedImportScope(t *testing.T) {
 	if scope("other", first.URL) == original || scope("first", second.URL) == original {
 		t.Error("distinct organizations or sites shared ownership")
 	}
-	for _, key := range []string{"missing", "empty", "denied"} {
+	for _, key := range []string{"missing", "empty", "denied", "limited"} {
 		if err := p.Init([]string{key, "fixture-app", first.URL, "false"}); err != nil {
 			t.Fatal(err)
 		}
+		p.datadogClient.Cfg.RetryConfiguration.BackOffBase = 0
 		digest, err := p.VerifiedImportScope(t.Context())
 		if digest != "" || err == nil || strings.Contains(err.Error(), "private-response") {
 			t.Errorf("%s: expected a sanitized verification failure", key)
+		}
+		want := importreport.ReasonPublication
+		if key == "limited" {
+			want = importreport.ReasonRateLimit
+		}
+		if got := importreport.ReasonFor(err, importreport.ReasonPublication); got != want {
+			t.Errorf("%s: reason %q, want %q", key, got, want)
 		}
 	}
 }

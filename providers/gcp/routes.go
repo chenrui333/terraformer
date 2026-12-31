@@ -40,7 +40,7 @@ func staticRoute(route *compute.Route) bool {
 }
 
 func (g *RoutesGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := newComputeService(ctx)
 	if err != nil {
 		return err

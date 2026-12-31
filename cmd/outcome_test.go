@@ -132,6 +132,10 @@ func (p *outcomeProvider) GetSupportedService() map[string]terraformutils.Servic
 	return p.catalog
 }
 
+var errThrottled = errors.New("canary-throttled")
+
+func (*outcomeProvider) Throttled(err error) bool { return errors.Is(err, errThrottled) }
+
 func (p *outcomeProvider) InitService(name string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.catalog, name, verbose, p.name) {
 		return fmt.Errorf("%s is not supported", name)
@@ -277,6 +281,12 @@ func TestImportOutcomes(t *testing.T) {
 				return importreport.WithReason(importreport.ReasonPermission, errors.New("canary-remote-text"))
 			}},
 			reasons: []importreport.Reason{importreport.ReasonPermission}},
+		{name: "throttled service", status: importreport.ServiceFailed, fails: true,
+			service: &outcomeService{discover: func(s *terraformutils.Service) error {
+				addDisks(s, "a")
+				return fmt.Errorf("second page: %w", errThrottled)
+			}},
+			reasons: []importreport.Reason{importreport.ReasonRateLimit}},
 		{name: "partial refresh", service: disks("a", "broken"), status: importreport.ServiceFailed, fails: true,
 			counts:  importreport.Counts{Observed: 2, Failed: 1},
 			reasons: []importreport.Reason{importreport.ReasonProviderError}},
@@ -1578,5 +1588,48 @@ func TestPublicLabels(t *testing.T) {
 	}
 	if got := countIDs(filters, nil); got != 5 {
 		t.Errorf("the filters name %d IDs, want 5", got)
+	}
+}
+
+// A StopError ends the command: no other service starts, and the plugin does not
+// refresh what the first service found.
+func TestStopErrorEndsDiscovery(t *testing.T) {
+	quietLog(t)
+	for _, strict := range []bool{false, true} {
+		third := 0
+		services := map[string]*outcomeService{
+			"a": disks("broken"), // A refresh would fail.
+			"b": {discover: func(*terraformutils.Service) error {
+				return &importreport.StopError{Reason: importreport.ReasonRateLimit, Text: "wait for an hour"}
+			}},
+			"c": {discover: func(*terraformutils.Service) error { third++; return nil }},
+		}
+		run, dir := &importRun{ctx: t.Context(), strict: strict}, t.TempDir()
+		err := importSample(t, run, dir, "one", services)
+		if err == nil {
+			t.Fatal("the next scope would start")
+		}
+		o, err := readOutcome(t, run, err)
+		want := 1
+		if strict {
+			want = exitStrict
+		}
+		if code, _ := ExitStatus(err); code != want {
+			t.Errorf("strict=%v: exit %d, want %d: %v", strict, code, want, err)
+		}
+		if third != 0 || files(t, dir) != 0 || o.Complete || o.Published {
+			t.Errorf("strict=%v: started c %d times, %d files, %+v", strict, third, files(t, dir), o)
+		}
+		if !slices.ContainsFunc(o.Limits, func(l importreport.Limit) bool { return l.Code == "stopped-early" }) {
+			t.Errorf("strict=%v: limits %v", strict, o.Limits)
+		}
+		for _, service := range o.Scopes[0].Services {
+			if service.Counts.Failed != 0 {
+				t.Errorf("strict=%v: refreshed %+v", strict, service)
+			}
+			if service.Service == "b" && (service.Status != importreport.ServiceFailed || len(service.Reasons) != 1 || service.Reasons[0].Code != importreport.ReasonRateLimit) {
+				t.Errorf("strict=%v: got %+v", strict, service)
+			}
+		}
 	}
 }

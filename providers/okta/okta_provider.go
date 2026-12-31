@@ -79,6 +79,17 @@ func (p *OktaProvider) InitPlan(args []string) error {
 	return nil
 }
 
+// Throttled reports that Okta still limits the requests after all retries. Both
+// clients then replace the response with this text.
+func (*OktaProvider) Throttled(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if err.Error() == "too many requests" {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *OktaProvider) GetName() string {
 	return "okta"
 }

@@ -17,7 +17,7 @@ type OrganizationBlockGenerator struct {
 
 // Generate TerraformResources from Github API,
 func (g *OrganizationBlockGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := g.createClient()
 	if err != nil {
 		return err

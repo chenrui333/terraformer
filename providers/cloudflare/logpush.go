@@ -64,7 +64,7 @@ func listLogpushJobs(ctx context.Context, api *cf.API, rc *cf.ResourceContainer)
 }
 
 func (g *LogpushGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

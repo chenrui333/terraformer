@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +20,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -166,6 +168,9 @@ func (p *DatadogProvider) VerifiedImportScope(ctx context.Context) (string, erro
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+		return "", importreport.WithReason(importreport.ReasonRateLimit, unverified)
+	}
 	if err != nil || resp == nil || resp.StatusCode != 200 {
 		return "", unverified
 	}
@@ -184,6 +189,16 @@ func optionalInitArg(args []string, index int) string {
 		return args[index]
 	}
 	return ""
+}
+
+// Throttled reports that Datadog still limits the requests after all retries.
+func (*DatadogProvider) Throttled(err error) bool {
+	limited := func(e datadog.GenericOpenAPIError) bool { return strings.HasPrefix(e.ErrorMessage, "429 ") }
+	if e, ok := errors.AsType[datadog.GenericOpenAPIError](err); ok {
+		return limited(e)
+	}
+	e, ok := errors.AsType[*datadog.GenericOpenAPIError](err)
+	return ok && limited(*e)
 }
 
 // GetName return string of provider name for Datadog

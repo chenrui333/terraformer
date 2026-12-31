@@ -17,6 +17,7 @@ import (
 	"github.com/IBM/continuous-delivery-go-sdk/v2/cdtoolchainv2"
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/platform-services-go-sdk/iampolicymanagementv1"
+	"github.com/chenrui333/terraformer/internal/parallel"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -202,6 +203,7 @@ func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terra
 			if err != nil {
 				return nil, fmt.Errorf("read Tekton pipeline %q: %w", plID, err)
 			}
+			cdTektonPipelineService.EnableRetries(readRetries, longestRetryWait)
 			if err := useRegion(cdTektonPipelineService, "IBMCLOUD_TEKTON_PIPELINE_ENDPOINT", g.Args["region"].(string), cdtektonpipelinev2.GetServiceURLForRegion); err != nil {
 				return nil, err
 			}
@@ -284,6 +286,7 @@ func getS2SPolicies(sess *session.Session, targetTcID string) (map[string][]iamp
 	if err != nil {
 		return emptyPolicies, err
 	}
+	iamPolicyClient.EnableRetries(readRetries, longestRetryWait)
 
 	userInfo, err := fetchUserDetails(sess, 2)
 	if err != nil {
@@ -409,6 +412,7 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			toolchainClient.EnableRetries(readRetries, longestRetryWait)
 
 			if err := useRegion(toolchainClient, "IBMCLOUD_TOOLCHAIN_ENDPOINT", region, cdtoolchainv2.GetServiceURLForRegion); err != nil {
 				return err
@@ -444,7 +448,7 @@ func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 			}
 		}
 	}
-	toolResources, err := readEach(ctx, toolRefs, g.readTool)
+	toolResources, err := parallel.Each(ctx, maxParallelReads, toolRefs, g.readTool)
 	if err != nil {
 		return err
 	}

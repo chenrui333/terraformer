@@ -70,6 +70,7 @@ func (g *DLGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	dlclient.EnableRetries(readRetries, longestRetryWait)
 
 	listGatewaysOptions := &dl.ListGatewaysOptions{}
 	gateways, response, err := dlclient.ListGateways(listGatewaysOptions)
@@ -111,6 +112,7 @@ func (g *DLGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	dlproviderclient.EnableRetries(readRetries, longestRetryWait)
 	return g.addProviderGateways(dlproviderclient)
 }
 

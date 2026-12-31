@@ -71,7 +71,7 @@ func (g *GcsGenerator) createBucketsResources(ctx context.Context, gcsService *s
 
 func (g *GcsGenerator) createNotificationResources(gcsService *storage.Service, bucket *storage.Bucket) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	notificationList, err := gcsService.Notifications.List(bucket.Name).Do()
+	notificationList, err := gcsService.Notifications.List(bucket.Name).Context(g.context()).Do()
 	if err != nil {
 		return nil, fmt.Errorf("list gcs notifications for %s: %w", bucket.Name, err)
 	}
@@ -93,8 +93,12 @@ func (g *GcsGenerator) createNotificationResources(gcsService *storage.Service, 
 // from each bucket  create 1 TerraformResource
 // Need bucket name as ID for terraform resource
 func (g *GcsGenerator) InitResources() error {
-	ctx := context.Background()
-	gcsService, err := storage.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, storageAPI)
+	if err != nil {
+		return err
+	}
+	gcsService, err := storage.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

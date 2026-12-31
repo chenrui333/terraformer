@@ -24,8 +24,12 @@ type PubsubGenerator struct {
 }
 
 func (g *PubsubGenerator) InitResources() error {
-	ctx := context.Background()
-	svc, err := pubsub.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, pubsubAPI)
+	if err != nil {
+		return err
+	}
+	svc, err := pubsub.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

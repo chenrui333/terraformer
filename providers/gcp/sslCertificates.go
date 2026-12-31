@@ -39,7 +39,7 @@ func (g SslCertificatesGenerator) createResources(ctx context.Context, list *com
 }
 
 func (g *SslCertificatesGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := newComputeService(ctx)
 	if err != nil {
 		return err

@@ -7,7 +7,6 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -22,13 +21,7 @@ func (g *VPCRoutingTableGenerator) InitResources() error {
 	if apiKey == "" {
 		return errMissingICAPIKey
 	}
-	client, err := vpcv1.NewVpcV1(&vpcv1.VpcV1Options{
-		URL: GetVPCEndPoint(region),
-		Authenticator: &core.IamAuthenticator{
-			ApiKey: apiKey,
-			URL:    GetAuthEndPoint(),
-		},
-	})
+	client, err := newVPCClient(apiKey, region)
 	if err != nil {
 		return err
 	}

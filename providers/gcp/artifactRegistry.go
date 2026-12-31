@@ -87,8 +87,12 @@ func (g *ArtifactRegistryGenerator) loadRepositories(ctx context.Context, client
 }
 
 func (g *ArtifactRegistryGenerator) InitResources() error {
-	ctx := context.Background()
-	client, err := artifactregistry.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, artifactregistryAPI)
+	if err != nil {
+		return err
+	}
+	client, err := artifactregistry.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

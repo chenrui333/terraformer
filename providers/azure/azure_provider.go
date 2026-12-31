@@ -571,6 +571,12 @@ func (p *AzureProvider) Init(args []string) error {
 	return nil
 }
 
+// Throttled reports that Azure still limits the requests after all retries.
+func (*AzureProvider) Throttled(err error) bool {
+	response, ok := errors.AsType[*azcore.ResponseError](err)
+	return ok && response.StatusCode == http.StatusTooManyRequests
+}
+
 func (p *AzureProvider) GetName() string {
 	return "azurerm"
 }

@@ -4,7 +4,10 @@ package ibm
 
 import (
 	"errors"
+	"net/http"
 	"os"
+
+	"github.com/IBM/go-sdk-core/v5/core"
 
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -87,6 +90,27 @@ func serviceRequested(resources []string, service string) bool {
 		}
 	}
 	return false
+}
+
+// Throttled reports that IBM Cloud still limits the requests after all retries.
+// Its SDK, the older one and the one for object storage have different errors.
+func (*IBMProvider) Throttled(err error) bool {
+	if problem, ok := errors.AsType[*core.HTTPProblem](err); ok {
+		return problem.Response != nil && problem.Response.StatusCode == http.StatusTooManyRequests
+	}
+	type statusCode interface {
+		error
+		StatusCode() int
+	}
+	if failure, ok := errors.AsType[statusCode](err); ok {
+		return failure.StatusCode() == http.StatusTooManyRequests
+	}
+	type httpStatusCode interface {
+		error
+		HTTPStatusCode() int
+	}
+	failure, ok := errors.AsType[httpStatusCode](err)
+	return ok && failure.HTTPStatusCode() == http.StatusTooManyRequests
 }
 
 func (p *IBMProvider) GetName() string {

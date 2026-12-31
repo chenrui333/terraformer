@@ -508,7 +508,7 @@ func (g *AccessGenerator) appendScopedAccessResources(ctx context.Context, api *
 }
 
 func (g *AccessGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

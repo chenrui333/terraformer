@@ -50,8 +50,8 @@ func (g RegionDisksGenerator) createResources(ctx context.Context, regionDisksLi
 // from each regionDisks create 1 TerraformResource
 // Need regionDisks name as ID for terraform resource
 func (g *RegionDisksGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

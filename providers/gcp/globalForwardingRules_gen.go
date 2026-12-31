@@ -49,8 +49,8 @@ func (g GlobalForwardingRulesGenerator) createResources(ctx context.Context, glo
 // from each globalForwardingRules create 1 TerraformResource
 // Need globalForwardingRules name as ID for terraform resource
 func (g *GlobalForwardingRulesGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

@@ -103,8 +103,12 @@ func (g *BigQueryGenerator) PostRefreshCleanup() {
 
 // Generate TerraformResources from GCP API,
 func (g *BigQueryGenerator) InitResources() error {
-	ctx := context.Background()
-	bigQueryService, err := bigquery.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, bigqueryAPI)
+	if err != nil {
+		return err
+	}
+	bigQueryService, err := bigquery.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

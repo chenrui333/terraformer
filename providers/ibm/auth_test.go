@@ -161,7 +161,7 @@ func TestVPCImportsAuthenticateWithIAM(t *testing.T) {
 	for _, service := range vpcServices {
 		t.Run(service, func(t *testing.T) {
 			fixture := &iamFixture{}
-			server := httptest.NewServer(fixture)
+			server := httptest.NewServer(throttleFirst(fixture))
 			defer server.Close()
 			if err := importWithIAM(t, service, server.URL+"/iam", server.URL+"/v1"); err != nil {
 				t.Fatal(err)
@@ -315,7 +315,7 @@ func TestIAMTokenURL(t *testing.T) {
 
 func TestSatelliteVPCClientUsesSessionToken(t *testing.T) {
 	fixture := &iamFixture{}
-	server := httptest.NewServer(fixture)
+	server := httptest.NewServer(throttleFirst(fixture))
 	defer server.Close()
 	t.Setenv("IBMCLOUD_IS_NG_API_ENDPOINT", server.URL+"/v1")
 	for _, token := range []string{"Bearer session-token", "session-token"} {

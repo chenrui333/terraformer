@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	githubAPI "github.com/google/go-github/v94/github"
 )
 
@@ -45,10 +46,13 @@ func (p *GithubProvider) lookupScope(ctx context.Context, org, user bool) (githu
 	if err != nil {
 		return scope, errors.New("github: cannot initialize identity client")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second+p.RateLimitWait.left())
 	defer cancel()
 	if org {
 		owner, _, err := client.Organizations.Get(ctx, p.owner)
+		if stop, ok := errors.AsType[*importreport.StopError](err); ok {
+			return scope, stop
+		}
 		if err != nil || owner.GetID() <= 0 || !strings.EqualFold(owner.GetLogin(), p.owner) || owner.GetType() != "Organization" {
 			return scope, errors.New("github: cannot verify the requested organization")
 		}
@@ -56,6 +60,9 @@ func (p *GithubProvider) lookupScope(ctx context.Context, org, user bool) (githu
 	}
 	if user {
 		current, _, err := client.Users.Get(ctx, "")
+		if stop, ok := errors.AsType[*importreport.StopError](err); ok {
+			return scope, stop
+		}
 		if err != nil || current.GetID() <= 0 || current.GetType() != "User" {
 			return scope, errors.New("github: cannot verify SSH key owner")
 		}

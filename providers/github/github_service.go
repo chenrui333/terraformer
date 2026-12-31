@@ -35,6 +35,17 @@ func (g *GithubService) usesInstallationToken() bool {
 
 type GithubService struct { //nolint
 	terraformutils.Service
+	ctx context.Context
+}
+
+// UseContext ends requests, and waits between them, with the command.
+func (g *GithubService) UseContext(ctx context.Context) { g.ctx = ctx }
+
+func (g *GithubService) context() context.Context {
+	if g.ctx == nil {
+		return context.Background()
+	}
+	return g.ctx
 }
 
 // installationTokens lets go-github send app tokens only to the configured API.
@@ -75,10 +86,23 @@ func (g *GithubService) createClient() (*github.Client, error) {
 	} else {
 		tokens = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: g.Args["token"].(string)})
 	}
-	if baseURL == githubDefaultURL {
-		return github.NewClient(github.WithTokenSource(tokens))
+	tokens = oauth2.ReuseTokenSource(nil, tokens)
+	waits, _ := g.Args["rate_limit_wait"].(*RateLimitWait)
+	if waits == nil {
+		waits = NewRateLimitWait(DefaultRateLimitWait)
 	}
-	return github.NewClient(github.WithTokenSource(tokens), github.WithURLs(&baseURL, &baseURL))
+	graph, err := url.Parse(graphQLEndpoint(baseURL))
+	if err != nil {
+		return nil, err
+	}
+	options := []github.ClientOptionsFunc{
+		github.WithTokenSource(tokens), github.WithDisableRateLimitCheck(),
+		github.WithTransport(&rateLimitTransport{base: http.DefaultTransport, graph: graph.Path, tokens: tokens, waits: waits}),
+	}
+	if baseURL != githubDefaultURL {
+		options = append(options, github.WithURLs(&baseURL, &baseURL))
+	}
+	return github.NewClient(options...)
 }
 
 // Mirror integrations/github v6.13.0's getBaseURL and REST path selection:

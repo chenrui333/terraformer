@@ -19,6 +19,7 @@ type NewRelicProvider struct { //nolint
 	accountID int
 	APIKey    string
 	Region    string
+	status    *lastStatus // of the current service
 }
 
 func (p *NewRelicProvider) Init(args []string) error {
@@ -115,7 +116,8 @@ func (p *NewRelicProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return errors.New("newrelic: " + serviceName + " not supported service")
 	}
-	p.Service.SetArgs(map[string]interface{}{"apiKey": p.APIKey, "accountID": p.accountID, "region": p.Region})
+	p.status = new(lastStatus)
+	p.Service.SetArgs(map[string]interface{}{"apiKey": p.APIKey, "accountID": p.accountID, "region": p.Region, "status": p.status})
 
 	return nil
 }

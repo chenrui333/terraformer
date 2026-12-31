@@ -50,8 +50,8 @@ func (g NetworksGenerator) createResources(ctx context.Context, networksList *co
 // from each networks create 1 TerraformResource
 // Need networks name as ID for terraform resource
 func (g *NetworksGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

@@ -22,7 +22,7 @@ type GroupGenerator struct {
 
 // Generate TerraformResources from gitlab API,
 func (g *GroupGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	client, err := g.createClient()
 	if err != nil {
 		return err
@@ -71,6 +71,9 @@ func (g *GitLabService) selectSubgroups(ctx context.Context, client *gitlab.Clie
 	}
 	subgroups, err := listSubgroups(ctx, client, group)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // It says nothing about the subgroups.
+		}
 		if choice == subgroupsInclude {
 			return nil, err
 		}
@@ -78,6 +81,8 @@ func (g *GitLabService) selectSubgroups(ctx context.Context, client *gitlab.Clie
 		reason := importreport.ReasonFor(err, importreport.ReasonIncompleteDiscovery)
 		if gitlab.HasStatusCode(err, http.StatusForbidden) {
 			reason = importreport.ReasonPermission
+		} else if gitlab.HasStatusCode(err, http.StatusTooManyRequests) {
+			reason = importreport.ReasonRateLimit
 		}
 		g.CountUnread(reason, kind)
 		return nil, nil

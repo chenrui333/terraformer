@@ -74,9 +74,9 @@ func (g {{.titleResourceName}}Generator) createResources(ctx context.Context, {{
 // from each {{.resource}} create 1 TerraformResource
 // Need {{.resource}} name as ID for terraform resource
 func (g *{{.titleResourceName}}Generator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	{{if .byZone}}g.Resources = nil
-	computeService, err := newComputeService(ctx){{else}}computeService, err := compute.NewService(ctx){{end}}
+	{{end}}computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

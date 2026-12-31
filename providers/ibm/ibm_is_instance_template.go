@@ -34,16 +34,7 @@ func (g *InstanceTemplateGenerator) InitResources() error {
 		return fmt.Errorf("no API key set")
 	}
 
-	isURL := GetVPCEndPoint(region)
-	iamURL := GetAuthEndPoint()
-	vpcoptions := &vpcv1.VpcV1Options{
-		URL: isURL,
-		Authenticator: &core.IamAuthenticator{
-			ApiKey: apiKey,
-			URL:    iamURL,
-		},
-	}
-	vpcclient, err := vpcv1.NewVpcV1(vpcoptions)
+	vpcclient, err := newVPCClient(apiKey, region)
 	if err != nil {
 		return err
 	}

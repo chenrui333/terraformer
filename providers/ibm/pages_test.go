@@ -75,6 +75,7 @@ func TestPrivateDNSPages(t *testing.T) {
 		"/instances/dns/monitors":                        named("monitors"),
 		"/instances/dns/pools":                           named("pools"),
 	})
+	server.Config.Handler = throttleFirst(server.Config.Handler)
 	var g privateDNSTemplateGenerator
 	if err := g.addInstances(server.URL, "token", []models.ServiceInstanceV2{{ServiceInstance: models.ServiceInstance{
 		MetadataType: &models.MetadataType{ID: "crn", Guid: "dns"}, Name: "dns",
@@ -150,6 +151,7 @@ func TestCISPagesAndLoadBalancers(t *testing.T) {
 		"/zones/one/firewall/waf/packages/a": `{"id":"a","action_mode":"block","sensitivity":"high"}`,
 		"/zones/one/firewall/waf/packages/b": `{"id":"b","action_mode":"block","sensitivity":"high"}`,
 	}, nil)
+	server.Config.Handler = throttleFirst(server.Config.Handler)
 	var g CISGenerator
 	if err := g.addInstances(server.URL, "token", []models.ServiceInstanceV2{instance}); err != nil {
 		t.Fatal(err)

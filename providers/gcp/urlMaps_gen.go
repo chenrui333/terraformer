@@ -50,8 +50,8 @@ func (g UrlMapsGenerator) createResources(ctx context.Context, urlMapsList *comp
 // from each urlMaps create 1 TerraformResource
 // Need urlMaps name as ID for terraform resource
 func (g *UrlMapsGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

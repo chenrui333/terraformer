@@ -361,7 +361,7 @@ func (g *ZeroTrustGatewayGenerator) appendNetworkHostnameRouteResources(ctx cont
 }
 
 func (g *ZeroTrustGatewayGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

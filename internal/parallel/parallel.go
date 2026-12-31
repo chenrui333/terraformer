@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package ibm
+// Package parallel reads many objects with a few requests at a time.
+package parallel
 
 import (
 	"context"
@@ -8,16 +9,12 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// Accounts can hold thousands of tools or instance groups. Read only a few
-// details at once so that a large account does not exhaust its rate limit.
-const maxParallelReads = 8
-
-// readEach returns one result per item, in item order. The first error cancels
+// Each returns one result per item, in item order, and runs at most limit reads. The first error cancels
 // the remaining reads, and no read outlives the call.
-func readEach[T, R any](ctx context.Context, items []T, read func(context.Context, T) (R, error)) ([]R, error) {
+func Each[T, R any](ctx context.Context, limit int, items []T, read func(context.Context, T) (R, error)) ([]R, error) {
 	results := make([]R, len(items))
 	group, readCtx := errgroup.WithContext(ctx)
-	group.SetLimit(maxParallelReads)
+	group.SetLimit(limit)
 	for i, item := range items {
 		if readCtx.Err() != nil {
 			break

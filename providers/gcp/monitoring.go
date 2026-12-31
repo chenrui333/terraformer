@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/googleapis/gax-go/v2"
 
 	"google.golang.org/api/iterator"
 
@@ -33,7 +34,7 @@ func (g *MonitoringGenerator) loadAlerts(ctx context.Context, project string) er
 		Name: "projects/" + project,
 	}
 
-	alertIterator := client.ListAlertPolicies(ctx, req)
+	alertIterator := client.ListAlertPolicies(ctx, req, grpcRetry(ctx), gax.WithTimeout(callTimeout))
 
 	for {
 		alert, err := alertIterator.Next()
@@ -69,7 +70,7 @@ func (g *MonitoringGenerator) loadGroups(ctx context.Context, project string) er
 		Name: "projects/" + project,
 	}
 
-	groupsIterator := client.ListGroups(ctx, req)
+	groupsIterator := client.ListGroups(ctx, req, grpcRetry(ctx), gax.WithTimeout(callTimeout))
 	for {
 		group, err := groupsIterator.Next()
 		if errors.Is(err, iterator.Done) {
@@ -104,7 +105,7 @@ func (g *MonitoringGenerator) loadNotificationChannel(ctx context.Context, proje
 		Name: "projects/" + project,
 	}
 
-	notificationChannelIterator := client.ListNotificationChannels(ctx, req)
+	notificationChannelIterator := client.ListNotificationChannels(ctx, req, grpcRetry(ctx), gax.WithTimeout(callTimeout))
 	for {
 		notificationChannel, err := notificationChannelIterator.Next()
 		if errors.Is(err, iterator.Done) {
@@ -138,7 +139,7 @@ func (g *MonitoringGenerator) loadUptimeCheck(ctx context.Context, project strin
 		Parent: "projects/" + project,
 	}
 
-	uptimeCheckConfigsIterator := client.ListUptimeCheckConfigs(ctx, req)
+	uptimeCheckConfigsIterator := client.ListUptimeCheckConfigs(ctx, req, grpcRetry(ctx), gax.WithTimeout(callTimeout))
 	for {
 		uptimeCheckConfigs, err := uptimeCheckConfigsIterator.Next()
 		if errors.Is(err, iterator.Done) {
@@ -168,7 +169,7 @@ func (g *MonitoringGenerator) loadUptimeCheck(ctx context.Context, project strin
 // Need alert name as ID for terraform resource
 func (g *MonitoringGenerator) InitResources() error {
 	project := g.GetArgs()["project"].(string)
-	ctx := context.Background()
+	ctx := g.context()
 
 	if err := g.loadAlerts(ctx, project); err != nil {
 		return err

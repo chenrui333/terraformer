@@ -71,6 +71,32 @@ redirect Terraform credentials. It never writes authentication values to
 rotate the token and securely remove the old plan and its copies before
 regenerating it.
 
+#### Rate limits
+
+When GitHub limits the request rate, Terraformer waits and continues where it
+stopped. It waits at most five minutes in total for one command, over all owners
+and services. Choose another limit with `--rate-limit-wait`:
+
+```sh
+# Do not wait at all.
+terraformer import github --owner=demo --resources=repositories --rate-limit-wait=0
+# Wait until an hourly limit starts again.
+terraformer import github --owner=demo --resources=repositories --rate-limit-wait=1h
+```
+
+Terraformer follows the times that GitHub sends, for the hourly limits of REST
+and GraphQL and for the secondary limits. If a wait does not fit into the rest of
+the budget, the import stops at once, reports `rate-limit`, and says when to run
+it again. A missing permission is never tried again.
+
+If GitHub answers a read with status 502, 503 or 504, Terraformer tries again up
+to four times, with short waits from the same budget. If GitHub is still not
+available, only the service that needs the answer fails.
+
+This covers discovery. Afterwards the GitHub provider plugin reads each object
+with its own rules. When it meets a limit, it waits until the limit ends, which
+can take an hour. `--rate-limit-wait` does not change that.
+
 Specify at least one organization with `--owner`. For multiple owners, keep
 `{provider}` in `--path-pattern`: it expands to `github/<owner>`. Terraformer
 rejects duplicate owners and colliding destinations before discovery. When

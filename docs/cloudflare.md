@@ -254,6 +254,15 @@ List of supported Cloudflare services:
 Unsupported and deferred Cloudflare import decisions are tracked in
 [unsupported_resources.json](../providers/cloudflare/unsupported_resources.json).
 
+### Many zones
+
+Cloudflare allows each user 1,200 API requests in five minutes, and blocks the
+user for five minutes after that. While Terraformer looks for resources, it stays
+below this limit and waits when it is reached. If Cloudflare reports another
+limit for you, Terraformer uses it. The Cloudflare provider plugin then reads
+each resource by its own rules, and Terraformer does not count these requests. The `settings` service needs 33 requests for each zone, so 1,000 zones
+take more than two hours. Other tools that use the same user share the limit.
+
 ### Firewall rules, filters and old rate limits
 
 Cloudflare ended support for `cloudflare_firewall_rule`, `cloudflare_filter`

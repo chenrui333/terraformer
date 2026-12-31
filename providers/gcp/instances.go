@@ -90,7 +90,7 @@ func (g *InstancesGenerator) PostConvertHook() error {
 // from each instances create 1 TerraformResource
 // Need instances name as ID for terraform resource
 func (g *InstancesGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err

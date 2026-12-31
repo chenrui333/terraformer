@@ -244,13 +244,18 @@ func sessionPolicyClient(sess *session.Session) (*iampolicymanagementv1.IamPolic
 	if err != nil {
 		return nil, err
 	}
-	return iampolicymanagementv1.NewIamPolicyManagementV1(&iampolicymanagementv1.IamPolicyManagementV1Options{
+	client, err := iampolicymanagementv1.NewIamPolicyManagementV1(&iampolicymanagementv1.IamPolicyManagementV1Options{
 		URL: policyURL,
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: sess.Config.BluemixAPIKey,
 			URL:    policyURL,
 		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	client.EnableRetries(readRetries, longestRetryWait)
+	return client, nil
 }
 
 // listPolicies reads every page; IAM returns 50 policies at a time by default.
@@ -341,11 +346,13 @@ func (g *IAMGenerator) addServiceIDsAndAccountPolicies(accountID string) error {
 	if err != nil {
 		return err
 	}
+	iamIDClient.EnableRetries(readRetries, longestRetryWait)
 
 	iamPolicyClient, err := iampolicymanagementv1.NewIamPolicyManagementV1(iamPolicyOptions)
 	if err != nil {
 		return err
 	}
+	iamPolicyClient.EnableRetries(readRetries, longestRetryWait)
 
 	serviceIDs, err := listServiceIDs(iamIDClient, accountID)
 	if err != nil {

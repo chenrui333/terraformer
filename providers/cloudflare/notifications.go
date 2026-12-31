@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"time"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -76,8 +75,7 @@ func listNotificationWebhooks(ctx context.Context, api *cf.API, accountID string
 }
 
 func (g *NotificationsGenerator) InitResources() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
+	ctx := g.context()
 
 	api, err := g.initializeAPI()
 	if err != nil {

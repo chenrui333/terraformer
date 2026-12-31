@@ -15,6 +15,9 @@ import (
 )
 
 type GithubProvider struct { //nolint
+	// RateLimitWait is the budget of a command that imports several owners.
+	// Without it, each owner has the default.
+	RateLimitWait *RateLimitWait
 	terraformutils.Provider
 	owner          string
 	token          string
@@ -76,7 +79,7 @@ func githubTarget(args []string) (string, error) {
 // InitPlan renders only public settings. Never route ambient credentials to an
 // endpoint supplied by an editable plan, even in the generated provider block.
 func (p *GithubProvider) InitPlan(args []string) error {
-	*p = GithubProvider{baseURL: githubDefaultURL}
+	*p = GithubProvider{RateLimitWait: p.RateLimitWait, baseURL: githubDefaultURL}
 	saved, err := githubTarget(args)
 	if err != nil {
 		return err
@@ -90,7 +93,7 @@ func (p *GithubProvider) InitPlan(args []string) error {
 }
 
 func (p *GithubProvider) Init(args []string) error {
-	*p = GithubProvider{baseURL: githubDefaultURL}
+	*p = GithubProvider{RateLimitWait: p.RateLimitWait, baseURL: githubDefaultURL}
 	baseURL, err := githubTarget(args)
 	if err != nil {
 		return err
@@ -197,6 +200,9 @@ func (p *GithubProvider) InitService(serviceName string, verbose bool) error {
 }
 
 func (p *GithubProvider) serviceArgs() map[string]interface{} {
+	if p.RateLimitWait == nil {
+		p.RateLimitWait = NewRateLimitWait(DefaultRateLimitWait)
+	}
 	return map[string]interface{}{
 		"org_id":          p.scope.orgID,
 		"owner":           p.owner,
@@ -205,6 +211,7 @@ func (p *GithubProvider) serviceArgs() map[string]interface{} {
 		"app_id":          p.appID,
 		"installation_id": p.installationID,
 		"pem":             p.pem,
+		"rate_limit_wait": p.RateLimitWait,
 	}
 }
 

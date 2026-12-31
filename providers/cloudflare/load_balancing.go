@@ -404,7 +404,7 @@ func (g *LoadBalancingGenerator) appendLoadBalancerMonitorResources(ctx context.
 }
 
 func (g *LoadBalancingGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

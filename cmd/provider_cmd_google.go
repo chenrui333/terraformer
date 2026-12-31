@@ -29,11 +29,12 @@ func newCmdGoogleImporter(options ImportOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			retries := new(gcp_terraforming.RetryBudget)
 			for _, scope := range scopes {
 				scoped := options
 				scoped.PathPattern = scope.pattern
 				log.Printf("google importing project %s region %s", scope.project, scope.region)
-				if err := Import(&gcp_terraforming.GCPProvider{Regions: options.Regions}, scoped, []string{scope.region, scope.project, providerType}); err != nil {
+				if err := Import(&gcp_terraforming.GCPProvider{Regions: options.Regions, Retries: retries}, scoped, []string{scope.region, scope.project, providerType}); err != nil {
 					return err
 				}
 			}

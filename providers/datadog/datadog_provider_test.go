@@ -377,3 +377,22 @@ func assertDatadogConnectionPairs(t *testing.T, connections map[string]map[strin
 		}
 	}
 }
+
+func TestDatadogThrottlingIsRecognized(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusTooManyRequests: true, http.StatusServiceUnavailable: false, http.StatusForbidden: false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		var p DatadogProvider
+		if err := p.Init([]string{"fixture-api", "fixture-app", server.URL, "false"}); err != nil {
+			t.Fatal(err)
+		}
+		p.datadogClient.Cfg.RetryConfiguration.BackOffBase = 0
+		_, resp, err := datadogV1.NewMonitorsApi(p.datadogClient).ListMonitors(p.auth)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		server.Close()
+		if err == nil || p.Throttled(err) != want {
+			t.Errorf("status %d: throttled = %t: %v", status, !want, err)
+		}
+	}
+}

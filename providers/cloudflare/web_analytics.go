@@ -3,8 +3,6 @@
 package cloudflare
 
 import (
-	"context"
-
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -14,7 +12,7 @@ type WebAnalyticsGenerator struct {
 }
 
 func (g *WebAnalyticsGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err

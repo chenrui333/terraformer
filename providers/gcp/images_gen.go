@@ -50,8 +50,8 @@ func (g ImagesGenerator) createResources(ctx context.Context, imagesList *comput
 // from each images create 1 TerraformResource
 // Need images name as ID for terraform resource
 func (g *ImagesGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}

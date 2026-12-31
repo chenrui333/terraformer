@@ -52,7 +52,7 @@ func (g NetworkEndpointGroupsGenerator) createResources(ctx context.Context, net
 // from each networkEndpointGroups create 1 TerraformResource
 // Need networkEndpointGroups name as ID for terraform resource
 func (g *NetworkEndpointGroupsGenerator) InitResources() error {
-	ctx := context.Background()
+	ctx := g.context()
 	g.Resources = nil
 	computeService, err := newComputeService(ctx)
 	if err != nil {

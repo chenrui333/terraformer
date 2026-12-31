@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"context"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -10,6 +11,13 @@ import (
 type GCPFacade struct { //nolint
 	GCPService
 	service terraformutils.ServiceGenerator
+	retries *RetryBudget
+}
+
+func (s *GCPFacade) UseContext(ctx context.Context) {
+	if service, ok := s.service.(interface{ UseContext(context.Context) }); ok {
+		service.UseContext(withRetryBudget(ctx, s.retries))
+	}
 }
 
 func (s *GCPFacade) SetProviderName(providerName string) {
@@ -67,7 +75,7 @@ func (s *GCPFacade) InitResources() error {
 	if s.skipGlobalPass() {
 		return nil
 	}
-	return s.service.InitResources()
+	return explainOutage(s.service.InitResources())
 }
 
 func (s *GCPFacade) ApplyCredentialRules() error {

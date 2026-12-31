@@ -176,6 +176,7 @@ func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string
 		if err != nil {
 			return err
 		}
+		zService.EnableRetries(readRetries, longestRetryWait)
 		zones, err := dnsPages(func(offset *int64) (page[dns.Dnszone], error) {
 			list, _, err := zService.ListDnszones(&dns.ListDnszonesOptions{InstanceID: &instanceGUID, Offset: offset})
 			if err != nil || list == nil {

@@ -92,8 +92,12 @@ func (g CloudFunctionsGenerator) createCloudFunctions2ndGenResources(ctx context
 // from each CloudFunctions create 1 TerraformResource
 // Need CloudFunctions name as ID for terraform resource
 func (g *CloudFunctionsGenerator) InitResources() error {
-	ctx := context.Background()
-	cloudfunctionsService, err := cloudfunctions.NewService(ctx)
+	ctx := g.context()
+	options, err := restRetries(ctx, cloudfunctionsAPI)
+	if err != nil {
+		return err
+	}
+	cloudfunctionsService, err := cloudfunctions.NewService(ctx, options...)
 	if err != nil {
 		return err
 	}

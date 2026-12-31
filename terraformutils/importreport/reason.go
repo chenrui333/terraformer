@@ -100,6 +100,17 @@ func (r Reason) Acceptable() bool {
 // Action says what the user has to do.
 func (r Reason) Action() string { return reasonActions[r] }
 
+// A StopError ends discovery for the whole command, because every further
+// request would fail too, or make things worse. Its text is a Guidance.
+type StopError struct {
+	Reason Reason
+	Text   Guidance
+}
+
+func (e *StopError) Error() string { return string(e.Text) }
+
+func (e *StopError) Unwrap() error { return WithReason(e.Reason, e.Text) }
+
 // WithReason adds a code to an error without changing its text.
 func WithReason(reason Reason, err error) error {
 	if err == nil {

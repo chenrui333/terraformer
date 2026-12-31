@@ -50,8 +50,8 @@ func (g InterconnectAttachmentsGenerator) createResources(ctx context.Context, i
 // from each interconnectAttachments create 1 TerraformResource
 // Need interconnectAttachments name as ID for terraform resource
 func (g *InterconnectAttachmentsGenerator) InitResources() error {
-	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	ctx := g.context()
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}
