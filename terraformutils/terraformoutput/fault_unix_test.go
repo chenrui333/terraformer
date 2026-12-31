@@ -5,6 +5,9 @@
 package terraformoutput
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -29,4 +32,26 @@ func TestPublicationShortWrites(t *testing.T) {
 		}
 		return err == nil, err
 	})
+}
+
+// A backup that cannot be read says nothing about the file that it copies.
+func TestUnreadableBackup(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte("locals {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := begin(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.close()
+	if err := tx.root.Mkdir(filepath.Clean(backup), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := syscall.Umask(0o777) // New files get no permissions.
+	err = tx.copyBackup("main.tf", digest([]byte("locals {}\n")))
+	syscall.Umask(old)
+	if err == nil || !strings.Contains(err.Error(), "unsafe publication file permissions") || !strings.Contains(err.Error(), "the backup of main.tf") || strings.Contains(err.Error(), "differs") {
+		t.Errorf("got %v", err)
+	}
 }
