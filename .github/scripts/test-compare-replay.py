@@ -77,6 +77,26 @@ class CompareReplay(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('::warning::', result.stdout)
 
+    def test_memory_of_the_script_is_not_measured(self):
+        code = '''
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('replay', sys.argv[1])
+replay = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(replay)
+kept = b'x' * (300 << 20)
+print(replay.sample(sys.executable, pathlib.Path(sys.argv[2]), '-c', 'pass')[1])
+'''
+        peak = float(subprocess.check_output([sys.executable, '-c', code, SCRIPT, self.root], text=True))
+        self.assertTrue(1 < peak < 150, f'{peak} MiB')
+
+    def test_failure_shows_the_output_of_the_command(self):
+        stub = self.root / 'broken'
+        stub.write_text(f'#!{sys.executable}\nimport sys\nsys.exit("no such plan")\n')
+        stub.chmod(0o755)
+        result = self.run_script('measure', stub, 'snapshot-ffffffff', self.root / 'broken.json', 1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('no such plan', result.stdout)
+
     def test_added_file_and_missing_mode_fail(self):
         head = self.measure('snapshot-eeeeeeee', "files['.extra'] = ''")
         result = self.run_script('diff', self.base, head)

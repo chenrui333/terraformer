@@ -189,8 +189,12 @@ func (r *Report) data(w *bufio.Writer) error {
 	first = true
 	single := index{numbers: map[string]int{}}
 	reviews := 1
-	for i := range r.tracks {
-		t := &r.tracks[i]
+	var tracks []Track
+	if r.tracks != nil {
+		tracks = r.tracks()
+	}
+	for i := range tracks {
+		t := &tracks[i]
 		side, kind, gone := 0, -1, 0
 		if t.Side == "destination" {
 			side = 1

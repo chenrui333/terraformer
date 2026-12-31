@@ -30,6 +30,8 @@ const ReleaseTags = "disable_grpc_modules,grpcnotrace,validator_novalidatefn"
 // caller. Provider SDKs are large and wait for the network, so -l turns it off
 // for them. The standard library and our shared packages keep it, and so do the
 // AWS clients except their types: without it, their binary is 54 MiB larger.
+// OpenTelemetry's semconv packages need it to turn thousands of constants into
+// data that the linker can drop.
 // -trimpath replaces the build machine's directories in stack traces.
 //
 // Shell build steps read the same file, so that it describes the revision they

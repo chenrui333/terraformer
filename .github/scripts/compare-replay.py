@@ -3,6 +3,7 @@
 
 measure BINARY VERSION DIGESTS [SIZE...]: time replays and record output digests
 diff BASELINE HEAD: compare two digest files; ACCEPT_OUTPUT_CHANGE=true allows a change
+run LOG COMMAND...: used by measure; print the time and peak memory of one process
 """
 
 import hashlib
@@ -38,17 +39,26 @@ def write_plan(path, version, count, changed):
 
 
 def sample(binary, root, *args):
+    """Run once. Return milliseconds and the peak RSS in MiB."""
     env = dict(HOME=str(root), TF_DATA_DIR=str(root / 'tfdata'), CHECKPOINT_DISABLE='1', PATH='/usr/bin:/bin')
+    # On Linux, the peak of a new process starts at the peak of its parent. This
+    # one reads whole states, up to 240 MiB. So a small process starts the binary.
+    done = subprocess.run([sys.executable, '-S', Path(__file__).resolve(), 'run', root / 'stderr', binary, *args],
+                          cwd=root, env=env, stdout=subprocess.PIPE, text=True)
+    if done.returncode:
+        raise SystemExit((root / 'stderr').read_text()[-2000:])
+    elapsed, peak = map(float, done.stdout.split())
+    return elapsed, peak
+
+
+def run(log, *command):
     start = time.monotonic_ns()
-    with (root / 'stderr').open('wb') as log:
-        with subprocess.Popen([binary, *args], cwd=root, env=env,
-                              stdout=subprocess.DEVNULL, stderr=log) as proc:
+    with open(log, 'wb') as errors:
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=errors) as proc:
             _, status, usage = os.wait4(proc.pid, 0)
             proc.returncode = os.waitstatus_to_exitcode(status)
-    elapsed = (time.monotonic_ns() - start) / 1e6
-    if proc.returncode:
-        raise SystemExit((root / 'stderr').read_text()[-2000:])
-    return elapsed, usage.ru_maxrss / (1024 if sys.platform == 'linux' else 1048576)
+    print((time.monotonic_ns() - start) / 1e6, usage.ru_maxrss / (1024 if sys.platform == 'linux' else 1048576))
+    sys.exit(proc.returncode != 0)
 
 
 def fingerprint(root, version, count):
@@ -127,4 +137,4 @@ def diff(baseline, head):
 
 
 if __name__ == '__main__':
-    {'measure': measure, 'diff': diff}[sys.argv[1]](*sys.argv[2:])
+    {'measure': measure, 'diff': diff, 'run': run}[sys.argv[1]](*sys.argv[2:])

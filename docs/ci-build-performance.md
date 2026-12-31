@@ -368,6 +368,10 @@ because an inlined function is copied, with its line tables, into each caller.
 The standard library, our shared packages and most of the AWS SDK keep it:
 without it, the AWS binary grew from 84 to 138 MiB
 ([run 52174964787](https://github.com/chenrui333/terraformer/actions/runs/52174964787)).
+OpenTelemetry's `attribute` and `semconv` packages keep it, too. Without it, the
+compiler cannot turn their thousands of variables into data, so every binary
+keeps the code that sets them, 0.27 MiB
+([run 52392527457](https://github.com/chenrui333/terraformer/actions/runs/52392527457)).
 `-trimpath` shortens source paths.
 Stack traces show module paths instead of the build machine's directories.
 The flags are in `build/internal/selection/release-flags`. Release, comparison

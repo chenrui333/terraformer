@@ -48,15 +48,13 @@ type Input struct {
 
 	found      *[2]findings
 	tracked    *Progress
+	tracks     func() []Track
 	difference *difference
 }
 
 // Order adds the current review to the series, with a proposed order and all
 // that changed. Assess needs it for its plan and its progress.
 func (in *Input) Order() error {
-	if in.History == nil {
-		in.History = NewSeries()
-	}
 	old := 0
 	for _, f := range freshness(*in) {
 		if in.wrongAge(f) {
@@ -67,11 +65,28 @@ func (in *Input) Order() error {
 	if in.Indexed != nil {
 		review = *in.Indexed
 	}
+	if in.History == nil {
+		// There is nothing to follow, and only a page lists the findings of a
+		// single review. A large review has more than a million.
+		now, err := derive(review)
+		if err != nil {
+			return fmt.Errorf("current review: %w", err)
+		}
+		in.Sequence, in.found = now.sequence, now.found
+		supplied := in.Supplied
+		in.tracks = func() []Track {
+			s := NewSeries()
+			_ = s.add(now, supplied, old > 0) // Only a comparison can fail.
+			return s.Progress(false).Findings
+		}
+		return nil
+	}
 	if err := in.History.Add(review, in.Supplied, old > 0); err != nil {
 		return fmt.Errorf("current review: %w", err)
 	}
 	s := in.History
 	in.Sequence, in.found, in.tracked = s.last.sequence, s.last.found, s.Progress(false)
+	in.tracks = func() []Track { return in.tracked.Findings }
 	if in.Previous = s.latest.earlier; in.Previous != nil {
 		in.Progress, in.Before, in.difference = s.latest.progress, *s.latest.sequence, s.latest.difference
 	}
@@ -127,7 +142,7 @@ type Report struct {
 	current    *migration.Report
 	steps      []migration.Step
 	lost       migration.Lost
-	tracks     []Track
+	tracks     func() []Track // nil without an order
 }
 
 type Bucket struct {
@@ -374,9 +389,7 @@ func Assess(in Input) Report {
 		r.compare(in, limits)
 		r.Progress = in.tracked
 	}
-	if in.tracked != nil {
-		r.tracks = in.tracked.Findings
-	}
+	r.tracks = in.tracks
 	r.Limits = ordered(limits)
 	r.explain(in)
 	r.sequence(&in)
