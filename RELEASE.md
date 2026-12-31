@@ -92,7 +92,17 @@ Use this checklist when cutting a new Terraformer release.
 9. Review the draft release, then publish it once the notes and assets are
    final. It must list one file per provider command and target, four
    `terraformer-all`, six `terraformer-review` and one checksum manifest: 269
-   files for v0.21.0.
+   files for v0.23.0.
+   The draft has only generated notes. Put the text of the changelog there, with
+   absolute links, and keep the line about MPL-2.0. A request that changes a
+   draft must name the tag again. Without it, GitHub replaces the tag by
+   `untagged-...`, and publishing makes that final:
+   ```sh
+   ID=$(gh release view "$VERSION" -R chenrui333/terraformer --json databaseId --jq .databaseId)
+   gh api -X PATCH "repos/chenrui333/terraformer/releases/$ID" \
+     -f tag_name="$VERSION" -F body=@notes.md --jq '.tag_name'
+   ```
+   Publish only if the draft still has the right `tag_name`.
 10. Verify the published release:
     - the tag points at the intended `main` commit
     - the release notes match [CHANGELOG.md](CHANGELOG.md)
@@ -103,12 +113,12 @@ Use this checklist when cutting a new Terraformer release.
 11. Add the published release to the upgrade suite on the next development
     branch, so that the next release is compared with it. Every release needs this:
     ```sh
-    VERSION=v0.23.0
+    VERSION=v0.24.0
     gh release download "$VERSION" -R chenrui333/terraformer -p '*_checksums.txt' -O - |
       python3 tests/providers/upgrade.py --pin "$VERSION" all >> tests/providers/upgrade.sha256
     ```
     `VERSIONS` in `tests/providers/upgrade.py` must have the version. It already has
-    v0.23.0, which takes part as soon as its checksums are there. Add the version
+    v0.24.0, which takes part as soon as its checksums are there. Add the version
     after it, too. Then run the suite with
     `gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH -f upgrade=all`,
     review the new reports that it prints after `GOT`, and record them in `tests/providers/upgrade_expected.json`.
@@ -118,10 +128,10 @@ Use this checklist when cutting a new Terraformer release.
 The squash merge into `main` hides the commits of the old development branch.
 Without a link, the next merge from `main` conflicts with changes that both
 sides already have. Create the new branch with a merge commit that has the
-files of `main` and both histories, as `fdca9b962` did for 0.23:
+files of `main` and both histories, as `89febf57d` did for 0.24:
 
 ```sh
-OLD=development-022 NEW=development-023 RELEASE=446cdbd8b  # the squash merge
+OLD=development-023 NEW=development-024 RELEASE=07defe4a9  # the squash merge
 git fetch origin
 # Nothing on the old branch may be missing from the release. Stop if this fails.
 git diff --exit-code "origin/$OLD" "$RELEASE"
