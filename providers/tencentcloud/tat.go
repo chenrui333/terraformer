@@ -25,16 +25,13 @@ func (g *TatGenerator) InitResources() error {
 	return g.DescribeCommands(client)
 }
 func (g *TatGenerator) DescribeCommands(client *tat.Client) error {
-	request := tat.NewDescribeCommandsRequest()
-	filters := make([]string, 0)
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("tencentcloud_tat_command") {
-			filters = append(filters, filter.AcceptableValues...)
-		}
+	commands := g.Selection(terraformutils.Kind{Name: "tat_command", Below: []terraformutils.Kind{{Name: "tat_invoker"}}})
+	if !commands.Reads() {
+		return nil
 	}
-
-	for i := range filters {
-		request.CommandIds = append(request.CommandIds, &filters[i])
+	request := tat.NewDescribeCommandsRequest()
+	if ids, all := commands.IDs(); !all {
+		request.CommandIds = common.StringPtrs(ids)
 	}
 
 	var offset uint64
@@ -65,15 +62,19 @@ func (g *TatGenerator) DescribeCommands(client *tat.Client) error {
 			[]string{},
 			map[string]interface{}{},
 		)
-		g.Resources = append(g.Resources, resource)
-		if err := g.DescribeInvokers(client, *instance.CommandId, resource.ResourceName); err != nil {
+		g.Emit(commands, resource)
+		if !commands.Visits(*instance.CommandId) {
+			continue
+		}
+		invokers := commands.Below("tat_invoker", *instance.CommandId)
+		if err := g.describeInvokers(client, invokers, *instance.CommandId, resource.ResourceName); err != nil {
 			return err
 		}
 	}
 
 	return nil
 }
-func (g *TatGenerator) DescribeInvokers(client *tat.Client, commandID, resourceName string) error {
+func (g *TatGenerator) describeInvokers(client *tat.Client, invokers terraformutils.Selection, commandID, resourceName string) error {
 	request := tat.NewDescribeInvokersRequest()
 	request.Filters = []*tat.Filter{
 		{
@@ -110,7 +111,7 @@ func (g *TatGenerator) DescribeInvokers(client *tat.Client, commandID, resourceN
 			map[string]interface{}{},
 		)
 		resource.AdditionalFields["command_id"] = "${tencentcloud_tat_command." + resourceName + ".id}"
-		g.Resources = append(g.Resources, resource)
+		g.Emit(invokers, resource)
 	}
 
 	return nil

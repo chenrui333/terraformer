@@ -128,7 +128,9 @@ a folder:
 Some errors can only appear while it writes, for example a full disk, a refused
 upload to a bucket, a file of yours with the name of a new output file, or a
 [changed address](#objects-with-the-same-name). The
-command then exits 1, and regions or projects that it already wrote stay.
+command then exits 1, and regions or projects that it already wrote stay. The
+error lists the status of each one. See
+[how an import writes its output](publication.md) for what to do next.
 
 `terraformer import plan` does not accept `--strict`, because it does not repeat
 the discovery. Use `--strict` with `terraformer plan`.
@@ -152,6 +154,7 @@ entry in `scopes` is one region, project or account, in the order of the command
 | `unread_lists` | Lists that Terraformer could not read, or did not request because they need a filter or option from you. |
 | `complete` | Discovery finished, and every reason is expected. Accepted reasons do not count as expected. A failure to write the output is a reason, too. |
 | `published` | The output was written. At the top, it means every region, project and account. |
+| `output.status` | `published`, `withheld`, `failed` or `needs-recovery`. See [the table](publication.md#if-a-command-fails). |
 | `action` | What you have to do. |
 
 `observed` can be larger than the other counts together. Filters on attributes,
@@ -165,7 +168,9 @@ The log on stderr names each argument and says which ones were not tested. Notes
 plan of these objects.
 
 `status` says how far a service got: `published`, `withheld` (discovery finished,
-but nothing was written), `failed` or `not-started`.
+but nothing was written), `failed` or `not-started`. After an interrupt, the
+service that was running is `failed` with the only reason `cancelled`, and the
+services after it are `not-started`.
 
 `output.location` is a path pattern. `{output}` is your `--path-output`.
 `{folder}` replaces a region, a project or a folder that you named.
@@ -272,8 +277,8 @@ then keep the old state in one of these ways:
 - Run `terraform state mv OLD_ADDRESS NEW_ADDRESS`.
 
 Terraformer sees only the state in its output folder or bucket. If you copied a
-state elsewhere, compare its addresses with the new import yourself, and read the
-plan. A changed address without a move shows as destroy and create. It also
+state elsewhere, compare it with the new import by using
+[`upgrade-review`](upgrade-review.md), and read the plan. A changed address without a move shows as destroy and create. It also
 cannot compare types whose state has no `id`, and it does not know which names
 of an output from v0.21.0 or older were shared.
 

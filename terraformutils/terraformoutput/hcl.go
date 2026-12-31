@@ -21,13 +21,14 @@ import (
 )
 
 func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
-	return outputHclFiles(syncedFile, resources, provider, path, serviceName, isCompact, output, sort)
+	return outputHclFiles(syncedFile, resources, provider, path, serviceName, isCompact, output, sort, providerwrapper.GetProviderVersion(provider.GetName()))
 }
 
 // StageHclFiles is for Generation.Render only. Publish syncs staged files
-// before installing the recovery journal.
-func StageHclFiles(resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
-	return outputHclFiles(stageFile, resources, provider, path, serviceName, isCompact, output, sort)
+// before installing the recovery journal. The version constraint comes from
+// providerwrapper.Constraint.
+func StageHclFiles(resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool, version string) error {
+	return outputHclFiles(stageFile, resources, provider, path, serviceName, isCompact, output, sort, version)
 }
 
 // A fileCreator makes a new file and passes it to render.
@@ -40,7 +41,7 @@ func (c fileCreator) write(path string, data []byte) error {
 	})
 }
 
-func outputHclFiles(create fileCreator, resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
+func outputHclFiles(create fileCreator, resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool, version string) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
@@ -48,7 +49,7 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 	providerConfig := map[string]interface{}{
 		"source": terraformutils.ProviderSource(provider.GetName()),
 	}
-	if version := providerwrapper.GetProviderVersion(provider.GetName()); version != "" {
+	if version != "" {
 		providerConfig["version"] = version
 	}
 
@@ -57,7 +58,7 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 	}
 
 	// create provider file
-	providerData := provider.GetProviderData()
+	providerData := provider.GetProviderData(version)
 	providerData["terraform"] = map[string]interface{}{
 		"required_providers": []map[string]interface{}{{
 			provider.GetName(): providerConfig,

@@ -437,8 +437,8 @@ github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.1 h1:18WYepN+q/Dv5c2ERpNdH
 github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.1/go.mod h1:PO7qeVghN6D33K3/Dg49xdSDNdLqUjxRaA4QhKPDeoA=
 github.com/aws/aws-sdk-go-v2/service/xray v1.48.3 h1:Hbr7PHFtZjO9m4TsVL/7jmRC+GoSQELCqM7UWj1jAXw=
 github.com/aws/aws-sdk-go-v2/service/xray v1.48.3/go.mod h1:KAzww3fCmDFiBY3hpH94goNbd1hjJPZCu0Hk0AHp0os=
-github.com/aws/smithy-go v1.32.1 h1:JJPMm35jm+MYie9U2qBYziZyIaAQtz5JCG3G8f/Ck/o=
-github.com/aws/smithy-go v1.32.1/go.mod h1:ETKfyR6YQKD5kMM7NCLBFaL1TuQ+X9hLTHdy8IM7JTg=
+github.com/aws/smithy-go v1.33.0 h1:92u11Gd/NdJJXwCGXul0w0vdTGQoTcWzV1XtKWOZbCo=
+github.com/aws/smithy-go v1.33.0/go.mod h1:ETKfyR6YQKD5kMM7NCLBFaL1TuQ+X9hLTHdy8IM7JTg=
 github.com/aybabtme/iocontrol v0.0.0-20150809002002-ad15bcfc95a0 h1:0NmehRCgyk5rljDQLKUO+cRJCnduDyn11+zGZIc9Z48=
 github.com/aybabtme/iocontrol v0.0.0-20150809002002-ad15bcfc95a0/go.mod h1:6L7zgvqo0idzI7IO8de6ZC051AfXb5ipkIJ7bIA2tGA=
 github.com/beevik/etree v1.8.1 h1:MchsAnqPGCGsfQezhwcouHPlAHlcAOqWpyCVZoyWfjU=

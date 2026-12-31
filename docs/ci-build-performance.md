@@ -23,6 +23,7 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Method pruning in the full CLI | `offline (default)`, for code changes | Full suite | `main` |
 | Every package with tests has a pull request job | `provider dependency validation` | — | — |
 | CLI, docs and credential decision tests, `listcheck` | `test (ubuntu-latest)` and `provider dependency tests` | Full suite | `main` |
+| Launcher that isolates tests | `test (ubuntu-latest)` | Full suite | `main`, also on macOS |
 | Build profiles | When profile inputs change | — | `offline (profiles)` in CLI regression |
 | State compatibility, Terraform 1.9 to 1.14 and OpenTofu | When dependency-sensitive paths change | — | `main`, release |
 | Review CLI on Linux | CLI regression | Unit tests in the full suite | Other platforms in the native snapshot |
@@ -31,8 +32,9 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Fixture binaries, `go vet ./...`, `tfm_local` command tests | No: every all-provider link is slow | Full suite | `main` |
 | Provider schemas and `sensitive.json` | No: it downloads every provider | Yes | Monthly, dispatch |
 | Race tests, Windows publication and recovery | No: about three minutes for two jobs | Yes | Monthly, dispatch |
-| macOS full suite and publication | No: runners are scarce | No | `main`, monthly, dispatch |
-| Functional provider fixtures | No: over an hour of cases, on four runners | No: dispatch it before a release | `main` runs the affected ones |
+| Command tests on Windows, with one provider | No: a cold build on a slow runner | Yes | Monthly, dispatch |
+| macOS full suite and publication | No: runners are scarce | No | See [macOS](#macos) |
+| Functional provider fixtures | No: over an hour of cases, on two runners | No: dispatch the affected ones | `main` runs the affected ones |
 | Binary size budgets, native binaries | No: needs six release builds | No: dispatch a [native snapshot](../RELEASE.md) | Release |
 | Build comparison | No: builds two revisions from scratch | No | Dispatch on any branch |
 
@@ -44,6 +46,39 @@ report. A newer push to the same branch cancels them, so several merges in a
 row end in one complete result. It never cancels a dispatched run. These runs
 are not required checks. They do not repeat the cgo preflight, because pull
 requests already ran it, and they do not use macOS runners.
+
+When a push creates a development branch, a short job compares its files with
+`main`. If they are the same, as [RELEASE.md](../RELEASE.md#start-the-next-development-branch)
+describes, the full suite and the provider qualification do not run again. That
+saves about 42 runner minutes per release. Any other result runs them, but the
+qualification keeps its `paths` filter.
+No other run is skipped because the same files passed before: after a squash
+merge that would save only lint (4 to 12 minutes), which also saves the facts
+for the next pull requests.
+
+A newer dispatched run on the same branch with the same options replaces the
+older one. On `main`, nothing cancels a dispatched run.
+
+### Pull requests that break each other
+
+GitHub tests a pull request merged into the base of that moment. Two green pull
+requests (#1344 and #1345) broke the integration branch together. No tool
+prevents this. The [merge rules](../AGENTS.md#merging-and-hosted-runs) say when
+to update a branch and wait for its checks again.
+
+### macOS
+
+A macOS job can wait up to an hour, and GitHub drops it when no runner comes.
+
+| Event | macOS jobs |
+| --- | --- |
+| Pull request, push to `development-*` | None |
+| Dispatch on another branch | None, unless you set `-f macos=true` |
+| Push to `main` | Full suite, but not for a merge titled `chore(deps)` |
+| Weekly run on `main` | Full suite; it covers the dependency merges |
+| Monthly and dispatched qualification on `main` | Publication |
+| Native snapshot | Release binaries on Intel and ARM |
+| Tag | None. `release-evidence.py` requires all of the above for the exact commit |
 
 Lint is the longest pull request job without saved facts. A push to a
 development branch saves them. GitHub lets a pull request restore caches from
@@ -61,6 +96,16 @@ bash .github/scripts/rerun-unstarted.sh RUN_ID
 
 The script reads GitHub's annotation on each job. It leaves alone jobs that ran
 and failed, and jobs that a person or a newer run cancelled.
+
+### Go tests without a network
+
+Linux and macOS jobs run Go tests with `tests/isolation/go-test.sh`. Go compiles
+with a network, then each test binary runs [without one](provider-architecture.md#isolation).
+Windows jobs cannot do this. Their tests also run on Linux.
+The cost is lost in the difference between runners: the tests of the full Linux
+suite took 262 seconds [with it](https://github.com/chenrui333/terraformer/actions/runs/52395563736)
+and 306 [without](https://github.com/chenrui333/terraformer/actions/runs/52357546553).
+The tests of the launcher itself add 33 seconds to `test (ubuntu-latest)`.
 
 ## Current PR Job Graph
 
@@ -82,7 +127,7 @@ validation. It should stay small and only report their results.
 ### Native Go cache
 
 The Linux core, build, lint and provider test jobs use the native Go module and
-build caches from a successful `provider dependency preflight (full)` push on
+build caches from a successful `provider dependency preflight (full)` run on
 `main`. The key includes OS, architecture, the installed Go version, `go.mod`
 and `go.sum`. Only that full job opts into saving `native-preflight-` keys.
 The setup action defaults to restore-only, including for provider qualification
@@ -115,7 +160,7 @@ compiling `main`:
 
 The default CLI was byte-identical. A cold default build took 691 seconds.
 The compressed profile graph was 735 MiB and took 374 seconds to compile,
-once per module or toolchain change on `main`.
+from nothing.
 
 Lint facts are only about 5 MB, and both `main` and development branches save
 them. They stay keyed by `go.mod`. Restoring `main`'s facts after a dependency
@@ -125,6 +170,24 @@ change did not help: 543 seconds, against 417 without any
 The repository's cache limit is 10 GB. Do not let pull requests save caches:
 a 700 MB `setup-go` copy of the module cache for each one had evicted
 `full-go-` and the macOS entries within two hours of a push to `main`.
+
+One set of Linux caches had 6.8 GB, so two sets did not fit. On 27 December,
+every merge to `main` saved a new set. The lint facts were evicted with
+the old one, and 21 of 56 lint jobs for pull requests and development branches
+had none: 11 minutes, against 5 with facts. Two of three macOS jobs compiled
+everything again. Older caches are nearly as good as exact ones. With a
+fallback, the pull request jobs took the same time as with an exact hit, but
+about three times as long without a cache. So a merge titled `chore(deps)`
+saves nothing. Release merges, the weekly run and a dispatched run on `main`
+save a new set. Dispatch `tests` on `main` after an update of Go or of a large
+SDK, when pull request builds become slow.
+
+`trim-go-cache.sh` drops the packages that a job did not use before it saves.
+Without it, the pure-Go entry kept old SDK versions and grew with every save.
+In [run 52259506447](https://github.com/chenrui333/terraformer/actions/runs/52259506447),
+it shrank from 3,660 to 1,402 MiB after the complete full suite. Building
+`./cmd` again took 1 second and `go vet ./...` 14. Its readers needed about two
+minutes to restore the old entry.
 
 ## Full-suite build contract
 
@@ -140,7 +203,7 @@ inspection. Keep
 can exhaust the runner. Tests retain their normal linker and debugging flags.
 Linux also tests the selected GitHub command and output package with `tfm_local`.
 
-Only successful full-suite jobs on main pushes save the `full-go-` build and
+Only successful full-suite jobs on `main` save the `full-go-` build and
 Linux `full-modules-` module caches, keyed by OS, architecture, Go version and
 module files. A dependency change can still restore the last graph built
 with the same toolchain. macOS downloads its modules: in
@@ -151,8 +214,8 @@ took 94.
 
 The scanners restore the Linux modules and save nothing.
 
-These settings retain the complete `go build ./...`, `go test ./...`, and
-`go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
+These settings retain the complete `go build ./...` (on Linux), `go test ./...`,
+and `go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
 binary through Apple's external linker, which rejected the large command test
 binary with `invalid r_symbolnum`. Go 1.27.5 can also panic with
 `machorelocsect: size mismatch` when it links all providers with cgo for
@@ -299,12 +362,61 @@ count.
 `newrelic` imports only the SDK services it uses. Do not import the SDK's
 aggregate `newrelic` package, which links the `robertkrimen/otto` interpreter.
 
+**Compiler flags.** Published binaries also use `ReleaseFlags` in
+`build/internal/selection`. The flag `-l` turns off inlining for dependencies,
+because an inlined function is copied, with its line tables, into each caller.
+The standard library, our shared packages and most of the AWS SDK keep it:
+without it, the AWS binary grew from 84 to 138 MiB
+([run 52174964787](https://github.com/chenrui333/terraformer/actions/runs/52174964787)).
+`-trimpath` shortens source paths.
+Stack traces show module paths instead of the build machine's directories.
+The flags are in `build/internal/selection/release-flags`. Release, comparison
+and functional qualification read that file from the revision that they build:
+a recovered tag older than v0.23 has no file and gets no flags.
+
+[Run 52180562353](https://github.com/chenrui333/terraformer/actions/runs/52180562353)
+built the same source with and without these flags, in MiB:
+
+| Target | all | AWS | DigitalOcean |
+| --- | ---: | ---: | ---: |
+| linux/amd64 | 174.40 to 163.91 | 84.04 to 80.31 | 23.11 to 22.54 |
+| linux/arm64 | 163.56 to 152.81 | 78.63 to 74.69 | 21.50 to 20.81 |
+| darwin/amd64 | 182.78 to 172.35 | 87.73 to 84.01 | 23.96 to 23.40 |
+| windows/amd64 | not published | 86.48 to 82.79 | 23.81 to 23.25 |
+| windows/arm64 | not published | 79.99 to 76.12 | 21.81 to 21.17 |
+
+The cost is more elapsed time in the benchmark that refreshes resources. `BenchmarkRefreshRPC` took
+13 to 17% longer, 19 to 41 µs for each resource
+([nine alternating rounds](https://github.com/chenrui333/terraformer/actions/runs/52183604663)).
+Its test server runs in the same process and was compiled with the same flags,
+so this is the cost of both sides together. The client alone, and imports with
+real plugins, were not timed.
+Replay, state writing and startup did not change beyond noise. Keeping inlining
+in cty, HCL, msgpack and protobuf halves that difference, but then a typical provider
+binary shrinks by only 0.13 MiB.
+
+Pull request jobs do not use these flags: no cache has objects compiled with
+them. The linux/amd64 release job repeats the AWS linkage check with them. `check-provider-size.sh` therefore measures larger binaries than the
+release, with its own limits, which stop a little earlier than the release limits.
+
+Measured and not adopted:
+
+- `-funcalign=16` on amd64 saves 0.19 MiB for each provider and 1.5 MiB for
+  `all`, but replay of 100,000 resources took 0.3 to 2.3% longer. It changes
+  nothing on arm64.
+- Startup under 20 ms: the first garbage collection takes about 3 ms and 4 MiB
+  ([run 52174416826](https://github.com/chenrui333/terraformer/actions/runs/52174416826)).
+  To avoid it, package initialization must allocate about 2 MiB less, almost
+  all of it in SDKs.
+- Peak RSS at startup varies by up to 10 MiB for one unchanged binary, with the
+  way its file is cached. Compare fresh copies in alternating rounds.
+
 **AWS readers.** Passing a full SDK client through an interface such as a
 paginator can retain hundreds of unrelated methods if reflection becomes
 reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
 at that boundary; do not embed the full client. After changing SDK operation
 inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
-`go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
+`bash tests/isolation/go-test.sh ./providers/aws/internal/genreaders -count=1` regenerates in memory
 and compares bytes without changing the checkout. This runs in
 `provider dependency tests` and the full provider tests.
 
@@ -453,6 +565,51 @@ Affecting findings fail the scan unless their OSV ID is listed in
 findings that have no fixed version and are not reachable from Terraformer,
 and remove the entry when the affected dependency is upgraded to a fixed
 version.
+
+## Where runner time went
+
+All runs from 27 December 00:00 to 28 December 08:25 UTC, 2026, from the
+Actions API: 1,156 runs used 13,244 runner minutes, and their jobs waited
+23,941 minutes for a runner. macOS used 532 minutes, and ten macOS jobs never
+got a runner. "Calculated" values replace only the changed parts of a measured
+run. Waiting depends on the load of GitHub that day, so fewer jobs are the only
+part of it that we control.
+
+| Runner minutes | Before | After | After is |
+| --- | ---: | ---: | --- |
+| Every functional case, median of 14 runs on four runners | 86 | 39 | measured in [run 52259505179](https://github.com/chenrui333/terraformer/actions/runs/52259505179) |
+| Dependency merge on `main`, median of six complete ones | 106 | 37 | calculated |
+| of these, macOS | 32 to 88 | 0 | |
+| Release commit on `main`, v0.22.0 without optional runs | 415 | 264 | calculated |
+| Release commit on `main`, v0.21.0 without optional runs | 270 | 201 | calculated |
+| Tag, v0.21.0 and v0.22.0 | 91, 96 | same | builds its own binaries |
+| Creation of a development branch | 57 | 15 | calculated; for 0.23 these runs were cancelled by hand |
+| Complete push to a development branch, median | 56 | 60 | calculated, with the Windows command tests |
+| Final head of a pull request, median | 37 | 37 | about 6 less when lint finds its facts |
+
+| Waiting for a runner, minutes | Before |
+| --- | ---: |
+| Longest wait in the final head of a pull request, median of 47 | 15 |
+| Longest wait in a complete development push, median of 11 | 7 |
+| All jobs of a dependency merge, median | 77 |
+| All jobs of the release commit, v0.21.0 and v0.22.0 | 467, 386 |
+
+Other findings:
+
+- The release commit of v0.22.0 ran every functional case twice, once for the
+  push and once dispatched: 89 minutes. v0.21.0 did the same: 54 minutes.
+- Compare release builds and the CLI regression took 34 to 37 more minutes per
+  release. They are optional: pull requests already run the CLI regression.
+- Dispatched qualification runs with the same commit and jobs cost 227 minutes.
+- Temporary probe workflows used 2,747 minutes, a fifth of everything.
+- Renovate rebased its open pull requests after each merge to `main`. The
+  repeated runs used 730 of the 1,172 minutes of its pull requests. Now only
+  automerged updates do that. Over 14 days, 96 of 109 forced pushes to the
+  others changed no version and solved no conflict. They used 5,236 of all
+  64,641 runner minutes and found no problem that an update caused.
+- Hosted runners differ by up to 40%, more than the four functional runners
+  differed in planned work. The cases mostly wait for their own steps: three at
+  a time took as long per case as one at a time.
 
 ## Timing Baseline
 
@@ -655,10 +812,9 @@ spent 861 seconds on the non-fixture preflight build with the generic cache;
 the main preflight at the same SHA spent 84 seconds with the native cache.
 Release preflight reads the latter when the tag supports it. Full-suite jobs,
 release preflight, scans and producers run `go mod verify` after setup, even
-when a restore did not report an exact cache hit. Only the Linux
-amd64 producer on a non-publishing snapshot can reuse the Ubuntu compiled
-graph. Tag producers build fresh objects; no release job saves a validation
-cache or reuses a previously linked release executable.
+when a restore did not report an exact cache hit. No producer reuses
+objects from the full suite, which compiles with other flags; no release job
+saves a validation cache or reuses a previously linked release executable.
 Six target jobs now each use one Go cache: Linux and Darwin build the default
 `all` first, then link singles; Windows builds singles only. Go can build two
 packages at once in preflight and the target jobs, but each target runs just

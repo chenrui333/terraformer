@@ -48,6 +48,10 @@
             "required": ["published", "kind", "state", "location"],
             "properties": {
               "published": {"type": "boolean", "description": "True if this scope was written, even if a later one failed."},
+              "status": {
+                "enum": ["published", "withheld", "failed", "needs-recovery"],
+                "description": "Since v0.23.0. withheld means that Terraformer did not try to write the scope. failed means that discovery, a check or the write failed. In both cases this command did not change its files. needs-recovery means that this or an earlier import was interrupted: run terraformer recover. If published is also true, the new output is complete."
+              },
               "kind": {"enum": ["configuration", "plan"]},
               "state": {"enum": ["local", "bucket"]},
               "location": {
@@ -68,7 +72,7 @@
                 "service": {"$ref": "#/$defs/name"},
                 "status": {
                   "enum": ["published", "withheld", "failed", "not-started"],
-                  "description": "withheld means that discovery finished, but the scope was not written."
+                  "description": "withheld means that discovery finished, but the scope was not written. failed with the only reason cancelled means that an interrupt ended its discovery."
                 },
                 "complete": {"$ref": "#/$defs/complete"},
                 "counts": {"$ref": "#/$defs/counts"},

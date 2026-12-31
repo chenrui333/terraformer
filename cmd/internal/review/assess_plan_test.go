@@ -134,7 +134,7 @@ func TestPageIsSelfContained(t *testing.T) {
 		return text
 	}
 	// Printing shows one long page, so page numbers would be wrong.
-	if rules := between("@media print {", "\n}\n"); !strings.Contains(rules, "#pages") {
+	if rules := between("@media print {", "\n}\n"); !strings.Contains(rules, ".pages") {
 		t.Error("prints the number of screen pages")
 	}
 	policy := between(`<meta http-equiv="Content-Security-Policy" content="`, `"`)
@@ -240,7 +240,7 @@ func checkEvidence(t *testing.T, old, now *world, meaning, code string) {
 	}
 	_, table, _ := strings.Cut(run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"), "## Before and now\n")
 	table, _, _ = strings.Cut(table, "\n## ")
-	if count := strings.Count(table, "| not comparable |"); meaning == "compared" && count != 0 || meaning != "compared" && (count != 8 || !strings.Contains(table, "do not show progress")) {
+	if count := strings.Count(table, "| not comparable |"); meaning == "compared" && count != 0 || meaning != "compared" && (count != 9 || !strings.Contains(table, "do not show progress")) {
 		t.Errorf("want %s: %s", meaning, table)
 	}
 	if meaning != "lost" {
@@ -450,12 +450,17 @@ func TestExternalResourcesAreNotFree(t *testing.T) {
 }
 
 // handover describes one account in which both scans show the same networks.
-func handover(t *testing.T, source, destination []object) string {
+func handover(t *testing.T, source, destination []object, edits ...func(s object)) string {
 	e := evidence{t, t.TempDir()}
 	m := object{"version": 1}
 	for name, states := range map[string][]object{"source": source, "destination": destination} {
 		side := object{"inventory": "canary-" + name + ".json"}
-		e.write("canary-"+name+".json", snapshot(leftAccount, "2027-03-10", leftIDs...))
+		s := snapshot(leftAccount, "2027-03-10", leftIDs...)
+		// First the edit of the destination, then that of the source.
+		if at := slices.Index([]string{"destination", "source"}, name); at < len(edits) {
+			edits[at](s)
+		}
+		e.write("canary-"+name+".json", s)
 		var files, bindings []string
 		for i, s := range states {
 			files = append(files, filepath.Base(e.write(fmt.Sprintf("canary-%s-%d.tfstate", name, i), s)))

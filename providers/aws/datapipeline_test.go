@@ -109,39 +109,41 @@ func TestDataPipelineResourceNamesPreserveSegmentBoundaries(t *testing.T) {
 	}
 }
 
-func TestDataPipelinePipelineIDFilterIncludesDefinitionIDs(t *testing.T) {
-	service := terraformutils.Service{}
-	if err := service.ParseFilters([]string{
-		"datapipeline_pipeline=df-parent",
-		"datapipeline_pipeline_definition=df-child",
-		"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-grandchild",
-	}); err != nil {
-		t.Fatalf("ParseFilters() error = %v", err)
-	}
-
-	filter := dataPipelinePipelineIDFilter(service.Filter)
-	for _, pipelineID := range []string{"df-parent", "df-child", "df-grandchild"} {
-		if !awsIDFilterAllows(filter, pipelineID) {
-			t.Fatalf("Data Pipeline filter should allow %q: %#v", pipelineID, filter)
+// Reading a definition can be denied, so only those that can be imported are.
+func TestDataPipelineReadsOnlySelectedDefinitions(t *testing.T) {
+	const name = "Type=datapipeline_pipeline;Name=name;Value=daily"
+	const value = "Type=datapipeline_pipeline_definition;Name=parameter_value.id;Value=x"
+	for _, tc := range []struct {
+		filters []string
+		want    string
+	}{
+		{nil, "abc"},
+		{[]string{"Name=id;Value=a:b"}, "ab"},
+		{[]string{"datapipeline_pipeline=a"}, ""}, // imports only this type
+		{[]string{name}, "abc"},
+		{[]string{name, "datapipeline_pipeline=a"}, "a"},
+		{[]string{name, "datapipeline_pipeline_definition=b"}, "b"},
+		{[]string{"aws_datapipeline_pipeline_definition=a:b", "aws_datapipeline_pipeline_definition=b:c"}, "b"},
+		{[]string{"datapipeline_pipeline=a", "Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=b"}, "b"},
+		{[]string{"datapipeline_pipeline_definition=a", value}, "a"},
+		{[]string{"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=b", value}, "b"},
+		{[]string{"datapipeline_pipeline=a", value}, "abc"},
+		{[]string{"Name=id;Value=a", value}, "a"},
+	} {
+		g := &DataPipelineGenerator{}
+		g.SetProviderName("aws")
+		if err := g.ParseFilters(tc.filters); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if awsIDFilterAllows(filter, "df-other") {
-		t.Fatalf("Data Pipeline filter allowed unrelated pipeline: %#v", filter)
-	}
-}
-
-func TestDataPipelinePipelineIDFilterAllowsAllForPipelineAttributeFilters(t *testing.T) {
-	service := terraformutils.Service{}
-	if err := service.ParseFilters([]string{
-		"Type=datapipeline_pipeline;Name=name;Value=daily-import",
-		"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-456",
-	}); err != nil {
-		t.Fatalf("ParseFilters() error = %v", err)
-	}
-
-	filter := dataPipelinePipelineIDFilter(service.Filter)
-	if !awsIDFilterAllows(filter, "df-123") {
-		t.Fatalf("Data Pipeline pipeline attribute filter should disable prefilter: %#v", filter)
+		got := ""
+		for _, id := range []string{"a", "b", "c"} {
+			if g.selectsDefinition(id) {
+				got += id
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%v: reads %q, want %q", tc.filters, got, tc.want)
+		}
 	}
 }
 

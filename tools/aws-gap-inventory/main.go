@@ -13,7 +13,7 @@ func main() {
 	flag.StringVar(&opts.awsDir, "aws-dir", "providers/aws", "path to the Terraformer AWS provider source directory")
 	flag.StringVar(&opts.docsPath, "docs", "docs/aws.md", "path to the AWS provider docs")
 	flag.StringVar(&opts.format, "format", "markdown", "output format: markdown, json or tsv")
-	flag.StringVar(&opts.providerSchema, "provider-schema", "", "optional Terraform AWS provider schema JSON from terraform providers schema -json")
+	flag.StringVar(&opts.providerSchema, "provider-schema", "", "optional Terraform AWS provider schema JSON, see docs/aws-gap-inventory.md")
 	flag.StringVar(&opts.providerSource, "provider-source", "", "optional terraform-provider-aws checkout matching the schema; classifies the gaps")
 	flag.StringVar(&opts.skipListPath, "skip-list", "providers/aws/unsupported_resources.json", "path to the AWS unsupported resource skip-list")
 	flag.Parse()

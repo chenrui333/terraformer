@@ -239,11 +239,8 @@ func listUsers(sess *session.Session, accountID string) ([]usermanagementv2.User
 
 // sessionPolicyClient uses the endpoints configured for the session's own clients.
 func sessionPolicyClient(sess *session.Session) (*iampolicymanagementv1.IamPolicyManagementV1, error) {
-	policyURL, err := sess.Config.EndpointLocator.IAMPAPEndpoint()
-	if err != nil {
-		return nil, err
-	}
-	tokenURL, err := sess.Config.EndpointLocator.IAMEndpoint()
+	// IAMPAPEndpoint reads a variable that the provider plugin does not know.
+	policyURL, err := sess.Config.EndpointLocator.IAMEndpoint()
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +248,7 @@ func sessionPolicyClient(sess *session.Session) (*iampolicymanagementv1.IamPolic
 		URL: policyURL,
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: sess.Config.BluemixAPIKey,
-			URL:    tokenURL,
+			URL:    policyURL,
 		},
 	})
 }
@@ -328,6 +325,7 @@ func (g *IAMGenerator) addServiceIDsAndAccountPolicies(accountID string) error {
 		URL: envFallBack([]string{"IBMCLOUD_IAM_API_ENDPOINT"}, iamIDurl),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 	}
 
@@ -335,6 +333,7 @@ func (g *IAMGenerator) addServiceIDsAndAccountPolicies(accountID string) error {
 		URL: envFallBack([]string{"IBMCLOUD_IAM_API_ENDPOINT"}, iamIDurl),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 	}
 

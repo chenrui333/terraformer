@@ -42,11 +42,7 @@ func (g *IntegrationPagerdutyServiceObjectGenerator) createResource(serviceName 
 // from each PD Service create 1 TerraformResource.
 // Need IntegrationPagerdutyServiceObject ServiceName as ID for terraform resource
 func (g *IntegrationPagerdutyServiceObjectGenerator) InitResources() error {
-	integration, err := getPagerDutyIntegration(
-		g.Args["api-key"].(string),
-		g.Args["app-key"].(string),
-		g.Args["api-url"].(string),
-	)
+	integration, err := g.pagerDutyIntegration()
 	if err != nil {
 		return err
 	}

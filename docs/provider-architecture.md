@@ -38,7 +38,7 @@ provider-specific investigation or tests.
 - Provider command under `cmd/provider_cmd_<name>.go`.
 - In the command file, use `//go:build !tfm_select || tfm_<name>` and
   register the command and generator together with `registerProvider`.
-- Provider source mapping in `terraformutils/internal/provideraddr/source.go`.
+- Provider source mapping in `internal/provideraddr/source.go`.
 - Provider source tests in `terraformutils/provider_source_test.go`.
 - Provider and service registration tests.
 - Docs page under `docs/<name>.md`.
@@ -159,7 +159,7 @@ sensitive value without a decision.
 
 | Decision | Meaning |
 |---|---|
-| `cleared` | An import removes the value, and the next plan is still empty. |
+| `cleared` | An import removes the value from configuration and state. A plan without a refresh (`-refresh=false`) is still empty; for providers of the old plugin SDK, a removed list or map stays in state as an empty one for this. A normal plan refreshes first and reads the value again. It is empty only if the argument is computed or not read back. For example, `app_settings` of an Azure web app is optional: the plan shows its removal until you add it to the configuration. |
 | `skipped` | An import skips a resource that has this value. |
 | `checked` | An import skips a resource if the value is recognized as a credential. Other values are written with a warning. |
 | `state` | State still has the value, and an import warns about it. |
@@ -332,15 +332,15 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 
 | Provider | Latest release | Pinned | Tested types | Decision |
 | --- | --- | --- | ---: | --- |
-| `auth0` | [1.66.0, 2026-12-21](https://registry.terraform.io/providers/auth0/auth0/latest) | 1.64.0 | 5 | Keep; three types end |
-| `aws` | [6.75.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/aws/latest) | 6.75.0 | 261 | Keep |
+| `auth0` | [1.66.0, 2026-12-21](https://registry.terraform.io/providers/auth0/auth0/latest) | 1.64.0 | 8 | Keep; three types end |
+| `aws` | [6.75.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/aws/latest) | 6.75.0 | 304 | Keep |
 | `azuread` | [3.10.0, 2026-09-24](https://registry.terraform.io/providers/hashicorp/azuread/latest) | 3.10.0 | 2 | Keep |
 | `azuredevops` | [1.16.0, 2026-07-17](https://registry.terraform.io/providers/microsoft/azuredevops/latest) | 1.16.0 | 1 | Keep |
-| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 53 | Keep |
+| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 54 | Keep |
 | `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 21 | Keep |
 | `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
-| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 17 | Keep |
-| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 8 | Keep |
+| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 19 | Keep |
+| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 9 | Keep |
 | `fastly` | [10.6.0, 2026-12-16](https://registry.terraform.io/providers/fastly/fastly/latest) | 10.5.0 | 1 | Keep |
 | `github` | [6.13.0, 2026-07-08](https://registry.terraform.io/providers/integrations/github/latest) | 6.13.0 | 22 | Keep |
 | `gitlab` | [19.7.0, 2026-12-18](https://registry.terraform.io/providers/gitlabhq/gitlab/latest) | 19.6.0 | 6 | Keep |
@@ -350,7 +350,7 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `helm` | [3.3.0, 2026-09-02](https://registry.terraform.io/providers/hashicorp/helm/latest) | 3.3.0 | 1 | Keep |
 | `heroku` | [5.4.2, 2026-10-22](https://registry.terraform.io/providers/heroku/heroku/latest) | 5.4.2 | 3 | Keep |
 | `honeycombio` | [0.59.0, 2026-12-18](https://registry.terraform.io/providers/honeycombio/honeycombio/latest) | 0.58.0 | 1 | Keep |
-| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 17 | Keep |
+| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 19 | Keep |
 | `ionoscloud` | [6.7.44, 2026-12-02](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest) | 6.7.44 | 4 | Keep |
 | `kafka` | [0.13.2, 2026-11-02](https://registry.terraform.io/providers/mongey/kafka/latest) | 0.13.2 | 2 | Keep |
 | `keycloak` | [5.12.0, 2026-12-23](https://registry.terraform.io/providers/keycloak/keycloak/latest) | 5.11.0 | 12 | Keep |
@@ -360,18 +360,18 @@ version. A test compares both columns with `tests/providers/pins.json`. See
 | `logzio` | [1.30.1, 2026-12-08](https://registry.terraform.io/providers/logzio/logzio/latest) | 1.30.1 | 1 | Keep |
 | `mackerel` | [0.16.0, 2026-12-21](https://registry.terraform.io/providers/mackerelio-labs/mackerel/latest) | 0.15.0 | 3 | Keep |
 | `mikrotik` | [0.16.1, 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest) | 0.16.1 | 1 | Keep; see below |
-| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 1 | Keep |
-| `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 2 | Keep; one type ends |
+| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 2 | Keep |
+| `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 4 | Keep; one type ends |
 | `ns1` | [2.9.0, 2026-06-11](https://registry.terraform.io/providers/ns1-terraform/ns1/latest) | 2.9.0 | 1 | Keep |
 | `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 1 | Keep |
-| `okta` | [8.2.0, 2026-12-23](https://registry.terraform.io/providers/okta/okta/latest) | 8.0.0 | 10 | Keep |
+| `okta` | [8.2.0, 2026-12-23](https://registry.terraform.io/providers/okta/okta/latest) | 8.0.0 | 11 | Keep |
 | `opal` | [3.11.19, 2026-12-17](https://registry.terraform.io/providers/opalsecurity/opal/latest) | 2.0.2 | 1 | Keep on 2.0.2 |
 | `openstack` | [3.6.0, 2026-12-15](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) | 3.5.1 | 1 | Keep |
 | `opsgenie` | [0.6.40, 2025-10-28](https://registry.terraform.io/providers/opsgenie/opsgenie/latest) | 0.6.40 | 1 | Keep until 2027-12-15 |
 | `pagerduty` | [3.38.0, 2026-12-18](https://registry.terraform.io/providers/pagerduty/pagerduty/latest) | 3.37.0 | 1 | Keep |
 | `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 3 | Keep; prefer `--panos-v2` (9 types with 2.0.15) |
 | `rabbitmq` | [1.10.1, 2025-09-05](https://registry.terraform.io/providers/cyrilgdn/rabbitmq/latest) | 1.10.1 | 1 | Keep; RabbitMQ 3.x only |
-| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 2 | Keep |
+| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 3 | Keep |
 | `vault` | [5.14.0, 2026-11-24](https://registry.terraform.io/providers/hashicorp/vault/latest) | 5.14.0 | 22 | Keep |
 | `vultr` | [2.34.1, 2026-12-16](https://registry.terraform.io/providers/vultr/vultr/latest) | 2.34.0 | 5 | Keep |
 | `xenorchestra` | [0.42.0, 2026-11-27](https://registry.terraform.io/providers/vatesfr/xenorchestra/latest) | 0.42.0 | 2 | Keep; replace the client |
@@ -422,11 +422,13 @@ func Pages[T any, C comparable](ctx context.Context, read func(context.Context, 
 Each provider keeps a small adapter for its own totals, links and page sizes.
 Start with Yandex Cloud, Vultr and IBM, which already have this shape.
 
-**Interrupts.** The import command passes its context to services that
-implement `InitResourcesContext`. Only Myra Security, Octopus Deploy and two
-IBM services do. Every other service finishes its current discovery after the
-first interrupt, and a second interrupt ends the process. Implement the method
-in new services and pass the context to every request, instead of calling
+**Interrupts.** After the first interrupt, the import command waits one second
+for the current discovery, then stops and publishes nothing. The output of
+this scope has the status `withheld`. A service that
+does not take the context can still send requests until the process exits. The
+command passes its context to services that implement `InitResourcesContext`,
+such as Myra Security and Octopus Deploy. Implement the method in new services
+and pass the context to every request, instead of calling
 `context.Background()`.
 
 **Concurrency.** Limit parallel requests by a constant, not by the number of
@@ -446,15 +448,98 @@ in `providers/ibm` does this.
 - Empty, not-found, and access-denied behavior tests.
 - Unsupported metadata validation when metadata changes.
 
-### Check documented resources against an installed provider
+### Isolation
 
-In an initialized Terraform directory using the publisher and version under
-review, export the schema with `terraform providers schema -json > schema.json`.
-From the Terraformer repository root, run:
+A provider plugin can send requests as soon as it runs, with any key that it
+finds. So no test, helper or manual check starts Terraform, OpenTofu, a plugin
+or an import on a machine with a network or with credentials. This also holds
+for made-up keys, for a schema, and for the built-in provider. There is one way:
 
 ```sh
-TERRAFORMER_PROVIDER_SCHEMA=/absolute/path/to/schema.json \
-  go test ./cmd -run '^TestProviderSchemaCompatibility$' -count=1
+gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH \
+  -f functional=true -f provider=vultr
+```
+
+It runs `tests/providers/functional.sh`. Do not run the harness scripts by hand.
+They have three steps:
+
+1. **Fetch.** `tests/isolation/fetch.py` downloads plugins and checks their
+   signature and checksum. The scripts download interpreters and older releases
+   with fixed checksums. This is the only step with a network. It starts nothing
+   that it downloaded, and uses no key, proxy or setting of the user.
+2. **Build.** Go compiles Terraformer and the tests.
+3. **Run.** `tests/isolation/run.py` starts everything in containers.
+
+The launcher `run.py` gives a command:
+
+- only the loopback interface, and names of simulated services that point to it
+- only the variables that its caller lists. Each name must be in
+  `tests/isolation/variables.txt`
+- an empty home, so no profile, `.netrc`, or Docker, Git or cloud settings
+- no mount of a home, of `/etc` or of a socket
+- an end: the container or namespace with all its processes stops when the
+  launcher ends, also after a signal
+
+A second check runs inside, before the command. The command does not start if
+Docker or the namespace is missing, or if there is another interface, a route or
+an unknown variable. Nothing switches this off. Values are synthetic and come
+from the files of the case.
+
+Go tests need no plugin, but they contain the cloud SDKs. On 2026-12-28, a changed
+HTTP client missed the fake endpoint of its tests, and they sent requests to a
+real service. Such a request must fail. This command compiles first and then runs
+each test binary with loopback only, an empty home and the listed variables:
+
+```sh
+bash tests/isolation/go-test.sh ./providers/aws
+```
+
+- On Linux it uses new namespaces, which needs `sudo`. Tests also get new empty
+  folders for `/tmp`, `/var/tmp`, `/run` and all of your home except the checkout
+  and the caches of Go.
+- On macOS it uses `sandbox-exec`. The sandbox denies the network, other sockets,
+  the keychain, homes, temporary folders and other disks, with the same exceptions.
+  Tests can still ask `trustd` to verify certificates. The sandbox cannot stop a
+  child process that leaves the process group.
+- On other systems it refuses. Do not use plain `go test` instead.
+
+Jobs on Windows runners use plain `go test`: they have **no isolation**. These
+runners hold no credentials, and every test that they run also runs isolated on
+Linux. A test that misses its fake endpoint fails there.
+
+| Entry point | Starts | Isolation |
+| --- | --- | --- |
+| `tests/isolation/fetch.py` | `gpg`, to check a signature | Needs a network. No variables, no home |
+| `tests/providers/functional.sh`: `functional.py`, `upgrade.py`, `tests/kubernetes` | Terraformer, old releases, Terraform, OpenTofu, plugins, fake services | One container for each case |
+| `qualify.py`: schemas | Terraform with one plugin | Container |
+| `qualify.py --state`: `TestStateCompatibility` | The plugin, through `statecompat.Start` | Container. `Start` itself refuses any other machine |
+| `.github/scripts/terraform-state-compat.sh`: tests in `cmd` and `terraformutils` | Terraform 1.9 to 1.14, OpenTofu, the random plugin | Container. The tests never look for an interpreter in `PATH` |
+| `tests/cli/workflow.sh` | Terraformer with a fake AWS service | Container |
+| `tests/providers/inventory_capabilities.py` | `tools/inventory-capabilities`, with the AWS SDK, and `tools/aws-gap-inventory` | Container |
+| `build/check-review.sh` in CLI regression | Terraformer review commands | `run.py --native` |
+| Hosted Go tests on Linux and macOS, benchmarks, race detector | Test binaries. `cmd/canary_test.go` starts itself as CLI and as plugin | `go-test.sh` |
+| `terraform-provider-compat.sh` | A test that compares downloaded version lists of the registry | `run.py --native` |
+| Python tests in `tests/providers` | Stand-ins and `git` | `run.py --native` |
+| `build/check-profiles.sh` | `version` and `import aws list` | `run.py --native` |
+| `compare-replay.py`, `smoke-review.py`, native snapshot | `version`, help, `import plan` without an installed plugin, review commands | None: no plugin and no discovery |
+| Hosted Go tests on Windows | Command and publication tests | None, see above |
+
+`tests/isolation/test_run.py` puts made-up keys into the environment and the
+home of a parent process, opens a socket next to the work folder, and looks for
+all of them from inside, through these scripts. It also has the list of files that
+can start a process. A new one fails the test until someone decides how it is
+isolated.
+
+### Check documented resources against an installed provider
+
+Run **Provider qualification** for one provider, as described below. Its
+`state-report` artifact has the exported schema in `schemas/`. Put the file into
+your checkout, because the test cannot read other folders. From the Terraformer
+repository root, run:
+
+```sh
+TERRAFORMER_PROVIDER_SCHEMA="$PWD/schema.json" \
+  bash tests/isolation/go-test.sh ./cmd -run '^TestProviderSchemaCompatibility$' -count=1
 ```
 
 The check runs offline. It audits each provider in the export against the
@@ -472,14 +557,14 @@ lifecycle constraints and stronger evidence for individual managed types.
 Resource names come from provider guides. A legacy entry assigns a type to
 another explicit version; it never exempts that resource from the check.
 
+Use the **Provider qualification** workflow. It checks one provider, or all if
+you leave out `provider`:
+
 ```sh
-# Use a clean checkout. Export refuses to replace an existing inventory.json.
-TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
-python3 tests/providers/qualify.py inventory.json --provider google-beta
+gh workflow run qualify-providers.yml -R chenrui333/terraformer --ref BRANCH -f provider=google-beta
 ```
 
-Use the **Provider qualification** workflow for a clean runner. Select a
-registry type and `candidate` version before upgrading a pin. It reports
+Select a registry type and a `candidate` version before upgrading a pin. It reports
 removed types, changed attribute types, lost configuration inputs, nested
 shape changes and new requirements. A blank selection checks every pin.
 The monthly run exports the resource/version map and the evidence file.
@@ -496,26 +581,139 @@ claims to another version.
 The same run checks generated state and configuration without an API. For each
 type it builds states from the schema and passes them through the import code and
 the hooks of the services that own the type. It then asks the pinned plugin
-whether it can read the state and accepts the configuration. Run it for one
-provider with Docker:
+whether it can read the state and accepts the configuration.
+
+The check also plans these files. Providers of the old plugin SDK often need a
+configured client for this, so each provider gets the synthetic settings from
+`tests/providers/offline.json`. It cannot send them anywhere, because it is
+[isolated](#isolation). A
+provider that signs in before it accepts its settings plans without them.
+
+A plan starts from the state that the provider itself plans for a valid
+configuration, so it contains the defaults of the provider. The check then
+repeats this with each optional block, and with an empty value in each unset
+argument, because providers read unset arguments that way. It reports a change
+if another configuration would avoid it:
+
+- `plan`: Terraformer writes files that change the object in the next plan.
+- `default`: the provider has a default for an argument, and Terraformer leaves
+  out its empty value. Imports write an empty value for every argument in
+  `terraformutils/argument_defaults.json`, but only with the tested provider
+  version or a later patch release of it. Generated files select the same
+  releases, so the check also asks the newest patch. The report has a new version
+  of this file, which comes only from the answers of the plugins. The run fails
+  if the two differ.
+
+A provider can send such an empty value with a later update, and an API can refuse
+it. The check does not see that. So each argument in that file needs a review of
+the provider source and of the API model. `tests/providers/empty_values.json` has
+the result for each one, and a test fails for an argument without one:
+
+1. Read the update function and all functions that it calls. Does the provider
+   check the value itself, or use it to decide what to send? Then an empty value
+   can stop each update, or leave out a part of it.
+2. Does the provider send the value with an update of another argument? It does not
+   if it asks whether this argument changed, or if it leaves out empty values.
+   Check that for each type. Two types that share a function can use it in
+   different ways, and one of them can fill the request always.
+3. If it does, does the API accept an empty value? Look for a minimum length, a
+   pattern or a list of values.
+4. If the provider or the API refuses it, add a `default` exception with the reason
+   to `state.json`. Do the same if you cannot tell and the value looks like a fixed
+   word, a version, an ARN, a name or an ID. The next plan then shows the default of
+   the provider as a change.
+5. If a change of the argument needs a new object, make no exception. A refused
+   update is better than a plan that replaces the object.
+6. Look at the default, too. An exception puts it into the next plan. So make none
+   if the default activates, enables or allows something, or shows more than before.
+   For example, the default of a status is often `ACTIVE`. A test looks for names of
+   such arguments.
+
+`tests/providers/matrix.json` records the result. It has one line per type, which
+names the stages that the type does not pass and the reason for each:
+
+| Stage | Meaning |
+|---|---|
+| `schema` | The pinned provider has the type. |
+| `built` | Terraformer writes a configuration and a state. |
+| `decoded` | The provider reads that state. |
+| `valid` | The provider accepts that configuration. |
+| `refreshed` | A functional case reads the type from an API with this provider version. |
+| `planned` | The provider plans the files without its API. |
+| `unchanged` | That plan changes nothing. |
+
+A type passes a stage only if its files take the same path as in an import, and
+the worst result of all blocks and empty values counts. A reason that starts with
+`untested:` says that the check proves nothing there, for example because
+discovery ignores some arguments, a hook skips the object or the plugin crashes.
+The check uses the `AllowEmptyValues` rules that the source of a service gives to
+a type. If they are not constant, the type is untested. `untested` counts the
+blocks and empty values that the stages do not prove. The report names them.
+`crashes` lists each call that stops the plugin.
+
+#### What the numbers count
+
+Tools and release notes use these words. Do not compare two different ones:
+
+| Word | What is counted once |
+|---|---|
+| Unique type | A resource type of one provider. `google` and `google-beta` are two providers, so a type of both counts twice. |
+| Provider version | One pinned version of one provider. `openstack` and `panos` have two. |
+| Matrix row | A type with one provider version. A type that is tested with two versions has two rows. |
+| Functional claim | A matrix row with **P** in `pins.json`: a functional case reads the type from a synthetic API and plans no change. The table of [reviewed releases](#reviewed-releases) leaves out the claims in `opt_in` entries of `pins.json`. It counts `panos_address`, which is among the other types but belongs to the `opt_in` version 2.0.15. |
+| Executable case | One run of the functional harness. A case can prove several claims, and several cases can test one type. |
+
+On 2026-12-28, before the last changes for 0.23.0, there were 2,033 unique types
+(1,949 different names), 46 provider versions, 2,055 matrix rows, 642 functional
+claims (611 without the 31 of `opt_in` versions) and 247 executable cases. To count again:
 
 ```sh
-go test -c -o cmd.test ./cmd
-python3 tests/providers/qualify.py inventory.json --provider auth0 --state cmd.test
+# Unique types, matrix rows and provider versions. "refreshed" counts the claims.
+python3 tests/providers/matrix.py tests/providers/matrix.json tests/providers/matrix.json
+# Executable cases
+python3 tests/providers/functional.py --select all | wc -l
 ```
 
-It also compares a plan with the state, but only for types of the plugin
-framework that can plan without a configured provider. Types of the old plugin
-SDK are never planned. `not_planned` in the report gives the reason for each
-type, so use a functional case to prove a plan without changes.
+A stage counts rows, not unique types.
+
+The run compares its result with this file. It fails if a stage gets worse, if a
+plan now replaces or changes an object, if the plugin crashes in a new place, if
+more variants are untested, or if a state is no longer valid. It also fails if
+the file is out of date. Then review `state-report/matrix.json` and commit it. To
+compare two files yourself, for example before a provider upgrade:
+
+```sh
+python3 tests/providers/matrix.py tests/providers/matrix.json state-report/matrix.json
+```
+
+A run with a `candidate` version compares it with the pin in the same way. The
+candidate is converted like an import with that version. In another minor version
+the recorded defaults do not apply, so the run lists each of them as a change.
+They go away when you change the pin and record the defaults again.
+
+A run for all providers uses three runners. The job `state result` combines their
+reports and fails if a type has no result or more than one.
 
 `state-report` lists the findings per type, the untested parts, arguments that
-exclude each other, and arguments whose empty value the provider rejects. A
-finding, a crash and an untested part all fail the run. Fix the cause, or record
-why nothing can be done in `tests/providers/state.json` as
-`"<check> <path>": "<reason>"`. The type `*` holds a limit that many types of a
+exclude each other, arguments whose empty value the provider rejects, and empty
+values that no configuration keeps (`unkept`). A finding, a crash and an untested
+part all fail the run. Fix the cause, or record why nothing can be done in
+`tests/providers/state.json` as `"<check> <path>": "<reason>"`. The type `*` holds a limit that many types of a
 provider share. A decision without a finding also fails. The check does not know
-what an API returns, so it proves neither discovery nor a refresh.
+what an API returns, so it proves neither discovery nor a refresh. It does not
+cover upgrades from an older state version, because Terraformer writes only the
+current one.
+
+The `upgrade` job checks [`upgrade-review`](upgrade-review.md) on real files.
+It imports the same synthetic objects with released binaries and with
+this source. Then it reviews both outputs, also after an object was deleted and
+another one changed, and with plans made as the guide says. Every report must be
+as in `tests/providers/upgrade_expected.json`. The job runs the `quick` cases
+with 0.21.0. The monthly run has all of them, also with 0.22.0.
+
+If an import changes on purpose, a failed case prints the new reports. Check that
+each line is true before you record it. To compare with a newer release, change
+the version in `functional.sh` and the digests in `upgrade.sha256`.
 
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select

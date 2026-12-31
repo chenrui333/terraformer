@@ -3,8 +3,9 @@
 package panos
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // Check the same constraints on discovery XML and on the independent provider
@@ -38,7 +39,7 @@ type serviceTimeout struct {
 }
 
 // panos_administrative_tag in 2.0.15 excludes color18 from its enumeration.
-var tagColor = regexp.MustCompile(`^color([1-9]|1[0-79]|[23][0-9]|4[0-2])$`)
+var tagColor = lazyregexp.New(`^color([1-9]|1[0-79]|[23][0-9]|4[0-2])$`)
 
 func validNames(names []string) bool {
 	for _, name := range names {

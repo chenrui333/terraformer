@@ -44,6 +44,13 @@ These selectors can emit different or additional Terraform types:
 | `okta_policy_password` | `okta_policy_password`, `okta_policy_password_default` |
 | `okta_user_schema` | `okta_user_schema_property`, `okta_user_base_schema_property` |
 
+#### Inactive identity providers
+
+The Okta provider does not read the `status` of `okta_idp_oidc` and
+`okta_idp_social`. An import writes `status = ""`, also for an inactive identity
+provider. Set the real value, `ACTIVE` or `INACTIVE`, before you change such a
+resource. Without the argument, the provider uses its default `ACTIVE`.
+
 #### Hook migration
 
 `okta_inline_hook` previously selected **event hooks**, not inline hooks.

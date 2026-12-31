@@ -71,6 +71,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/servicecatalog"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
+	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/swf"
@@ -286,6 +287,10 @@ func (c *backupSDKReader) ListRestoreTestingSelections(ctx context.Context, in *
 	return (*backup.Client)(c).ListRestoreTestingSelections(ctx, in, opts...)
 }
 
+func (c *backupSDKReader) ListTags(ctx context.Context, in *backup.ListTagsInput, opts ...func(*backup.Options)) (*backup.ListTagsOutput, error) {
+	return (*backup.Client)(c).ListTags(ctx, in, opts...)
+}
+
 type batchSDKReader batch.Client
 
 func (c *batchSDKReader) DescribeComputeEnvironments(ctx context.Context, in *batch.DescribeComputeEnvironmentsInput, opts ...func(*batch.Options)) (*batch.DescribeComputeEnvironmentsOutput, error) {
@@ -398,6 +403,10 @@ type cloudformationSDKReader cloudformation.Client
 
 func (c *cloudformationSDKReader) ListStackInstances(ctx context.Context, in *cloudformation.ListStackInstancesInput, opts ...func(*cloudformation.Options)) (*cloudformation.ListStackInstancesOutput, error) {
 	return (*cloudformation.Client)(c).ListStackInstances(ctx, in, opts...)
+}
+
+func (c *cloudformationSDKReader) ListStackResources(ctx context.Context, in *cloudformation.ListStackResourcesInput, opts ...func(*cloudformation.Options)) (*cloudformation.ListStackResourcesOutput, error) {
+	return (*cloudformation.Client)(c).ListStackResources(ctx, in, opts...)
 }
 
 func (c *cloudformationSDKReader) ListStackSets(ctx context.Context, in *cloudformation.ListStackSetsInput, opts ...func(*cloudformation.Options)) (*cloudformation.ListStackSetsOutput, error) {
@@ -1994,6 +2003,10 @@ func (c *rdsSDKReader) DescribeOptionGroups(ctx context.Context, in *rds.Describ
 	return (*rds.Client)(c).DescribeOptionGroups(ctx, in, opts...)
 }
 
+func (c *rdsSDKReader) ListTagsForResource(ctx context.Context, in *rds.ListTagsForResourceInput, opts ...func(*rds.Options)) (*rds.ListTagsForResourceOutput, error) {
+	return (*rds.Client)(c).ListTagsForResource(ctx, in, opts...)
+}
+
 type redshiftSDKReader redshift.Client
 
 func (c *redshiftSDKReader) DescribeClusterParameterGroups(ctx context.Context, in *redshift.DescribeClusterParameterGroupsInput, opts ...func(*redshift.Options)) (*redshift.DescribeClusterParameterGroupsOutput, error) {
@@ -2442,6 +2455,16 @@ func (c *sesv2SDKReader) ListDedicatedIpPools(ctx context.Context, in *sesv2.Lis
 
 func (c *sesv2SDKReader) ListEmailIdentities(ctx context.Context, in *sesv2.ListEmailIdentitiesInput, opts ...func(*sesv2.Options)) (*sesv2.ListEmailIdentitiesOutput, error) {
 	return (*sesv2.Client)(c).ListEmailIdentities(ctx, in, opts...)
+}
+
+type sfnSDKReader sfn.Client
+
+func (c *sfnSDKReader) ListActivities(ctx context.Context, in *sfn.ListActivitiesInput, opts ...func(*sfn.Options)) (*sfn.ListActivitiesOutput, error) {
+	return (*sfn.Client)(c).ListActivities(ctx, in, opts...)
+}
+
+func (c *sfnSDKReader) ListStateMachines(ctx context.Context, in *sfn.ListStateMachinesInput, opts ...func(*sfn.Options)) (*sfn.ListStateMachinesOutput, error) {
+	return (*sfn.Client)(c).ListStateMachines(ctx, in, opts...)
 }
 
 type sqsSDKReader sqs.Client

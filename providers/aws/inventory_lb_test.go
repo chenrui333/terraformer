@@ -58,8 +58,8 @@ func scanTestELB(t *testing.T, kind string, respond func(string, url.Values) str
 	}
 	c := s.Collections[0]
 	spec, ok := inventory.Lookup(kind)
-	if !ok || spec.ImportByID {
-		t.Fatal("controller-managed resources must not be suggested for automatic adoption")
+	if !ok {
+		t.Fatal("unknown load balancing type")
 	}
 	for _, r := range c.Resources {
 		if spec.StateID != nil && !spec.StateID.MatchString(r.ID) {

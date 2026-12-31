@@ -58,11 +58,13 @@ type parts struct {
 	Dimension   string `json:"scalable_dimension"`
 }
 
+// ProvesAbsence reports whether a complete scan shows every resource of a type.
+func ProvesAbsence(typ string) bool { return !positiveMatchOnly(typ) }
+
 // Complete means the collector finished, not that every variant retained
 // by provider refresh was observable. This also applies to older snapshots.
 func positiveMatchOnly(typ string) bool {
-	// Lambda aliases and URLs, whose count can lag or hide a replacement.
-	if spec, _ := inventory.Lookup(typ); spec.Counted {
+	if spec, _ := inventory.Lookup(typ); spec.Partial {
 		return true
 	}
 	switch typ {

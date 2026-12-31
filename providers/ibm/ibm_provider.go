@@ -5,8 +5,8 @@ package ibm
 import (
 	"errors"
 	"os"
-	"regexp"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -17,7 +17,7 @@ const NoRegion = ""
 var (
 	errMissingICAPIKey           = errors.New("set IC_API_KEY env var")
 	errInvalidCDToolchainTarget  = errors.New("IBM_CD_TOOLCHAIN_TARGET must be a GUID")
-	cdToolchainTargetGUIDPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+	cdToolchainTargetGUIDPattern = lazyregexp.New("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 )
 
 type IBMProvider struct { //nolint
@@ -65,9 +65,11 @@ func (p *IBMProvider) ValidateImport(resources []string) error {
 		return errMissingICAPIKey
 	}
 	if serviceRequested(resources, "ibm_cd_toolchain") {
-		return validateCDToolchainTarget()
+		if err := validateCDToolchainTarget(); err != nil {
+			return err
+		}
 	}
-	return nil
+	return checkEndpointNames(resources)
 }
 
 func validateCDToolchainTarget() error {

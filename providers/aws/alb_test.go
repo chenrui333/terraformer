@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -396,5 +397,28 @@ func TestNewALBTargetGroupAttachmentResourceSkipsIncompleteTargets(t *testing.T)
 	}
 	if _, ok := newALBTargetGroupAttachmentResource("target-group", nil); ok {
 		t.Fatal("nil target should be skipped")
+	}
+}
+
+// AWS returns the mode "off" for each HTTPS listener. The state has false for the
+// unset argument next to it, but the provider refuses to plan both.
+func TestListenerWithoutMutualTLS(t *testing.T) {
+	for mode, want := range map[string]map[string]any{
+		"off":         {"mode": "off"},
+		"passthrough": {"mode": "passthrough"},
+		"verify":      {"mode": "verify", "ignore_client_certificate_expiry": "false"},
+	} {
+		g := &AlbGenerator{}
+		r := terraformutils.NewSimpleResource("listener", "listener", "aws_lb_listener", "aws", nil)
+		r.InstanceState.Attributes["mutual_authentication.0.mode"] = mode
+		block := map[string]any{"mode": mode, "ignore_client_certificate_expiry": "false"}
+		r.Item = map[string]any{"mutual_authentication": []any{block}}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(block, want) {
+			t.Errorf("got %v, want %v", block, want)
+		}
 	}
 }

@@ -193,7 +193,7 @@ func (r Report) Human(w io.Writer) error {
 			fmt.Fprintf(&out, "  withheld: %s\n", f.Withheld)
 		}
 		if f.Note != "" {
-			fmt.Fprintf(&out, "  %s: discovery did not rule out another manager; check for a CloudFormation stack or controller before using this block\n", f.Note)
+			fmt.Fprintf(&out, "  %s: discovery did not rule out another manager; check for a CloudFormation stack or a controller, such as Crossplane, before using this block\n", f.Note)
 		}
 		if f.Block != "" {
 			fmt.Fprintf(&out, "  review for state %d:\n%s\n", f.TargetState, f.Block)
@@ -261,8 +261,9 @@ type comparison struct {
 	iamPartition   string
 	coverage       map[string]string
 	aggregates     bool
-	listed         map[key]bool // variants that a complete scan always observes
-	guessed        map[key]bool // owned through an ID that the provider guessed
+	listed         map[key]bool      // variants that a complete scan always observes
+	guessed        map[key]bool      // owned through an ID that the provider guessed
+	controlled     map[string][]slot // names of objects that Cloud Control types own
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -425,6 +426,7 @@ func (c *comparison) reconcile() error {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
 		}
 		counts := registrations(&col)
+		c.controlClaims(&col)
 		unresolved := c.unresolvedClaims(&col, counts)
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
@@ -452,6 +454,7 @@ func (c *comparison) reconcile() error {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true
+			r = proveOwner(col.Type, r, &c.snapshot)
 			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Account: r.OwnerAccount}
 			if r.OwnerAccount == "" && slices.Contains(r.Evidence, "foreign-account") {
 				return ambiguousOwnership("foreign-account evidence requires an explicit owner account; rescan with this version")
@@ -532,7 +535,7 @@ func ownership(typ string, r inventory.Resource) string {
 		return r.Ownership
 	}
 	for _, code := range r.Evidence {
-		if code != "caller-account" && code != inventory.TagsInspected {
+		if code != "caller-account" && code != inventory.TagsInspected && code != inventory.StacksInspected {
 			return "unknown"
 		}
 	}
@@ -548,7 +551,8 @@ func ownership(typ string, r inventory.Resource) string {
 	switch typ {
 	case "aws_iam_role":
 		path := r.Config["path"]
-		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") || strings.HasPrefix(r.ID, "AWSReservedSSO_") {
+		// CloudFormation creates the last one for service-managed stack sets.
+		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") || strings.HasPrefix(r.ID, "AWSReservedSSO_") || strings.HasPrefix(r.ID, "stacksets-exec-") {
 			return "external"
 		}
 	case "aws_kms_alias":
@@ -576,7 +580,9 @@ func ownership(typ string, r inventory.Resource) string {
 		// Scaling and controllers can register the same target.
 		return "unknown"
 	case "aws_security_group":
-		if r.Name == "default" {
+		// The Kubernetes cloud provider and EMR create and edit the others,
+		// without a tag that tells them from a group of the user.
+		if r.Name == "default" || strings.HasPrefix(r.Name, "k8s-elb-") || strings.HasPrefix(r.Name, "ElasticMapReduce-") {
 			return "external"
 		}
 	case "aws_db_instance", "aws_rds_cluster":
@@ -615,14 +621,15 @@ func (f *Finding) classify() {
 	}
 }
 
-// Some list responses never include tags, and older snapshots do not record
-// whether they were inspected.
+// Some list responses never include tags, and only a scan with
+// --inspect-managers reads the CloudFormation stacks.
 const managerUnverified = "manager_unverified"
 
 func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
 	defer func() {
-		if f.Block != "" && !slices.Contains(r.Evidence, inventory.TagsInspected) {
+		// A move keeps the owner, so a manager without a sign matters only for imports.
+		if f.Block != "" && (!managersInspected(r) || f.Status == "unmanaged" && untaggedType(f.Type)) {
 			f.Note = managerUnverified
 		}
 	}()
@@ -632,17 +639,24 @@ func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, o
 		f.Withheld = "foreign_owner"
 	case mixed:
 		f.Withheld = "ambiguous_destination_scope"
-	case !canMove && !canImport:
+	case !canMove && !canImport || !reviewable(f.Type, r):
 		f.Withheld = "state_matching_only"
 	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r, s):
 		f.Withheld = "unverified_ownership_or_coverage"
+	case f.Unresolved:
+		// Another state object can mean this one, even beside a proved owner.
+		f.Withheld = "ambiguous_state_ownership"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.
 		if !canImport {
 			f.Withheld = "unproven_import_id"
 			return
 		}
-		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, r.ID)
+		warning := ""
+		if untaggedType(f.Type) {
+			warning = "  # manager_unverified: Crossplane or eksctl can manage this object without a tag.\n"
+		}
+		f.Block = fmt.Sprintf("import {\n%s  to = %s\n  id = %q\n}", warning, t.address, importID(f.Type, r.ID))
 	case canMove && f.Status == "managed" && len(f.Owners) == 1:
 		o := f.Owners[0]
 		source := address.FindStringSubmatch(o.Address)

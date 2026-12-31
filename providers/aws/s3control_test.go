@@ -617,7 +617,7 @@ func TestS3ControlPostConvertHookWrapsSplitPolicies(t *testing.T) {
 	if _, ok := generator.Resources[0].InstanceState.Attributes["policy"]; ok {
 		t.Fatal("inline access point policy flatmap attribute was not removed")
 	}
-	want := "<<POLICY\n{\"Resource\":\"$" + "$" + "{aws:username}\"}\nPOLICY"
+	want := "{\"Resource\":\"$" + "$" + "{aws:username}\"}"
 	if got := generator.Resources[1].Item["policy"]; got != want {
 		t.Fatalf("split policy = %q, want %q", got, want)
 	}

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -17,19 +19,20 @@ func TestDefinitionWildcardOwnership(t *testing.T) {
 		name                           string
 		requested, excluded, raw, want []string
 	}{
-		{"defaults", nil, nil, nil, []string{"dashboard", "monitor", "role", "downtime_schedule"}},
-		{"explicit", []string{"dashboard_json"}, nil, nil, []string{"dashboard_json", "monitor", "role", "downtime_schedule"}},
-		{"alternate", nil, []string{"dashboard"}, nil, []string{"dashboard_v2", "monitor", "role", "downtime_schedule"}},
-		{"typed", nil, nil, []string{"datadog_dashboard_json=abc", "monitor_json=1"}, []string{"dashboard_json", "monitor_json", "role", "downtime_schedule"}},
-		{"excluded filter", nil, []string{"monitor_json"}, []string{"monitor_json=1"}, []string{"dashboard", "role", "downtime_schedule"}},
-		{"legacy downtime", []string{"downtime"}, nil, nil, []string{"dashboard", "monitor", "role", "downtime"}},
+		{"defaults", nil, nil, nil, []string{"dashboard", "monitor", "role", "downtime_schedule", "powerpack"}},
+		{"explicit", []string{"dashboard_json"}, nil, nil, []string{"dashboard_json", "monitor", "role", "downtime_schedule", "powerpack"}},
+		{"alternate", nil, []string{"dashboard"}, nil, []string{"dashboard_v2", "monitor", "role", "downtime_schedule", "powerpack"}},
+		{"typed", nil, nil, []string{"datadog_dashboard_json=abc", "monitor_json=1"}, []string{"dashboard_json", "monitor_json", "role", "downtime_schedule", "powerpack"}},
+		{"excluded filter", nil, []string{"monitor_json"}, []string{"monitor_json=1"}, []string{"dashboard", "role", "downtime_schedule", "powerpack"}},
+		{"typed powerpack", nil, nil, []string{"powerpack_v2=abc", "monitor=1"}, []string{"dashboard", "monitor", "role", "downtime_schedule", "powerpack_v2"}},
+		{"legacy downtime", []string{"downtime"}, nil, nil, []string{"dashboard", "monitor", "role", "downtime", "powerpack"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			filters, err := terraformutils.ParseFilters(tc.raw)
 			if err != nil {
 				t.Fatal(err)
 			}
-			catalog := []string{"dashboard", "dashboard_v2", "dashboard_json", "monitor", "monitor_json", "role", "downtime", "downtime_schedule"}
+			catalog := []string{"dashboard", "dashboard_v2", "dashboard_json", "monitor", "monitor_json", "role", "downtime", "downtime_schedule", "powerpack", "powerpack_v2"}
 			got := WildcardServices(catalog, append(tc.requested, "*"), tc.excluded, filters)
 			got = slices.DeleteFunc(got, func(s string) bool { return slices.Contains(tc.excluded, s) })
 			if !slices.Equal(got, tc.want) {
@@ -76,6 +79,8 @@ func TestDefinitionDiscoveryIntersection(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"id":2,"type":"synthetics alert","query":"synthetics query"}`)
 		case "/api/v1/dashboard/abc":
 			_, _ = fmt.Fprint(w, `{"id":"different","layout_type":"ordered","title":"Fixture","widgets":[]}`)
+		case "/api/v2/powerpacks/p2":
+			_, _ = fmt.Fprint(w, `{"data":{"id":"p2","type":"powerpack"}}`)
 		default:
 			t.Errorf("unexpected request %s", r.URL)
 			http.NotFound(w, r)
@@ -87,12 +92,17 @@ func TestDefinitionDiscoveryIntersection(t *testing.T) {
 		raw       []string
 		wantCalls int
 		wantErr   bool
+		wantFound int
 	}{
-		{"monitor", []string{"monitor=1:2:2", "Name=id;Value=2:3"}, 1, false},
-		{"monitor_json", []string{"monitor_json=2", "monitor_json=3"}, 0, false},
-		{"dashboard", []string{"dashboard_json=abc"}, 0, false},
-		{"dashboard_v2", []string{"dashboard_v2=a", "dashboard_v2=b"}, 0, false},
-		{"dashboard_json", []string{"datadog_dashboard_json=abc"}, 1, true},
+		{"monitor", []string{"monitor=1:2:2", "Name=id;Value=2:3"}, 1, false, 0},
+		{"monitor_json", []string{"monitor_json=2", "monitor_json=3"}, 0, false, 0},
+		{"dashboard", []string{"dashboard_json=abc"}, 0, false, 0},
+		{"dashboard_v2", []string{"dashboard_v2=a", "dashboard_v2=b"}, 0, false, 0},
+		{"dashboard_json", []string{"datadog_dashboard_json=abc"}, 1, true, 0},
+		{"powerpack", []string{"powerpack=p1:p2", "Name=id;Value=p2:p3"}, 1, false, 1},
+		{"powerpack", []string{"powerpack=p1", "powerpack=p2"}, 0, false, 0},
+		{"powerpack", []string{"datadog_powerpack_v2=p2"}, 0, false, 0},
+		{"powerpack_v2", []string{"powerpack=p2", "powerpack_v2=p2"}, 1, false, 1},
 	} {
 		g := (&DatadogProvider{}).GetSupportedService()[tc.name]
 		g.SetArgs(newDashboardingTestService(s, nil).Args)
@@ -101,7 +111,7 @@ func TestDefinitionDiscoveryIntersection(t *testing.T) {
 		}
 		calls = 0
 		err := g.InitResources()
-		if (err != nil) != tc.wantErr || len(g.GetResources()) != 0 || calls != tc.wantCalls {
+		if (err != nil) != tc.wantErr || len(g.GetResources()) != tc.wantFound || calls != tc.wantCalls {
 			t.Fatalf("%s: calls=%d resources=%d err=%v", tc.name, calls, len(g.GetResources()), err)
 		}
 	}
@@ -128,5 +138,50 @@ func TestDowntimeServicesAreExclusive(t *testing.T) {
 	delete(plan, "downtime")
 	if err := p.ValidateImportPlan(plan); err != nil {
 		t.Error(err)
+	}
+}
+
+// Both services list the same API. A plan from an older version can have an
+// account in both.
+func TestServiceAccountHasOneOwner(t *testing.T) {
+	account := datadogV2.NewUser()
+	account.SetId("account")
+	account.SetAttributes(datadogV2.UserAttributes{ServiceAccount: datadog.PtrBool(true)})
+	person := datadogV2.NewUser()
+	person.SetId("person")
+	users := (&UserGenerator{}).createResources([]datadogV2.User{*account, *person})
+	if len(users) != 1 || users[0].InstanceState.ID != "person" {
+		t.Errorf("users = %v", users)
+	}
+	plan := map[string][]terraformutils.Resource{
+		"user":            {terraformutils.NewSimpleResource("account", "a", "datadog_user", "datadog", nil)},
+		"service_account": {terraformutils.NewSimpleResource("account", "b", "datadog_service_account", "datadog", nil)},
+	}
+	p := &DatadogProvider{}
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted two owners of one account")
+	}
+	// Terraform publishes the state, not the ID that the check reads first.
+	flat, typed := plan["user"][0].InstanceState, plan["service_account"][0].InstanceState
+	flat.ID, typed.ID, flat.Attributes["id"] = "other", "account", "account"
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted another ID in the flat state")
+	}
+	flat.ID, typed.ID, typed.TypedAttributes = "account", "other", []byte(`{"id":"account"}`)
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted another ID in the typed state")
+	}
+	typed.ID, typed.TypedAttributes = "robot", []byte(`{"id":"robot"}`)
+	typed.Attributes["id"] = "robot"
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
+	}
+	plan["user"] = users
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
+	}
+	// Both stay in a wildcard import.
+	if got := WildcardServices([]string{"service_account", "user"}, nil, nil, nil); len(got) != 2 {
+		t.Errorf("wildcard services = %v", got)
 	}
 }

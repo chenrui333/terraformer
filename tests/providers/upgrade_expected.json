@@ -1,0 +1,259 @@
+{
+ "v0.21.0": {
+  "aws_databases": {
+   "same": [
+    "inferred duplicate-owner destroy aws_docdb_cluster keep x1",
+    "inferred duplicate-owner destroy aws_docdb_cluster wrong-service x3",
+    "inferred duplicate-owner destroy aws_neptune_cluster keep x1",
+    "inferred duplicate-owner destroy aws_neptune_cluster wrong-service x3",
+    "inferred duplicate-owner destroy aws_rds_cluster keep x2",
+    "inferred wrong-service destroy aws_docdb_cluster aws_neptune_cluster x1",
+    "inferred wrong-service destroy aws_docdb_cluster aws_rds_cluster x2",
+    "inferred wrong-service destroy aws_neptune_cluster aws_docdb_cluster x1",
+    "inferred wrong-service destroy aws_neptune_cluster aws_rds_cluster x2"
+   ],
+   "same, plans": [
+    "planned planned-destroy destroy aws_docdb_cluster still-imported x3",
+    "planned planned-destroy destroy aws_neptune_cluster still-imported x3",
+    "planned planned-update none aws_docdb_cluster state-only x1",
+    "planned planned-update none aws_neptune_cluster state-only x1"
+   ],
+   "later": [
+    "inferred duplicate-owner destroy aws_docdb_cluster keep x1",
+    "inferred duplicate-owner destroy aws_docdb_cluster wrong-service x3",
+    "inferred duplicate-owner destroy aws_neptune_cluster keep x1",
+    "inferred duplicate-owner destroy aws_neptune_cluster wrong-service x3",
+    "inferred duplicate-owner destroy aws_rds_cluster keep x2",
+    "inferred omitted destroy aws_rds_cluster unknown x1",
+    "inferred wrong-service destroy aws_docdb_cluster x1",
+    "inferred wrong-service destroy aws_docdb_cluster aws_neptune_cluster x1",
+    "inferred wrong-service destroy aws_docdb_cluster aws_rds_cluster x1",
+    "inferred wrong-service destroy aws_neptune_cluster x1",
+    "inferred wrong-service destroy aws_neptune_cluster aws_docdb_cluster x1",
+    "inferred wrong-service destroy aws_neptune_cluster aws_rds_cluster x1"
+   ],
+   "later, plans": [
+    "planned planned-destroy destroy aws_docdb_cluster still-imported x2",
+    "planned planned-destroy destroy aws_neptune_cluster still-imported x2",
+    "planned already-gone none aws_docdb_cluster x1",
+    "planned already-gone none aws_neptune_cluster x1",
+    "planned already-gone none aws_rds_cluster x1",
+    "planned planned-update none aws_docdb_cluster state-only x1",
+    "planned planned-update none aws_neptune_cluster state-only x1"
+   ]
+  },
+  "aws_dms": {
+   "same": [
+    "inferred argument-removed none aws_dms_replication_instance availability_zone changes-outside x1",
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_emr": {
+   "same": [
+    "inferred argument-removed none aws_emr_cluster step changes-outside x1"
+   ],
+   "same, plans": []
+  },
+  "aws_instances": {
+   "same": [
+    "inferred omitted destroy aws_instance unknown unsupported x1",
+    "inferred argument-removed none aws_instance associate_public_ip_address rejected x8",
+    "inferred argument-removed none aws_instance ebs_block_device changes-outside x1",
+    "inferred argument-removed none aws_instance host_id changes-outside x2",
+    "inferred argument-removed none aws_instance ipv6_address_count rejected x1",
+    "inferred argument-removed none aws_instance ipv6_addresses rejected x1",
+    "inferred argument-removed none aws_instance placement_group_id rejected x1",
+    "inferred argument-removed none aws_instance primary_network_interface rejected x7",
+    "inferred argument-removed none aws_instance private_ip rejected x1",
+    "inferred argument-removed none aws_instance security_groups rejected x1",
+    "inferred argument-removed none aws_instance source_dest_check rejected x1",
+    "inferred argument-removed none aws_instance subnet_id rejected x1",
+    "inferred argument-removed none aws_instance vpc_security_group_ids rejected x1",
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": [
+    "planned planned-destroy destroy aws_instance x1",
+    "planned planned-update none aws_instance state-only x8"
+   ]
+  },
+  "aws_network": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_subnet unknown ownership x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_subnet x1"
+   ]
+  },
+  "aws_rds": {
+   "same": [
+    "inferred argument-removed none aws_db_instance availability_zone changes-outside x4",
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_redshift": {
+   "same": [
+    "inferred argument-removed none aws_redshift_cluster availability_zone changes-outside x1"
+   ],
+   "same, plans": [
+    "planned planned-update none aws_redshift_cluster state-only x1"
+   ]
+  },
+  "aws_sqs": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_sqs_queue unknown x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_sqs_queue x1"
+   ]
+  },
+  "cloudflare": {
+   "same": [
+    "inferred argument-added unknown cloudflare_dns_record tags x1"
+   ],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy cloudflare_dns_record unknown x1",
+    "inferred argument-added unknown cloudflare_dns_record tags x1"
+   ],
+   "later, plans": [
+    "planned already-gone none cloudflare_dns_record x1"
+   ]
+  },
+  "heroku_app": {
+   "same": [
+    "inferred argument-removed none heroku_app config_vars credential x1"
+   ],
+   "same, plans": []
+  },
+  "kubernetes_secrets": {
+   "same": [
+    "inferred omitted destroy kubernetes_secret_v1 credential x1"
+   ],
+   "same, plans": [
+    "planned planned-destroy destroy kubernetes_secret_v1 x1"
+   ]
+  },
+  "opal": {
+   "same": [
+    "inferred changed-address replace opal_message_channel shared-name x2"
+   ],
+   "same, plans": [
+    "planned planned-destroy destroy opal_message_channel still-imported x2",
+    "planned planned-create create opal_message_channel x2"
+   ],
+   "later": [
+    "inferred changed-address replace opal_message_channel shared-name x2"
+   ],
+   "later, plans": [
+    "planned planned-destroy destroy opal_message_channel still-imported x2",
+    "planned planned-create create opal_message_channel x2"
+   ],
+   "advice": [
+    "inferred tainted replace opal_message_channel x1"
+   ],
+   "advice, plans": [
+    "planned planned-replace replace opal_message_channel x1",
+    "planned planned-move none opal_message_channel x2"
+   ],
+   "plans of the new state": [
+    "gap old plan-other-state x5"
+   ]
+  },
+  "vultr": {
+   "same": [],
+   "same, plans": []
+  }
+ },
+ "v0.22.0": {
+  "aws_databases": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_rds_cluster unknown x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_rds_cluster x1"
+   ]
+  },
+  "aws_dms": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_emr": {
+   "same": [],
+   "same, plans": []
+  },
+  "aws_instances": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_network": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_subnet unknown ownership x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_subnet x1"
+   ]
+  },
+  "aws_rds": {
+   "same": [
+    "gap new incomplete-import x1"
+   ],
+   "same, plans": []
+  },
+  "aws_redshift": {
+   "same": [],
+   "same, plans": []
+  },
+  "aws_sqs": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy aws_sqs_queue unknown x1"
+   ],
+   "later, plans": [
+    "planned already-gone none aws_sqs_queue x1"
+   ]
+  },
+  "cloudflare": {
+   "same": [],
+   "same, plans": [],
+   "later": [
+    "inferred omitted destroy cloudflare_dns_record unknown x1"
+   ],
+   "later, plans": [
+    "planned already-gone none cloudflare_dns_record x1"
+   ]
+  },
+  "heroku_app": {
+   "same": [],
+   "same, plans": []
+  },
+  "kubernetes_secrets": {
+   "same": [],
+   "same, plans": []
+  },
+  "opal": {
+   "same": [],
+   "same, plans": [],
+   "later": [],
+   "later, plans": []
+  },
+  "vultr": {
+   "same": [],
+   "same, plans": []
+  }
+ }
+}

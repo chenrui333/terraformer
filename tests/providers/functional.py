@@ -216,7 +216,9 @@ def check_strict(case, root, run, check, args, observed, server):
             changed = sorted(p for p in output.keys() | want.keys() if output.get(p) != want.get(p))
             raise RuntimeError(f'{name}: strict output differs: {changed}')
         text = json.dumps(outcome)
-        if shown := [i for values in observed.values() for i in values if len(str(i)) > 8 and str(i) in text]:
+        # A region that the case asks for is no secret, also if an object has its name as ID.
+        if shown := [i for values in observed.values() for i in values
+                     if len(str(i)) > 8 and str(i) in text and f'--regions={i}' not in args]:
             raise RuntimeError(f'{name}: the outcome names {shown[:3]}')
         return outcome, rows, blocking
 
@@ -246,6 +248,85 @@ def check_strict(case, root, run, check, args, observed, server):
     print('STRICT', json.dumps(sorted({(row['code'], row.get('type', '')) for row in rows})), flush=True)
 
 
+def check_adoption(case, root, run, states):
+    """Every block that adopt proposes from a real scan must plan clean."""
+    wanted = case['adopt']  # Inventory key by type and state ID.
+    region = next((arg.removeprefix('--regions=') for arg in case['args'] if arg.startswith('--regions=')), 'global')
+    kinds = sorted({kind for kind, _ in wanted} | set(case.get('adopt_parents', [])))
+    # Discovery reads other pages and filters than an import does.
+    imported, case['route'] = case['route'], case.get('inventory_route', case['route'])
+    try:
+        output = run(root, 'terraformer', 'inventory', 'aws', f'--region={region}', '--types=' + ','.join(kinds),
+                     *case.get('adopt_flags', []))
+    finally:
+        case['route'] = imported
+    inventory = root / 'inventory.json'
+    inventory.write_bytes(next(line for line in output.splitlines() if line.startswith(b'{"version"')))
+    account = json.loads(inventory.read_bytes())['account']
+    found = set()
+    for index, state in enumerate(states):
+        chosen = {}
+        for resource in json.loads(state.read_bytes())['resources']:
+            for instance in resource['instances']:
+                target = resource['type'], instance['attributes'].get('id')  # Newer types have no ID.
+                if resource['mode'] == 'managed' and target in wanted:
+                    chosen[resource['type'], resource['name']] = wanted[target]
+                    found.add(target)
+        for verb in ('import', 'moved'):
+            picked = {address: key for address, key in chosen.items()
+                      if verb == 'moved' or address[0] not in case.get('adopt_moves_only', ())}
+            if not picked:
+                continue
+            work = root / f'adopt-{verb}-{index}'
+            shutil.copytree(state.parent, work, ignore=shutil.ignore_patterns('.terraform*'))
+            suffix = '' if verb == 'import' else '_moved'
+            if verb == 'import':
+                data = json.loads((work / state.name).read_bytes())
+                data['resources'] = [r for r in data['resources'] if (r['type'], r['name']) not in picked]
+                (work / state.name).write_text(json.dumps(data))
+            args = [f'--target=1:{kind}.{name}{suffix}={key}' for (kind, name), key in picked.items()]
+            report = run(work, 'terraformer', 'adopt', f'--inventory={inventory}', f'--state={state.name}',
+                         f'--bind=1:aws:{account}:{region}', '--format=json', *args)
+            findings = [f for f in json.loads(report[report.index(b'{'):])['findings'] if f.get('target_state')]
+            blocks = [finding.get('block', '') for finding in findings]
+            if len(blocks) != len(picked) or not all(block.startswith(verb) for block in blocks):
+                raise RuntimeError(f'adopt withheld {verb} blocks: {findings}')
+            for path in work.glob('*.tf') if suffix else ():
+                text = path.read_text()
+                for kind, name in picked:
+                    text = text.replace(f'"{kind}" "{name}"', f'"{kind}" "{name}{suffix}"')
+                    text = text.replace(f'{kind}.{name}.', f'{kind}.{name}{suffix}.')
+                path.write_text(text)
+            (work / 'adopt.tf').write_text('\n'.join(blocks))
+            for cli in ('terraform', 'tofu'):
+                run(work, cli, 'init', '-input=false', '-no-color', '-backend=false')
+                run(work, cli, 'plan', '-input=false', '-no-color', '-out=adopt.plan')
+                # This includes every value that the provider refreshed, also secret ones.
+                shown = run(work, cli, 'show', '-json', 'adopt.plan', private=True)
+                plan = json.loads(next(line for line in shown.splitlines() if line.startswith(b'{')))
+                check_adopted(cli, verb, plan, picked, suffix, case)
+    if missing := set(wanted) - found:
+        raise RuntimeError(f'no generated configuration for {sorted(missing)}')
+    print('ADOPT', json.dumps(sorted({kind for kind, _ in wanted})), flush=True)
+
+
+def check_adopted(cli, verb, plan, picked, suffix, case):
+    """Require one import or move for each block, and no change of any object."""
+    done, problems = set(), []
+    for entry in plan['resource_changes']:
+        change, address = entry['change'], (entry['type'], entry['name'].removesuffix(suffix))
+        if change.get('importing') if verb == 'import' else entry.get('previous_address'):
+            done.add(address)
+        before, after = change['before'] or {}, change['after'] or {}
+        changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+        changed |= {name for name, unknown in (change.get('after_unknown') or {}).items() if unknown is True}
+        allowed = case.get('adopt_state_only', {}).get(entry['type'], set()) if verb == 'import' else set()
+        if change['actions'] not in (['no-op'], ['update'], ['read']) or changed and changed != allowed:
+            problems.append(f"{entry['address']}: {change['actions']} {sorted(changed)}")
+    if problems or done != set(picked):
+        raise RuntimeError(f'{cli} does not plan the {verb} blocks clean: {problems}; missing {sorted(set(picked) - done)}')
+
+
 def extra_filters(extra):
     return any(arg.startswith('--filter') for arg in extra)
 
@@ -255,9 +336,8 @@ def published(root):
             if p.is_file() and p.suffix in ('.tf', '.tfstate') and '.terraform' not in p.parts}
 
 
-def qualify(key, case, root, server):
-    probes = documented(case, 'optional_probes')
-    single_denials = individual_denials(case)
+def prepare(key, case, root):
+    """Return the whole environment of a run, with one mirror and no network."""
     env = {'HOME': str(root), 'PATH': f'{BIN}:/usr/bin:/bin', 'GOMAXPROCS': '2',
            'SSL_CERT_FILE': '/tools/cert.pem', 'CHECKPOINT_DISABLE': '1', 'TF_IN_AUTOMATION': '1'}
     for name, text in case.get('files', {}).items():
@@ -269,16 +349,24 @@ def qualify(key, case, root, server):
     env['TF_CLI_CONFIG_FILE'] = str(config)
     (root / '.terraform').mkdir()
     (root / '.terraform/providers').symlink_to(mirror, target_is_directory=True)
+    return env
+
+
+def qualify(key, case, root, server):
+    probes = documented(case, 'optional_probes')
+    single_denials = individual_denials(case)
+    env = prepare(key, case, root)
     protected = [token.encode() for token in [DENIED, *case.get('sensitive', [])]]
 
     def check(data, stage):
         if any(secret in data for secret in protected):
             raise RuntimeError(f'credential or remote response leaked into {stage}')
 
-    def run(directory, *args, expect_failure=False, allow=()):
+    def run(directory, *args, expect_failure=False, allow=(), private=False):
         proc = subprocess.run(args, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=120)
-        check(proc.stdout, args[0])
+        if not private:
+            check(proc.stdout, args[0])
         # A crash or signal is also nonzero, but it is not a handled denial.
         if proc.returncode != int(expect_failure) and proc.returncode not in allow:
             print(proc.stdout.decode(errors='replace')[-2800:])
@@ -403,6 +491,8 @@ def qualify(key, case, root, server):
                 raise RuntimeError(f'{cli} imported the wrong {kind} identity')
         if 'check_changes' in case:
             case['check_changes'](cli, run, root, args)
+    if 'adopt' in case:
+        check_adoption(case, root, run, states)
     # A client can treat an unexpected 404 as an absent optional feature, so
     # every such request from any stage must be modelled or explained.
     if unexpected := sorted(set(server.unhandled).difference(probes)):

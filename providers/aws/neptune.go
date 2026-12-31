@@ -355,7 +355,7 @@ func newNeptuneEventSubscriptionResource(subscription rdstypes.EventSubscription
 }
 
 func (g *NeptuneGenerator) shouldLoadNeptuneResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{"neptune_"}, serviceNames...)
 }
 
 func neptuneClusterEndpointImportID(clusterID, endpointID string) string {

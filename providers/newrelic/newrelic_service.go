@@ -3,6 +3,9 @@
 package newrelic
 
 import (
+	"encoding/base64"
+	"fmt"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/newrelic/newrelic-client-go/v2/pkg/alerts"
 	"github.com/newrelic/newrelic-client-go/v2/pkg/config"
@@ -35,4 +38,9 @@ func (s *NewRelicService) newClient() (*apiClient, error) {
 		NerdGraph:  nerdgraph.New(cfg),
 		Synthetics: synthetics.New(cfg),
 	}, nil
+}
+
+// entityGUID builds the ID that NerdGraph uses for an object of a list API.
+func (s *NewRelicService) entityGUID(kind, id string) string {
+	return base64.RawStdEncoding.EncodeToString(fmt.Appendf(nil, "%d|%s|%s", s.Args["accountID"], kind, id))
 }

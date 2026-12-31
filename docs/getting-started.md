@@ -2,7 +2,7 @@
 
 Start with one account, one region and one type. `inventory` needs an AWS-enabled binary and read access. `adopt` and `compare` read local files only. None of these commands imports resources, applies changes or writes state.
 
-For an **offline walkthrough**, run from a source checkout with `terraformer` on `PATH`. Skip the two live commands below and use the example files from step 2. To exercise paginated discovery and access denial too, run `bash tests/cli/workflow.sh /path/to/terraformer default` with a static Linux default binary, Docker and OpenSSL. Docker may first pull a pinned Python image. The test runs without external networking, serving regional STS and EC2 over loopback TLS with a temporary certificate and synthetic credentials.
+For an **offline walkthrough**, run from a source checkout with `terraformer` on `PATH`. Skip the two live commands below and use the example files from step 2. The CLI regression workflow also covers paginated discovery and access denial, with simulated STS and EC2 services and [without a network](provider-architecture.md#isolation).
 
 ## 1. Discover a narrow scope (live)
 
@@ -115,6 +115,8 @@ terraformer graph --inventory "$ws/east.json" --kubernetes-file "$objects" \
 The `shop/api` ServiceAccount references an IAM role that remains unresolved because no global IAM inventory was supplied. This does not prove the role is absent. For real exports, verify the list came from that cluster and contains every page before [correlating it](kubernetes.md#correlate-an-eks-export-offline).
 
 ## Automation
+
+To compare the output of two Terraformer versions, see [upgrade-review](upgrade-review.md). It has its own exit codes.
 
 By default a completed comparison or adoption report exits 0 even with findings. Failed commands and incomplete inventory scans exit 1. Add `--detailed-exitcode` to the individual command to distinguish outcomes. Capture the status before processing stdout; do not depend on diagnostic text.
 

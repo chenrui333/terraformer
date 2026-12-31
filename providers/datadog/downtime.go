@@ -12,6 +12,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -27,11 +28,28 @@ type DowntimeGenerator struct {
 func (g *DowntimeGenerator) createResources(downtimes []datadogV1.Downtime) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, downtime := range downtimes {
+		if g.skipCanceled(&downtime) {
+			continue // The listing keeps it as history, and the provider reads none.
+		}
 		resourceName := strconv.FormatInt(downtime.GetId(), 10)
 		resources = append(resources, g.createResource(resourceName))
 	}
 
 	return resources
+}
+
+// skipCanceled decides like the provider, which reads the active child of a
+// recurring downtime instead of the downtime itself.
+func (g *DowntimeGenerator) skipCanceled(downtime *datadogV1.Downtime) bool {
+	canceled, _ := downtime.GetCanceledOk()
+	if child, _ := downtime.GetActiveChildOk(); child != nil {
+		canceled, _ = child.GetCanceledOk()
+	}
+	if canceled == nil {
+		return false
+	}
+	g.CountSkipped(importreport.ReasonDeleted, "datadog_downtime", strconv.FormatInt(downtime.GetId(), 10))
+	return true
 }
 
 func (g *DowntimeGenerator) createResource(downtimeID string) terraformutils.Resource {
@@ -52,9 +70,10 @@ func (g *DowntimeGenerator) InitResources() error {
 	auth := g.Args["auth"].(context.Context)
 	api := datadogV1.NewDowntimesApi(datadogClient)
 
-	resources := []terraformutils.Resource{}
+	resources, selected := []terraformutils.Resource{}, false
 	for _, filter := range g.Filter {
 		if filter.FieldPath == "id" && filter.IsApplicable("downtime") {
+			selected = true
 			for _, value := range filter.AcceptableValues {
 				i, err := strconv.ParseInt(value, 10, 64)
 				if err != nil {
@@ -69,12 +88,16 @@ func (g *DowntimeGenerator) InitResources() error {
 					return err
 				}
 
+				if g.skipCanceled(&monitor) {
+					continue
+				}
+
 				resources = append(resources, g.createResource(strconv.FormatInt(monitor.GetId(), 10)))
 			}
 		}
 	}
 
-	if len(resources) > 0 {
+	if selected {
 		g.Resources = resources
 		return nil
 	}

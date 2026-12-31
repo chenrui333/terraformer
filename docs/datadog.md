@@ -46,8 +46,9 @@ export DATADOG_APP_KEY=Datadog APP key. More information on this at https://docs
 You can also specify only certain kinds of resources to import as well, i.e. `--resources=dashboard`.
 
 `dashboard`, `dashboard_v2` and `dashboard_json` discover the same dashboards;
-`monitor` and `monitor_json` discover the same monitors. `--resources='*'`
-defaults to `dashboard` and `monitor`. To choose another representation,
+`monitor` and `monitor_json` discover the same monitors; `powerpack` and
+`powerpack_v2` discover the same powerpacks. `--resources='*'` defaults to
+`dashboard`, `monitor` and `powerpack`. To choose another representation,
 name it alongside `*` or give it a typed filter. If you exclude the default,
 the first remaining representation in the order above is used unless you
 explicitly select another. Exclude the entire family to skip it.
@@ -81,6 +82,8 @@ terraformer import datadog --resources=integration_aws_account --filter='integra
 ```
 
 For existing Terraform workspaces, back up state and follow the [v4 upgrade guide](https://github.com/DataDog/terraform-provider-datadog/blob/v4.33.0/docs/guides/v4-upgrade-guide.md) to replace legacy state bindings without destroying integrations. Do not manage both forms. Remove `application_key` from import selections: v4 removed its importer, not management of keys already in state. `service_account_application_key` is a separate resource, not a replacement for user keys.
+
+Terraformer waits when Datadog limits the request rate. It repeats a request up to three times within one minute, and then the import fails. One request can take up to two minutes.
 
 ### 4. Inspect the imported Terraform files
 
@@ -197,6 +200,7 @@ For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches
 *   `downtime`
     * `datadog_downtime`
         * **_NOTE:_** A wildcard import uses `downtime_schedule` instead. Both read the same downtimes, so selecting both is rejected.
+        * **_NOTE:_** Canceled downtimes are skipped, because the provider does not read them. For a recurring downtime, its active child decides.
 *   `downtime_schedule`
     * `datadog_downtime_schedule`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
@@ -314,11 +318,11 @@ For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches
         * **_NOTE:_** Singleton-like. Lists org(s) via V1 API and imports each by public ID.
 *   `powerpack`
     * `datadog_powerpack`
-        * **_NOTE:_** Discovers the same powerpack IDs as `powerpack_v2`; select one powerpack resource representation for each imported powerpack to avoid duplicate Terraform ownership.
+        * **_NOTE:_** Discovers the same powerpacks as `powerpack_v2`; Terraformer rejects two owners of the same ID.
 *   `powerpack_v2`
     * `datadog_powerpack_v2`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
-        * **_NOTE:_** Discovers the same powerpack IDs as `powerpack`; select one powerpack resource representation for each imported powerpack to avoid duplicate Terraform ownership.
+        * **_NOTE:_** Discovers the same powerpacks as `powerpack`; Terraformer rejects two owners of the same ID.
 *   `reference_table`
     * `datadog_reference_table`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
@@ -425,6 +429,7 @@ For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches
         * **_NOTE:_** The Datadog provider currently supports the GitHub team sync source
 *   `user`
     * `datadog_user`
+        * **_NOTE:_** Service accounts are left out. Select `service_account` for them.
 *   `webhook`
     * `datadog_webhook`
         * **_NOTE:_** The Datadog API does not expose a webhook list endpoint; pass webhook names explicitly, for example `--filter=webhook=example-webhook`

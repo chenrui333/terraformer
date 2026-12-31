@@ -138,7 +138,8 @@ func inventoryFlowLogs(ctx context.Context, cfg aws.Config, _ string, c *invento
 			// EC2 does not identify the flow log owner. Neither the source
 			// network nor the delivery role proves ownership of the log.
 			fields := map[string]string{}
-			r := inventory.Resource{ID: id, Ownership: "unknown", Evidence: []string{"owner-unverified"}, Config: fields}
+			r := inventory.Resource{ID: id, Ownership: "unknown", Evidence: []string{inventory.OwnerUnverified}, Config: fields}
+			r.VetControllers(ec2TagMap(f.Tags))
 			if f.FlowLogStatus != nil {
 				fields["status"] = *f.FlowLogStatus
 			}

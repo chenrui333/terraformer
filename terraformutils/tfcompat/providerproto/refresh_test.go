@@ -47,6 +47,7 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 			{"import first deleted", 1, 1, "", "read imported resource: provider read returned null"},
 			{"preserve ID", 2, 1, "discovery-id", ""},
 			{"missing ID", 1, 0, "", "provider read returned no resource ID"},
+			{"no ID in schema", 1, 0, "discovery-id", ""},
 			{"deleted", 2, 1, "", "read imported resource: provider read returned null"},
 			{"auth", 1, 0, "", "ExpiredToken"},
 			{"unauthenticated", 1, 0, "", "Unauthenticated"},
@@ -91,7 +92,7 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 					Meta: map[string]any{
 						"import_id":                            "parent:child",
 						tfcompat.MetaKeyImportBeforeRead:       strings.HasPrefix(tc.name, "import first"),
-						tfcompat.MetaKeyPreserveIDAfterRefresh: tc.name != "missing ID",
+						tfcompat.MetaKeyPreserveIDAfterRefresh: tc.name != "missing ID" && tc.name != "no ID in schema",
 					},
 				})
 				if reads, imports := script.reads.Load(), script.imports.Load(); reads != tc.wantReads || imports != tc.wantImports {
@@ -327,6 +328,13 @@ func TestRefreshStateHandoff(t *testing.T) {
 
 func newRefreshFixture(t testing.TB, version int, script *refreshScript) *providerwrapper.ProviderWrapper {
 	t.Helper()
+	return newRefreshPlugin(t.Context(), t, version, script)
+}
+
+// newRefreshPlugin ends the plugin with the context, as go-plugin does when
+// its process exits.
+func newRefreshPlugin(ctx context.Context, t testing.TB, version int, script *refreshScript) *providerwrapper.ProviderWrapper {
+	t.Helper()
 	server := grpc.NewServer()
 	if version == 5 {
 		tfplugin5.RegisterProviderServer(server, &refreshServer5{script: script})
@@ -335,7 +343,7 @@ func newRefreshFixture(t testing.TB, version int, script *refreshScript) *provid
 	}
 	conn := providerproto.ServeBufConn(t, server, bufconn.Listen(1<<16))
 	factory := providerproto.VersionedPlugins[version][providerproto.ProviderPluginName].(plugin.GRPCPlugin)
-	client, err := factory.GRPCClient(t.Context(), nil, conn)
+	client, err := factory.GRPCClient(ctx, nil, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,6 +431,30 @@ func TestCanceledRefreshLeavesQueuedDiscoveryUntouched(t *testing.T) {
 	}
 }
 
+// A crash of the plugin is not an interrupt. The report must name the resources
+// that it leaves unread.
+func TestPluginCrashFailsEachResource(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	batch, finish := newRefreshPlugin(ctx, t, 6, &refreshScript{stop: stop}).ForRefresh(t.Context())
+	defer finish()
+	report := importreport.New()
+	mapping := terraformutils.NewProvidersMapping(nil)
+	service := &terraformutils.Service{Resources: []terraformutils.Resource{terraformutils.NewSimpleResource("crash", "one", "example", "demo", nil)}}
+	mapping.AddService("examples", service)
+	if err := terraformutils.RefreshResourcesByProvider(mapping, batch, report, "session"); err != nil {
+		t.Fatalf("reported a crash as an interrupt: %v", err)
+	}
+	later := terraformutils.NewSimpleResource("shared", "two", "example", "demo", nil)
+	if got, err := terraformutils.RefreshResources([]*terraformutils.Resource{&later}, batch, nil, &sync.Map{}, &atomic.Bool{}); err != nil || len(got) != 0 {
+		t.Errorf("got %v and %v after the crash", got, err)
+	}
+	if len(report.Events) != 1 || report.Events[0].Status != importreport.StatusFailed || !strings.Contains(report.Events[0].Error, "plugin stopped") ||
+		later.RefreshError == nil || !strings.Contains(later.RefreshError.Error(), "plugin stopped") {
+		t.Errorf("report = %+v, later = %v", report.Events, later.RefreshError)
+	}
+}
+
 func TestAuthFailureStopsRefreshBatch(t *testing.T) {
 	for _, prior := range []bool{true, false} {
 		t.Run(fmt.Sprintf("prior=%t", prior), func(t *testing.T) {
@@ -467,6 +499,7 @@ func TestAuthFailureStopsRefreshBatch(t *testing.T) {
 type refreshScript struct {
 	scenario        string
 	started         chan struct{}
+	stop            func() // ends the plugin
 	schemas         atomic.Int32
 	reads           atomic.Int32
 	imports         atomic.Int32
@@ -487,6 +520,9 @@ func (s *refreshScript) read(ctx context.Context, state, private, identity []byt
 	s.reads.Add(1)
 	if s.dynamicState != nil {
 		return nil, s.dynamicState, nil
+	}
+	if s.scenario == "no ID in schema" {
+		return []byte(`{"name":"verified"}`), nil, nil
 	}
 	v, err := msgpack.Unmarshal(state, cty.Object(map[string]cty.Type{"id": cty.String, "name": cty.String}))
 	if err != nil {
@@ -513,6 +549,10 @@ func (s *refreshScript) read(ctx context.Context, state, private, identity []byt
 		return []byte(`{"id":"shared","name":"verified"}`), nil, nil
 	case "owner":
 		return []byte(`{"id":"owner","name":"verified"}`), nil, nil
+	case "crash":
+		s.stop()
+		<-ctx.Done()
+		return nil, nil, ctx.Err()
 	case "blocked":
 		close(s.started)
 		<-ctx.Done()
@@ -603,6 +643,9 @@ func (s *refreshServer5) GetSchema(context.Context, *tfplugin5.GetProviderSchema
 		{Name: "id", Type: []byte(`"string"`), Computed: true},
 		{Name: "name", Type: []byte(`"string"`), Required: true},
 	}}}
+	if s.script.scenario == "no ID in schema" {
+		schema.Block.Attributes = schema.Block.Attributes[1:]
+	}
 	return &tfplugin5.GetProviderSchema_Response{ResourceSchemas: map[string]*tfplugin5.Schema{"example": schema, "other": schema}}, nil
 }
 
@@ -683,6 +726,9 @@ func (s *refreshServer6) GetProviderSchema(context.Context, *tfplugin6.GetProvid
 		{Name: "id", Type: []byte(`"string"`), Computed: true},
 		{Name: "name", Type: []byte(`"string"`), Required: true},
 	}}}
+	if s.script.scenario == "no ID in schema" {
+		schema.Block.Attributes = schema.Block.Attributes[1:]
+	}
 	return &tfplugin6.GetProviderSchema_Response{ResourceSchemas: map[string]*tfplugin6.Schema{"example": schema, "other": schema}}, nil
 }
 

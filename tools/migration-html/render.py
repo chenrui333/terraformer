@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / 'docs' / 'inventory-capabilities.md'
 REASONS = set('''
-managed expected_difference shared ready_for_review context_only missing_dependency
+managed handed_over expected_difference shared ready_for_review context_only missing_dependency
 insufficient_discovery external unknown_ownership state_not_supplied unsupported
 no_observations state_out_of_scope state_only manual_migration duplicate_ownership
 review_ownership configuration_not_observed ownership_review unresolved_identity

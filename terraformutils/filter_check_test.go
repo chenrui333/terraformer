@@ -38,6 +38,28 @@ func TestChildrenDoNotAnswerForARequestedParent(t *testing.T) {
 	}
 }
 
+// The check finds an object by its import ID, so the cleanup must keep it.
+func TestImportIDSelectsAnObject(t *testing.T) {
+	child := func(parent string) Resource {
+		r := NewSimpleResource("shared", parent, "sample_disk", "sample", nil)
+		r.InstanceState.Meta = map[string]any{"import_id": parent + "/shared"}
+		return r
+	}
+	for filter, want := range map[string]int{"disk=one/shared": 1, "disk=shared": 2, "disk=three/shared": 0} {
+		s := &Service{ProviderName: "sample", Resources: []Resource{child("one"), child("two")}}
+		if err := s.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		check := NewFilterCheck([]string{filter}, s)
+		check.Discovered(s, &importreport.Skips{})
+		s.InitialCleanup()
+		check.Kept(s)
+		if found := check.Requests()[0].Found; len(s.Resources) != want || found != (want != 0) {
+			t.Errorf("%s: kept %d objects, found %v; want %d", filter, len(s.Resources), found, want)
+		}
+	}
+}
+
 func TestFilterCheck(t *testing.T) {
 	object := func(typ, id string, attributes map[string]string) Resource {
 		return NewResource(id, id, "sample_"+typ, "sample", attributes, nil, nil)
@@ -50,8 +72,7 @@ func TestFilterCheck(t *testing.T) {
 		want    []string // IDs that something matched
 	}{
 		{name: "typed", filters: []string{"disk=a:b"}, found: []Resource{object("disk", "a", nil), object("disk", "c", nil)}, want: []string{"a"}},
-		// A service that does not know the full type imports every disk.
-		{name: "full type", filters: []string{"sample_disk=a"}, found: []Resource{object("disk", "a", nil)}},
+		{name: "full type", filters: []string{"sample_disk=a:b"}, found: []Resource{object("disk", "a", nil), object("disk", "c", nil)}, want: []string{"a"}},
 		{name: "other type", filters: []string{"disk=a"}, found: []Resource{object("pool", "a", nil)}},
 		{name: "global", filters: []string{"Name=id;Value=a:b"}, found: []Resource{object("pool", "b", nil)}, want: []string{"b"}},
 		{name: "case", filters: []string{"disk=/Groups/A"}, found: []Resource{object("disk", "/groups/a", nil)}, rewrite: func(s *Service) {

@@ -12,11 +12,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/openpath"
 )
 
 // docs/schemas/assess-manifest-v1.schema.json describes these fields.
@@ -35,6 +37,7 @@ type assessManifest struct {
 	Mapping     string     `json:"mapping"`
 	Policy      string     `json:"policy"`
 	Previous    string     `json:"previous"`
+	History     []string   `json:"history"`
 
 	files []listedFile
 }
@@ -43,7 +46,7 @@ type listedFile struct{ key, path string }
 
 const (
 	sideKeys     = "inventory, states, bindings, workspaces, context"
-	manifestKeys = "version, source, destination, mapping, policy, previous"
+	manifestKeys = "version, source, destination, mapping, policy, previous, history"
 )
 
 // readManifest opens no evidence. It also returns the optional keys that were
@@ -62,14 +65,25 @@ func readManifest(path string) (assessManifest, []string, error) {
 	if m.Version != 1 {
 		return m, nil, errors.New(`manifest version: this command reads version 1; set "version": 1`)
 	}
-	// The system resolves links before "..", so neither the manifest's
+	// Systems treat ".." after a link differently, so neither the manifest's
 	// directory nor a listed path may be simplified as text.
-	dir, _ := filepath.Split(path)
+	dir, name := filepath.Split(path)
 	if dir == "" {
 		dir = "."
 	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+	if dir, err = openpath.Resolve(dir); err != nil {
 		return m, nil, errors.New("cannot open --manifest: " + fileProblem(err))
+	}
+	// Windows changes more than that in a path, for example dots at the end of
+	// a name. The evidence must come from the folder of the opened file.
+	if runtime.GOOS == "windows" {
+		opened, err := f.Stat()
+		if err != nil {
+			return m, nil, errors.New("cannot open --manifest: " + fileProblem(err))
+		}
+		if there, err := os.Stat(dir + string(filepath.Separator) + name); err != nil || !os.SameFile(opened, there) {
+			return m, nil, errors.New("cannot open --manifest: its folder is not clear; use its full path without links")
+		}
 	}
 	resolve := func(key string, file *string) {
 		if *file == "" {
@@ -125,6 +139,15 @@ func readManifest(path string) (assessManifest, []string, error) {
 			missing = append(missing, file.key)
 		}
 		resolve(file.key, file.path)
+	}
+	if len(m.History) > 0 && m.Previous == "" {
+		return m, nil, errors.New("manifest history: requires previous; history lists the reviews before that one, oldest first")
+	}
+	if i := slices.Index(m.History, ""); i >= 0 {
+		return m, nil, fmt.Errorf("manifest history, entry %d: empty file name; name a file or remove the entry", i+1)
+	}
+	for i := range m.History {
+		resolve(fmt.Sprintf("history, entry %d", i+1), &m.History[i])
 	}
 	return m, missing, nil
 }
@@ -235,7 +258,7 @@ func explainManifest(data []byte) error {
 		want = `an object in braces, such as {"inventory": "FILE"}`
 	case "version":
 		want = "the number 1 without quotes"
-	case "states", "context":
+	case "states", "context", "history":
 		want = `a list of file names, such as ["FILE"]`
 	case "bindings":
 		want = `a list, such as ["1:aws:ACCOUNT:REGION"]`
@@ -284,6 +307,7 @@ var evidenceFixes = map[string]string{
 	"mapping":    `"left" is the source and "right" is the destination; docs/comparison.md shows the format`,
 	"policy":     "docs/migration-review.md shows the format",
 	"previous":   "use a file that assess wrote with --private-report",
+	"history":    "use files that assess wrote with --private-report, from the oldest to the newest",
 }
 
 // manifestError keeps the builder's message and adds the key and the fix.

@@ -16,9 +16,9 @@ func init() {
 		listener = prefix + `listener/` + lb + child
 		cert     = `arn:aws[a-z0-9-]*:(?:acm:[a-z0-9-]+:[0-9]{12}:certificate/[a-f0-9-]{36}|iam::[0-9]{12}:server-certificate/[!-~]+)`
 	)
-	// A caller-owned ARN does not rule out controller reconciliation. None
-	// of these observations alone authorizes an automatic import suggestion.
-	Register("aws_lb", Capability{Service: "alb", fields: "ip_address_type load_balancer_type scheme state private_link_inbound_rules", StateID: lazyregexp.New(`^` + prefix + `loadbalancer/` + lb + `$`)})
+	// Tags can rule out a controller for a load balancer. ACK does not tag its
+	// target groups, and deployments rewrite listeners and rules without one.
+	Register("aws_lb", Capability{Service: "alb", fields: "ip_address_type load_balancer_type scheme state private_link_inbound_rules", StateID: lazyregexp.New(`^` + prefix + `loadbalancer/` + lb + `$`), ImportByID: true})
 	Register("aws_lb_target_group", Capability{Service: "alb", fields: "ip_address_type port protocol target_type protocol_version health_check_enabled health_check_protocol health_check_port health_check_interval health_check_timeout healthy_threshold unhealthy_threshold health_check_matcher", StateID: lazyregexp.New(`^` + prefix + `targetgroup/` + name + `$`)})
 	Register("aws_lb_listener", Capability{Service: "alb", fields: "port protocol ssl_policy mutual_authentication_mode default_action_types", StateID: lazyregexp.New(`^` + listener + `$`)})
 	Register("aws_lb_listener_rule", Capability{Service: "alb", fields: "priority action_types condition_fields", StateID: lazyregexp.New(`^` + prefix + `listener-rule/` + routing + child + child + `$`)})

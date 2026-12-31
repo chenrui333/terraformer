@@ -17,16 +17,25 @@ def old_state(directory):
     path.write_text(json.dumps(state))
 
 
-def one_var(directory):
+def one_var(directory, value='{ LOG_STYLE = "json" }'):
     path = directory / 'app.tf'
     text = path.read_text()
     header = next(line for line in text.splitlines() if line.startswith('resource "heroku_app" '))
-    path.write_text(text.replace(header, header + '\n  config_vars = { LOG_STYLE = "json" }'))
+    path.write_text(text.replace(header, f'{header}\n  config_vars = {value}'))
 
 
 def old_state_and_one_var(directory):
     old_state(directory)
     one_var(directory)
+
+
+def no_var(directory):
+    one_var(directory, '{}')
+
+
+def old_state_and_no_var(directory):
+    old_state(directory)
+    no_var(directory)
 
 
 def case(key):
@@ -65,8 +74,11 @@ def case(key):
                 expected={'heroku_app': [app_id], 'heroku_addon': [addon_id]}, discovery=[root, *lists], reads=list(details),
                 check_hcl=check_hcl,
                 # The provider keeps the config vars in state if the configuration
-                # has none, but removes those that a partial list leaves out.
+                # has no list, but removes those that a list leaves out, also an
+                # empty one.
                 # docs/heroku.md tells users about both.
                 old_states={'no-vars': (old_state, 'No changes.'),
                             'one-var': (old_state_and_one_var, '- "LOG_LEVEL" = "info" -> null'),
+                            'empty-map': (old_state_and_no_var, '- "LOG_LEVEL" = "info" -> null'),
+                            'new-state-empty-map': (no_var, 'No changes.'),
                             'new-state-one-var': (one_var, '+ "LOG_STYLE" = "json"')})

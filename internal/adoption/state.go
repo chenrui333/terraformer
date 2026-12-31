@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/hcltoken"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
 type unsupportedState string
@@ -133,6 +133,9 @@ func originalType(typ string) bool {
 	return false
 }
 
+// Canonical returns the type that stands for all types of one remote object.
+func Canonical(typ string) string { return canonical(typ) }
+
 // Several state types own the same remote objects, but are not
 // interchangeable Terraform types for purposes of a move.
 func canonical(typ string) string {
@@ -145,6 +148,11 @@ func canonical(typ string) string {
 		return "aws_security_group"
 	case "aws_default_vpc_dhcp_options":
 		return "aws_vpc_dhcp_options"
+	// The VPC can have replaced its first route table as the main one.
+	case "aws_default_route_table":
+		return "aws_route_table"
+	case "aws_default_network_acl":
+		return "aws_network_acl"
 	// The AWS provider registers the same ELBv2 resource factories for
 	// both names. Keep the original type in the reported owner address.
 	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate", "aws_alb_target_group_attachment":
@@ -152,6 +160,11 @@ func canonical(typ string) string {
 	// These services share the RDS subnet group API, names and ARNs.
 	case "aws_docdb_subnet_group", "aws_neptune_subnet_group":
 		return "aws_db_subnet_group"
+	// So do parameter groups. The provider reads each by its name alone.
+	case "aws_docdb_cluster_parameter_group", "aws_neptune_cluster_parameter_group":
+		return "aws_rds_cluster_parameter_group"
+	case "aws_neptune_parameter_group":
+		return "aws_db_parameter_group"
 	// A promoted replica or a key with imported material is still one key.
 	case "aws_kms_external_key", "aws_kms_replica_key", "aws_kms_replica_external_key":
 		return "aws_kms_key"
@@ -359,6 +372,108 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{slot: resourceSlot(owner.State, owner.Address), variants: variants})
 }
 
+// databases lists the types that can stand for one database. DocumentDB and
+// Neptune use the RDS API and share its names and ARNs.
+var databases = [][]string{
+	{"aws_rds_cluster", "aws_docdb_cluster", "aws_neptune_cluster"},
+	{"aws_db_instance", "aws_rds_cluster_instance", "aws_docdb_cluster_instance", "aws_neptune_cluster_instance"},
+}
+
+// DatabaseClass returns one name for all types that can stand for the same
+// database, and nothing for other types.
+func DatabaseClass(typ string) string {
+	for _, kinds := range databases {
+		if slices.Contains(kinds, typ) {
+			return kinds[0]
+		}
+	}
+	return ""
+}
+
+// claimDatabase records the owner for the same database below the other types,
+// so that no move ignores it. An unproven owner, whose address or scope the
+// report cannot use, only makes the row uncertain. claimMember follows
+// standalone instances, whose name in state can be old.
+func (c *comparison) claimDatabase(typ, name string, i *instance, owner Owner, proven bool) {
+	class := DatabaseClass(typ)
+	if class == "" || typ == "aws_db_instance" {
+		return
+	}
+	current, at := snapshotScope(&c.snapshot), resourceSlot(owner.State, owner.Address)
+	resourceID, prefix := i.Attributes.DBIResourceID, current.arn("rds")+"cluster:"
+	if class == "aws_db_instance" {
+		prefix = current.arn("rds") + "db:"
+	}
+	// The provider also accepts the ARN as the ID, and keeps it.
+	if id, ok := strings.CutPrefix(name, prefix); ok && !conflicts(i.Attributes.ARN, name) {
+		name = id
+	}
+	for n := range c.snapshot.Collections {
+		col := &c.snapshot.Collections[n]
+		if col.Type == typ || DatabaseClass(col.Type) != class || typ == "aws_rds_cluster_instance" && col.Type == "aws_db_instance" {
+			continue
+		}
+		if !validID(typ, name) {
+			c.unresolve(at, partial{current, col.Type, ""})
+			continue
+		}
+		for _, r := range col.Resources {
+			if r.ID == name && col.Type != "aws_db_instance" || col.Type == "aws_db_instance" && (r.ID == resourceID || resourceID == "" && r.Name == name) {
+				if k := identity(col.Type, r.ID); proven {
+					c.recordOwner(current, k, owner)
+				} else {
+					c.unresolve(at, partial{current, col.Type, hint("id", k.id)})
+				}
+				break
+			}
+		}
+	}
+}
+
+// memberEngines names the engines of each type of cluster member.
+var memberEngines = map[string]string{"aws_rds_cluster_instance": "aurora", "aws_docdb_cluster_instance": "docdb", "aws_neptune_cluster_instance": "neptune"}
+
+// claimMember finds the cluster member that a standalone instance can be. A
+// member scan has only names, and the name in state is wrong after a rename. A
+// scan of aws_db_instance shows the current name for the resource ID.
+func (c *comparison) claimMember(raw []byte, kind string, s scope, resourceID string, owner Owner) {
+	var state struct {
+		Attributes struct {
+			Engine     string `json:"engine"`
+			Identifier string `json:"identifier"`
+		} `json:"attributes"`
+	}
+	if decodeStrict(raw, &state) != nil {
+		state.Attributes.Engine = "" // Any instance.
+	}
+	name, engine := state.Attributes.Identifier, state.Attributes.Engine
+	current, verified := s == snapshotScope(&c.snapshot), false
+	for n := range c.snapshot.Collections {
+		col := &c.snapshot.Collections[n]
+		if !current || col.Type != "aws_db_instance" {
+			continue
+		}
+		j := slices.IndexFunc(col.Resources, func(r inventory.Resource) bool { return r.ID == resourceID })
+		if j < 0 && col.Status == inventory.Complete {
+			return // The instance no longer exists.
+		}
+		if j >= 0 && col.Resources[j].Name != "" {
+			name, engine, verified = col.Resources[j].Name, col.Resources[j].Config["engine"], true
+		}
+	}
+	if engine != "" && !strings.HasPrefix(strings.ToLower(engine), memberEngines[kind]) {
+		return
+	}
+	member := identity(kind, name)
+	claimed := name != "" && (!current || c.observes(member))
+	if claimed {
+		c.recordOwner(s, member, owner)
+	}
+	if !claimed || !verified {
+		c.unresolve(resourceSlot(owner.State, owner.Address), partial{s, kind, ""})
+	}
+}
+
 // aggregate records which instances raised a count since the last call. The
 // key and ID suffice: other attributes change without affecting the count.
 func (c *comparison) aggregate(counted *Report, state int, module, typ, name string, instances []json.RawMessage) {
@@ -428,7 +543,7 @@ func (c *comparison) addState(data []byte, n int) error {
 			prior := &state.Resources[i-1]
 			c.aggregate(&counted, n, prior.Module, prior.Type, prior.Name, prior.Instances)
 		}
-		if (r.Mode != "managed" && r.Mode != "data") || !hclsyntax.ValidIdentifier(r.Type) || !hclsyntax.ValidIdentifier(r.Name) || r.Instances == nil {
+		if (r.Mode != "managed" && r.Mode != "data") || !hcltoken.ValidIdentifier(r.Type) || !hcltoken.ValidIdentifier(r.Name) || r.Instances == nil {
 			return unsupportedState("invalid state resource")
 		}
 		if r.Mode == "data" {
@@ -443,6 +558,11 @@ func (c *comparison) addState(data []byte, n int) error {
 		legacyRule := bound && r.Type == "aws_security_group_rule" && c.scansGroupRules()
 		if legacyRule {
 			typ = groupRuleTypes["ingress"] // Each instance names its direction.
+		}
+		if strings.HasPrefix(r.Type, "awscc_") || r.Type == "aws_cloudcontrolapi_resource" {
+			for _, raw := range r.Instances {
+				c.recordControl(slot{n, strings.TrimPrefix(r.Module+"."+r.Type+"."+r.Name, ".")}, raw)
+			}
 		}
 		spec, ok := inventory.Lookup(typ)
 		if !ok || spec.StateID == nil {
@@ -554,6 +674,7 @@ func (c *comparison) addState(data []byte, n int) error {
 				}
 				// Adding a catalog type must not break existing ARN-only
 				// reviews or let an unverified instance establish scope.
+				c.claimDatabase(r.Type, stateID, &i, owner, false)
 				c.report.Unsupported++
 				continue
 			}
@@ -566,11 +687,29 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			if s != current {
 				c.report.OutOfScope++
+				// A partition has one bucket of a name, so this state is wrong
+				// about its scope or owns the observed bucket.
+				if typ == "aws_s3_bucket" && inventory.AWSPartition(s.Region) == inventory.AWSPartition(current.Region) && c.observes(identity(typ, stateID)) {
+					c.unresolve(resourceSlot(owner.State, owner.Address), partial{current, typ, hint("id", stateID)})
+				}
 			}
 			// Both verified identities belong to the same provider scope.
 			// Count the instance once, even when it claims two observations.
 			if typ == "aws_rds_cluster_instance" && scanDB {
 				c.recordOwner(s, identity("aws_db_instance", i.Attributes.DBIResourceID), owner)
+			}
+			if typ == "aws_db_instance" && r.Type == typ {
+				for _, kind := range databases[1][1:] {
+					if _, scanned := c.coverage[kind]; scanned {
+						c.claimMember(raw, kind, s, stateID, owner)
+					}
+				}
+			} else if s == current {
+				name := stateID
+				if r.Type == "aws_rds_cluster_instance" {
+					name = i.Attributes.Identifier
+				}
+				c.claimDatabase(r.Type, name, &i, owner, printable)
 			}
 			if i.variants != nil {
 				if s == current {

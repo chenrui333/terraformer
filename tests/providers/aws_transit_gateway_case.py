@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Cross-account RAM participants own their VPC attachment, not the shared gateway."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -122,4 +122,19 @@ def case(key):
     fixture["outcome"] = {("not-ready", "aws_ec2_transit_gateway_vpc_attachment"): 1,
                           ("ownership", "aws_ec2_transit_gateway_vpc_attachment"): 1,
                           ("unsupported", "aws_ec2_transit_gateway_route_table"): 1}
-    return fixture
+
+    def scan(action, params):
+        if action == "DescribeTransitGateways":
+            return respond(action, params).replace("modifying", "available")
+        if action == "DescribeTransitGatewayAttachments":
+            data = "".join(f"""<item><transitGatewayAttachmentId>{identity}</transitGatewayAttachmentId><state>available</state>
+              <transitGatewayId>{parent}</transitGatewayId><transitGatewayOwnerId>{owner}</transitGatewayOwnerId>
+              <resourceType>vpc</resourceType><resourceId>vpc-{identity[-17:]}</resourceId>
+              <resourceOwnerId>{ACCOUNT}</resourceOwnerId>{tags}</item>"""
+                           for identity, parent, owner in zip(attachments, (local, shared), (ACCOUNT, foreign)))
+            return f"<transitGatewayAttachments>{data}</transitGatewayAttachments>"
+        return respond(action, params)
+
+    return adoptable(fixture, {"aws_ec2_transit_gateway": [local], "aws_ec2_transit_gateway_route_table": tables[:1],
+                               "aws_ec2_transit_gateway_vpc_attachment": attachments},
+                     scan=query_case(key, "", "ec2", scan, expected={}, discovery=[], reads=[]))

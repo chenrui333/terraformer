@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/document"
 	"github.com/chenrui333/terraformer/internal/migration"
 	"github.com/chenrui333/terraformer/internal/sorting"
 )
@@ -25,16 +25,8 @@ const (
 	maxCounts = 50
 )
 
-// CheckFormat rejects an unknown format before any evidence is read.
-func CheckFormat(format string) error {
-	if format != "json" && format != "markdown" && format != "html" {
-		return errors.New("--format must be json, markdown or html")
-	}
-	return nil
-}
-
 func (r *Report) Render(w io.Writer, format string) error {
-	if err := CheckFormat(format); err != nil {
+	if err := document.CheckFormat(format); err != nil {
 		return err
 	}
 	if format == "json" {
@@ -52,33 +44,14 @@ func (r *Report) Render(w io.Writer, format string) error {
 	return out.Flush()
 }
 
-// token keeps a code readable and inert: nothing else can open a link, tag,
-// mention, code span or table cell in rendered Markdown.
-func token(s string) string {
-	return strings.Map(func(c rune) rune {
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' {
-			return c
-		}
-		return '?'
-	}, s)
-}
-
-func tokens(list []string) string {
-	safe := make([]string, len(list))
-	for i, s := range list {
-		safe[i] = token(s)
-	}
-	return strings.Join(safe, ", ")
-}
-
 const notice = "Offline evidence for a human reviewer. It does not authorize a migration, deletion or state change."
 
 func (r *Report) verdict() string {
-	return fmt.Sprintf("Readiness: %s. Change since the previous review: %s.", token(r.Readiness), token(r.Change))
+	return fmt.Sprintf("Readiness: %s. Change since the previous review: %s.", document.Token(r.Readiness), document.Token(r.Change))
 }
 
 func (r *Report) markdown(w *bufio.Writer) {
-	d := &document{Writer: w, items: maxItems}
+	d := &document.Document{Writer: w, Items: maxItems}
 	fmt.Fprintf(d, "# Migration assessment\n\n**%s**\n\n%s\n", r.verdict(), notice)
 	if len(r.Gates) > 0 {
 		fmt.Fprintln(d)
@@ -88,31 +61,38 @@ func (r *Report) markdown(w *bufio.Writer) {
 	r.details(d)
 }
 
-func (r *Report) gates(d *document) {
+func (r *Report) gates(d *document.Document) {
 	var rows [][]string
 	for _, g := range r.Gates {
-		rows = append(rows, []string{token(g.Name), token(g.Result), strconv.Itoa(g.Count)})
+		rows = append(rows, []string{document.Token(g.Name), document.Token(g.Result), strconv.Itoa(g.Count)})
 	}
-	d.table("Requested gates", []string{"Gate", "Result", "Findings"}, rows)
+	d.Table("Requested gates", []string{"Gate", "Result", "Findings"}, rows)
 }
 
 // overview answers the questions that a reviewer asks first.
-func (r *Report) overview(d *document) {
-	d.heading("At a glance")
-	d.table("Questions and answers", []string{"Question", "Answer"}, r.answers())
-	d.heading("Findings")
+func (r *Report) overview(d *document.Document) {
+	d.Heading("At a glance")
+	d.Table("Questions and answers", []string{"Question", "Answer"}, r.answers())
+	d.Heading("Findings")
 	r.findings(d)
+	r.progress(d)
 	if before := r.Plan.Before; before != nil {
-		d.heading("Before and now")
+		d.Heading("Before and now")
 		now := &r.Plan.Now
 		if !r.Plan.Comparable {
-			d.paragraph("Evidence is missing, old or different in one of the two reviews. These numbers do not show progress.")
+			d.Paragraph("Evidence is missing, old or different in one of the two reviews. These numbers do not show progress.")
 		}
 		var rows [][]string
-		for _, row := range []struct {
+		type change struct {
 			label       string
 			before, now int
-		}{
+		}
+		var gone []change
+		if r.Progress != nil {
+			last := r.Progress.Reviews[len(r.Progress.Reviews)-2:]
+			gone = []change{{"No longer in the source", last[0].Gone, last[1].Gone}}
+		}
+		for _, row := range append([]change{
 			{"Observed", before.Resources, now.Resources},
 			{"Managed by source state", before.SourceManaged, now.SourceManaged},
 			{"With a destination owner", before.DestinationOwned, now.DestinationOwned},
@@ -121,7 +101,7 @@ func (r *Report) overview(d *document) {
 			{"Shared by several groups", before.Shared, now.Shared},
 			{"Needing manual coordination", before.NeedsCoordination, now.NeedsCoordination},
 			{"With something that holds back retirement", before.RetirementBlocked, now.RetirementBlocked},
-		} {
+		}, gone...) {
 			difference := "none"
 			switch {
 			case !r.Plan.Comparable:
@@ -131,9 +111,147 @@ func (r *Report) overview(d *document) {
 			}
 			rows = append(rows, []string{row.label, strconv.Itoa(row.before), strconv.Itoa(row.now), difference})
 		}
-		d.table("Source resources in the previous and this review", []string{"Source resources", "Before", "Now", "Difference"}, rows)
+		d.Table("Source resources in the previous and this review", []string{"Source resources", "Before", "Now", "Difference"}, rows)
 	}
+	r.retirement(d)
 	r.order(d)
+}
+
+var stateWords = map[string]string{
+	FindingNew:        "Only the last review reports them",
+	FindingReturned:   "They were solved once and are back",
+	FindingRecurring:  "Earlier reviews report them too",
+	FindingUnverified: "Not reported any more, but the evidence cannot show why",
+	FindingSolved:     "Newer and complete evidence no longer shows them",
+	FindingAccepted:   "The mapping now expects the difference",
+	FindingGone:       "A newer and complete scan no longer shows the resource",
+}
+
+// progress follows findings through every review, not only the last two.
+func (r *Report) progress(d *document.Document) {
+	p := r.Progress
+	if p == nil {
+		return
+	}
+	d.Heading("Progress")
+	d.Paragraph(fmt.Sprintf("%s, numbered from the oldest. The last one is this assessment.", plural(len(p.Reviews), "review", "reviews")))
+	if len(p.Reviews) > 2 {
+		var rows [][]string
+		for _, x := range p.Reviews {
+			evidence, compared := "complete", "yes"
+			if !x.EvidenceComplete {
+				evidence = "incomplete"
+			}
+			if x.Review == 1 {
+				compared = "first"
+			} else if !x.Comparable {
+				compared = "no"
+			}
+			rows = append(rows, []string{strconv.Itoa(x.Review), evidence, compared, strconv.Itoa(x.Source.Resources), strconv.Itoa(x.Source.DestinationOwned),
+				strconv.Itoa(x.Source.Remaining), strconv.Itoa(x.Source.RetirementBlocked), strconv.Itoa(x.Gone), strconv.Itoa(x.Unseen), strconv.Itoa(x.Findings)})
+		}
+		d.Table("Source resources and findings in each review", []string{"Review", "Evidence", "Comparable with the one before", "Observed", "With a destination owner", "Still to move",
+			"Held back from retirement", "Gone", "Not seen, without proof", "Findings"}, rows)
+		if !d.HTML {
+			fmt.Fprintln(d)
+		}
+	}
+	var rows [][]string
+	for _, state := range findingStates {
+		var n [2]int
+		for _, s := range p.States {
+			if s.State == state && s.Side == "source" {
+				n[0] = s.Count
+			} else if s.State == state {
+				n[1] = s.Count
+			}
+		}
+		rows = append(rows, []string{document.Token(state), strconv.Itoa(n[0]), strconv.Itoa(n[1]), stateWords[state]})
+	}
+	d.Table("What became of each finding", []string{"Findings", "Source", "Destination", "Meaning"}, rows)
+	after := 0
+	for i := range p.Findings {
+		if p.Findings[i].SourceGone {
+			after++
+		}
+	}
+	if after > 0 {
+		d.Note(fmt.Sprintf("%s only because the mapped source resource is gone. That is expected if you retired it. The gates still count it.", plural(after, "finding exists", "findings exist")))
+	}
+}
+
+func tracked(t Track) string {
+	s := subject(t.Side, t.Node, t.Type) + ": " + document.Token(t.Reason) + fmt.Sprintf(", last reported in review %d", t.Last)
+	if t.Confirmed > 0 {
+		s += fmt.Sprintf(". Review %d showed that it was solved, but the evidence for that is missing now", t.Confirmed)
+	}
+	return s
+}
+
+// history lists what the evidence cannot explain. The rest is only counted.
+func (p *Progress) history(d *document.Document) {
+	var open []Track
+	for _, t := range p.Findings {
+		if t.State == FindingUnverified {
+			open = append(open, t)
+		}
+	}
+	document.Section(d, "No longer reported, but unverified", open, tracked)
+	document.Section(d, "Resources that disappeared", p.Disappeared, func(x Disappearance) string {
+		s := fmt.Sprintf("%s: %d %s", document.Token(x.Side), x.Count, document.Token(x.Type))
+		if x.Proven {
+			s += ", gone from a newer and complete scan"
+		} else {
+			s += ", not seen by a missing, old or incomplete scan. This does not show that anything was removed"
+		}
+		if x.Side == "source" {
+			s += fmt.Sprintf(". Earlier, %d of %d had a destination owner", x.Replaced, x.Count)
+		}
+		return s
+	})
+}
+
+var conditionText = map[string]string{
+	"evidence_complete":    "The evidence is complete and current",
+	"nothing_left_to_move": "Nothing is left to move",
+}
+
+// retirement lists what must hold first, and what a person has to find out.
+func (r *Report) retirement(d *document.Document) {
+	p := &r.Plan
+	if len(p.Conditions) == 0 {
+		return
+	}
+	d.Heading("Before the source can go")
+	var rows [][]string
+	for i, c := range p.Conditions {
+		text := conditionText[c.Code]
+		if text == "" {
+			text = conditions[i-len(conditionText)].text
+		}
+		result := strings.ReplaceAll(c.Result, "_", " ")
+		if c.Result == Unknown {
+			result = "unknown, because evidence is missing"
+		}
+		rows = append(rows, []string{text, result, strconv.Itoa(c.Count)})
+	}
+	d.Table("Conditions for retiring the source", []string{"Condition", "Result", "Resources against it"}, rows)
+	d.Note("These conditions are necessary, not sufficient. Nothing here permits a deletion.")
+	if len(p.NotVisible) > 0 {
+		d.Note("No scan or state shows this. Ask the owners:")
+		if !d.HTML {
+			fmt.Fprintln(d)
+		}
+		d.Bullets(len(p.NotVisible), func(i int) string {
+			b := p.NotVisible[i]
+			for _, known := range blindSpots {
+				if known.code == b.Code {
+					return fmt.Sprintf("%s: %s", plural(b.Count, "resource", "resources"), known.text)
+				}
+			}
+			return ""
+		})
+	}
 }
 
 func plural(n int, one, many string) string {
@@ -162,7 +280,7 @@ func (r *Report) answers() [][]string {
 	}
 	evidence := "Nothing known to be missing"
 	if problems := r.evidenceProblems(); len(problems) > 0 {
-		evidence = tokens(problems)
+		evidence = document.Tokens(problems)
 	}
 	if r.aged("fresh", "stale", "unverified", "contradictory") == 0 {
 		evidence += ". Age was not checked"
@@ -173,6 +291,44 @@ func (r *Report) answers() [][]string {
 			r.Resolved.Count, r.Unconfirmed.Count, plural(len(*p.Ownership), "ownership change", "ownership changes"))
 	}
 	soon, expired := r.expiring()
+	unverified := "No previous assessment to compare with"
+	if p := r.Progress; p != nil {
+		hidden := 0
+		for _, x := range p.Disappeared {
+			if !x.Proven {
+				hidden += x.Count
+			}
+		}
+		unverified = "Nothing that an earlier review showed"
+		if open := p.count(FindingUnverified); open+hidden > 0 {
+			unverified = fmt.Sprintf("%s and %s of earlier reviews are missing now, and nothing proves why", plural(open, "finding", "findings"), plural(hidden, "resource", "resources"))
+		}
+	}
+	conflicts := [2]int{}
+	for _, i := range r.Conflicts.Items {
+		if i.Side == "source" {
+			conflicts[0]++
+		} else {
+			conflicts[1]++
+		}
+	}
+	var reviewable []string
+	open := len(p.Groups)
+	for _, g := range p.Groups {
+		switch g.Review {
+		case GroupReviewable:
+			reviewable = append(reviewable, strconv.Itoa(g.Group))
+		case GroupFinished:
+			open--
+		}
+	}
+	groups := fmt.Sprintf("%d of %s", len(reviewable), plural(open, "open group", "open groups"))
+	if n := len(reviewable); n > 0 {
+		groups += ": " + strings.Join(reviewable[:min(n, 10)], ", ")
+		if n > 10 {
+			groups += fmt.Sprintf(" and %d more", n-10)
+		}
+	}
 	return [][]string{
 		{"What does the source still manage?", managed},
 		{"What already has a destination owner?", strconv.Itoa(now.DestinationOwned) + " of " + plural(now.Resources, "resource", "resources")},
@@ -180,12 +336,15 @@ func (r *Report) answers() [][]string {
 		{"What blocks retirement of the source?", held},
 		{"Which evidence is missing or old?", evidence},
 		{"What changed since the previous assessment?", changed},
+		{"What is still unverified?", unverified},
+		{"What has conflicting owners?", fmt.Sprintf("%d in the source, %d in the destination", conflicts[0], conflicts[1])},
+		{"Which groups have nothing that holds back a review?", groups},
 		{"Which decisions expire soon?", fmt.Sprintf("%d within %d days; %d already expired", soon, ExpiryNotice, expired)},
 		{"Which dependencies cross the boundary?", fmt.Sprintf("%d verified, %d inferred", crossings(p.VerifiedBoundary), crossings(p.InferredBoundary))},
 	}
 }
 
-func (r *Report) findings(d *document) {
+func (r *Report) findings(d *document.Document) {
 	var rows [][]string
 	for _, row := range []struct {
 		label  string
@@ -213,42 +372,42 @@ func (r *Report) findings(d *document) {
 		}
 		rows = append(rows, []string{row.label, strconv.Itoa(source), strconv.Itoa(len(row.bucket.Items) - source)})
 	}
-	d.table("Findings by side", []string{"Finding", "Source", "Destination"}, rows)
+	d.Table("Findings by side", []string{"Finding", "Source", "Destination"}, rows)
 }
 
 // order describes the candidate order. Verified and inferred dependencies
 // never share a list.
-func (r *Report) order(d *document) {
+func (r *Report) order(d *document.Document) {
 	p := &r.Plan
 	if len(p.Waves) > 0 {
-		d.heading("Candidate waves")
+		d.Heading("Candidate waves")
 		about := "An order for reviewing what still has to move, prerequisites first. Only verified dependencies decide it. It is not an execution plan."
 		if !p.EvidenceComplete {
 			about += " Evidence is incomplete, so dependencies can be missing."
 		}
-		d.paragraph(about)
-		rows := make([][]string, 0, min(len(p.Waves), d.items))
+		d.Paragraph(about)
+		rows := make([][]string, 0, min(len(p.Waves), d.Items))
 		for _, w := range p.Waves[:cap(rows)] {
 			var types []string
 			for _, t := range w.Types[:min(len(w.Types), 4)] {
-				types = append(types, fmt.Sprintf("%d %s", t.Count, cmp.Or(token(t.Type), "of unlisted types")))
+				types = append(types, fmt.Sprintf("%d %s", t.Count, cmp.Or(document.Token(t.Type), "of unlisted types")))
 			}
 			if more := len(w.Types) - 4; more > 0 {
 				types = append(types, plural(more, "more type", "more types"))
 			}
 			rows = append(rows, []string{strconv.Itoa(w.Wave), strconv.Itoa(w.Resources), strconv.Itoa(w.NeedsCoordination), strconv.Itoa(w.Unconfirmed), strings.Join(types, ", ")})
 		}
-		d.table("Candidate waves", []string{"Wave", "Resources", "Need coordination", "Wave depends on a guess", "Types"}, rows)
+		d.Table("Candidate waves", []string{"Wave", "Resources", "Need coordination", "Wave depends on a guess", "Types"}, rows)
 		if more := len(p.Waves) - len(rows); more > 0 {
-			d.note(fmt.Sprintf("%d more waves in the JSON report.", more))
+			d.Note(fmt.Sprintf("%d more waves in the JSON report.", more))
 		}
 	}
 	if len(p.Waves) == 0 && p.Now.Resources > 0 && !p.EvidenceComplete {
-		d.heading("Candidate waves")
-		d.paragraph("Nothing that was observed still has to move. Evidence is incomplete, so resources can be missing.")
+		d.Heading("Candidate waves")
+		d.Paragraph("Nothing that was observed still has to move. Evidence is incomplete, so resources can be missing.")
 	}
 	r.groups(d)
-	section(d, "Resources that move together", p.Together, func(t Together) string {
+	document.Section(d, "Resources that move together", p.Together, func(t Together) string {
 		nodes := t.Nodes[:min(len(t.Nodes), maxItems)]
 		list := make([]string, len(nodes))
 		for i, n := range nodes {
@@ -266,7 +425,7 @@ func (r *Report) order(d *document) {
 }
 
 // groups lists the largest open groups first. Text never has finished ones.
-func (r *Report) groups(d *document) {
+func (r *Report) groups(d *document.Document) {
 	open := slices.Clone(r.Plan.Groups)
 	all := len(open) + r.Plan.Finished
 	if all == 0 {
@@ -275,20 +434,27 @@ func (r *Report) groups(d *document) {
 	sorting.Func(open, func(a, b Group) int {
 		return cmp.Or(cmp.Compare(b.Remaining, a.Remaining), cmp.Compare(a.Group, b.Group))
 	})
-	d.heading("Independent groups")
-	d.paragraph(fmt.Sprintf("%s, of which %d still have something to move. No verified dependency leads from one to another.",
+	d.Heading("Independent groups")
+	d.Paragraph(fmt.Sprintf("%s, of which %d still have something to move. No verified dependency leads from one to another.",
 		plural(all, "group", "groups"), len(open)))
 	if len(open) == 0 {
 		return
 	}
-	d.bullets(len(open), func(i int) string {
+	d.Bullets(len(open), func(i int) string {
 		g := open[i]
-		s := fmt.Sprintf("group %d: %d of %s still to move, the last in wave %d", g.Group, g.Remaining, plural(g.Resources, "resource", "resources"), g.LastWave)
+		s := fmt.Sprintf("group %d: %d of %s still to move, the last in wave %d. %s", g.Group, g.Remaining, plural(g.Resources, "resource", "resources"), g.LastWave, groupWords[g.Review])
 		if g.InferredLinks > 0 {
 			s += fmt.Sprintf(". Independence is not confirmed: %s", plural(g.InferredLinks, "inferred link to another part", "inferred links to other parts"))
 		}
 		return s
 	})
+}
+
+var groupWords = map[string]string{
+	GroupUnverified:   "Evidence about it, or about what it needs, is missing",
+	GroupFindings:     "It, or something it needs, has open findings",
+	GroupCoordination: "It needs coordination with others first",
+	GroupReviewable:   "Nothing found that holds back a review",
 }
 
 var effects = map[string]string{
@@ -305,55 +471,58 @@ var kinds = map[string]string{
 }
 
 func boundary(b Boundary) string {
-	s := fmt.Sprintf("%s: %d from %s to %s %s", token(b.Side), b.Count, cmp.Or(token(b.From), "an unlisted type"), cmp.Or(token(b.To), "an unlisted type"), kinds[b.Kind])
+	s := fmt.Sprintf("%s: %d from %s to %s %s", document.Token(b.Side), b.Count, cmp.Or(document.Token(b.From), "an unlisted type"), cmp.Or(document.Token(b.To), "an unlisted type"), kinds[b.Kind])
 	if b.CrossAccount {
 		s += ", in another account"
 	}
 	return s
 }
 
-func reason(r Reason) string { return fmt.Sprintf("%s: %d", token(r.Reason), r.Count) }
+func reason(r Reason) string { return fmt.Sprintf("%s: %d", document.Token(r.Reason), r.Count) }
 
-func (r *Report) details(d *document) {
+func (r *Report) details(d *document.Document) {
 	p := &r.Plan
-	section(d, "Dependencies to confirm (inferred)", p.Inferred, func(g Guess) string {
+	document.Section(d, "Dependencies to confirm (inferred)", p.Inferred, func(g Guess) string {
 		return fmt.Sprintf("%s may need %s. If so, %s", subject("source", g.From, g.FromType), subject("source", g.To, g.ToType), effects[g.Effect])
 	})
 	if p.Omitted > 0 {
-		d.note(fmt.Sprintf("%d more would also change the order, but no report lists them. Review a smaller scope to see them.", p.Omitted))
+		d.Note(fmt.Sprintf("%d more would also change the order, but no report lists them. Review a smaller scope to see them.", p.Omitted))
 	}
-	section(d, "Other inferred dependencies", p.Idle, func(t TypePairs) string {
-		return fmt.Sprintf("%d from %s to %s. They would not change the order", t.Count, cmp.Or(token(t.From), "an unlisted type"), cmp.Or(token(t.To), "an unlisted type"))
+	document.Section(d, "Other inferred dependencies", p.Idle, func(t TypePairs) string {
+		return fmt.Sprintf("%d from %s to %s. They would not change the order", t.Count, cmp.Or(document.Token(t.From), "an unlisted type"), cmp.Or(document.Token(t.To), "an unlisted type"))
 	})
-	section(d, "Dependencies across the boundary (verified)", p.VerifiedBoundary, boundary)
-	section(d, "Dependencies across the boundary (inferred)", p.InferredBoundary, boundary)
-	section(d, "Manual coordination", p.Coordination, reason)
+	document.Section(d, "Dependencies across the boundary (verified)", p.VerifiedBoundary, boundary)
+	document.Section(d, "Dependencies across the boundary (inferred)", p.InferredBoundary, boundary)
+	document.Section(d, "Manual coordination", p.Coordination, reason)
 	if p.Now.Resources > 0 {
-		d.heading("What holds back retirement")
-		d.paragraph("Retire consumers before what they need. A resource that is not held back still needs a person to check traffic, data and users that these files do not show.")
+		d.Heading("What holds back retirement")
+		d.Paragraph("Retire consumers before what they need. A resource that is not held back still needs a person to check traffic, data and users that these files do not show.")
 		if len(p.Retirement) > 0 {
-			d.bullets(len(p.Retirement), func(i int) string { return reason(p.Retirement[i]) })
+			d.Bullets(len(p.Retirement), func(i int) string { return reason(p.Retirement[i]) })
 		}
 	}
 	if p.Ownership != nil {
-		section(d, "Ownership changes", *p.Ownership, func(t Transfer) string {
-			s := fmt.Sprintf("%s: %s to %s", subject(t.Side, t.Node, t.Type), token(t.Before), token(t.After))
+		document.Section(d, "Ownership changes", *p.Ownership, func(t Transfer) string {
+			s := fmt.Sprintf("%s: %s to %s", subject(t.Side, t.Node, t.Type), document.Token(t.Before), document.Token(t.After))
 			if t.Before == t.After {
 				s += ", through another state or AWS owner"
 			}
 			return s
 		})
 	}
-	section(d, "Reasons in the plan", p.Explanations, func(e Explanation) string {
-		return token(e.Code) + ". " + e.Meaning + " " + e.Action
+	document.Section(d, "Reasons in the plan", p.Explanations, func(e Explanation) string {
+		return document.Token(e.Code) + ". " + e.Meaning + " " + e.Action
 	})
-	section(d, "Missing, old or lapsing evidence", r.Explanations, func(e Explanation) string {
-		where := token(e.Code)
+	document.Section(d, "Missing, old or lapsing evidence", r.Explanations, func(e Explanation) string {
+		where := document.Token(e.Code)
 		if len(e.Sides) > 0 {
-			where = tokens(e.Sides) + ": " + where
+			where = document.Tokens(e.Sides) + ": " + where
 		}
 		return where + ". " + e.Meaning + " " + e.Action
 	})
+	if r.Progress != nil {
+		r.Progress.history(d)
+	}
 	if r.New == nil {
 		r.Blockers.list(d, "Blockers")
 	} else {
@@ -365,60 +534,60 @@ func (r *Report) details(d *document) {
 	r.Missing.list(d, "Missing dependencies")
 	r.Shared.list(d, "Shared dependencies")
 	r.Conflicts.list(d, "Ownership conflicts")
-	section(d, "Recorded decisions", r.Decisions, func(e Decision) string {
-		line := fmt.Sprintf("%s: %s, %s", subject(e.Side, e.Node, e.Type), token(e.Classification), token(e.Status))
+	document.Section(d, "Recorded decisions", r.Decisions, func(e Decision) string {
+		line := fmt.Sprintf("%s: %s, %s", subject(e.Side, e.Node, e.Type), document.Token(e.Classification), document.Token(e.Status))
 		if e.ExpiresSoon {
 			line += fmt.Sprintf(", expires within %d days", ExpiryNotice)
 		}
 		return line
 	})
-	section(d, "Incomplete evidence", r.Evidence.Incomplete, func(g Gap) string {
-		return fmt.Sprintf("%s: %s (%d nodes)", token(g.Side), token(g.Reason), g.Nodes)
+	document.Section(d, "Incomplete evidence", r.Evidence.Incomplete, func(g Gap) string {
+		return fmt.Sprintf("%s: %s (%d nodes)", document.Token(g.Side), document.Token(g.Reason), g.Nodes)
 	})
-	section(d, "Coverage gaps", r.Evidence.Coverage, func(c Coverage) string {
-		return fmt.Sprintf("%s %s: %s", token(c.Side), token(c.Type), token(c.Status))
+	document.Section(d, "Coverage gaps", r.Evidence.Coverage, func(c Coverage) string {
+		return fmt.Sprintf("%s %s: %s", document.Token(c.Side), document.Token(c.Type), document.Token(c.Status))
 	})
-	section(d, "Evidence age", r.Evidence.Freshness, func(f Freshness) string {
-		return fmt.Sprintf("%s %s: %d %s", token(f.Side), token(f.Role), f.Count, token(f.Status))
+	document.Section(d, "Evidence age", r.Evidence.Freshness, func(f Freshness) string {
+		return fmt.Sprintf("%s %s: %d %s", document.Token(f.Side), document.Token(f.Role), f.Count, document.Token(f.Status))
 	})
-	section(d, "Changes", r.Changes, func(c Change) string {
-		return fmt.Sprintf("%s: %s (%d)", token(c.Side), token(c.Kind), c.Count)
+	document.Section(d, "Changes", r.Changes, func(c Change) string {
+		return fmt.Sprintf("%s: %s (%d)", document.Token(c.Side), document.Token(c.Kind), c.Count)
 	})
-	section(d, "Limits", r.Limits, func(c Change) string {
-		return fmt.Sprintf("%s: %s (%d)", token(c.Side), token(c.Kind), c.Count)
+	document.Section(d, "Limits", r.Limits, func(c Change) string {
+		return fmt.Sprintf("%s: %s (%d)", document.Token(c.Side), document.Token(c.Kind), c.Count)
 	})
 	r.legend(d)
 	r.counts(d)
 	if len(r.NotSupplied) > 0 {
-		d.note(fmt.Sprintf("Not supplied: %s. A side needs bindings or workspaces, never both.", tokens(r.NotSupplied)))
+		d.Note(fmt.Sprintf("Not supplied: %s. A side needs bindings or workspaces, never both.", document.Tokens(r.NotSupplied)))
 	}
 }
 
-func (r *Report) counts(d *document) {
+func (r *Report) counts(d *document.Document) {
 	if len(r.Counts) == 0 {
 		return
 	}
 	const title = "Counts by side, service and reason"
-	if d.html {
-		d.heading(title)
+	if d.HTML {
+		d.Heading(title)
 	} else {
 		fmt.Fprintf(d, "\n<details><summary>%s</summary>\n\n", title)
 	}
 	rows := make([][]string, 0, min(len(r.Counts), maxCounts))
 	for _, c := range r.Counts[:cap(rows)] {
-		rows = append(rows, []string{token(c.Side), token(c.Service), token(c.Reason), strconv.Itoa(c.Count)})
+		rows = append(rows, []string{document.Token(c.Side), document.Token(c.Service), document.Token(c.Reason), strconv.Itoa(c.Count)})
 	}
-	d.table(title, []string{"Side", "Service", "Reason", "Count"}, rows)
+	d.Table(title, []string{"Side", "Service", "Reason", "Count"}, rows)
 	if more := len(r.Counts) - maxCounts; more > 0 {
-		d.note(fmt.Sprintf("%d more rows in the JSON report.", more))
+		d.Note(fmt.Sprintf("%d more rows in the JSON report.", more))
 	}
-	if !d.html {
+	if !d.HTML {
 		fmt.Fprint(d, "\n</details>\n")
 	}
 }
 
 // legend explains only the terms that this report uses.
-func (r *Report) legend(d *document) {
+func (r *Report) legend(d *document.Document) {
 	var lines []string
 	if r.New != nil {
 		lines = append(lines, "New and recurring blockers can overlap: a resource that was already blocked appears in both when it gains another problem.")
@@ -429,25 +598,25 @@ func (r *Report) legend(d *document) {
 	if len(r.Evidence.Incomplete) > 0 {
 		lines = append(lines, "Incomplete evidence with 0 nodes concerns the whole side, such as a context inventory or state for a type that was not scanned.")
 	}
-	section(d, "How to read this", lines, func(line string) string { return line })
+	document.Section(d, "How to read this", lines, func(line string) string { return line })
 }
 
 func subject(side string, node int, kind string) string {
-	s := token(side)
+	s := document.Token(side)
 	if node != 0 {
 		s += " node " + strconv.Itoa(node)
 	}
 	if kind != "" {
-		s += " " + token(kind)
+		s += " " + document.Token(kind)
 	}
 	return s
 }
 
-func (b *Bucket) list(d *document, title string) {
-	section(d, title, b.Items, func(i Item) string {
+func (b *Bucket) list(d *document.Document, title string) {
+	document.Section(d, title, b.Items, func(i Item) string {
 		s := subject(i.Side, i.Node, i.Type)
 		if len(i.Reasons) > 0 {
-			s += ": " + tokens(i.Reasons)
+			s += ": " + document.Tokens(i.Reasons)
 		}
 		if i.Findings > 1 {
 			s += fmt.Sprintf(" (%d findings)", i.Findings)

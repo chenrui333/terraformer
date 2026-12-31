@@ -84,6 +84,7 @@ func TestAWSChecksNeedASelection(t *testing.T) {
 			if err := run.end(root.Execute()); (err != nil) != tc.fails || err != nil && !strings.Contains(err.Error(), "select no service") {
 				t.Errorf("%s %v: %v", command, tc.flags, err)
 			}
+			_ = os.Remove(report) // A command refuses to replace a report.
 		}
 	}
 	run := &importRun{strict: true}

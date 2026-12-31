@@ -649,6 +649,125 @@ func TestSettingsGeneratorOnlyHTTPS(t *testing.T) {
 	}
 }
 
+// The provider reads a setting that the level does not store as false, zero or
+// empty. Only available_attributes tells it from a stored one.
+func TestSettingsHaveOnlyWhatTheLevelStores(t *testing.T) {
+	typ := cty.Object(map[string]cty.Type{
+		"id": cty.String, "subdomain_name": cty.String, "domain_id": cty.Number, "available_attributes": cty.Set(cty.String),
+		"access_log": cty.Bool, "only_https": cty.Bool, "rate_limit": cty.Number, "host_header": cty.String,
+		"keep_image_metadata": cty.Set(cty.String), "http_methods": cty.Set(cty.String),
+		"myra_ssl_certificate": cty.Set(cty.String), "myra_ssl_certificate_key": cty.Set(cty.String),
+	})
+	read := func(stored []string, values map[string]string) map[string]string {
+		attributes := map[string]string{
+			"id": "8", "subdomain_name": "www.example.com", "available_attributes.#": strconv.Itoa(len(stored)),
+			"access_log": "false", "only_https": "false", "rate_limit": "0", "host_header": "", "keep_image_metadata.#": "0", "http_methods.#": "0",
+			"myra_ssl_certificate.#": "0", "myra_ssl_certificate_key.#": "0",
+		}
+		for i, name := range stored {
+			attributes["available_attributes."+strconv.Itoa(i)] = name
+		}
+		for name, value := range values {
+			attributes[name] = value
+		}
+		return attributes
+	}
+	for _, tc := range []struct {
+		name       string
+		attributes map[string]string
+		want       map[string]any
+	}{
+		{"nothing", read(nil, nil), map[string]any{}},
+		{"on", read([]string{"access_log"}, map[string]string{"access_log": "true"}), map[string]any{"access_log": "true"}},
+		{"off", read([]string{"access_log"}, nil), map[string]any{"access_log": "false"}},
+		{"zero", read([]string{"rate_limit"}, nil), map[string]any{"rate_limit": "0"}},
+		{"text", read([]string{"host_header"}, map[string]string{"host_header": "a.example.com"}), map[string]any{"host_header": "a.example.com"}},
+		{"set", read([]string{"http_methods"}, map[string]string{"http_methods.#": "1", "http_methods.0": "GET"}), map[string]any{"http_methods": []any{"GET"}}},
+		// Provider 1.85.0 lists a certificate and a key that are not set. An empty
+		// set in the configuration would override the pair of the parent level.
+		{"unset certificate pair", read([]string{"access_log", "myra_ssl_certificate", "myra_ssl_certificate_key"}, nil), map[string]any{"access_log": "false"}},
+		{"other empty set", read([]string{"http_methods"}, nil), map[string]any{}},
+		// The provider documents this empty set as a value of its own.
+		{"empty set", read([]string{"keep_image_metadata"}, nil), map[string]any{"keep_image_metadata": []any{}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := terraformutils.NewResource("8", "www", "myrasec_settings", "myrasec", tc.attributes, nil, nil)
+			if err := r.ParseTFstate(terraformutils.NewFlatmapParser(tc.attributes, []*regexp.Regexp{regexp.MustCompile("^(id|domain_id|available_attributes)$")}, nil), typ); err != nil {
+				t.Fatal(err)
+			}
+			g := &SettingsGenerator{}
+			g.SetResources([]terraformutils.Resource{r})
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			tc.want["subdomain_name"] = "www.example.com"
+			if got := g.Resources[0].Item; !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("configuration = %v, want %v", got, tc.want)
+			}
+			if err := (&MyrasecProvider{}).ValidateImportPlan(map[string][]terraformutils.Resource{"other": g.Resources}); err != nil {
+				t.Errorf("a saved plan refuses what the import kept: %v", err)
+			}
+		})
+	}
+}
+
+// Saved plans do not run the hook. They can come from an earlier build, and can
+// have either form of the state.
+func TestSavedSettingsHaveOnlyWhatTheLevelStores(t *testing.T) {
+	for _, tc := range []struct {
+		name, typed string
+		flat        map[string]string
+		item        map[string]any
+		refused     bool
+	}{
+		{"stored", `{"available_attributes":["access_log"]}`, nil, map[string]any{"access_log": "false"}, false},
+		{"not stored", `{"available_attributes":["access_log"]}`, nil, map[string]any{"access_log": "false", "only_https": "false"}, true},
+		{"not stored, flat", "", map[string]string{"available_attributes.#": "0"}, map[string]any{"only_https": "false"}, true},
+		{"empty pair", `{"available_attributes":["myra_ssl_certificate"],"myra_ssl_certificate":[]}`, nil, map[string]any{"myra_ssl_certificate": []any{}}, true},
+		{"unknown", `{}`, nil, map[string]any{"only_https": "false"}, true},
+		{"unknown, flat has the list", `{}`, map[string]string{"available_attributes.#": "1", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, true},
+		{"same list in both states", `{"available_attributes":["only_https"]}`, map[string]string{"available_attributes.#": "1", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, false},
+		// Terraform publishes the typed state. The flat one can be stale.
+		{"only flat state stores it", `{"available_attributes":[]}`, map[string]string{"available_attributes.#": "1", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, true},
+		{"flat state is stale", `{"available_attributes":["only_https"]}`, map[string]string{"available_attributes.#": "0"}, map[string]any{"only_https": "false"}, true},
+		{"flat count is wrong", "", map[string]string{"available_attributes.#": "0", "available_attributes.0": "only_https"}, map[string]any{"only_https": "false"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := terraformutils.NewResource("8", "www", "myrasec_settings", "myrasec", tc.flat, nil, nil)
+			if tc.typed != "" {
+				r.InstanceState.TypedAttributes = []byte(tc.typed)
+			}
+			r.Item = tc.item
+			r.Item["subdomain_name"] = "www.example.com"
+			err := (&MyrasecProvider{}).ValidateImportPlan(map[string][]terraformutils.Resource{"other": {r}})
+			if (err != nil) != tc.refused || err != nil && !strings.Contains(err.Error(), "regenerate the plan") {
+				t.Errorf("error = %v, want a refusal %t", err, tc.refused)
+			}
+		})
+	}
+}
+
+// The check for all providers names an incomplete row. It runs later.
+func TestSavedSettingsWithoutState(t *testing.T) {
+	r := terraformutils.NewResource("8", "www", "myrasec_settings", "myrasec", nil, nil, nil)
+	r.InstanceState, r.Item = nil, map[string]any{"only_https": "false"}
+	if err := (&MyrasecProvider{}).ValidateImportPlan(map[string][]terraformutils.Resource{"settings": {r}}); err != nil {
+		t.Error(err)
+	}
+}
+
+// Without the list, nobody can tell a stored setting from an unset one.
+func TestSettingsWithoutTheListAreNotImported(t *testing.T) {
+	g := &SettingsGenerator{}
+	g.SetProviderName("myrasec")
+	r := terraformutils.NewResource("8", "www", "myrasec_settings", "myrasec", map[string]string{"access_log": "true"}, nil, nil)
+	r.Item = map[string]any{"access_log": "true"}
+	g.SetResources([]terraformutils.Resource{r})
+	if err := g.PostConvertHook(); err != nil || len(g.Resources) != 0 {
+		t.Errorf("kept %d resources, error = %v", len(g.Resources), err)
+	}
+}
+
 func TestDNSGeneratorPropagatesAPIError(t *testing.T) {
 	api := newTestMyrasecAPI(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeMyrasecError(t, w, "dns list failed")

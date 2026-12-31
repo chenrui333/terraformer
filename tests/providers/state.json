@@ -1,13 +1,25 @@
 {
   "aws": {
-    "*": {
-      "crash plan": "Some framework types read the configured client while they plan. The functional cases plan them."
+    "aws_api_gateway_integration": {
+      "plan timeout_milliseconds": "AWS returns at least 50 milliseconds; the provider refuses 0, and without the argument it sets its default"
     },
     "aws_appintegrations_event_integration": {
       "untested configuration": "needs an event source name"
     },
+    "aws_apprunner_service": {
+      "default health_check_configuration.path": "a change of the health check sends the empty value, and the API model needs one character"
+    },
+    "aws_autoscaling_group": {
+      "default metrics_granularity": "a change of enabled_metrics sends the empty value, and the API model needs one character"
+    },
     "aws_backup_restore_testing_plan": {
       "untested configuration": "needs a selection algorithm and a schedule"
+    },
+    "aws_batch_compute_environment": {
+      "plan unmanaged_vcpus": "AWS returns this number only for unmanaged environments, which accept it; the generated one is managed"
+    },
+    "aws_batch_job_definition": {
+      "default eks_properties.pod_properties.volumes.name": "a new revision sends the empty value, and the API needs a name there"
     },
     "aws_bedrockagent_data_source": {
       "untested configuration": "needs one kind of data source with its own arguments"
@@ -17,6 +29,12 @@
     },
     "aws_cloudfront_vpc_origin": {
       "untested configuration": "needs a protocol policy and TLS versions"
+    },
+    "aws_db_subnet_group": {
+      "default description": "a change of the subnets sends the empty value; the API needs a description for a new group, and its model does not tell whether a later one can be empty"
+    },
+    "aws_docdb_subnet_group": {
+      "default description": "a change of the subnets sends the empty value; the API needs a description for a new group, and its model does not tell whether a later one can be empty"
     },
     "aws_dx_gateway": {
       "untested configuration": "needs a 64-bit ASN"
@@ -33,8 +51,20 @@
     "aws_eks_node_group": {
       "untested service": "the service keeps only children of a cluster in the same import"
     },
+    "aws_elastic_beanstalk_environment": {
+      "default wait_for_ready_timeout": "only the provider uses it, and with an empty value an update waits for no time and fails"
+    },
+    "aws_glue_job": {
+      "default command.name": "each update sends the empty value, and the API accepts only the names of its job types"
+    },
+    "aws_iam_group": {
+      "default path": "a new group name sends the empty value, and the API model needs a path that starts with a slash"
+    },
     "aws_iam_saml_provider": {
       "untested configuration": "needs a metadata document of 1000 characters"
+    },
+    "aws_iam_user": {
+      "default path": "a new user name sends the empty value, and the API model needs a path that starts with a slash"
     },
     "aws_lexv2models_intent": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
@@ -47,6 +77,15 @@
     },
     "aws_medialive_input_security_group": {
       "untested configuration": "needs CIDR rules"
+    },
+    "aws_nat_gateway": {
+      "plan secondary_private_ip_address_count": "discovery leaves this number out for each gateway, which this check does not run"
+    },
+    "aws_neptune_subnet_group": {
+      "default description": "a change of the subnets sends the empty value; the API needs a description for a new group, and its model does not tell whether a later one can be empty"
+    },
+    "aws_opensearchserverless_collection": {
+      "crash validate": "the plugin stops while it validates generated values, but only with synthetic settings; without them it validates the type"
     },
     "aws_organizations_organizational_unit": {
       "untested configuration": "needs the ID of a root or unit"
@@ -79,8 +118,18 @@
     "azurerm_application_gateway": {
       "untested configuration": "needs nested gateway settings that refer to each other"
     },
+    "azurerm_container_registry": {
+      "plan export_policy_enabled": "Azure allows this only for a Premium registry without public network access; the generated one is neither"
+    },
+    "azurerm_mssql_database": {
+      "invalid create_mode": "only a configuration has the import block; no import sets it",
+      "plan transparent_data_encryption_enabled": "Azure allows this only for data warehouse SKUs; the generated database has no such SKU"
+    },
     "azurerm_private_link_service": {
       "untested configuration": "needs a real subnet ID in each address configuration"
+    },
+    "azurerm_redis_cache": {
+      "plan access_keys_authentication_enabled": "Azure allows this only with Entra authentication; the generated cache does not have it"
     },
     "azurerm_ssh_public_key": {
       "untested configuration": "needs a real SSH key"
@@ -89,6 +138,9 @@
   "cloudflare": {
     "cloudflare_account_member": {
       "untested configuration": "needs either roles or policies"
+    },
+    "cloudflare_dns_record": {
+      "invalid content": "the generated A record has data; the API returns data only for other record types"
     },
     "cloudflare_list": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
@@ -128,14 +180,20 @@
     "datadog_powerpack_v2": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
-    "datadog_security_monitoring_suppression": {
-      "crash plan": "the provider reads its configured client while it plans"
-    },
     "datadog_service_definition_yaml": {
       "untested configuration": "needs a service definition document"
     },
+    "datadog_service_level_objective": {
+      "default sli_specification.count.queries.metric_query.data_source": "the provider crashes with an empty value when it builds an update"
+    },
     "datadog_software_catalog": {
       "untested configuration": "needs an entity document"
+    },
+    "datadog_synthetics_test": {
+      "default api_step.request_client_certificate.cert.filename": "each update sends the empty value, and the source does not tell whether the API accepts a certificate without a file name",
+      "default api_step.request_client_certificate.key.filename": "each update sends the empty value, and the source does not tell whether the API accepts a certificate without a file name",
+      "default request_client_certificate.cert.filename": "each update sends the empty value, and the source does not tell whether the API accepts a certificate without a file name",
+      "default request_client_certificate.key.filename": "each update sends the empty value, and the source does not tell whether the API accepts a certificate without a file name"
     },
     "datadog_team_connection": {
       "untested configuration": "needs a nested team"
@@ -144,25 +202,44 @@
       "untested configuration": "needs one kind of notification"
     }
   },
+  "digitalocean": {
+    "digitalocean_project": {
+      "default purpose": "each update sends the empty value, and the API needs a purpose"
+    }
+  },
   "fastly": {
     "fastly_service_acl_entries": {
       "hook service_v1": "the hook asks the API whether the list is empty, and there is no client here"
     }
   },
+  "github": {
+    "github_repository": {
+      "default merge_commit_message": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one",
+      "default merge_commit_title": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one",
+      "default squash_merge_commit_message": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one",
+      "default squash_merge_commit_title": "GitHub leaves this setting out of a response without permission; the API accepts no empty value, so an import does not write one"
+    }
+  },
   "google": {
-    "google_compute_reservation": {
-      "crash plan": "the provider reads its configured client while it plans"
+    "google_compute_subnetwork": {
+      "default log_config.filter_expr": "a change of the log settings sends the empty value, and the API needs an expression"
     },
     "google_container_cluster": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "google_dataproc_cluster": {
+      "default graceful_decommission_timeout": "each update sends the empty value, and the API needs a duration"
     }
   },
   "google-beta": {
-    "google_compute_reservation": {
-      "crash plan": "the provider reads its configured client while it plans"
+    "google_compute_subnetwork": {
+      "default log_config.filter_expr": "a change of the log settings sends the empty value, and the API needs an expression"
     },
     "google_container_cluster": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "google_dataproc_cluster": {
+      "default graceful_decommission_timeout": "each update sends the empty value, and the API needs a duration"
     }
   },
   "helm": {
@@ -196,6 +273,39 @@
     "ibm_cd_toolchain_tool_hostedgit": {
       "config type": "the generated repository has no type; the API returns one for each repository",
       "invalid": "the generated repository has no type; the API returns one for each repository"
+    },
+    "ibm_cis_rate_limit": {
+      "default bypass.name": "each update sends the empty value, and the API accepts only the name url"
+    },
+    "ibm_iam_access_group_policy": {
+      "default resource_attributes.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default resource_tags.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "ibm_iam_authorization_policy": {
+      "default resource_attributes.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "ibm_iam_service_policy": {
+      "default resource_attributes.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default resource_tags.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "ibm_iam_user_policy": {
+      "default resource_attributes.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default resource_tags.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    }
+  },
+  "keycloak": {
+    "keycloak_authentication_subflow": {
+      "config": "every generated name is \"example\", so the object is its own parent; aliases in a realm are unique",
+      "invalid": "every generated name is \"example\", so the object is its own parent; aliases in a realm are unique"
+    },
+    "keycloak_ldap_group_mapper": {
+      "default memberof_ldap_attribute": "each update sends the empty value, and the source does not tell whether Keycloak accepts it as the name of an attribute"
+    },
+    "keycloak_ldap_role_mapper": {
+      "default memberof_ldap_attribute": "each update sends the empty value, and the source does not tell whether Keycloak accepts it as the name of an attribute"
+    },
+    "keycloak_openid_client": {
+      "default client_authenticator_type": "the provider sends the empty value with a later update, and the API accepts only fixed values"
     }
   },
   "kubernetes": {
@@ -204,6 +314,9 @@
     },
     "kubernetes_cluster_role_binding_v1": {
       "untested configuration": "needs a matching role kind and API group"
+    },
+    "kubernetes_config_map_v1_data": {
+      "default field_manager": "only the provider uses it, and the API refuses an apply request without a field manager"
     },
     "kubernetes_cron_job_v1": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
@@ -214,12 +327,18 @@
     "kubernetes_deployment_v1": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
+    "kubernetes_env": {
+      "default field_manager": "only the provider uses it, and the API refuses an apply request without a field manager"
+    },
     "kubernetes_job_v1": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
     "kubernetes_manifest": {
       "config field_manager,wait": "only a configuration has this block; no import sets it",
       "untested configuration": "the argument has no fixed type, so no generated value is a valid manifest"
+    },
+    "kubernetes_mutating_webhook_configuration_v1": {
+      "default webhook.rule.scope": "the provider sends the empty value with a later update, and the API accepts only fixed values"
     },
     "kubernetes_pod_v1": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
@@ -230,18 +349,70 @@
     "kubernetes_role_binding_v1": {
       "untested configuration": "needs a matching role kind and API group"
     },
+    "kubernetes_role_v1": {
+      "plan metadata.generate_name": "the generated role has no name; each real one has, and the provider accepts only one of both"
+    },
+    "kubernetes_secret_v1_data": {
+      "default field_manager": "only the provider uses it, and the API refuses an apply request without a field manager"
+    },
     "kubernetes_stateful_set_v1": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
+    },
+    "kubernetes_validating_admission_policy_v1": {
+      "default spec.match_constraints.exclude_resource_rules.scope": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default spec.match_constraints.namespace_selector.match_expressions.key": "the provider sends the empty value with a later update, and the API needs a text there",
+      "default spec.match_constraints.namespace_selector.match_expressions.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default spec.match_constraints.object_selector.label_selector.match_expressions.key": "the provider sends the empty value with a later update, and the API needs a text there",
+      "default spec.match_constraints.object_selector.label_selector.match_expressions.operator": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default spec.match_constraints.resource_rules.scope": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default spec.variables.expression": "the provider sends the empty value with a later update, and the API needs a text there",
+      "default spec.variables.name": "the provider sends the empty value with a later update, and the API needs a text there"
+    },
+    "kubernetes_validating_webhook_configuration_v1": {
+      "default webhook.rule.scope": "the provider sends the empty value with a later update, and the API accepts only fixed values"
     }
   },
   "logzio": {
+    "logzio_alert_v2": {
+      "default correlation_operator": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
     "logzio_endpoint": {
       "untested configuration": "needs a known endpoint type"
     }
   },
+  "myrasec": {
+    "myrasec_dns_record": {
+      "default upstream_options.fail_timeout": "each update sends the empty value, and the source does not tell whether the API accepts it as a time"
+    }
+  },
   "okta": {
+    "okta_app_oauth": {
+      "default login_mode": "the provider refuses each update of an application without a login URI, except if the mode is DISABLED",
+      "default token_endpoint_auth_method": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "okta_app_saml": {
+      "default saml_version": "the provider sends an update without the sign-on mode, which the API needs"
+    },
     "okta_event_hook": {
       "untested service": "the service refuses the generated URL, because it could hold a credential"
+    },
+    "okta_policy_password": {
+      "default auth_provider": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default call_recovery": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default sms_recovery": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "okta_policy_password_default": {
+      "default call_recovery": "the provider sends the empty value with a later update, and the API accepts only fixed values",
+      "default sms_recovery": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "okta_policy_rule_password": {
+      "default password_unlock": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "okta_user_base_schema_property": {
+      "default user_type": "the provider uses it as the ID of the user type in its requests"
+    },
+    "okta_user_schema_property": {
+      "default user_type": "the provider uses it as the ID of the user type in its requests"
     }
   },
   "openstack": {
@@ -258,8 +429,22 @@
     "*": {
       "untested service": "PAN-OS v2 hooks accept only the object that discovery found. The functional cases run them."
     },
+    "panos_bgp_redist_rule": {
+      "default address_family": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "panos_http_server_profile": {
+      "default http_server.http_method": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
     "panos_ike_crypto_profile": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_layer2_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
+    },
+    "panos_layer3_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
     },
     "panos_loopback_interface": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
@@ -267,8 +452,22 @@
     "panos_nat_policy_rules": {
       "hook nat_policy_rules": "the hook compares the rules with discovery, which did not run"
     },
+    "panos_panorama_bgp_redist_rule": {
+      "default address_family": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
+    "panos_panorama_http_server_profile": {
+      "default http_server.http_method": "the provider sends the empty value with a later update, and the API accepts only fixed values"
+    },
     "panos_panorama_ike_crypto_profile": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
+    },
+    "panos_panorama_layer2_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
+    },
+    "panos_panorama_layer3_subinterface": {
+      "config": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent",
+      "invalid": "every generated name is \"example\", so the interface is its own parent; a real subinterface has another name than its parent"
     },
     "panos_panorama_loopback_interface": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"
@@ -298,6 +497,17 @@
   "tencentcloud": {
     "tencentcloud_cos_bucket": {
       "untested configuration": "needs a bucket name with an account number"
+    },
+    "tencentcloud_dnspod_record": {
+      "default sub_domain": "each update sends the empty value, and the source does not tell whether the API accepts it as a name"
+    },
+    "tencentcloud_gaap_http_domain": {
+      "default certificate_id": "a change of the client certificates sends the empty value, and the API needs an ID"
+    }
+  },
+  "vault": {
+    "vault_token_auth_backend_role": {
+      "default token_type": "each update sends the empty value, and Vault refuses it"
     }
   }
 }

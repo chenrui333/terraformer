@@ -76,20 +76,35 @@ func (p *Provider) GetSupportedService() map[string]terraformutils.ServiceGenera
 	}
 }
 
-func (Provider) ValidateFilters(rawFilters, _ []string) error {
-	aclParser := &ACLGenerator{}
-	for _, rawFilter := range rawFilters {
-		if _, ok := kafkaACLFilterValue(rawFilter); ok {
-			if _, err := aclParser.ParseFilter(rawFilter); err != nil {
-				return err
+// ParseFilters reads the ID of an ACL as one value, whatever it contains. The
+// filter gets the name of the service that imports ACLs.
+func (Provider) ParseFilters(raw []string) ([]terraformutils.ResourceFilter, error) {
+	var filters []terraformutils.ResourceFilter
+	for _, rawFilter := range raw {
+		_, isACL := kafkaACLFilterValue(rawFilter)
+		if !isACL {
+			parsed, err := terraformutils.ParseFilter(rawFilter)
+			if err != nil {
+				return nil, err
 			}
+			filters = append(filters, parsed...)
 			continue
 		}
-		if _, err := terraformutils.ParseFilter(rawFilter); err != nil {
-			return err
+		parsed, err := (&ACLGenerator{}).ParseFilter(rawFilter)
+		if err != nil {
+			return nil, err
+		}
+		for _, filter := range parsed {
+			filter.ServiceName = "acls"
+			filters = append(filters, filter)
 		}
 	}
-	return nil
+	return filters, nil
+}
+
+func (p Provider) ValidateFilters(rawFilters, _ []string) error {
+	_, err := p.ParseFilters(rawFilters)
+	return err
 }
 
 func (Provider) GetResourceConnections() map[string]map[string][]string {

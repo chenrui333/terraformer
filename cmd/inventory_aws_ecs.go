@@ -8,4 +8,5 @@ import awsterraformer "github.com/chenrui333/terraformer/providers/aws"
 
 func init() {
 	inventoryECSConfigSource = awsterraformer.InventoryWithECSConfigLinks
+	inventoryManagerSource = awsterraformer.InventoryWithManagers
 }

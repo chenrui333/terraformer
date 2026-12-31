@@ -16,7 +16,7 @@ func init() {
 
 	const prefix = `^arn:aws(?:-[a-z0-9-]+)?:network-firewall:[a-z0-9-]+:[0-9]{12}:`
 	const name = `/[A-Za-z0-9-]{1,128}$`
-	Register("aws_networkfirewall_firewall", Capability{Service: "networkfirewall", fields: "state delete_protection firewall_policy_change_protection subnet_change_protection", StateID: lazyregexp.New(prefix + `firewall` + name)})
-	Register("aws_networkfirewall_firewall_policy", Capability{Service: "networkfirewall", fields: "state stateful_rule_order stateful_default_actions stateless_default_actions", StateID: lazyregexp.New(prefix + `firewall-policy` + name)})
+	Register("aws_networkfirewall_firewall", Capability{Service: "networkfirewall", fields: "state delete_protection firewall_policy_change_protection subnet_change_protection", StateID: lazyregexp.New(prefix + `firewall` + name), ImportByID: true})
+	Register("aws_networkfirewall_firewall_policy", Capability{Service: "networkfirewall", fields: "state stateful_rule_order stateful_default_actions stateless_default_actions", StateID: lazyregexp.New(prefix + `firewall-policy` + name), ImportByID: true})
 	Register("aws_networkfirewall_rule_group", Capability{Service: "networkfirewall", fields: "type", StateID: lazyregexp.New(prefix + `state(?:ful|less)-rulegroup` + name)})
 }

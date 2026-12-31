@@ -70,7 +70,7 @@ func (s dataScope) observe(name string, raw *string, service, resource string, r
 		s.c.Status = inventory.Incomplete
 		return &r
 	case !valid:
-		r.Evidence = []string{"owner-unverified"}
+		r.Evidence = []string{inventory.OwnerUnverified}
 	case a.AccountID != s.account:
 		r.Ownership = "external"
 		r.OwnerAccount = a.AccountID
@@ -186,6 +186,11 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 				dataBool(fields, "publicly_accessible", v.PubliclyAccessible)
 				dataInt(fields, "promotion_tier", v.PromotionTier, false)
 				r := s.observe(n, v.DBInstanceArn, "rds", "db:"+n, aws.ToString(v.DBInstanceStatus) == "available", fields)
+				if r.Ownership == "account" && strings.HasPrefix(n, "application-autoscaling-") {
+					// Aurora Auto Scaling adds and deletes these readers.
+					r.Ownership, r.Evidence = "external", []string{"autoscaling-reader"}
+				}
+				r.VetControllers(rdsTagMap(v.TagList))
 				dataLink(r, "cluster", "aws_rds_cluster", cluster)
 				dataInstanceLinks(r, &v)
 			}

@@ -3,7 +3,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION
+from aws_api import ACCOUNT, REGION, adoptable
 from aws_json import json_case
 
 
@@ -64,4 +64,11 @@ def case(key):
 
     result["check_hcl"] = check_hcl
     result["identity"] = identity
-    return result
+
+    def scan(action, request):
+        request.pop("IncludePlannedDeletion", None)
+        return respond(action, request)
+
+    return adoptable(result, {"aws_secretsmanager_secret": [arn]},
+                     state_only={"aws_secretsmanager_secret": ["force_overwrite_replica_secret", "recovery_window_in_days"]},
+                     scan=json_case(key, "secretsmanager", "secretsmanager", scan, expected={}, discovery=[], reads=[]))

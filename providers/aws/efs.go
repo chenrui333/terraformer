@@ -63,7 +63,7 @@ func (g *EfsGenerator) InitResources() error {
 }
 
 func (g *EfsGenerator) shouldLoadEFSResource(serviceNames ...string) bool {
-	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
+	return selectsAWSResource(g.Filter, []string{"efs_"}, serviceNames...)
 }
 
 func (g *EfsGenerator) loadFileSystem(svc *efs.Client, loadFileSystems, loadMountTargets, loadFileSystemPolicies bool) error {

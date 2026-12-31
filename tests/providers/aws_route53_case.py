@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from aws_api import XML, api_case
+from aws_api import XML, adoptable, api_case
 
 
 def case(key):
@@ -115,4 +115,4 @@ def case(key):
     )
     result["identity"] = identity
     result["imports"] = {("aws_route53_zone", zone_id): zone_id}
-    return result
+    return adoptable(result, {"aws_route53_zone": [zone_id]})

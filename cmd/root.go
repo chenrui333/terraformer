@@ -33,6 +33,9 @@ func newCmdRoot(run *importRun) *cobra.Command {
 			if err := run.checkOutcomeFlags(cmd); err != nil {
 				return err
 			}
+			if err := run.checkReportFile(cmd); err != nil {
+				return err
+			}
 			run.cmd = cmd
 			if err := run.ctx.Err(); err != nil {
 				return err
@@ -53,7 +56,7 @@ func newCmdRoot(run *importRun) *cobra.Command {
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
 	if inventorySource != nil || kubernetesInventory != nil {
-		cmd.AddCommand(newInventoryCmd(inventorySource, inventorySourceV2, inventoryECSConfigSource))
+		cmd.AddCommand(newInventoryCmd(inventorySource, inventorySourceV2, inventoryECSConfigSource, inventoryManagerSource))
 	}
 	if inventorySource != nil {
 		cmd.Example = "  terraformer inventory aws --region us-east-1 --types aws_vpc\n" + cmd.Example
@@ -118,7 +121,13 @@ func (run *importRun) end(err error) error {
 	if refused && reportErr != nil {
 		err = errors.New(err.Error())
 	}
-	return errors.Join(err, reportErr, run.held.close())
+	err = errors.Join(err, reportErr, run.held.close())
+	if err != nil && !refused {
+		if status := run.status(); status != "" {
+			err = errors.Join(err, errors.New(status))
+		}
+	}
+	return err
 }
 
 // ExitStatus distinguishes completed reviews and refused strict imports from

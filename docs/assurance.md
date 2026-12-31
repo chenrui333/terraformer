@@ -57,7 +57,8 @@ A manifest with every key looks like this:
   },
   "mapping": "pairs.json",
   "policy": "decisions.json",
-  "previous": "previous-review.json"
+  "previous": "march-review.json",
+  "history": ["january-review.json", "february-review.json"]
 }
 ```
 
@@ -71,9 +72,13 @@ A manifest with every key looks like this:
 | `mapping` | Which source resource became which destination resource. | [Write a pairs file](comparison.md#identify-counterparts) |
 | `policy` | Exceptions that a person decided, such as running both sides. | [Write a decisions file](migration-review.md#record-retention-and-exclusions) |
 | `previous` | The last private review, for telling new blockers from old ones. | [Keep the private report](#keep-the-private-report) |
+| `history` | The private reviews before that one, oldest first. | [Follow a migration over months](#follow-a-migration-over-months) |
 
 Paths are relative to the directory that contains the manifest, not to your
 shell. If `--manifest` names a link to a file, that is the link's directory.
+Windows removes `link\..` from a path before it follows the link, other systems
+follow it first. The evidence always comes from the folder of the manifest that
+the system opened.
 `~` and variables are not expanded. The report lists whatever you leave out under
 "Not supplied". Unknown, repeated or null keys are errors, and so is a listed file
 that does not exist. An error names the key and the fix, but never the path.
@@ -123,9 +128,10 @@ of one run. Never match numbers between runs.
 | Reason | Meaning |
 |---|---|
 | `managed`, `shared`, `expected_difference`, `context_only`, `ready_for_review` | Information only. It has one owner, several dependents, a difference that `mapping` expects, or comes from `context`. |
+| `handed_over` | Information only. Both sides are the same account and region, and exactly one destination state took it over. It needs no pair. If the two scans show different settings for it, that is still `configuration_drift`. A setting that neither scan has is missing evidence, as for a mapped pair. |
 | `missing_destination`, `unexpected_destination` | The resource was observed on one side only. |
 | `configuration_drift` | A paired resource has a different setting. |
-| `unresolved_identity` | Not paired with the other side. Add the pair to `mapping`. |
+| `unresolved_identity` | Not paired with the other side. Add the pair to `mapping`. A pair keeps it if one of its references leads out of the two inventories, for example from a cluster to a global role. No mapping can settle that. Compare the reference by hand. |
 | `review_ownership` | No supplied state owns it. |
 | `duplicate_ownership` | Two states or addresses of the same side own it. |
 | `cross_state_conflict`, `other_side_owner` | State of the other side owns it, in addition to or instead of its own side. |
@@ -135,7 +141,7 @@ of one run. Never match numbers between runs.
 | `manual_migration` | Its state is tainted, deposed or otherwise needs a manual step. |
 | `unverified_partition` | A version 1 global inventory does not record its AWS partition. |
 | `blocked_dependency`, `cycle` | It depends on a blocked resource, or on itself through others. |
-| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `scan_no_longer_supplied` | Evidence is missing. The report explains each one that occurs. |
+| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified`, `state_no_longer_supplied`, `scan_no_longer_supplied`, `owner_without_lineage` | Evidence is missing. The report explains each one that occurs. |
 | `policy_active`, `policy_expired`, `policy_ambiguous` | A recorded decision applies. See below. |
 
 ### Missing or old evidence
@@ -151,12 +157,12 @@ plain words what is missing and what to do. Three results are easy to misread:
 
 ### Policy decisions
 
-A decision recorded in `policy` never removes a finding. Its status decides
-whether it blocks by itself:
+A decision recorded in `policy` never removes a finding. It states an intent, and proves
+neither identity nor ownership. Its status decides whether it blocks by itself:
 
 | Decision status | Effect on readiness |
 |---|---|
-| `active` | None. The decision matches a resource and has not expired. It is listed for a person to confirm, and the blocker gates pass. |
+| `active` | None. The decision matches a resource and has not expired. It is listed for a person to confirm, and fails no blocker gate by itself. |
 | `expired`, `ambiguous` | `blocked` |
 | `unmatched`, `unverified` | `incomplete` |
 
@@ -176,18 +182,23 @@ including an unmatched or unverified declaration, takes precedence (exit 3).
 
 `resolved_blockers` lists former blockers that are gone, with evidence to show
 it. `unconfirmed_resolutions` lists former blockers that are no longer reported
-but cannot be called resolved. There are three causes:
+but cannot be called resolved. The causes are:
 
 * The resource is missing from the current inventory. It may have been deleted,
   or moved out of the scan.
-* The review still has another finding, a policy decision or an evidence gap.
-  Fixing one of several blockers therefore lands here until the rest are done.
-* The inventories are not newer than the previous ones, or a state has no
-  lineage.
+* The evidence for this finding is incomplete now. For example, the scan of its
+  type on either side, or a state that claimed it.
+* The inventories are not newer than the previous ones.
+* It is about owners, and a review lists a
+  [state without a lineage](#states-without-a-lineage) on either side.
+* An earlier review had a scan or a state that is not listed now.
 
-Findings about a whole side, such as state for an object that discovery did not
-observe, always land here once they are gone. Check all of these yourself. The
-blocker gates do not count them.
+Otherwise, only the evidence for the finding itself counts. Problems of other
+resources do not stop a blocker from being resolved. A finding about a whole side,
+such as state for an object that discovery did not observe, needs complete scans and
+states of both sides. Check the unconfirmed ones yourself. The blocker gates do not
+count them. [Progress over several reviews](#follow-a-migration-over-months) uses the
+same rules.
 
 ### New and recurring blockers
 
@@ -209,6 +220,9 @@ Markdown and HTML start with short answers. In JSON they are here:
 | What blocks retirement of the source? | `plan.retirement_blockers` |
 | Which evidence is missing or old? | `explanations` |
 | What changed since the previous assessment? | `new_blockers`, `recurring_blockers`, `resolved_blockers`, `unconfirmed_resolutions`, `plan.before` and `plan.ownership_changes` |
+| What is still unverified? | `progress.findings` with the state `unverified`, and `progress.disappeared_resources` that are not `proven` |
+| What has conflicting owners? | `ownership_conflicts` |
+| Which groups have nothing that holds back a review? | `plan.groups` with `review` = `reviewable` |
 | Which decisions expire soon? | `decisions` with `expires_soon` |
 | Which dependencies cross the boundary? | `plan.verified_boundary_dependencies` and `plan.inferred_boundary_dependencies` |
 
@@ -216,6 +230,63 @@ JSON gives counts. Add `--resources` for one row per source resource under
 `plan.resources`, with its status, owner, wave, group and reasons. It also lists the groups
 that have nothing left to move, which are otherwise only counted. For 100,000 resources
 this can add more than 20 MB. The HTML page always has these rows.
+
+### Follow a migration over months
+
+Keep the private report of every review that matters, for example one a month. List them
+in `history`, from the oldest to the newest, with the last one as `previous`:
+
+```sh
+terraformer assess --manifest review.json --max-age 24h \
+  --private-report april-review.json --format html > april.html
+```
+
+The order is yours to give. A review whose scan is older than the one before it is an
+error that names its position, also if it is the current one. Reviews without a scan time
+prove nothing new, and do not change what the next one must follow. So is one for another account, region or partition. For
+several regions or accounts, keep one series for each pair of inventories.
+
+The section "Progress" (`progress` in JSON) then follows every finding from the first
+review to this one. A finding is one reason on one resource, or on a whole side:
+
+| State | Meaning |
+|---|---|
+| `new` | Only this review reports it. |
+| `recurring` | Earlier reviews report it too, and nothing showed that it was solved in between. |
+| `returned` | It was solved, and is back. |
+| `unverified` | It is not reported any more, but the evidence cannot show why. |
+| `solved` | Newer and complete evidence no longer shows it. |
+| `accepted` | The setting still differs, but `mapping` now expects that. |
+| `resource_gone` | A newer and complete scan no longer shows the resource. Nothing shows who removed it. |
+
+`solved` needs all of this: newer scans on both sides than those that last showed the
+finding, a complete scan of its type on both sides, no scan or state that is missing since
+any earlier review, and no other gap on the same resource. A later gap turns `solved`
+back into `unverified`, and `last_confirmed_review` says when it was last proven. A
+finding about owners also needs a lineage for every state of the series. A finding about a decision needs
+at least one decision in `policy`, because an empty list looks like a forgotten file.
+
+A scan or state that any listed review had and this one lacks makes the evidence incomplete,
+even if `previous` lacked it too. To clear the gap, list it again. For a workspace that was
+retired, list its empty state in one review. A new state that owns the same resources also
+explains why the old one is missing.
+
+`resource_gone` needs a scan that can prove it. For some types, AWS or Terraformer never
+promises a complete list, for example Lambda aliases, SNS subscriptions, EC2 fleets, target
+attachments and S3 bucket settings. When such a resource disappears, it stays `unverified`.
+So does one of another account, which may only have stopped sharing it.
+
+"Resources that disappeared" separates those that a complete scan no longer shows from
+those that a missing, old or incomplete scan does not show. The second kind may still exist.
+
+When you retire a source resource, its replacement gets the reason
+`unexpected_destination`. If the series shows that the source resource existed and is gone,
+the finding says so (`source_gone`). That needs a mapping that still names this pair. The
+gates still count the finding.
+
+A private report does not say which context scans were empty. If you use only the reports,
+with `migration-diff`, such a scan looks missing. `assess` knows better if the manifest
+still lists it.
 
 ### Before and now
 
@@ -278,6 +349,17 @@ stays the same, it does not affect the numbers.
 "new state" has a lineage that the previous review did not have. To retire a workspace,
 list its empty state in one review and use that review as the next `previous`.
 
+### States without a lineage
+
+Terraform gives every state a lineage. Nothing shows that a state without one is the same as
+before. If any review in `history`, `previous` or the current one lists such a state, the
+series cannot settle who owns what. No finding about owners becomes `solved`, the limit is
+`owner_without_lineage`, and `blockers`, `new-blockers` and `ownership-conflicts` cannot pass.
+They are `not_evaluable`, or `fail` if there is a definite problem.
+
+To get out, give the state a lineage and start a new `history`. A single assessment without
+`previous` is not affected.
+
 ### Limits
 
 "Limits" (`limits` in JSON) lists why finding nothing would prove nothing:
@@ -290,7 +372,8 @@ list its empty state in one review and use that review as the next `previous`.
 | `unresolved_state_claims` | State resources of a scanned type that cannot be matched to one object, or whose object a [complete scan can miss](adoption.md#when-state-and-inventory-ids-differ). Another owner may be hidden, even if no row is marked `unsupported`. A resource with several such instances counts once. |
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
-| `state_no_longer_supplied`, `scan_no_longer_supplied` | The previous review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
+| `state_no_longer_supplied`, `scan_no_longer_supplied` | An earlier review had a scan or a state that is not listed now. See [Before and now](#before-and-now). |
+| `owner_without_lineage` | A review of the series lists a state without a lineage. See [States without a lineage](#states-without-a-lineage). |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
 | Others, such as `freshness_unverified` or `incomplete_coverage` | The same evidence gaps that `migration-diff` reports. |
 
@@ -298,7 +381,8 @@ With an age limit (the first two rows), no gate can pass, because every gate
 reads both sides. A gate that finds a definite problem still fails. No blocker is
 confirmed as resolved either. The limits
 `state_only_without_coverage` and `unresolved_state_claims` affect only
-`ownership-conflicts`. Any other limit stops `new-blockers` and `unreviewed-changes` from passing. Evidence
+`ownership-conflicts`. `owner_without_lineage` affects every gate that needs to know the
+owner, but not `drift` and `stale-evidence`. Any other limit stops `new-blockers` and `unreviewed-changes` from passing. Evidence
 gaps that were already in the previous review do not limit `new-blockers`.
 
 ## Plan the order
@@ -314,6 +398,8 @@ never says that applying or deleting anything is harmless.
   or that another party manages.
 * **Groups.** No verified dependency leads from one group to another, so different people
   can review them. A prerequisite that several groups need is `shared` and belongs to none.
+  The report says what a reviewer of each group finds first, also in what it needs from
+  outside: missing evidence, open findings, a need for coordination, or nothing.
 * **Sets.** Resources that need each other have no order. They move together.
 
 A dependency is **verified** if AWS reported it with enough detail to identify the other
@@ -322,6 +408,9 @@ dependencies decide waves, groups and sets. Inferred ones that would change the 
 listed on their own, with the change: something moves to a later wave, or both resources
 move together. Confirm them before you rely on the order. The others are only counted by
 type. A report lists at most 10,000 and says how many it left out.
+
+A finished database snapshot does not need the database or the snapshot that it was made
+from. AWS keeps it when they are deleted, so those links do not count as dependencies.
 
 A **boundary** dependency leads to something that does not move along: a resource on the
 other side, one that a decision keeps, one of another owner or from a `context`
@@ -343,16 +432,33 @@ These reasons explain why a resource needs manual coordination or cannot be reti
 | `unclear_owner` | The evidence does not show exactly one source owner. |
 | `recorded_decision` | An active decision covers it. |
 | `replacement_not_observed` | A scan is incomplete, so the replacement may already exist. Do not create it twice. |
-| `no_replacement`, `replacement_not_owned`, `replacement_has_findings` | It has no mapped replacement, or that one lacks a single owner or has blockers. |
+| `no_replacement`, `replacement_not_owned`, `replacement_has_findings` | It has no mapped replacement, or that one lacks a single owner or has blockers. A resource that an active decision keeps needs no replacement. |
 | `owned_by_destination` | A destination state claims this very resource. Do not delete it or create it again. |
 | `needed_by_source`, `needed_by_destination` | A source or destination resource needs it, even if that one is already replaced. Retire consumers first. |
+| `needed_by_kept` | A resource that an active decision keeps needs it, directly or through others. For example, a kept backup needs its key. |
+
+"Before the source can go" (`plan.retirement_conditions`) turns these reasons into a list of
+conditions. Each one is met, not met, or unknown because evidence is missing. All of them are
+necessary, and none of them permits a deletion.
+
+No scan or state shows some things at all. The report names the ones that matter for the
+observed resources (`plan.not_visible`), so that you can ask their owners:
+
+| Code | What nobody can see here |
+|---|---|
+| `clients` | Which applications still connect to a database, queue, function or other service. |
+| `permissions` | What policies, trust conditions and grants allow, and which other accounts rely on that. |
+| `data` | Whether both sides hold the same data, objects and recovery points. |
+| `encrypted_data` | What else a key encrypts, such as backups and objects. |
+| `name_resolution` | Where the registrar and the parent zone point, and which old answers are still cached. |
+| `traffic` | Whether traffic still flows, and what is connected outside AWS. |
 
 A resource without such a reason still needs a person to check traffic, data and users.
 If `evidence_complete` is `false`, missing evidence can hide more dependencies.
 
 The [walkthroughs](migration-walkthroughs.md) contain tested examples: a move between
 accounts, an EKS replacement, a database, a DNS cutover, a shared network, an interrupted
-move and a rollback.
+move, a rollback, merged workspaces, a shared database and the retirement of an old account.
 
 ## Read it in a browser
 
@@ -361,10 +467,15 @@ terraformer assess --manifest review.json --max-age 24h --format html > review.h
 ```
 
 Open the file. It loads nothing from the network and its own policy forbids it. The page
-has the same sections as Markdown and a table of all resources, which you can search and
-filter. Select a resource to see why it is in its wave, what it needs and what needs it.
-Everything works with the keyboard. Printing includes the first 2,000 resources that
-match the filters.
+has the same sections as Markdown and two tables that you can search and filter: all
+findings with their history, and all resources. Select a resource to see why it is in its
+wave, what became of its findings, what it needs and what needs it. The lists of waves and
+groups lead to their resources. Everything works with the keyboard. Printing includes the
+first 2,000 rows of each table that match the filters.
+
+With 20,000 resources on two sides, 20,000 findings and three reviews, the page has 1.5 MB
+and opens in less than a second. `assess` needed 90 MiB of memory and half a second for it.
+It keeps at most two reviews in memory, however many `history` lists.
 
 No format contains identities, but each one shows part of your topology between numbered
 resources:
@@ -385,7 +496,7 @@ unless all of them pass. The full report is still printed.
 
 | Gate | Fails on |
 |---|---|
-| `blockers` | Any blocker. An active decision is not one. |
+| `blockers` | Any blocker. An active decision is not one, but it does not clear the other findings of its resource either. A kept resource without a pair still fails this gate. |
 | `new-blockers` | Blockers that `previous` did not have |
 | `ownership-conflicts` | Duplicate owners, claims from both sides, or state for an object that a complete scan did not observe |
 | `incomplete-evidence` | Missing evidence, inventories that fail `--max-age`, or inventories completed after `--as-of` |

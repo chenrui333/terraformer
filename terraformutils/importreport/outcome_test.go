@@ -4,6 +4,7 @@ package importreport
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -398,5 +399,66 @@ func TestFailedNamesakesCountSeparately(t *testing.T) {
 	}
 	if s := r.Summary(); s.ResourcesFailed != 2 || s.ResourcesPanic != 1 {
 		t.Errorf("the summary counts %d failed objects and %d panics, want 2 and 1", s.ResourcesFailed, s.ResourcesPanic)
+	}
+}
+
+func TestOutputStatus(t *testing.T) {
+	schema := struct {
+		Properties struct {
+			Scopes struct {
+				Items struct {
+					Properties struct {
+						Output struct {
+							Properties struct{ Status struct{ Enum []OutputStatus } }
+						}
+					}
+				}
+			}
+		}
+	}{}
+	data, err := os.ReadFile("../../docs/schemas/import-outcome-v1.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	documented := schema.Properties.Scopes.Items.Properties.Output.Properties.Status.Enum
+	for _, tc := range []struct {
+		name string
+		act  func(*Report)
+		want OutputStatus
+	}{
+		{"not written", func(*Report) {}, OutputWithheld},
+		{"cancelled", func(r *Report) { r.ScopeCancelled() }, OutputWithheld},
+		{"written", func(r *Report) { r.ScopePublished(0, nil) }, OutputPublished},
+		{"interrupted service", func(r *Report) {
+			r.Add(ResourceEvent{Service: "disks", Status: StatusFailed, Reason: ReasonCancelled})
+			r.ScopeCancelled()
+		}, OutputWithheld},
+		{"failed service before an interrupt", func(r *Report) {
+			r.Add(ResourceEvent{Service: "disks", Status: StatusFailed})
+			r.ScopeCancelled()
+		}, OutputFailed},
+		{"failed service", func(r *Report) { r.Add(ResourceEvent{Service: "disks", Status: StatusFailed}) }, OutputFailed},
+		{"failed write", func(r *Report) { r.FailScope(0, ResourceEvent{Status: StatusFailed}) }, OutputFailed},
+		{"journal after a failed write", func(r *Report) {
+			r.FailScope(0, ResourceEvent{Status: StatusFailed})
+			r.ScopeUnfinished(0)
+		}, OutputNeedsRecovery},
+		{"journal after the write", func(r *Report) {
+			r.ScopePublished(0, nil)
+			r.ScopeUnfinished(0)
+		}, OutputNeedsRecovery},
+	} {
+		r := New()
+		r.BeginScope("sample", 0, Output{})
+		r.RecognizeService("disks")
+		r.ServiceDiscovered("disks", 0, 1)
+		tc.act(r)
+		got := r.Outcome(Options{Command: CommandImport}).Scopes[0].Output.Status
+		if got != tc.want || !slices.Contains(documented, got) {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

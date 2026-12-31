@@ -588,21 +588,22 @@ func TestPreservePriorStateID(t *testing.T) {
 		},
 	}
 	next := &tfcompat.InstanceState{}
+	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": {Type: cty.String, Computed: true}}}
 
-	preservePriorStateID(next, previous)
+	preservePriorStateID(next, previous, block)
 	if next.ID != previous.ID {
 		t.Fatalf("preserved ID = %q, want %q", next.ID, previous.ID)
 	}
 
 	next.ID = "provider-id"
-	preservePriorStateID(next, previous)
+	preservePriorStateID(next, previous, block)
 	if next.ID != "provider-id" {
 		t.Fatalf("existing ID = %q, want provider-id", next.ID)
 	}
 
 	withoutOptIn := &tfcompat.InstanceState{ID: "import-id"}
 	next = &tfcompat.InstanceState{}
-	preservePriorStateID(next, withoutOptIn)
+	preservePriorStateID(next, withoutOptIn, block)
 	if next.ID != "" {
 		t.Fatalf("unmarked ID = %q, want empty", next.ID)
 	}

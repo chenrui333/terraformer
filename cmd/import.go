@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -31,6 +32,7 @@ import (
 type ImportOptions struct {
 	run           *importRun
 	dropped       []string // requested services that the connected target does not have
+	earlier       *earlierOutput
 	Resources     []string
 	Excludes      []string
 	PathPattern   string
@@ -107,6 +109,8 @@ const DefaultPathPattern = "{output}/{provider}/{service}/"
 const DefaultPathOutput = "generated"
 const DefaultState = "local"
 
+const planFile = "plan.json"
+
 // An importRun spans the scopes of one command, never saved plan data.
 type importRun struct {
 	ctx context.Context
@@ -124,6 +128,8 @@ type importRun struct {
 	pending []pendingScope
 	held    heldPlans
 	outputs map[string]bool // folders of the pending scopes
+	needs   []terraformoutput.Need
+	folders map[int]string // path pattern with real names, by scope
 }
 
 // pendingScope is a scope that a strict command can publish.
@@ -281,6 +287,13 @@ func importScope(provider terraformutils.ProviderGenerator, options ImportOption
 	providerMapping := terraformutils.NewProvidersMapping(provider)
 	eventStart := processReport.EventCount()
 
+	options.nameScope(processReport, provider)
+	if err := options.inspectOutput(provider); err != nil {
+		if options.run != nil && options.run.strict {
+			err = fmt.Errorf("nothing was published: %w", err)
+		}
+		return failPublication(processReport, processReport.CurrentScope(), provider.GetName(), err)
+	}
 	initAllServicesResources(providerMapping, options, sessionKey, providerWrapper, processReport)
 	if err := ctx.Err(); err != nil {
 		return err
@@ -306,7 +319,7 @@ func refreshScope(ctx context.Context, mapping *terraformutils.ProvidersMapping,
 }
 
 func validateImportFilters(provider terraformutils.ProviderGenerator, filters, resources, excludes []string) error {
-	parsed, err := terraformutils.ParseFilters(filters)
+	parsed, err := parseFilters(provider, filters)
 	if err == nil {
 		if err := terraformutils.CheckFilters(provider.GetName(), parsed, nil); err != nil {
 			return err
@@ -436,6 +449,17 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 		// InitService is the provider's factory. Capture its newly selected
 		// generator before selecting the next service on this scope.
 		check, err := initServiceResources(service, provider, options, providerWrapper, report)
+		if options.context().Err() != nil && errors.Is(err, context.Canceled) {
+			// The next services never started, but this one did.
+			report.Add(importreport.ResourceEvent{
+				Service:  service,
+				Status:   importreport.StatusFailed,
+				Category: importreport.CategoryUnknown,
+				Error:    "discovery was interrupted",
+				Reason:   importreport.ReasonCancelled,
+			})
+			return
+		}
 		if err != nil {
 			cat := importreport.ClassifyError(err)
 			if cat == importreport.CategoryAuth {
@@ -507,6 +531,7 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	}
 	plan := &ImportPlan{
 		Provider:         providerMapping.GetBaseProvider().GetName(),
+		ProviderVersion:  providerMapping.ProviderVersion(),
 		Options:          options,
 		Args:             args,
 		ImportedResource: resourcesByService,
@@ -535,16 +560,17 @@ func (plan *ImportPlan) preflight(provider terraformutils.ProviderGenerator) err
 		return err
 	}
 	if checked.Options.Plan {
-		return checked.checkPlanDestination(checked.planFolder(provider), "plan.json")
+		return checked.checkPlanDestination(checked.planFolder(provider), planFile)
 	}
-	if _, err := checked.Options.bucketState(); err != nil {
+	bucket, err := checked.Options.bucketState()
+	if err != nil {
 		return err
 	}
-	return terraformoutput.Preflight(checked.destinations(provider), checked.Options.State == "bucket")
+	return terraformoutput.Preflight(plan.Options.context(), checked.destinations(provider), bucket)
 }
 
 func (plan *ImportPlan) planFolder(provider terraformutils.ProviderGenerator) string {
-	return Path(plan.Options.PathPattern, provider.GetName(), "terraformer", plan.Options.PathOutput)
+	return plan.Options.folder(provider, "terraformer")
 }
 
 func (plan *ImportPlan) publish(provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
@@ -555,28 +581,28 @@ func (plan *ImportPlan) publish(provider terraformutils.ProviderGenerator, repor
 			err = plan.bindScope(provider)
 		}
 		if err == nil {
-			err = ExportPlanFile(plan, plan.planFolder(provider), "plan.json")
+			err = ExportPlanFile(plan, plan.planFolder(provider), planFile)
 		}
 	} else {
 		err = ImportFromPlan(provider, plan)
 	}
 	if err != nil {
+		if plan.exported {
+			report.ScopePublished(scope, plan.serviceCounts())
+			plan.recordPublished(report)
+		}
 		return plan.publicationFailed(report, scope, err)
 	}
 	report.ScopePublished(scope, plan.serviceCounts())
+	if plan.unfinished {
+		report.ScopeUnfinished(scope)
+	}
 	plan.recordPublished(report)
 	return nil
 }
 
 func (plan *ImportPlan) publicationFailed(report *importreport.Report, scope int, err error) error {
-	report.FailScope(scope, importreport.ResourceEvent{
-		Service:  plan.Provider,
-		Status:   importreport.StatusFailed,
-		Category: importreport.ClassifyError(err),
-		Error:    err.Error(),
-		Reason:   importreport.ReasonFor(err, importreport.ReasonPublication),
-	})
-	return err
+	return failPublication(report, scope, plan.Provider, err)
 }
 
 // Count only resources in successfully published output.
@@ -609,6 +635,37 @@ func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 	}
 }
 
+// interruptGrace lets a service that takes the context end its requests.
+const interruptGrace = time.Second
+
+// interruptible stops waiting for discovery soon after an interrupt. Many
+// services and some SDKs take no context. They only read, and the command
+// publishes nothing after an interrupt, so they can be left behind until the
+// process exits.
+func interruptible(ctx context.Context, discover func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- terraformutils.CatchPanic(discover) }()
+	// Some clients answer an interrupt with an error of their own, or with the
+	// last response.
+	caused := func(err error) error {
+		if err != nil && ctx.Err() != nil {
+			return fmt.Errorf("%w: %w", ctx.Err(), err)
+		}
+		return err
+	}
+	select {
+	case err := <-done:
+		return caused(err)
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-done:
+		return caused(err)
+	case <-time.After(interruptGrace):
+		return ctx.Err()
+	}
+}
+
 func initServiceResources(service string, provider terraformutils.ProviderGenerator,
 	options ImportOptions, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) (*terraformutils.FilterCheck, error) {
 	log.Println(provider.GetName() + " importing... " + service)
@@ -624,16 +681,22 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		log.Printf("%s error parsing filters for %s, err: %s\n", provider.GetName(), service, err)
 		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
 	}
-	check := terraformutils.NewFilterCheck(options.Filter, selected)
-	if initializer, ok := selected.(contextResourceInitializer); ok {
-		err = initializer.InitResourcesContext(options.context())
-	} else {
-		err = selected.InitResources()
-	}
+	filters, err := parseFilters(provider, options.Filter)
 	if err != nil {
+		return nil, importreport.WithReason(importreport.ReasonOperatorInput, err)
+	}
+	check := terraformutils.NewFilterCheck(options.Filter, selected)
+	if service, ok := selected.(interface{ UseContext(context.Context) }); ok {
+		service.UseContext(options.context())
+	}
+	discover := selected.InitResources
+	if initializer, ok := selected.(contextResourceInitializer); ok {
+		discover = func() error { return initializer.InitResourcesContext(options.context()) }
+	}
+	if err := interruptible(options.context(), discover); err != nil {
 		return nil, importreport.ProviderFailure("resource discovery", err)
 	}
-	if err := checkDiscoveredFilters(provider.GetName(), options.Filter, selected.GetResources()); err != nil {
+	if err := terraformutils.CheckFilters(provider.GetName(), filters, terraformutils.ResourceTypes(selected.GetResources())); err != nil {
 		return nil, err
 	}
 	if configurer, ok := selected.(importProviderConfigurer); ok {
@@ -649,21 +712,10 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		return nil, importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), fmt.Errorf("read %s schema: %w", service, err))
 	}
 	report.Requested(service, withFullTypes(check.Requests(), provider.GetName(), providerWrapper), check.Types())
-	report.ServiceDiscovered(service, requestedIDs(options.Filter, service, selected.GetResources()), len(selected.GetResources()))
+	report.ServiceDiscovered(service, requestedIDs(filters, service, selected.GetResources()), len(selected.GetResources()))
 	log.Println(provider.GetName() + " done importing " + service)
 
 	return check, nil
-}
-
-func checkDiscoveredFilters(provider string, raw []string, resources []terraformutils.Resource) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	filters, err := terraformutils.ParseFilters(raw)
-	if err != nil {
-		return err
-	}
-	return terraformutils.CheckFilters(provider, filters, terraformutils.ResourceTypes(resources))
 }
 
 func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
@@ -836,12 +888,16 @@ func (plan *ImportPlan) bindScope(provider terraformutils.ProviderGenerator) err
 	return plan.checkScope()
 }
 
-func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
-	plan, err := plan.withPublicTarget(provider.GetName())
+func publishPlan(provider terraformutils.ProviderGenerator, original *ImportPlan) error {
+	plan, err := original.withPublicTarget(provider.GetName())
 	if err != nil {
 		return err
 	}
 	if err := plan.bindScope(provider); err != nil {
+		return err
+	}
+	version, err := providerwrapper.Constraint(provider.GetName(), plan.ProviderVersion)
+	if err != nil {
 		return err
 	}
 	options := plan.Options
@@ -857,7 +913,7 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 	render := func(g *terraformoutput.Generation, service string, resources []terraformutils.Resource) {
 		path := g.Path
 		g.RenderResources = func(stage string) ([]terraformutils.Resource, error) {
-			if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
+			if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort, version); err != nil {
 				return nil, err
 			}
 			if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
@@ -906,7 +962,13 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 	if err != nil {
 		return err
 	}
-	return terraformoutput.Publish(options.context(), generations, bucket)
+	live, err := terraformoutput.PublishBatch(options.context(), generations, bucket)
+	if live && err != nil {
+		log.Println(err)
+		_, original.unfinished = errors.AsType[*terraformoutput.UnfinishedError](err)
+		return nil
+	}
+	return err
 }
 
 // destinations returns the folders of a plan without their content: one for
@@ -914,9 +976,13 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 func (plan *ImportPlan) destinations(provider terraformutils.ProviderGenerator) []terraformoutput.Generation {
 	options, owner := plan.Options, plan.outputOwner()
 	generation := func(service string, counts map[string]int) terraformoutput.Generation {
-		return terraformoutput.Generation{
-			Path: Path(options.PathPattern, provider.GetName(), service, options.PathOutput), Owner: owner, Counts: counts, Replay: plan.isReplay(),
+		g := terraformoutput.Generation{Path: options.folder(provider, service), Owner: owner, Counts: counts, Replay: plan.isReplay()}
+		if options.earlier != nil {
+			if folder, ok := options.earlier.folders[g.Path]; ok {
+				g.Since = &folder
+			}
 		}
+		return g
 	}
 	if !strings.Contains(options.PathPattern, "{service}") {
 		return []terraformoutput.Generation{generation("", plan.serviceCounts())}

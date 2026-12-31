@@ -82,6 +82,7 @@ func TestAdoptRawStates(t *testing.T) {
   from = module.env["prod"].module.net[0].aws_vpc.this["blue"]
   to   = module.new.aws_vpc.primary["blue"]
 }` || blocks[1] != `import {
+  # manager_unverified: Crossplane or eksctl can manage this object without a tag.
   to = aws_vpc.new
   id = "vpc-87654321"
 }` {
@@ -154,10 +155,10 @@ func TestAdoptMixedStateAndProviderInstances(t *testing.T) {
  {"mode":"managed","type":"newrelic_alert_policy","name":"policy","instances":[{"attributes":{"account_id":12345}}]},
  {"mode":"data","type":"other","name":"foreign","instances":[{"attributes":{"region":12}}]}
  ]}`)
-	regional := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"vpc-12345678","ownership":"account"}]},{"type":"aws_rds_cluster","status":"complete","resources":[{"id":"multi-az","ownership":"account","config":{"engine":"postgres"}}]}]}`)
+	regional := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"vpc-12345678","ownership":"account"}]},{"type":"aws_subnet","status":"complete","resources":[{"id":"subnet-12345678","ownership":"account"}]}]}`)
 	global := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"global","collections":[{"type":"aws_iam_role","status":"complete","resources":[{"id":"Role","ownership":"account"}]}]}`)
-	r := readAdoption(t, "--inventory", regional, "--state", state, "--target", "1:aws_rds_cluster.database=multi-az")
-	if r.Unsupported != 1 || r.OutOfScope != 1 || len(r.Findings) != 2 || !strings.Contains(r.Findings[0].Block, `id = "multi-az"`) || r.Findings[1].Status != "managed" || !strings.HasSuffix(r.Findings[1].Owners[0].Provider, `.by_region["east"]`) {
+	r := readAdoption(t, "--inventory", regional, "--state", state, "--target", "1:aws_subnet.database=subnet-12345678")
+	if r.Unsupported != 1 || r.OutOfScope != 1 || len(r.Findings) != 2 || !strings.Contains(r.Findings[0].Block, `id = "subnet-12345678"`) || r.Findings[1].Status != "managed" || !strings.HasSuffix(r.Findings[1].Owners[0].Provider, `.by_region["east"]`) {
 		t.Fatalf("unexpected regional results: %+v", r)
 	}
 	r = readAdoption(t, "--inventory", global, "--state", state)

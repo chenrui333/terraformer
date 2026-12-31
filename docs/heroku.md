@@ -4,9 +4,9 @@ This utilizes [terraform-provider-heroku](https://registry.terraform.io/provider
 
 Heroku organizes itself by apps. This importer tool is designed to capture complete apps with all their dependent resources like addons, domains, etc.
 
-#### Apps by ID, Not Name
+#### Apps by ID or Name
 
-Apps must be identified by ID (UUID). Even though some resources may import successfully when filtering by app name, apps themselves must be identified by ID. To get an app ID, use Heroku CLI to get the top-level `id` property:
+An app filter can use the ID (UUID) or the name. Prefer the ID, because names can change. With `--team`, a filter selects only among the apps of this team, and Terraformer sends one more request for each app that it reads. The list of the team does not say whether Heroku manages the certificate of an app; such certificates are not imported. To get an app ID, use Heroku CLI to get the top-level `id` property:
 
 ```
 heroku apps:info --json --app=<NAME>
@@ -14,9 +14,9 @@ heroku apps:info --json --app=<NAME>
 
 #### App Config Vars
 
-Terraformer does not read or write config vars, because Heroku does not say which ones are secrets. An import plans no change for them, and they stay in the live app.
+Terraformer removes config vars from the configuration and the state that it writes, because Heroku does not say which ones are secrets. They stay in the live app, and an import plans no change for them. The Heroku provider still reads them: by default, the next refresh puts all of them into state again, as `all_config_vars`. Protect your state, or set [`set_app_all_config_vars_in_state`](https://registry.terraform.io/providers/heroku/heroku/latest/docs#argument-reference) to `false` in the `customizations` block of the provider.
 
-**Before you add `config_vars` to a configuration, check whether your state already lists config vars.** Terraformer 0.21.0 and earlier wrote `config_vars` to the configuration. If you applied that configuration, they are in your state, and Terraform treats your list as complete:
+**Before you add `config_vars` to a configuration, check whether your state already lists config vars in `config_vars`.** The provider does not compare `all_config_vars` with your configuration. Terraformer 0.21.0 and earlier wrote `config_vars` to the configuration. If you applied that configuration, they are in your state, and Terraform treats your list as complete:
 
 | State of the app | `config_vars` in the configuration | Result |
 |---|---|---|
@@ -32,7 +32,16 @@ To manage one config var safely:
 
 After you list a config var, Terraform manages it. If you delete it from a list that stays in the configuration, Terraform removes it from the app.
 
+In a new state, `config_vars = {}` changes nothing, because `config_vars` in state is empty. A refresh fills only `all_config_vars`.
+
 To move a config var from `config_vars` to `sensitive_config_vars`, delete it from the first and add it to the second in the same change. If state still has it in `config_vars` and the configuration does not set `config_vars`, the apply stops with `Detected duplicate config vars`.
+
+#### Team Apps
+
+An app of a team gets an `organization` block with the name of the team, `locked` and `personal`:
+
+* `locked` is the setting of the live app. If you change it, Terraform locks or unlocks the app.
+* **Do not change `personal`.** Heroku does not return this setting, so it is always `false` after an import. Another value makes Terraform delete the app with its add-ons, such as databases, and create new ones.
 
 #### Builds
 

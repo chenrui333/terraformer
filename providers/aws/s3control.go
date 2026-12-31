@@ -110,11 +110,11 @@ func (g *S3ControlGenerator) PostConvertHook() error {
 					deleteFlatmapAttribute(g.Resources[i].InstanceState.Attributes, "policy")
 				}
 			}
-			wrapS3ControlPolicyHeredoc(g, &g.Resources[i])
+			escapeS3ControlPolicy(g, &g.Resources[i])
 		case s3ControlAccessPointPolicyResourceType,
 			s3ControlAccessGrantsInstanceResourcePolicyType,
 			s3ControlObjectLambdaAccessPointPolicyResourceType:
-			wrapS3ControlPolicyHeredoc(g, &g.Resources[i])
+			escapeS3ControlPolicy(g, &g.Resources[i])
 		}
 	}
 	return nil
@@ -972,7 +972,9 @@ func s3ControlSplitAccessPointPolicyIDs(resources []terraformutils.Resource) map
 	return ids
 }
 
-func wrapS3ControlPolicyHeredoc(g *S3ControlGenerator, resource *terraformutils.Resource) {
+// escapeS3ControlPolicy keeps the exact text, which the provider compares. A
+// heredoc would add a line break.
+func escapeS3ControlPolicy(g *S3ControlGenerator, resource *terraformutils.Resource) {
 	if resource == nil || resource.Item == nil {
 		return
 	}
@@ -980,5 +982,5 @@ func wrapS3ControlPolicyHeredoc(g *S3ControlGenerator, resource *terraformutils.
 	if !ok || policy == "" {
 		return
 	}
-	resource.Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(policy))
+	resource.Item["policy"] = g.escapeAwsInterpolation(policy)
 }

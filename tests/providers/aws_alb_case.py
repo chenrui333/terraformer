@@ -3,7 +3,7 @@
 
 import json
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 ECS = "AmazonEC2ContainerServiceV20141113."
@@ -66,6 +66,7 @@ def case(key):
             return f"""<Listeners><member><ListenerArn>{listener}</ListenerArn><LoadBalancerArn>{lb}</LoadBalancerArn>
               <Protocol>HTTPS</Protocol><Port>443</Port><SslPolicy>ELBSecurityPolicy-TLS13-1-2-2021-06</SslPolicy>
               <Certificates><member><CertificateArn>{default}</CertificateArn></member></Certificates>
+              <MutualAuthentication><Mode>off</Mode></MutualAuthentication>
               <DefaultActions><member><Type>forward</Type><Order>1</Order><TargetGroupArn>{target}</TargetGroupArn>
               <ForwardConfig><TargetGroups><member><TargetGroupArn>{target}</TargetGroupArn><Weight>1</Weight></member>
               </TargetGroups></ForwardConfig></member></DefaultActions></member></Listeners>"""
@@ -168,4 +169,9 @@ def case(key):
         return None if data is None else (200, data, {"Content-Type": "application/x-amz-json-1.1"})
 
     result["route"] = route
-    return result
+
+    def scan(action, params):
+        return respond(action, params or ({"Marker": "web"} if action == "DescribeLoadBalancers" else params))
+
+    return adoptable(result, {"aws_lb": [lb]},
+                     scan=query_case(key, "", "elasticloadbalancing", scan, expected={}, discovery=[], reads=[]))

@@ -27,6 +27,18 @@ func TestAlertChannelsWithCredentialsAreNotImported(t *testing.T) {
 	credentialtest.Run(t, "newrelic", func() terraformutils.ServiceGenerator { return &AlertGenerator{} }, cases)
 }
 
+func TestScriptsWithCredentialsAreNotImported(t *testing.T) {
+	const monitor = "newrelic_synthetics_script_monitor"
+	script := func(text string) map[string]any {
+		return map[string]any{"name": "shop", "type": "SCRIPT_API", "script": text}
+	}
+	credentialtest.Run(t, "newrelic", func() terraformutils.ServiceGenerator { return &SyntheticsGenerator{} }, []credentialtest.Case{
+		{Name: "private key", Type: monitor, Skipped: true, Item: script("const key = `-----BEGIN PRIVATE KEY-----\n" + credentialtest.Canary + "`;")},
+		{Name: "URL with a password", Type: monitor, Skipped: true, Item: script("$http.get('https://probe:" + credentialtest.Canary + "@shop.example.test/');")},
+		{Name: "secure credential", Type: monitor, Item: script("$http.get('https://shop.example.test/', {headers: {'X-Key': $secure.SHOP_KEY}});")},
+	})
+}
+
 func TestConditionsWithoutOptionalNumbers(t *testing.T) {
 	for _, service := range []terraformutils.ServiceGenerator{&AlertGenerator{}, &AlertConditionGenerator{}} {
 		classic := terraformutils.NewSimpleResource("1:2", "cpu", "newrelic_alert_condition", "newrelic", nil)

@@ -5,6 +5,7 @@ package datadog
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
@@ -59,20 +60,33 @@ func (g *ServiceAccountGenerator) InitResources() error {
 	auth := g.Args["auth"].(context.Context)
 	api := datadogV2.NewUsersApi(datadogClient)
 
-	// Handle ID filter
-	for _, filter := range g.Filter {
-		if filter.FieldPath == "id" && filter.IsApplicable("service_account") {
-			var resources []terraformutils.Resource
-			for _, value := range filter.AcceptableValues {
-				resource, err := g.createResource(value)
-				if err != nil {
-					return err
-				}
-				resources = append(resources, resource)
+	if ids := definitionIDs(g.Filter, "service_account"); ids != nil {
+		resources := make([]terraformutils.Resource, 0, len(ids))
+		for _, id := range ids {
+			// The same API has the users. The service user imports them.
+			account, httpResp, err := api.GetUser(auth, id)
+			if httpResp != nil && httpResp.Body != nil {
+				_ = httpResp.Body.Close()
 			}
-			g.Resources = resources
-			return nil
+			if httpResp != nil && httpResp.StatusCode == http.StatusNotFound {
+				continue // The report names an ID that nothing answers.
+			}
+			if err != nil {
+				return err
+			}
+			user := account.GetData()
+			attributes := user.GetAttributes()
+			if !attributes.GetServiceAccount() {
+				continue
+			}
+			resource, err := g.createResource(id)
+			if err != nil {
+				return err
+			}
+			resources = append(resources, resource)
 		}
+		g.Resources = resources
+		return nil
 	}
 
 	// List all service accounts with pagination

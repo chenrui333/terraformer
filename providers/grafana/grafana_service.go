@@ -12,11 +12,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/hashicorp/go-cleanhttp"
 )
@@ -68,7 +68,7 @@ func (s *GrafanaService) buildClient() (*http.Client, error) {
 	}, nil
 }
 
-var validUID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var validUID = lazyregexp.New(`^[a-zA-Z0-9_-]+$`)
 
 // Discovery needs only search metadata. The Terraform plugin reads each
 // selected dashboard or folder once, in the configured organization.

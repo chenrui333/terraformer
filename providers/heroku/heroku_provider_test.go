@@ -78,7 +78,8 @@ func TestDeniedLogDrainsStopDiscovery(t *testing.T) {
 	defer server.Close()
 	service := heroku.NewService(server.Client())
 	service.URL = server.URL
-	if drains, err := (AppGenerator{}).createDrainResources(t.Context(), service, heroku.App{ID: "app"}); err == nil || drains != nil {
-		t.Fatalf("createDrainResources() = %v, %v; want the denial", drains, err)
+	g := &AppGenerator{}
+	if err := g.loadDrains(t.Context(), service, g.Selection(appKinds).Below("drain", "app"), heroku.App{ID: "app"}); err == nil || len(g.Resources) != 0 {
+		t.Fatalf("got %v, %v; want the denial", g.Resources, err)
 	}
 }

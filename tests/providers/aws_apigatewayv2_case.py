@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """HTTP, WebSocket and quick-create APIs. Two of them have a stage named prod."""
-from aws_api import ACCOUNT, REGION, api_case
+from aws_api import ACCOUNT, REGION, adoptable, api_case
 
 
 STATIC_HEADER = "Basic Zml4dHVyZTpnYXRld2F5LXBhc3N3b3Jk"
@@ -163,4 +163,4 @@ def case(key):
     fixture["identity"] = identity
     fixture["sensitive"].append(STATIC_HEADER)
     fixture["deny_individually"] = [base, f"{base}/{http}/authorizers", f"{base}/{quick}/routes"]
-    return fixture
+    return adoptable(fixture, {"aws_apigatewayv2_api": [chat, http]})

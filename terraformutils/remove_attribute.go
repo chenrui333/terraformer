@@ -15,7 +15,8 @@ import (
 
 // RemoveAttribute clears attributes in every representation of a refreshed
 // resource, for values which must not reach configuration or state. The paths
-// name nested blocks without their indexes.
+// name nested blocks without their indexes. The old plugin SDK computes a
+// missing collection again in the next plan, so its state keeps an empty one.
 func (r *Resource) RemoveAttribute(paths ...string) error {
 	if len(paths) == 0 {
 		return nil
@@ -35,7 +36,12 @@ func (r *Resource) RemoveAttribute(paths ...string) error {
 	}
 	state := r.InstanceState
 	for key := range state.Attributes {
-		if slices.ContainsFunc(steps, func(steps []string) bool { return credentials.MatchFlat(key, steps) }) {
+		inside := func(steps []string) bool { return credentials.MatchFlat(key, steps) }
+		switch {
+		case !slices.ContainsFunc(steps, inside):
+		case r.emptyIsUnset && !slices.ContainsFunc(steps, func(steps []string) bool { return inside(steps) && !isSizeOf(key, steps) }):
+			state.Attributes[key] = "0"
+		default:
 			delete(state.Attributes, key)
 		}
 	}
@@ -48,7 +54,7 @@ func (r *Resource) RemoveAttribute(paths ...string) error {
 	}
 	found := false
 	for _, steps := range steps {
-		visitAttribute(attrs, steps, func(block map[string]any, name string) { block[name], found = nil, true })
+		visitAttribute(attrs, steps, func(block map[string]any, name string) { block[name], found = r.removed(block[name]), true })
 	}
 	if !found {
 		return nil
@@ -61,18 +67,49 @@ func (r *Resource) RemoveAttribute(paths ...string) error {
 	return nil
 }
 
+// removed returns what typed state has instead of a value.
+func (r *Resource) removed(value any) any {
+	if r.emptyIsUnset {
+		switch value.(type) {
+		case map[string]any:
+			return map[string]any{}
+		case []any:
+			return []any{}
+		}
+	}
+	return nil
+}
+
+// isSizeOf tells if a key of flat state has the size of the collection at an
+// argument path, and not of one inside it.
+func isSizeOf(key string, path []string) bool {
+	last := strings.LastIndexByte(key, '.')
+	if last < 0 || key[last:] != ".#" && key[last:] != ".%" {
+		return false
+	}
+	collection := key[:last]
+	parent := collection[:max(strings.LastIndexByte(collection, '.'), 0)]
+	return credentials.MatchFlat(collection, path) && !credentials.MatchFlat(parent, path)
+}
+
 // OmitZero leaves arguments that hold zero out of the configuration of each
 // resource of a type. Providers read an unset number in a block as zero. The
 // state and the schema do not tell it from a real zero, so list only arguments
 // for which the provider rejects zero.
 func (s *Service) OmitZero(resourceType string, paths ...string) {
+	s.OmitValue(resourceType, "0", paths...)
+}
+
+// OmitValue leaves out arguments that have a value which the provider uses as
+// their default, but refuses in a configuration.
+func (s *Service) OmitValue(resourceType, value string, paths ...string) {
 	for i := range s.Resources {
 		if s.Resources[i].InstanceInfo.Type != resourceType {
 			continue
 		}
 		for _, path := range paths {
 			visitAttribute(s.Resources[i].Item, strings.Split(path, "."), func(block map[string]any, name string) {
-				if fmt.Sprint(block[name]) == "0" {
+				if fmt.Sprint(block[name]) == value {
 					delete(block, name)
 				}
 			})

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Provider-side PrivateLink inventory and the notifications this account owns."""
 
-from aws_api import ACCOUNT, REGION, query_case
+from aws_api import ACCOUNT, REGION, adoptable, query_case
 
 
 def case(key):
@@ -43,7 +43,7 @@ def case(key):
           <serviceName>com.amazonaws.vpce.{REGION}.{identity}</serviceName>
           <acceptanceRequired>{str(not gateway).lower()}</acceptanceRequired><managesVpcEndpoints>false</managesVpcEndpoints>
           <{field}><item>{arn}</item></{field}><supportedIpAddressTypeSet><item>ipv4</item></supportedIpAddressTypeSet>
-          <availabilityZoneSet><item>{REGION}a</item></availabilityZoneSet></item>"""
+          <availabilityZoneSet><item>{REGION}a</item></availabilityZoneSet><tagSet/></item>"""
 
     def respond(action, params):
         if action == "DescribeVpcEndpointServiceConfigurations":
@@ -108,4 +108,10 @@ def case(key):
                "DescribeVpcEndpointConnectionNotifications"],
     )
     result.update(identity=identity, check_hcl=check_hcl, imports={(notification, key): key for key in owned})
-    return result
+
+    def scan(action, params):
+        return respond(action, params) if params else (
+            f"<serviceConfigurationSet>{configuration(services[0], False)}{configuration(services[1], True)}</serviceConfigurationSet>")
+
+    return adoptable(result, {"aws_vpc_endpoint_service": services},
+                     scan=query_case(key, "", "ec2", scan, expected={}, discovery=[], reads=[]))

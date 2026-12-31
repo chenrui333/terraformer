@@ -733,8 +733,8 @@ Use the narrowest validation that proves the change:
 
 ```bash
 git diff --check
-go test ./providers/<provider>
-go test ./cmd ./providers/<provider>
+bash tests/isolation/go-test.sh ./providers/<provider>
+bash tests/isolation/go-test.sh ./cmd ./providers/<provider>
 golangci-lint run --new-from-rev="$(git merge-base HEAD origin/main)" ./providers/<provider>
 ```
 
@@ -742,7 +742,7 @@ Broaden validation when touching shared provider helpers, Go modules, generated 
 
 ```bash
 go mod tidy
-go test ./...
+bash tests/isolation/go-test.sh ./...
 go build -v
 ```
 
@@ -803,7 +803,7 @@ For docs-only changes, `git diff --check` is usually enough unless links, genera
 - Use raw HTTP only when the generated client lacks the endpoint, query support, or required API version behavior.
 - For every list endpoint, identify the pagination contract (next link, offset/limit, cursor, page size, total count semantics).
 - Page until the API indicates completion. Be careful with page-local fields named `totalCount`.
-- `go test -count=1 ./internal/listcheck` fails when a call ignores the field that announces another page or a missing location. Read the field, or put `//listcheck:allow <field> <reason>` above a call that cannot be incomplete. It also fails when the error of a read gets lost: return it, or recognise it (`CountUnread` or a log line for a refusal, nothing for an object that does not exist). `//listcheck:allow error <reason>` exempts a call whose failure leaves nothing out. An exemption that no longer applies fails too.
+- `bash tests/isolation/go-test.sh -count=1 ./internal/listcheck` fails when a call ignores the field that announces another page or a missing location. Read the field, or put `//listcheck:allow <field> <reason>` above a call that cannot be incomplete. It also fails when the error of a read gets lost: return it, or recognise it (`CountUnread` or a log line for a refusal, nothing for an object that does not exist). `//listcheck:allow error <reason>` exempts a call whose failure leaves nothing out. An exemption that no longer applies fails too.
 - Treat 404 as empty only when the scope genuinely may not support the child collection.
 - Close response bodies consistently with the surrounding provider code.
 - For beta endpoints, ensure the request sends only the required API version header.
@@ -837,8 +837,8 @@ Provider-scoped checks:
 
 ```bash
 git diff --check
-go test ./providers/<provider>
-go test ./cmd ./providers/<provider>
+bash tests/isolation/go-test.sh ./providers/<provider>
+bash tests/isolation/go-test.sh ./cmd ./providers/<provider>
 golangci-lint run --new-from-rev="$(git merge-base HEAD origin/main)" ./providers/<provider>
 ```
 
@@ -847,7 +847,7 @@ Shared or dependency checks:
 ```bash
 go mod tidy
 git diff -- go.mod go.sum
-go test ./...
+bash tests/isolation/go-test.sh ./...
 go build -v
 ```
 

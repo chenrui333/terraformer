@@ -123,11 +123,6 @@ func (g CISGenerator) loadGlobalBalancer(crn, dID, gID string, dependsOn []strin
 		map[string]interface{}{
 			"depends_on": dependsOn,
 		})
-
-	// Conflicts with proxied attribute
-	resource.IgnoreKeys = append(resource.IgnoreKeys,
-		"^ttl$",
-	)
 	return resource
 }
 
@@ -396,7 +391,7 @@ func (g *CISGenerator) InitResources() error {
 		return err
 	}
 
-	return g.addInstances("https://api.cis.cloud.ibm.com", bluemixToken, cisInstances)
+	return g.addInstances(envFallBack([]string{"IBMCLOUD_CIS_API_ENDPOINT"}, "https://api.cis.cloud.ibm.com"), bluemixToken, cisInstances)
 }
 
 func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances []models.ServiceInstanceV2) error {

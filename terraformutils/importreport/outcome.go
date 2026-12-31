@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
-	"regexp"
 	"slices"
 	"time"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/internal/sorting"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
 )
@@ -49,11 +49,28 @@ type ScopeOutcome struct {
 
 // Output says what a scope writes and where. Location is a path pattern.
 type Output struct {
-	Published bool   `json:"published"`
-	Kind      string `json:"kind"`
-	State     string `json:"state"`
-	Location  string `json:"location"`
+	Published bool `json:"published"`
+	// Outcome always sets the status. Releases before v0.23.0 do not have it.
+	Status   OutputStatus `json:"status,omitempty"`
+	Kind     string       `json:"kind"`
+	State    string       `json:"state"`
+	Location string       `json:"location"`
 }
+
+// An OutputStatus says what a scope wrote and what is left to do.
+type OutputStatus string
+
+const (
+	// The new output is live and complete.
+	OutputPublished OutputStatus = "published"
+	// Terraformer did not try to write it.
+	OutputWithheld OutputStatus = "withheld"
+	// Discovery, a check or the write failed. This command changed no files.
+	OutputFailed OutputStatus = "failed"
+	// This or an earlier import left a journal. terraformer recover must
+	// finish it. If Published is true, the new output is live and complete.
+	OutputNeedsRecovery OutputStatus = "needs-recovery"
+)
 
 type Counts struct {
 	Requested int `json:"requested"`
@@ -140,6 +157,7 @@ type scope struct {
 	requested        int
 	start            int // first event
 	cancelled        bool
+	unfinished       bool
 	services         []*service
 	failures         []ReasonCount
 	skips            Skips    // what belongs to no service
@@ -187,7 +205,7 @@ func (r *Report) service(name string) *service {
 }
 
 // The form of AWS and Google Cloud regions.
-var regionName = regexp.MustCompile(`^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$`)
+var regionName = lazyregexp.New(`^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$`)
 
 // BeginScope starts the part of the outcome that later calls and events
 // describe. Imports without a scope only have events. The filters of the scope
@@ -280,6 +298,15 @@ func (r *Report) ScopePublished(index int, services map[string]int) {
 	scope.output.Published = true
 	for _, s := range scope.services {
 		s.imported = services[s.name]
+	}
+}
+
+// ScopeUnfinished records that a scope needs recovery.
+func (r *Report) ScopeUnfinished(index int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if index >= 0 && index < len(r.scopes) {
+		r.scopes[index].unfinished = true
 	}
 }
 
@@ -581,7 +608,24 @@ func (r *Report) scopeOutcome(index int, accept []Reason, final bool) ScopeOutco
 		out.Counts.Skipped += row.Counts.Skipped
 		out.Counts.Failed += row.Counts.Failed
 	}
+	switch {
+	case in.unfinished:
+		out.Output.Status = OutputNeedsRecovery
+	case in.output.Published:
+		out.Output.Status = OutputPublished
+	case len(in.failures) != 0 || slices.ContainsFunc(out.Services, failedItself):
+		out.Output.Status = OutputFailed
+	default:
+		out.Output.Status = OutputWithheld
+	}
 	return out
+}
+
+// failedItself leaves out a service that only the interrupt ended.
+func failedItself(s ServiceOutcome) bool {
+	return s.Status == ServiceFailed && slices.ContainsFunc(s.Reasons, func(r ReasonCount) bool {
+		return r.Effect == effectFailed && r.Code != ReasonCancelled
+	})
 }
 
 // Options describe the command to Outcome.

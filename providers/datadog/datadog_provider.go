@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -16,7 +17,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 
-	"github.com/chenrui333/terraformer/providers/datadog/migration"
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -120,6 +121,10 @@ func (p *DatadogProvider) Init(args []string) error {
 		})
 	}
 	configV1 := datadog.NewConfiguration()
+	// Wait when Datadog limits the request rate. The client gives up after
+	// three retries or one minute.
+	configV1.RetryConfiguration.EnableRetry = true
+	configV1.HTTPClient = &http.Client{Transport: retryAfterTransport{}, Timeout: requestTimeout}
 	// Pin refresh to the discovery origin, including the SDK default. An
 	// empty api_url lets the Terraform provider select an unrelated DD_HOST.
 	site, err := configV1.ServerURLWithContext(auth, "v2.UsersApi.GetCurrentUser")
@@ -205,7 +210,7 @@ func (p *DatadogProvider) SetRequestedResources(resources []string) {
 // InitService ...
 func (p *DatadogProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
-		if err := migration.CheckService(serviceName); err != nil {
+		if err := retired.Datadog(serviceName); err != nil {
 			return err
 		}
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")

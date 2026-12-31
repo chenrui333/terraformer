@@ -58,6 +58,7 @@ func (g *TGGenerator) InitResources() error {
 		URL: envFallBack([]string{"IBMCLOUD_TG_API_ENDPOINT"}, tgURL),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
+			URL:    GetAuthEndPoint(),
 		},
 		Version: CreateVersionDate(),
 	}

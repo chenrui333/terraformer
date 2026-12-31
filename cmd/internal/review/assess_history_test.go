@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -31,9 +32,10 @@ type world struct {
 	rightContext          []object
 	rules                 []object
 	noDestinationEvidence bool
-	queues                bool // both sides scan a mapped queue as well
-	crossBound            bool // the destination state also manages the source account
-	noLineage             bool // no state can be told apart from a copy
+	queues                bool   // both sides scan a mapped queue as well
+	crossBound            bool   // the destination state also manages the source account
+	noLineage             bool   // no state can be told apart from a copy
+	expected              object // a difference that the mapping approves for the first pair
 }
 
 const awsProvider = `provider["registry.terraform.io/hashicorp/aws"]`
@@ -65,6 +67,9 @@ func (w *world) manifest(previous string) string {
 		return m
 	}
 	mapping := pairs(w.pairs...)
+	if w.expected != nil {
+		mapping["pairs"].([]object)[0]["expected"] = []object{w.expected}
+	}
 	if w.queues {
 		mapping["pairs"] = append(mapping["pairs"].([]object), object{"logical_id": "canary-queue", "type": "aws_sqs_queue",
 			"left": queue(leftAccount), "right": queue(rightAccount)})
@@ -900,15 +905,25 @@ func TestAssessFlagErrors(t *testing.T) {
 func TestAssessManifestBehindLink(t *testing.T) {
 	good := newWorld(t, "2027-03-10")
 	path := good.manifest("")
-	want := run(t, 0, "assess", "--as-of", asOf, "--manifest", path)
+	behind := run(t, 0, "assess", "--as-of", asOf, "--manifest", path)
 	target := filepath.Join(filepath.Dir(path), "sub")
 	if err := os.Mkdir(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Decoys with the same names sit where a lexical ".." would lead.
-	decoy := newWorld(t, "2027-03-10")
-	decoy.rightStates = []object{state("right")}
-	cwd := filepath.Dir(decoy.manifest(""))
+	// Files with the same names sit next to the link. Windows opens these,
+	// because it removes "link\.." before it follows the link.
+	other := newWorld(t, "2027-03-10")
+	other.rightStates = []object{state("right")}
+	nearby := other.manifest("")
+	cwd := filepath.Dir(nearby)
+	beside := run(t, 0, "assess", "--as-of", asOf, "--manifest", nearby)
+	if beside == behind {
+		t.Fatal("both folders give the same report")
+	}
+	want := behind
+	if runtime.GOOS == "windows" {
+		want = beside
+	}
 	if err := os.Symlink(target, filepath.Join(cwd, "link")); err != nil {
 		t.Skip(err)
 	}
@@ -916,9 +931,10 @@ func TestAssessManifestBehindLink(t *testing.T) {
 	sep := string(filepath.Separator)
 	through := "link" + sep + ".." + sep
 	if got := run(t, 0, "assess", "--as-of", asOf, "--manifest", through+"canary-manifest.json"); got != want {
-		t.Errorf("read evidence from another directory: %s", got)
+		t.Errorf("mixed two folders: %s", got)
 	}
-	// The same applies to a listed path.
+	// The same applies to a listed path. All other files are the good ones, and
+	// only the listed state differs.
 	var m object
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &m) != nil {
@@ -934,7 +950,12 @@ func TestAssessManifestBehindLink(t *testing.T) {
 		mixed.write(name, string(data))
 	}
 	if got := run(t, 0, "assess", "--as-of", asOf, "--manifest", mixed.write("canary-mixed.json", m)); got != want {
-		t.Errorf("collapsed a listed path: %s", got)
+		t.Errorf("read another listed file than the system opens: %s", got)
+	}
+	// This is what the state next to the link gives, on every system.
+	m["destination"].(object)["states"] = []string{"canary-right-0.tfstate"}
+	if got := run(t, 0, "assess", "--as-of", asOf, "--manifest", mixed.write("canary-plain.json", m)); got != beside {
+		t.Errorf("the file next to the link gives: %s", got)
 	}
 }
 

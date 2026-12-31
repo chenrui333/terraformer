@@ -1,5 +1,239 @@
 # Changelog
 
+## 0.23.0 — 2026-12-31
+
+**Filters could hide objects without a message.** In AWS, Fastly, Cloudflare and
+Datadog, a filter for one service could empty another one. For some providers, a
+filter with the full type name filtered nothing. Both are fixed. If you import
+with filters, import again into a new directory and compare the output.
+
+This release also helps you upgrade and recover safely. A new offline command
+shows what a newer Terraformer version would change. Imports say exactly what
+they published, and generated state is checked against real provider plans for
+many more resource types.
+
+### Filters select what they say
+
+* `--resources=vpc,ebs --filter=vpc=ID` no longer leaves out the volumes. The same
+  mistake is fixed for more AWS services, Fastly, Cloudflare Zero Trust devices
+  and Datadog powerpacks.
+* Every provider accepts the full type name, such as `tencentcloud_vpc=ID`. Some
+  ignored such a filter and imported everything.
+* You can select a child and an unrelated parent together, for example in Tencent
+  Cloud, NS1 zones, IBM load balancers, SQS and AppSync. Before, the child was
+  lost. In Heroku apps, IBM load balancers, NS1 zones and Tencent Cloud, a child
+  type without its own filter follows the ID filter of its parent. In most AWS
+  services, a filter for one type still leaves out the other types of that
+  service.
+* Repeated ID filters for one type must all match. A tag filter with `*` or `?`
+  matches these characters literally.
+* With `--team`, a Heroku app filter selects only among the apps of that team, by
+  ID or name.
+* A Kafka ACL filter can contain a semicolon.
+
+### Check an upgrade before you use new output
+
+* [`upgrade-review`](docs/upgrade-review.md) compares the output of two versions
+  offline. It lists objects that are missing now, new and changed addresses,
+  objects with several owners and retired types. For five AWS types it also lists
+  arguments that the provider rejects or that can replace a healthy resource.
+* Add one plan per folder with `--plan`. The report separates what a plan shows
+  from what the files only suggest, and says when they do not cover everything.
+  It has no addresses, IDs or values, and never approves an apply.
+* It is tested with output that the released 0.21.0 and 0.22.0 wrote for some
+  services of AWS, Cloudflare, Heroku, Kubernetes, Opal and Vultr.
+  `terraformer-review` has the command, too.
+
+### Imports say what they published
+
+* If an import of several regions or projects fails, the error lists each one that
+  it reached as published, withheld, failed or needs-recovery. The import outcome
+  has the same `output.status`.
+* Terraformer finds interrupted output, folders that it cannot write to and an
+  existing report file before discovery starts. It does not replace output that
+  another import wrote in the meantime. `terraformer import plan` does not check
+  this.
+* After an interruption, the error has the complete `recover` command. [What each
+  backend can and cannot guarantee](docs/publication.md) is documented.
+* Ctrl-C stops discovery within about a second. If a provider plugin crashes, the
+  report names the resources that were not read.
+
+### Plans without surprises
+
+* Imports write an empty value where the provider would set its default instead,
+  for example the comment of a Route 53 zone. Before, the next plan changed or
+  replaced such objects. This applies to provider versions that were tested and to
+  later patches of them. It leaves out 62 arguments, for which an empty value could
+  break a later update: a service could refuse it, such as an empty path of an IAM
+  group, or the provider itself could fail or send something else. The first plan
+  can show the default of the provider for them.
+* A saved plan remembers its provider version. `terraformer import plan` stops if
+  another minor version or an earlier patch of the provider is installed or
+  locked, or if it cannot tell which plugin Terraform would use.
+* Azure virtual machines, Keycloak LDAP federations and Glue jobs no longer get
+  values that their provider refuses. Athena queries and several AWS policies
+  keep their exact text.
+* **Tencent Cloud:** GAAP certificates are no longer imported, because the provider
+  cannot read their content. An import left it empty, and filling it in would have
+  replaced the live certificate. CDN domains are skipped if they verify clients or
+  have a certificate that the provider cannot read.
+* **Myra Security:** settings contain only what a domain or subdomain stores
+  itself. Unset switches were written as `false`, which would have ended the
+  inheritance from the parent.
+* A plan no longer shows an update for the credentials that Terraformer removes
+  from Heroku apps, Heroku add-ons and DigitalOcean Kubernetes clusters.
+* An offline check now plans 1,322 of 2,033 resource types with the real
+  provider plugins. 1,299 of these plans show no change. The other 23 can replace
+  an empty value by the default of the provider. The plans do not cover every
+  block. The tests with synthetic services come on top. A
+  [matrix](tests/providers/matrix.json) gives a reason for every type that the
+  check does not plan.
+
+### AWS
+
+* Plans accept imported HTTPS listeners of Application Load Balancers again. The
+  output had `ignore_client_certificate_expiry` although the mode of mutual TLS
+  was not `verify`, which the provider refuses.
+* `adopt` proposes imports for 44 types and moves for 48, up from 12 and 13. Most
+  need a scan with `--inspect-managers`, which reads CloudFormation stacks and
+  missing tags. It needs [a few more permissions](docs/inventory.md), such as
+  `events:DescribeRule`. Every withheld type has a [reason](docs/adoption.md).
+* `adopt` proposes nothing for an RDS cluster, instance or parameter group that a
+  state already holds as a DocumentDB or Neptune type.
+* `import aws` no longer fails for types without an ID in the provider. One AWS
+  Backup restore testing plan was enough to stop it. This also applied to
+  CloudWatch log deliveries, Notifications settings and Rekognition stream
+  processors.
+* The inventory covers 191 types and 752 settings, up from 169 and 595.
+* 304 imported types have a provider test that plans no change, up from 261.
+* `aws_ec2_fleet` can be imported. CloudFront functions no longer plan to publish
+  their development stage. Glue tables leave out `partition_index`, which could
+  replace the table.
+
+### Follow a migration over months
+
+* List older private reviews under `history`, or repeat `migration-diff --before`,
+  to see which findings are new, recurring, returned, solved or unverified.
+  Missing or old evidence never counts as solved.
+* `assess` lists what must hold before the source can be retired, and what no scan
+  can show. The offline HTML page has searchable findings and history.
+
+### Other providers
+
+* **Cloudflare:** zone settings no longer use the endpoint that Cloudflare ends on
+  March 31, 2027. The `settings` service now sends 33 requests for each zone,
+  so many zones take longer.
+* **Google:** without a region in `--regions`, whose default is `global`, regional
+  services are reported as not read. Before, they looked empty or stopped the
+  import.
+* **New Relic:** scripted monitors are imported with the right type. A monitor
+  that uses a private location or whose script holds a recognized credential is
+  skipped.
+* **Azure:** Synapse managed private endpoints can be imported. Workspaces with a
+  managed network need firewall access and a Synapse role that can read these
+  endpoints. AzureAD discovery follows `ARM_ENVIRONMENT`.
+* **Datadog:** imports wait and retry when Datadog limits the request rate. Users
+  without a role are imported, too. Before, they were missing. Only
+  `service_account` imports service accounts. `downtime` reports canceled
+  downtimes as deleted, not as missing.
+* **Google:** Cloud Functions of both generations keep an on-deploy update policy.
+  Before, a plan removed it.
+* **IBM Cloud:** `ibm_is_instance_group` reads the region in `--region`. Before, it
+  always read `us-south`. `ibm_kp` reads the selected region only, too. Public
+  images are left out. Discovery uses the same endpoint variables as the provider.
+  CIS global load balancers that are not proxied keep their `ttl`. Without it, the
+  next apply set 60 seconds.
+* **DigitalOcean:** certificates are imported by name. Before, one certificate
+  stopped the import. Certificates that share a name are skipped.
+* **Heroku:** with `--team`, certificates that Heroku manages are left out.
+* **Auth0:** the global application is left out.
+* ID filters accept import IDs, such as `ACCOUNT/ID`, and more full type names.
+
+### Smaller binaries
+
+* The Linux binary with all providers shrinks from 175 to 166 MiB and AWS from 84
+  to 81 MiB. The offline review binary is about 0.3 MiB smaller, although it has a
+  new command.
+
+### Removed
+
+* `ARM_ENVIRONMENT=german`. Microsoft closed Azure Germany in 2021. Use `public`
+  for the German regions of global Azure.
+
+### Upgrading from 0.22.0
+
+1. If you import with `--filter`, import again into a new directory. The new
+   output can have more objects, or fewer, because filters now select exactly
+   what they say.
+2. Run `terraformer upgrade-review` on your old and new output.
+3. **Do not apply a plan that destroys objects missing from a new import.** Now
+   left out: Tencent Cloud GAAP certificates and some CDN domains, New Relic
+   monitors with a private location or a recognized credential in the script, the
+   global Auth0 application, public IBM images, certificates that Heroku manages,
+   and Datadog service accounts as `datadog_user`. Remove them from state, or
+   manage them by hand.
+4. **Tencent Cloud GAAP certificates:** do not fill in the empty `content` of older
+   output, and do not use that file with another state. Both can replace the live
+   certificate. Run `terraform state rm` for the address first, then delete its
+   block.
+5. **Myra Security:** do not apply older output of settings. Import them into a new
+   directory. If you manage `myra_ssl_certificate` and `myra_ssl_certificate_key`,
+   keep them in your configuration. A new import does not have them, and without
+   them the provider deletes the certificate.
+6. Import Auth0 applications and IBM images into a new directory. Do the same for
+   IBM instance groups if you selected another region than `us-south`: the older
+   output has the groups of `us-south`.
+7. Regenerated files can differ. They now have empty values, such as
+   `comment = ""`, where the provider would otherwise set its own default.
+8. Regenerate all saved plans. This version refuses plans of 0.22.0.
+9. **Datadog:** select `powerpack` or `powerpack_v2`, not both. `--resources='*'`
+   now imports only `powerpack`.
+10. In older output, remove `partition_index` from Glue tables and
+    `ignore_client_certificate_expiry` from listeners unless `mode` is `verify`. In
+    IBM CIS global load balancers with `proxied = false`, replace that line with
+    the live `ttl` before you apply. Do not add a `ttl` if `proxied` is `true`.
+11. **New Relic:** scripted monitors have a new type and ID. Import into a new
+    directory and read [the guide](docs/relic.md).
+12. **IBM Cloud:** if only `IBMCLOUD_IS_API_ENDPOINT`,
+    `IBMCLOUD_IAMPAP_API_ENDPOINT`, `CD_TOOLCHAIN_URL` or `CD_TEKTON_PIPELINE_URL`
+    is set, the import stops and names the variable that the provider reads.
+13. Google imports with `--strict` that select regional services need a region, for
+    example `--regions=global,us-central1`, or `--strict-accept=operator-input`.
+14. `adopt` needs a scan with `--inspect-managers` for `aws_secretsmanager_secret`,
+    `aws_internet_gateway` and `aws_efs_file_system`. It no longer proposes imports
+    of `aws_rds_cluster`, because the first plan can change the cluster.
+15. `assess` can give other results: a resource that one new workspace took over in
+    the same account needs no pair, and a finished database snapshot no longer
+    needs its database.
+16. An existing `--report` file stops the command before it starts.
+17. AzureAD refuses `ARM_METADATA_HOSTNAME`. Select the cloud with
+    `ARM_ENVIRONMENT`.
+
+### Known limits
+
+* The provider tests use synthetic services, not live accounts. They do not prove
+  what a real API returns.
+* `upgrade-review` does not compare changed values, and it cannot check the ID in
+  an `import` block. A plan can.
+* `--inspect-managers` checks tags and the CloudFormation stacks of one region. It
+  cannot see tools that leave neither. While a stack changes, objects of its types
+  are `unknown`.
+* The classic Crossplane provider for AWS, and eksctl for some EKS objects, leave
+  no tag or stack. `adopt` cannot detect them, so imports of [31 types](docs/adoption.md)
+  carry a `manager_unverified` note. Check for these tools yourself.
+* The Okta provider does not read the `status` of OIDC and social identity
+  providers. An import writes an empty value, also for an inactive one, and
+  changes nothing. Do not remove that argument: the provider would then use its
+  default `ACTIVE`. Files from earlier versions can lack it, and their plan then
+  shows a change to `ACTIVE`.
+* Without `--team`, Heroku child filters work only below apps that you select.
+* If an assessment has a `previous` review, and any review of that series,
+  including the current one, lists a state without a lineage, `assess` cannot
+  settle who owns what, and the gates about owners cannot pass. Give the state a
+  lineage and start a new history.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.22.0...v0.23.0
+
 ## 0.22.0 — 2026-12-28
 
 Imported AWS databases and instances could be replaced by a later plan. That is

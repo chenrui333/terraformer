@@ -71,7 +71,7 @@ if strict:
     published = code == 0 or mode == 'skips-published'
     imported = len(names) if published else 0
     report.write_text(json.dumps({'published': code == 0, 'not_found': int(missing), 'scopes': [
-        {'reasons': [], 'counts': {'imported': imported}, 'services': [{'reasons': rows}]}]}))
+        {'scope': names[0] if mode == 'scoped' else 'fake', 'reasons': [], 'counts': {'imported': imported}, 'services': [{'reasons': rows}]}]}))
     if mode == 'skips-exit0':
         code = 0
     if not published:
@@ -145,6 +145,14 @@ class HarnessTest(unittest.TestCase):
         self.rejects('strict output differs', 'strict-differs')
         self.rejects('wrong outcome', 'skips', outcome={})
         self.rejects('a missing ID was not reported', 'missing-ignored', missing_filter='fake=absent')
+
+    def test_strict_report_names_only_the_region_that_was_asked_for(self):
+        # The settings of a region have the region as their ID.
+        case = {'expected': {'fake': ['b', 'far-west-1']},
+                'route': lambda method, host, path, *rest: (200, ['far-west-1']) if path == '/alpha' else route(method, host, path, *rest)}
+        self.qualify('scoped', args=['fake', '--regions=far-west-1'], **case)
+        self.rejects("the outcome names .*far-west-1", 'scoped', **case)
+        self.rejects("the outcome names .*far-west-1", 'scoped', args=['fake', '--regions=far-west-10'], **case)
 
     def test_lost_configuration(self):
         self.rejects('lost route', 'lossy')

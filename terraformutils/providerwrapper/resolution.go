@@ -9,9 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
-	"github.com/chenrui333/terraformer/terraformutils/internal/provideraddr"
+	"github.com/chenrui333/terraformer/internal/provideraddr"
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
@@ -79,8 +80,11 @@ func getProviderFileName(name string) (string, error) {
 			return file, err
 		}
 	}
-	missing := fmt.Errorf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))
-	return "", errors.Join(missing, readErr)
+	// The search is not complete, so the plugin can still be there.
+	if readErr != nil {
+		return "", fmt.Errorf("cannot look for provider %q: %w", name, readErr)
+	}
+	return "", &notInstalled{locked, fmt.Sprintf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))}
 }
 
 func findPackage(root, namespace, typ, locked string) (string, error) {
@@ -142,6 +146,15 @@ func matchesProviderBinary(file, typ, version string) bool {
 	return file == prefix || file == prefix+"_x5" || file == prefix+"_x6"
 }
 
+// notInstalled is the only reason to go on without a plugin. The lock file can
+// still name its version.
+type notInstalled struct {
+	locked  string
+	message string
+}
+
+func (e *notInstalled) Error() string { return e.message }
+
 // GetProviderVersion reports the same installed package selected for refresh.
 func GetProviderVersion(name string) string {
 	path, err := getProviderFileName(name)
@@ -149,5 +162,60 @@ func GetProviderVersion(name string) string {
 		log.Printf("Cannot determine provider version: %v", err)
 		return ""
 	}
-	return "~> " + filepath.Base(filepath.Dir(filepath.Dir(path)))
+	return versionConstraint(packageVersion(path))
 }
+
+// versionConstraint selects later patches. Terraform matches a prerelease only
+// exactly.
+func versionConstraint(version string) string {
+	if strings.Contains(version, "-") {
+		return version
+	}
+	return "~> " + version
+}
+
+// Constraint is what output needs whose arguments were converted with a version
+// of the provider. The defaults that a conversion writes belong to its minor
+// version, so it refuses an installed or locked plugin that the constraint
+// excludes. Without a version it follows the installed plugin.
+func Constraint(name, converted string) (string, error) {
+	var selected string
+	var missing *notInstalled
+	switch path, err := getProviderFileName(name); {
+	case err == nil:
+		selected = packageVersion(path)
+	case errors.As(err, &missing):
+		log.Printf("No plugin to compare with: %v", err)
+		if converted == "" {
+			return "", nil
+		}
+		selected = missing.locked
+	default:
+		return "", err
+	}
+	if converted == "" {
+		return versionConstraint(selected), nil
+	}
+	if selected != "" && !Accepts(converted, selected) {
+		return "", fmt.Errorf("the configuration was made with version %s of provider %s, but %s is selected; install the same minor version with that patch or a later one, or regenerate the plan", converted, name, selected)
+	}
+	return versionConstraint(converted), nil
+}
+
+// Accepts tells if the constraint for a version selects another one.
+func Accepts(version, other string) bool {
+	if version == other {
+		return true
+	}
+	if strings.Contains(version+other, "-") {
+		return false
+	}
+	at := strings.LastIndexByte(version, '.') + 1
+	patch, ok := strings.CutPrefix(other, version[:at])
+	want, err := strconv.ParseUint(version[at:], 10, 64)
+	have, otherErr := strconv.ParseUint(patch, 10, 64)
+	return ok && at > 0 && err == nil && otherErr == nil && have >= want
+}
+
+// A package is in VERSION/PLATFORM/FILE.
+func packageVersion(path string) string { return filepath.Base(filepath.Dir(filepath.Dir(path))) }

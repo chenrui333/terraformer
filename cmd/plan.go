@@ -19,13 +19,25 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
+	goversion "github.com/hashicorp/go-version"
 	"github.com/spf13/cobra"
 )
+
+var errProviderVersion = errors.New("invalid provider version in the plan; regenerate the plan")
+
+// releaseVersion accepts only the full and usual form of a version, with the
+// parser that Terraform uses for constraints. Its input can be an edited plan.
+// That parser allows a tilde, but the configuration does not.
+func releaseVersion(text string) bool {
+	v, err := goversion.NewSemver(text)
+	return err == nil && len(v.Segments()) == 3 && v.Metadata() == "" && v.String() == text && !strings.Contains(text, "~")
+}
 
 type ImportPlan struct {
 	Version          string
 	Provider         string
 	ProviderSource   string `json:",omitempty"`
+	ProviderVersion  string `json:",omitempty"` // of the plugin that converted the resources
 	VerifiedScope    string `json:",omitempty"`
 	Options          ImportOptions
 	Args             []string
@@ -34,6 +46,10 @@ type ImportPlan struct {
 	// Publication may release each resource as soon as it is staged. Only the
 	// addresses remain, for the report.
 	disposable bool
+	// The published output still has a journal.
+	unfinished bool
+	// The plan file is in place, even if a later step failed.
+	exported bool
 }
 
 // UnmarshalJSON gives Go callers the same wire checks as LoadPlanfile.
@@ -93,7 +109,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 			}
 			report := options.startReport()
 			service, provider := "plan", "" // The outcome prints only a verified provider.
-			reason := importreport.ReasonOperatorInput
+			reason, unfinished := importreport.ReasonOperatorInput, false
 			begin := func() {
 				output := importreport.Output{Kind: "configuration", State: "local", Location: publicLocation(DefaultPathPattern)}
 				if plan != nil {
@@ -118,6 +134,9 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 						Category: importreport.ClassifyError(err), Error: "plan replay failed",
 						Reason: importreport.ReasonFor(err, reason),
 					})
+					if unfinished {
+						report.ScopeUnfinished(report.CurrentScope())
+					}
 				}
 			}()
 			if err != nil {
@@ -150,6 +169,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 
 			reason = importreport.ReasonPublication
 			if err := publishPlan(target, plan); err != nil {
+				_, unfinished = errors.AsType[*terraformoutput.UnfinishedError](err)
 				return err
 			}
 			for name, resources := range plan.ImportedResource {
@@ -157,6 +177,9 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				report.ServiceDiscovered(name, 0, len(resources))
 			}
 			report.ScopePublished(report.CurrentScope(), plan.serviceCounts())
+			if plan.unfinished {
+				report.ScopeUnfinished(report.CurrentScope())
+			}
 			plan.recordPublished(report)
 			return nil
 		},
@@ -190,6 +213,7 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 	// JSON null decoded directly into a string becomes "", which can select
 	// a different provider variant or fall back to environment credentials.
 	var args []*string
+	versioned := false
 	plan := &ImportPlan{decoded: true}
 	dec := json.NewDecoder(input)
 	dec.UseNumber()
@@ -217,6 +241,16 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 			dst = &plan.Provider
 		case strings.EqualFold(name, "ProviderSource"):
 			dst = &plan.ProviderSource
+		case strings.EqualFold(name, "ProviderVersion"):
+			if versioned {
+				return nil, errProviderVersion
+			}
+			var value *string // Only an older plan has no version at all.
+			if err := dec.Decode(&value); err != nil || value == nil || !releaseVersion(*value) {
+				return nil, errProviderVersion
+			}
+			versioned, plan.ProviderVersion = true, *value
+			continue
 		case strings.EqualFold(name, "VerifiedScope"):
 			dst = &plan.VerifiedScope
 		case strings.EqualFold(name, "Options"):
@@ -344,6 +378,9 @@ func (plan *ImportPlan) checkCompatibility() error {
 	if (requiresSource || plan.ProviderSource != "") && !strings.EqualFold(plan.ProviderSource, want) {
 		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
 	}
+	if plan.ProviderVersion != "" && !releaseVersion(plan.ProviderVersion) {
+		return errProviderVersion
+	}
 	if plan.Version != terraformerVersion.Version {
 		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)
 	}
@@ -438,8 +475,8 @@ func (plan *ImportPlan) checkPlanDestination(path, filename string) error {
 		return err
 	}
 	planfilePath := filepath.Join(path, filename)
-	if _, err := os.Lstat(planfilePath + ".lock"); !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("cannot reserve %s; check for an active or interrupted export", planfilePath)
+	if err := checkPlanLock(planfilePath); err != nil {
+		return err
 	}
 	_, err = stamped.checkPrevious(planfilePath)
 	return err
@@ -464,8 +501,11 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 	}
 	// Serialize the whole read/check/publish transaction, not just the rename.
 	lock := planfilePath + ".lock"
+	if err := checkPlanLock(planfilePath); err != nil {
+		return err
+	}
 	if err := os.Mkdir(lock, 0o700); err != nil {
-		return fmt.Errorf("cannot reserve plan; check for an active or interrupted export: %w", err)
+		return fmt.Errorf("cannot reserve plan: %w", err)
 	}
 	// Pin the directory through encoding. A replacement at the same path
 	// belongs to another writer and must neither authorize nor be removed.
@@ -497,6 +537,15 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 	if err != nil {
 		return err
 	}
+	if earlier := plan.Options.earlier; earlier != nil {
+		digest, err := planDigest(planfilePath)
+		if err != nil {
+			return err
+		}
+		if digest != earlier.plan {
+			return fmt.Errorf("another command changed %s after this one started. It was not replaced; run the command again", planfilePath)
+		}
+	}
 	// Preserve the previous plan until encoding and close both succeed.
 	f, err := os.CreateTemp(path, ".plan-*")
 	if err != nil {
@@ -524,6 +573,7 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 		if err := os.Link(f.Name(), planfilePath); err != nil {
 			return err
 		}
+		inventory.exported = true
 		return syncPlan(path, planfilePath)
 	}
 	current, err := os.Lstat(planfilePath)
@@ -536,6 +586,7 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 	if err := os.Rename(f.Name(), planfilePath); err != nil {
 		return err
 	}
+	inventory.exported = true
 	return syncPlan(path, planfilePath)
 }
 

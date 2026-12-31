@@ -456,3 +456,31 @@ func TestACLDescribeResponseResources(t *testing.T) {
 		t.Fatalf("resource name = %q, want orders", resources[0].ResourceName)
 	}
 }
+
+func TestFullTypeNamesInFilters(t *testing.T) {
+	const acl = "User:producer|*|Write|Allow|Topic|orders;archive|Literal"
+	for _, name := range []string{"acl", "acls", "kafka_acl"} {
+		for _, filter := range []string{name + "=" + acl, "Type=" + name + ";Name=id;Value=" + acl, "Type=" + name + ";Name=id;Value='" + acl + "'"} {
+			if err := (Provider{}).ValidateFilters([]string{filter}, nil); err != nil {
+				t.Errorf("%s: %v", filter, err)
+			}
+			for _, g := range []terraformutils.ServiceGenerator{&ACLGenerator{}, &TopicGenerator{}} {
+				if err := g.ParseFilters([]string{filter}); err != nil {
+					t.Errorf("%s: %v", filter, err)
+				} else if got := g.GetFilters(); !reflect.DeepEqual(got, []terraformutils.ResourceFilter{aclIDFilter(acl)}) {
+					t.Errorf("%s: %T has the filters %v", filter, g, got)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"topic", "topics", "kafka_topic"} {
+		for _, filter := range []string{name + "=orders", "Type=" + name + ";Name=id;Value=orders"} {
+			g := &TopicGenerator{}
+			if err := g.ParseFilters([]string{filter}); err != nil {
+				t.Errorf("%s: %v", filter, err)
+			} else if !g.explicitlyRequestedTopics()["orders"] {
+				t.Errorf("%s does not select the topic: %v", filter, g.Filter)
+			}
+		}
+	}
+}

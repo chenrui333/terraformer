@@ -282,3 +282,10 @@ func testOktaUserTypeWithProperties(props map[string]interface{}) oktasdk.UserTy
 func stringPtr(value string) *string {
 	return &value
 }
+
+func TestOktaProviderDataOfSavedVersion(t *testing.T) {
+	block := (&OktaProvider{}).GetProviderData("~> 8.0.0")["provider"].(map[string]interface{})["okta"].(map[string]interface{})
+	if block["version"] != "~> 8.0.0" {
+		t.Errorf("version = %v", block["version"])
+	}
+}

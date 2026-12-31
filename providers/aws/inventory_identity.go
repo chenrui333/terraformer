@@ -19,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	secretstypes "github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -378,6 +379,10 @@ func identityEncryption(r *inventory.Resource, partition, field, value string) e
 	return nil
 }
 
+func secretTagMap(list []secretstypes.Tag) map[string]string {
+	return tagMap(list, func(t *secretstypes.Tag) (*string, *string) { return t.Key, t.Value })
+}
+
 func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := secretsmanager.NewFromConfig(cfg)
 	partition := inventory.AWSPartition(cfg.Region)
@@ -417,13 +422,7 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 					c.Status = inventory.Incomplete
 				}
 			}
-			if secret.Tags != nil {
-				tags := make(map[string]string, len(secret.Tags))
-				for _, tag := range secret.Tags {
-					tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
-				}
-				r.VetControllers(tags)
-			}
+			r.VetControllers(secretTagMap(secret.Tags))
 			if secret.DeletedDate != nil && r.Ownership == "account" {
 				r.Ownership, r.Evidence = "unknown", []string{"pending-deletion"}
 			}
