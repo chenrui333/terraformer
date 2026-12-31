@@ -52,6 +52,16 @@ type parts struct {
 	Service     string `json:"vpc_endpoint_service_id"`
 	Grantee     string `json:"principal_arn"`
 	Function    string `json:"function_arn"`
+	Named       string `json:"function_name"`
+	PolicyTable string `json:"transit_gateway_policy_table_id"`
+	PrefixList  string `json:"prefix_list_id"`
+	RuleGroup   string `json:"firewall_rule_group_id"`
+	DomainList  string `json:"firewall_domain_list_id"`
+	Threat      string `json:"firewall_threat_protection_id"`
+	Vault       string `json:"backup_vault_name"`
+	VaultARN    string `json:"backup_vault_arn"`
+	Edge        string `json:"distribution_id"`
+	Proxy       string `json:"db_proxy_name"`
 	Qualifier   string `json:"qualifier"`
 	Namespace   string `json:"service_namespace"`
 	Scaled      string `json:"resource_id"`
@@ -132,9 +142,17 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		if !validID(typ, id) {
 			return "", nil
 		}
+	case "aws_cloudfront_function", "aws_cloudfront_key_value_store", "aws_route53_resolver_firewall_domain_list",
+		"aws_route53_resolver_dnssec_config", "aws_ec2_transit_gateway_policy_table":
+		return i.settingKey(typ, arn, s, partition)
 	case "aws_eks_pod_identity_association", "aws_autoscaling_schedule", "aws_ecs_task_definition",
 		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration",
 		"aws_s3_bucket_logging", "aws_s3_bucket_cors_configuration", "aws_s3_bucket_object_lock_configuration",
+		"aws_s3_bucket_accelerate_configuration", "aws_s3_bucket_request_payment_configuration", "aws_s3_bucket_website_configuration",
+		"aws_s3_bucket_analytics_configuration", "aws_s3_bucket_intelligent_tiering_configuration", "aws_s3_bucket_inventory", "aws_s3_bucket_metric",
+		"aws_lambda_function_event_invoke_config", "aws_lambda_provisioned_concurrency_config",
+		"aws_ec2_transit_gateway_policy_table_association", "aws_ec2_transit_gateway_prefix_list_reference", "aws_route53_resolver_firewall_rule",
+		"aws_backup_vault_policy", "aws_backup_vault_notifications", "aws_cloudfront_monitoring_subscription", "aws_db_proxy_default_target_group",
 		"aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_association", "aws_ec2_transit_gateway_route_table_propagation",
 		"aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment",
 		"aws_ram_principal_association", "aws_ram_resource_association", "aws_route53_record",
@@ -164,6 +182,37 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		return i.registrationKey(a, p, s, partition)
 	case "aws_lambda_function_url":
 		return i.functionURLKey(a.Function, a.Qualifier, s)
+	case "aws_lambda_function_event_invoke_config":
+		return i.functionConfigKey(typ, ":", "/", a.Named, a.Qualifier, s)
+	case "aws_lambda_provisioned_concurrency_config":
+		return i.functionConfigKey(typ, ",", ",", a.Named, a.Qualifier, s)
+	case "aws_s3_bucket_analytics_configuration", "aws_s3_bucket_intelligent_tiering_configuration", "aws_s3_bucket_inventory", "aws_s3_bucket_metric":
+		return joinedKey(id, ":", a.Bucket, i.Attributes.Name)
+	case "aws_ec2_transit_gateway_policy_table_association":
+		return joinedKey(id, "_", a.PolicyTable, a.Attachment)
+	case "aws_ec2_transit_gateway_prefix_list_reference":
+		return joinedKey(id, "_", a.Table, a.PrefixList)
+	case "aws_route53_resolver_firewall_rule":
+		// A rule has a domain list or, if it is an advanced one, an ID of its own.
+		if a.Threat != "" && a.DomainList != "" {
+			return "", conflict
+		}
+		return joinedKey(id, ":", a.RuleGroup, a.DomainList+a.Threat)
+	case "aws_backup_vault_policy", "aws_backup_vault_notifications":
+		if conflicts(a.Vault, id) {
+			return "", conflict
+		}
+		return i.settingKey(typ, a.VaultARN, s, partition)
+	case "aws_cloudfront_monitoring_subscription":
+		if conflicts(a.Edge, id) {
+			return "", conflict
+		}
+		return id, nil
+	case "aws_db_proxy_default_target_group":
+		if conflicts(a.Proxy, id) {
+			return "", conflict
+		}
+		return i.settingKey(typ, arn, s, partition)
 	case "aws_appautoscaling_target", "aws_appautoscaling_policy":
 		return i.scalingKey(typ, a, p, s)
 	case "aws_ecs_cluster_capacity_providers":
@@ -221,7 +270,8 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		}
 		return arn, nil
 	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration",
-		"aws_s3_bucket_logging", "aws_s3_bucket_cors_configuration", "aws_s3_bucket_object_lock_configuration":
+		"aws_s3_bucket_logging", "aws_s3_bucket_cors_configuration", "aws_s3_bucket_object_lock_configuration",
+		"aws_s3_bucket_accelerate_configuration", "aws_s3_bucket_request_payment_configuration", "aws_s3_bucket_website_configuration":
 		bucket, owner, suffix := strings.Cut(id, ",")
 		if suffix && owner != s.Account || conflicts(a.Expected, s.Account) || conflicts(p.Expected, s.Account) || conflicts(a.Bucket, bucket) || conflicts(p.Bucket, bucket) {
 			return "", conflict

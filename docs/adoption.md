@@ -73,7 +73,7 @@ A single file may contain both IAM and regional resources. The command skips the
 Human output is the default; JSON version 1 contains `findings` and `unsupported_instances`. `inventory_item` (`#` in text) is the one-based position within a type sorted by ID. The report identifies owners by state number, provider configuration and full address, including nested modules and count or for_each keys. It omits state attributes, outputs, private data, arbitrary evidence, and filenames. **Keep reports private**: addresses, instance keys, aliases and explicitly requested import IDs may identify infrastructure.
 
 - `managed` and `unmanaged` mean one or zero active owners in the supplied states. This is not proof about omitted states, other IaC tools, or external controllers. Data sources are not owners. Default VPC, subnet, security group and DHCP options state resources count as owners of their underlying objects.
-- The AWS provider [registers equivalent `aws_alb` and `aws_lb` resources](https://github.com/hashicorp/terraform-provider-aws/blob/main/internal/service/elbv2/service_package_gen.go). Load balancers, target groups, target attachments, listeners, listener rules and listener certificates match under either spelling. DocumentDB and Neptune subnet groups count as owners of the `aws_db_subnet_group` they share with RDS. `aws_kms_external_key`, `aws_kms_replica_key` and `aws_kms_replica_external_key` count as owners of the same `aws_kms_key` ID. The report keeps each original address. This does not authorize a move or import.
+- The AWS provider [registers equivalent `aws_alb` and `aws_lb` resources](https://github.com/hashicorp/terraform-provider-aws/blob/main/internal/service/elbv2/service_package_gen.go). Load balancers, target groups, target attachments, listeners, listener rules and listener certificates match under either spelling. DocumentDB and Neptune subnet groups count as owners of the `aws_db_subnet_group` they share with RDS. Their parameter groups count as owners of the `aws_rds_cluster_parameter_group` or `aws_db_parameter_group` of the same name. `aws_kms_external_key`, `aws_kms_replica_key` and `aws_kms_replica_external_key` count as owners of the same `aws_kms_key` ID. The report keeps each original address. This does not authorize a move or import.
 - An `aws_rds_cluster_instance` scan matches the cluster member's exact state ID. With an `aws_db_instance` scan, the same address also owns the DB instance identified by `dbi_resource_id`, not its mutable display name. It cannot be moved to `aws_db_instance`.
 - The AWSCC provider and `aws_cloudcontrolapi_resource` can manage the same objects. The report does not compare their types. If the ID of such an object in a supplied state fits an inventory item, the item gets no block, and it is `unsupported` instead of `unmanaged`. An object of another type with the same name has the same effect.
 - S3 bucket names are unique in a partition. If a supplied state is bound to another account or region but has a bucket of the same name, the binding or the state is wrong. The observed bucket gets no block and is `unsupported` instead of `unmanaged`.
@@ -134,8 +134,8 @@ For these types, a complete scan can confirm a match but cannot prove absence. A
 - EC2 can hide the EBS snapshots of Fast Launch and other managed resources.
 - SNS subscription lists omit the ARN while confirmation is pending. The [provider can already have the ARN](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sns/topic_subscription.go). The ARN identifies the topic account, not the subscriber. A foreign subscriber on a local topic remains external. A subscription to a foreign topic counts as out of scope only when the provider is bound to the subscriber, `owner_id` agrees and the topic is in the bound region and partition.
 - EC2 lists an `instant` fleet only by ID, so scans miss these fleets. State that records the type `maintain` or `request` is still reported as `absent`.
-- S3 notification, logging, CORS and Object Lock scans and access point scans exclude directory buckets.
-- Lambda alias and function URL scans rely on a function count. AWS does not document its delay, and one function can replace another without changing it.
+- S3 notification, logging, CORS, Object Lock, acceleration, request payment, website, analytics, Intelligent-Tiering, inventory and metric scans and access point scans exclude directory buckets.
+- Scans of Lambda aliases, function URLs, event invoke configurations and provisioned concurrency rely on a function count. AWS does not document its delay, and one function can replace another without changing it.
 - An `aws_security_group_rule` can record the ID of another rule.
 - S3 bucket policy, versioning, encryption and lifecycle scans list general purpose buckets only. A never-versioned bucket also returns no configuration, while the [provider retains `Disabled`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/s3/bucket_versioning.go).
 - RAM principal and resource associations cover only associated members of active, standard shares. For example, a [pending account invitation](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ram/principal_association.go) can already have a state owner.
@@ -304,13 +304,13 @@ Each inventory type without a proposal has at least one of these reasons. The li
 
 | Reason | Meaning | Imports | Moves |
 | --- | --- | ---: | ---: |
-| `composite_ownership` | Another resource type, or a block of the parent resource, can manage the same configuration. | 31 | 31 |
-| `configuration` | The importer cannot recover a setting, or the scan cannot tell a chosen setting from a default. | 14 | 0 |
-| `external_controller` | Another tool or an AWS service can manage the object without a sign of it: the scan reads no tags, a known manager does not tag this type, or a service changes it without a tag. | 106 | 106 |
-| `identity` | The scan does not record the owner account, or its key is not the import ID. | 27 | 12 |
+| `composite_ownership` | Another resource type, or a block of the parent resource, can manage the same configuration. | 34 | 34 |
+| `configuration` | The importer cannot recover a setting, or the scan cannot tell a chosen setting from a default. | 19 | 0 |
+| `external_controller` | Another tool or an AWS service can manage the object without a sign of it: the scan reads no tags, a known manager does not tag this type, or a service changes it without a tag. | 129 | 129 |
+| `identity` | The scan does not record the owner account, or its key is not the import ID. | 34 | 17 |
 | `missing_fixture` | No fixture plans this type without changes with the pinned provider. | 1 | 0 |
 | `no_importer` | The pinned provider cannot import this type. | 1 | 0 |
-| `partial_discovery` | A complete scan can miss objects of this type, or the scan is never complete. | 23 | 3 |
+| `partial_discovery` | A complete scan can miss objects of this type, or the scan is never complete. | 32 | 3 |
 | `sensitive_field` | The configuration can need a secret that AWS does not return. | 7 | 0 |
 | `unreviewed` | The type itself plans without changes. No fixture plans its proposed blocks yet, and nobody has checked which managers tag it. | 7 | 7 |
 
@@ -324,10 +324,18 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_autoscaling_schedule` | `external_controller`, `identity` | `external_controller` |
 | `aws_backup_selection` | `external_controller`, `identity` | `external_controller` |
 | `aws_backup_vault_lock_configuration` | `configuration`, `external_controller` | `external_controller` |
+| `aws_backup_vault_notifications` | `external_controller` | `external_controller` |
+| `aws_backup_vault_policy` | `external_controller` | `external_controller` |
 | `aws_cloudfront_cache_policy` | `external_controller` | `external_controller` |
 | `aws_cloudfront_distribution` | `external_controller` | `external_controller` |
+| `aws_cloudfront_function` | `configuration`, `external_controller` | `external_controller` |
+| `aws_cloudfront_key_group` | `external_controller`, `identity` | `external_controller`, `identity` |
+| `aws_cloudfront_key_value_store` | `external_controller`, `identity` | `external_controller` |
+| `aws_cloudfront_monitoring_subscription` | `external_controller` | `external_controller` |
 | `aws_cloudfront_origin_access_control` | `external_controller`, `identity` | `external_controller`, `identity` |
 | `aws_cloudfront_origin_request_policy` | `external_controller` | `external_controller` |
+| `aws_cloudfront_public_key` | `external_controller`, `identity` | `external_controller`, `identity` |
+| `aws_cloudfront_realtime_log_config` | `external_controller` | `external_controller` |
 | `aws_cloudfront_response_headers_policy` | `external_controller` | `external_controller` |
 | `aws_cloudtrail` | `external_controller` | `external_controller` |
 | `aws_cloudwatch_composite_alarm` | `external_controller` | `external_controller` |
@@ -341,6 +349,7 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_db_instance_role_association` | `external_controller` | `external_controller` |
 | `aws_db_option_group` | `external_controller`, `sensitive_field` | `external_controller` |
 | `aws_db_proxy` | `external_controller` | `external_controller` |
+| `aws_db_proxy_default_target_group` | `configuration`, `external_controller` | `external_controller` |
 | `aws_db_proxy_endpoint` | `external_controller` | `external_controller` |
 | `aws_db_proxy_target` | `external_controller` | `external_controller` |
 | `aws_db_snapshot` | `external_controller` | `external_controller` |
@@ -356,6 +365,9 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_ebs_snapshot` | `composite_ownership`, `partial_discovery` | `composite_ownership` |
 | `aws_ebs_volume` | `composite_ownership` | `composite_ownership` |
 | `aws_ec2_fleet` | `external_controller`, `identity`, `partial_discovery` | `external_controller`, `identity` |
+| `aws_ec2_transit_gateway_policy_table` | `identity` | `identity` |
+| `aws_ec2_transit_gateway_policy_table_association` | `external_controller`, `identity` | `external_controller`, `identity` |
+| `aws_ec2_transit_gateway_prefix_list_reference` | `external_controller`, `identity` | `external_controller`, `identity` |
 | `aws_ec2_transit_gateway_route` | `composite_ownership`, `identity`, `partial_discovery` | `composite_ownership`, `identity` |
 | `aws_ec2_transit_gateway_route_table_association` | `composite_ownership`, `identity` | `composite_ownership`, `identity` |
 | `aws_ec2_transit_gateway_route_table_propagation` | `composite_ownership`, `identity`, `partial_discovery` | `composite_ownership`, `identity` |
@@ -390,6 +402,7 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_iam_openid_connect_provider` | `external_controller` | `external_controller` |
 | `aws_iam_role_policy` | `composite_ownership` | `composite_ownership` |
 | `aws_iam_role_policy_attachment` | `composite_ownership` | `composite_ownership` |
+| `aws_iam_saml_provider` | `external_controller` | `external_controller` |
 | `aws_iam_user` | `external_controller` | `external_controller` |
 | `aws_iam_user_policy` | `composite_ownership` | `composite_ownership` |
 | `aws_iam_user_policy_attachment` | `composite_ownership` | `composite_ownership` |
@@ -399,7 +412,9 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_lambda_alias` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
 | `aws_lambda_event_source_mapping` | `external_controller` | `external_controller` |
 | `aws_lambda_function` | `configuration`, `external_controller`, `partial_discovery` | `external_controller`, `partial_discovery` |
+| `aws_lambda_function_event_invoke_config` | `external_controller`, `identity`, `partial_discovery` | `external_controller` |
 | `aws_lambda_function_url` | `external_controller`, `partial_discovery` | `external_controller` |
+| `aws_lambda_provisioned_concurrency_config` | `external_controller`, `partial_discovery` | `external_controller` |
 | `aws_launch_configuration` | `external_controller` | `external_controller` |
 | `aws_launch_template` | `identity` | `identity` |
 | `aws_lb_listener` | `external_controller`, `sensitive_field` | `external_controller` |
@@ -429,7 +444,12 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_route53_health_check` | `external_controller` | `external_controller` |
 | `aws_route53_query_log` | `external_controller` | `external_controller` |
 | `aws_route53_record` | `external_controller`, `identity` | `external_controller` |
+| `aws_route53_resolver_config` | `configuration`, `external_controller` | `external_controller` |
+| `aws_route53_resolver_dnssec_config` | `external_controller` | `external_controller` |
 | `aws_route53_resolver_endpoint` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_firewall_config` | `configuration`, `external_controller` | `external_controller` |
+| `aws_route53_resolver_firewall_domain_list` | `external_controller` | `external_controller` |
+| `aws_route53_resolver_firewall_rule` | `external_controller` | `external_controller` |
 | `aws_route53_resolver_firewall_rule_group` | `external_controller` | `external_controller` |
 | `aws_route53_resolver_firewall_rule_group_association` | `external_controller` | `external_controller` |
 | `aws_route53_resolver_query_log_config` | `external_controller` | `external_controller` |
@@ -438,17 +458,24 @@ Each inventory type without a proposal has at least one of these reasons. The li
 | `aws_route53_resolver_rule_association` | `external_controller` | `external_controller` |
 | `aws_route_table_association` | `external_controller`, `identity` | `external_controller` |
 | `aws_s3_access_point` | `external_controller`, `partial_discovery` | `external_controller` |
+| `aws_s3_bucket_accelerate_configuration` | `composite_ownership`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_analytics_configuration` | `external_controller`, `partial_discovery` | `external_controller` |
 | `aws_s3_bucket_cors_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_intelligent_tiering_configuration` | `external_controller`, `partial_discovery` | `external_controller` |
+| `aws_s3_bucket_inventory` | `external_controller`, `partial_discovery` | `external_controller` |
 | `aws_s3_bucket_lifecycle_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
 | `aws_s3_bucket_logging` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_metric` | `external_controller`, `partial_discovery` | `external_controller` |
 | `aws_s3_bucket_notification` | `external_controller`, `partial_discovery` | `external_controller` |
 | `aws_s3_bucket_object_lock_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
 | `aws_s3_bucket_ownership_controls` | `configuration`, `external_controller` | `external_controller` |
 | `aws_s3_bucket_policy` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
 | `aws_s3_bucket_public_access_block` | `configuration`, `external_controller` | `external_controller` |
 | `aws_s3_bucket_replication_configuration` | `composite_ownership` | `composite_ownership` |
+| `aws_s3_bucket_request_payment_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
 | `aws_s3_bucket_server_side_encryption_configuration` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
 | `aws_s3_bucket_versioning` | `composite_ownership`, `configuration`, `partial_discovery` | `composite_ownership` |
+| `aws_s3_bucket_website_configuration` | `composite_ownership`, `partial_discovery` | `composite_ownership` |
 | `aws_scheduler_schedule` | `external_controller` | `external_controller` |
 | `aws_sfn_state_machine` | `external_controller` | `external_controller` |
 | `aws_sns_topic` | `external_controller` | `external_controller` |

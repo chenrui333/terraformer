@@ -11,8 +11,9 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 - **Empty**: the offline comparator accepts identical, complete empty collections
   in the correct scope. This exercises no resource pairs.
 - **Compare**: the comparator pairs identical synthetic account-owned observations
-  without findings and detects presence drift when one is removed. For Lambda
-  aliases and function URLs it reports an unknown presence instead.
+  without findings and detects presence drift when one is removed. For types
+  whose complete scan cannot prove absence it reports an unknown presence instead;
+  the [comparison guide](comparison.md) lists them.
 - **Drift fields**: number of catalog fields individually changed on a paired
   observation and reported as drift by name. Each field must also compare equal
   for identical nonempty values. A missing field on one side or an explicit empty
@@ -46,11 +47,11 @@ drift. Replace `docs/inventory-capabilities.md` with it and review the diff. Aft
 merging parallel changes, use the artifact from the combined revision, not either
 branch's table.
 
-## hashicorp/aws 6.75.0 — 191 registered types
+## hashicorp/aws 6.75.0 — 218 registered types
 
 | Type | Offline | Full | Core | Empty | Compare | Drift fields | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 191 | 191 | 6 | 191 | 191 | 752 | 191 | 44 | 48 | 190 | 190 |
+| **Total** | 218 | 218 | 6 | 218 | 218 | 814 | 218 | 44 | 48 | 217 | 217 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_api_gateway_rest_api` | yes | yes | no | yes | yes | 6 | yes | yes | yes | yes | yes |
 | `aws_apigatewayv2_api` | yes | yes | no | yes | yes | 6 | yes | yes | yes | yes | yes |
@@ -63,10 +64,18 @@ branch's table.
 | `aws_backup_selection` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_backup_vault` | yes | yes | no | yes | yes | 5 | yes | yes | yes | yes | yes |
 | `aws_backup_vault_lock_configuration` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_backup_vault_notifications` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_backup_vault_policy` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_cloudfront_cache_policy` | yes | yes | no | yes | yes | 8 | yes | no | no | yes | yes |
 | `aws_cloudfront_distribution` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
+| `aws_cloudfront_function` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_cloudfront_key_group` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_cloudfront_key_value_store` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_cloudfront_monitoring_subscription` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_cloudfront_origin_access_control` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_cloudfront_origin_request_policy` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_cloudfront_public_key` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_cloudfront_realtime_log_config` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_cloudfront_response_headers_policy` | yes | yes | no | yes | yes | 9 | yes | no | no | yes | yes |
 | `aws_cloudtrail` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
 | `aws_cloudwatch_composite_alarm` | yes | yes | no | yes | yes | 6 | yes | no | no | yes | yes |
@@ -83,6 +92,7 @@ branch's table.
 | `aws_db_option_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_db_parameter_group` | yes | yes | no | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_db_proxy` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_db_proxy_default_target_group` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_db_proxy_endpoint` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_db_proxy_target` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_db_snapshot` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
@@ -101,6 +111,9 @@ branch's table.
 | `aws_ec2_managed_prefix_list` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_ec2_transit_gateway` | yes | yes | no | yes | yes | 8 | yes | yes | yes | yes | yes |
 | `aws_ec2_transit_gateway_peering_attachment` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
+| `aws_ec2_transit_gateway_policy_table` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_ec2_transit_gateway_policy_table_association` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
+| `aws_ec2_transit_gateway_prefix_list_reference` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_ec2_transit_gateway_route` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_ec2_transit_gateway_route_table` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_ec2_transit_gateway_route_table_association` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
@@ -148,6 +161,7 @@ branch's table.
 | `aws_iam_role` | yes | yes | yes | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_iam_role_policy` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_iam_role_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
+| `aws_iam_saml_provider` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_iam_user` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_iam_user_policy` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_iam_user_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
@@ -159,7 +173,9 @@ branch's table.
 | `aws_lambda_alias` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_lambda_event_source_mapping` | yes | yes | no | yes | yes | 13 | yes | no | no | yes | yes |
 | `aws_lambda_function` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
+| `aws_lambda_function_event_invoke_config` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_lambda_function_url` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_lambda_provisioned_concurrency_config` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_launch_configuration` | yes | yes | no | yes | yes | 9 | yes | no | no | yes | yes |
 | `aws_launch_template` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_lb` | yes | yes | no | yes | yes | 5 | yes | yes | yes | yes | yes |
@@ -196,7 +212,12 @@ branch's table.
 | `aws_route53_health_check` | yes | yes | no | yes | yes | 6 | yes | no | no | yes | yes |
 | `aws_route53_query_log` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_route53_record` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
+| `aws_route53_resolver_config` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_route53_resolver_dnssec_config` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_route53_resolver_endpoint` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
+| `aws_route53_resolver_firewall_config` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_route53_resolver_firewall_domain_list` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
+| `aws_route53_resolver_firewall_rule` | yes | yes | no | yes | yes | 8 | yes | no | no | yes | yes |
 | `aws_route53_resolver_firewall_rule_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_route53_resolver_firewall_rule_group_association` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_route53_resolver_query_log_config` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
@@ -208,17 +229,24 @@ branch's table.
 | `aws_route_table_association` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_s3_access_point` | yes | yes | no | yes | yes | 6 | yes | no | no | yes | yes |
 | `aws_s3_bucket` | yes | yes | no | yes | yes | 0 | yes | yes | yes | yes | yes |
+| `aws_s3_bucket_accelerate_configuration` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_s3_bucket_analytics_configuration` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_s3_bucket_cors_configuration` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_s3_bucket_intelligent_tiering_configuration` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
+| `aws_s3_bucket_inventory` | yes | yes | no | yes | yes | 6 | yes | no | no | yes | yes |
 | `aws_s3_bucket_lifecycle_configuration` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
 | `aws_s3_bucket_logging` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
+| `aws_s3_bucket_metric` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_s3_bucket_notification` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
 | `aws_s3_bucket_object_lock_configuration` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_s3_bucket_ownership_controls` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_s3_bucket_policy` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_s3_bucket_public_access_block` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_s3_bucket_replication_configuration` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_s3_bucket_request_payment_configuration` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_s3_bucket_server_side_encryption_configuration` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_s3_bucket_versioning` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
+| `aws_s3_bucket_website_configuration` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_scheduler_schedule` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_scheduler_schedule_group` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
 | `aws_secretsmanager_secret` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
