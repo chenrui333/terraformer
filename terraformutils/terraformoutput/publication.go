@@ -658,6 +658,7 @@ func writeStaged(files outputRoot, name string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
+//go:noinline
 func hasData(files map[string]string) bool {
 	for name := range files {
 		if strings.HasPrefix(name, "data/") {

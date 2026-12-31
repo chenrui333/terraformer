@@ -123,6 +123,8 @@ func Section[T any](d *Document, title string, items []T, line func(T) string) {
 
 // Token keeps a code readable and inert: nothing else can open a link, tag,
 // mention, code span or table cell in rendered Markdown.
+//
+//go:noinline
 func Token(s string) string {
 	return strings.Map(func(c rune) rune {
 		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' {

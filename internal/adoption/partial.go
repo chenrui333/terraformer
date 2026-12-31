@@ -22,6 +22,8 @@ type partial struct {
 }
 
 // hint joins components that cannot contain the separator.
+//
+//go:noinline
 func hint(components ...string) string { return strings.Join(components, "\x00") }
 
 var (

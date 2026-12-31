@@ -78,6 +78,7 @@ func digest(parts ...string) string {
 // unique and a change in their number still shows.
 type claimList map[Claim][]string
 
+//go:noinline
 func (l claimList) add(reason string, n *Node, subject, detail string) {
 	c := Claim{Reason: reason, Subject: subject}
 	if n != nil {

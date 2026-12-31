@@ -69,6 +69,8 @@ type Change struct {
 }
 
 // Blocks reports whether a finding holds a resource back from routine review.
+//
+//go:noinline
 func Blocks(reason string) bool {
 	switch reason {
 	case "managed", "expected_difference", "shared", "ready_for_review", "context_only", handedOver:

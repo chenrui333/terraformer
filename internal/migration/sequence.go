@@ -280,6 +280,8 @@ func (g digraph) layers(c components, moves func(int32) bool) (depth, after []in
 func (n *Node) home() bool { return n.Item != 0 && n.Ownership != "external" }
 
 // owned reports whether exactly one state of its own side claims a resource.
+//
+//go:noinline
 func (n *Node) owned() bool {
 	return len(n.States) > 0 && !slices.ContainsFunc(n.Reasons, func(reason string) bool {
 		return reason == "duplicate_ownership" || reason == "cross_state_conflict" || reason == "external"

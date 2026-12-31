@@ -344,6 +344,7 @@ func emptySchema() configschema.Schema {
 	return configschema.Schema{Block: configschema.EmptyBlock()}
 }
 
+//go:noinline
 func diagnosticsFromError(err error) Diagnostics {
 	if err == nil {
 		return nil
