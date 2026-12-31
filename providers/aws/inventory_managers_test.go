@@ -102,52 +102,53 @@ func TestManagersReadAfterObjects(t *testing.T) {
 	}
 }
 
-// stackPages answers for a region with many stacks, 100 on each page. Every
+// stackPages is the number of stacks in a region, 100 on each page. Every
 // tenth stack has a second page of resources, and the last one has the subnet.
-func stackPages(stacks int) func(string, *http.Request) (*http.Response, error) {
+type stackPages int
+
+func (pages stackPages) answer(action string, r *http.Request) (*http.Response, error) {
 	const prefix = "arn:aws:cloudformation:us-east-1:123456789012:stack/"
-	return func(action string, r *http.Request) (*http.Response, error) {
-		var body strings.Builder
-		next := ""
-		switch action {
-		case "ListStacks":
-			first, _ := strconv.Atoi(r.Form.Get("NextToken"))
-			for n := first; n < min(first+100, stacks); n++ {
-				parent, name := "", "app"
-				switch n % 3 {
-				case 1: // Nested in the previous one.
-					parent = fmt.Sprintf("<ParentId>%sapp-%d/x</ParentId>", prefix, n-1)
-				case 2:
-					name = "StackSet-baseline"
-				}
-				fmt.Fprintf(&body, "<member><StackId>%s%s-%d/x</StackId>%s<StackStatus>UPDATE_COMPLETE</StackStatus></member>", prefix, name, n, parent)
+	stacks := int(pages)
+	var body strings.Builder
+	next := ""
+	switch action {
+	case "ListStacks":
+		first, _ := strconv.Atoi(r.Form.Get("NextToken"))
+		for n := first; n < min(first+100, stacks); n++ {
+			parent, name := "", "app"
+			switch n % 3 {
+			case 1: // Nested in the previous one.
+				parent = fmt.Sprintf("<ParentId>%sapp-%d/x</ParentId>", prefix, n-1)
+			case 2:
+				name = "StackSet-baseline"
 			}
-			if first+100 < stacks {
-				next = strconv.Itoa(first + 100)
-			}
-			return discoveryXML(200, "<ListStacksResponse><ListStacksResult><StackSummaries>"+body.String()+"</StackSummaries><NextToken>"+next+"</NextToken></ListStacksResult></ListStacksResponse>")
-		case "ListStackResources":
-			name := strings.TrimSuffix(strings.TrimPrefix(r.Form.Get("StackName"), prefix), "/x")
-			n, err := strconv.Atoi(name[strings.LastIndexByte(name, '-')+1:])
-			if err != nil {
-				return nil, err
-			}
-			body.WriteString(stackMember("AWS::SQS::Queue", "queue-"+name+r.Form.Get("NextToken"), "CREATE_COMPLETE"))
-			if n%10 == 9 && r.Form.Get("NextToken") == "" {
-				next = "more"
-			} else if n == stacks-1 {
-				body.WriteString(stackMember("AWS::EC2::Subnet", "subnet-12345678", "CREATE_COMPLETE"))
-			}
-			return discoveryXML(200, "<ListStackResourcesResponse><ListStackResourcesResult><StackResourceSummaries>"+body.String()+"</StackResourceSummaries><NextToken>"+next+"</NextToken></ListStackResourcesResult></ListStackResourcesResponse>")
+			fmt.Fprintf(&body, "<member><StackId>%s%s-%d/x</StackId>%s<StackStatus>UPDATE_COMPLETE</StackStatus></member>", prefix, name, n, parent)
 		}
-		return nil, fmt.Errorf("unexpected request %q", action)
+		if first+100 < stacks {
+			next = strconv.Itoa(first + 100)
+		}
+		return discoveryXML(200, "<ListStacksResponse><ListStacksResult><StackSummaries>"+body.String()+"</StackSummaries><NextToken>"+next+"</NextToken></ListStacksResult></ListStacksResponse>")
+	case "ListStackResources":
+		name := strings.TrimSuffix(strings.TrimPrefix(r.Form.Get("StackName"), prefix), "/x")
+		n, err := strconv.Atoi(name[strings.LastIndexByte(name, '-')+1:])
+		if err != nil {
+			return nil, err
+		}
+		body.WriteString(stackMember("AWS::SQS::Queue", "queue-"+name+r.Form.Get("NextToken"), "CREATE_COMPLETE"))
+		if n%10 == 9 && r.Form.Get("NextToken") == "" {
+			next = "more"
+		} else if n == stacks-1 {
+			body.WriteString(stackMember("AWS::EC2::Subnet", "subnet-12345678", "CREATE_COMPLETE"))
+		}
+		return discoveryXML(200, "<ListStackResourcesResponse><ListStackResourcesResult><StackResourceSummaries>"+body.String()+"</StackResourceSummaries><NextToken>"+next+"</NextToken></ListStackResourcesResult></ListStackResourcesResponse>")
 	}
+	return nil, fmt.Errorf("unexpected request %q", action)
 }
 
 // The cost depends on the stacks, not on the selected types or objects.
 func TestManagersRequests(t *testing.T) {
 	for _, stacks := range []int{50, 500, 2000} {
-		c, requests := scanManagers(t, stackPages(stacks)) //nolint:bodyclose // The SDK closes the body.
+		c, requests := scanManagers(t, stackPages(stacks).answer)
 		// The second list shows which stacks changed in the meantime.
 		if got, want := requests["ListStacks"], 2*((stacks+99)/100); got != want {
 			t.Errorf("%d stacks: %d ListStacks requests, not %d", stacks, got, want)
@@ -163,7 +164,7 @@ func TestManagersRequests(t *testing.T) {
 
 // One failure is enough to know that no collection gets the proof.
 func TestManagersFailOnce(t *testing.T) {
-	answer := stackPages(500) //nolint:bodyclose // The SDK closes the body.
+	region := stackPages(500)
 	for _, last := range []int{1, 300} {
 		read := 0
 		c, requests := scanManagers(t, func(action string, r *http.Request) (*http.Response, error) {
@@ -172,7 +173,7 @@ func TestManagersFailOnce(t *testing.T) {
 					return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>no</Message></Error></ErrorResponse>`)
 				}
 			}
-			return answer(action, r)
+			return region.answer(action, r)
 		})
 		if requests["ListStackResources"] != last || requests["ListStacks"] != 5 {
 			t.Errorf("repeated a failed inspection: %v", requests)
@@ -186,13 +187,13 @@ func TestManagersFailOnce(t *testing.T) {
 }
 
 func TestManagersThrottled(t *testing.T) {
-	answer, throttled := stackPages(50), 0 //nolint:bodyclose // The SDK closes the body.
+	region, throttled := stackPages(50), 0
 	c, _ := scanManagers(t, func(action string, r *http.Request) (*http.Response, error) {
 		if action == "ListStackResources" && throttled < 6 {
 			throttled++
 			return discoveryXML(400, `<ErrorResponse><Error><Code>Throttling</Code><Message>Rate exceeded</Message></Error></ErrorResponse>`)
 		}
-		return answer(action, r)
+		return region.answer(action, r)
 	})
 	if throttled != 6 || !independent(c["aws_vpc_endpoint"]) || c["aws_subnet"].Resources[0].Ownership != "external" {
 		t.Fatalf("a throttled request ended the inspection: %+v", c)

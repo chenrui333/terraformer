@@ -12,6 +12,8 @@ ownership of the target.
 | `aws_flow_log` | `ec2:DescribeFlowLogs` | Flow log ID | Status, traffic type, aggregation interval, destination type, S3 bucket name and scoped links |
 | `aws_backup_vault` | `backup:ListBackupVaults` | Standard vault name | State, lock flag, minimum and maximum retention days and KMS key |
 | `aws_backup_vault_lock_configuration` | `backup:ListBackupVaults` | Vault name | Minimum and maximum retention days, and whether the lock is in compliance mode. Only vaults with a lock |
+| `aws_backup_vault_policy` | `backup:ListBackupVaults`, `backup:GetBackupVaultAccessPolicy` | Vault name, for every kind of vault | Number of statements and deny statements, and whether an allow statement names every principal. No principals, actions or conditions. Only vaults with a policy |
+| `aws_backup_vault_notifications` | `backup:ListBackupVaults`, `backup:GetBackupVaultNotifications` | Vault name, for every kind of vault | Event names and a link to the topic. Only vaults with notifications |
 | `aws_backup_plan` | `backup:ListBackupPlans`, `backup:GetBackupPlan` | Plan ID | Number of rules, copy actions and continuous backup rules, the retention and cold storage periods in use, and links to vaults |
 | `aws_backup_selection` | `backup:ListBackupPlans`, `backup:ListBackupSelections`, `backup:GetBackupSelection` | Selection ID | Number of included and excluded resources and tag conditions, whether it selects every resource, and links to its plan and role |
 
@@ -23,7 +25,8 @@ The scan does not request linked log accounts. A group or vault without an
 owner ARN remains unverified. Foreign owners stay external. Groups under
 `/aws/` or `/aws-managed/`, delivery-class groups, the default vault,
 `aws-` vaults and vaults not confirmed available are not claimed. Service
-vaults under `aws/` and nonstandard vault types are excluded. Retention values
+vaults under `aws/` are excluded. The vault and vault lock types also exclude
+nonstandard kinds of vaults. Retention values
 that AWS does not return are recorded as [`(not set)`](comparison.md#settings-without-a-value),
 not converted to zero. Vault lock bounds do not describe
 the retention period of any individual recovery point.
@@ -36,8 +39,9 @@ gateway ID yields only an inferred link. S3 bucket ARNs lack owner and region,
 so only the bucket name is retained. Firehose is identified by destination
 type only.
 
-No events, streams, log contents, policies, credentials or recovery points
-are requested. Snapshots omit object prefixes, log formats, delivery error
+No events, streams, log contents, credentials or recovery points are
+requested. `aws_backup_vault_policy` requests the whole access policy of each
+vault, but the snapshot has only the counts and the flag in the table. Snapshots omit object prefixes, log formats, delivery error
 messages and request identifiers. An interrupted or repeated page cursor
 makes the collection incomplete; it cannot establish absence.
 

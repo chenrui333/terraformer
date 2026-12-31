@@ -12,6 +12,7 @@ Scan IAM separately with `--region global`. Use one explicit AWS region per scan
 | `aws_iam_user_policy`, `aws_iam_group_policy` | User or group name followed by `:` and the inline policy name | `iam:ListUsers`, `iam:ListUserPolicies` or `iam:ListGroups`, `iam:ListGroupPolicies` |
 | `aws_iam_instance_profile` | Profile name | `iam:ListInstanceProfiles` |
 | `aws_iam_openid_connect_provider` | Provider ARN | `iam:ListOpenIDConnectProviders` |
+| `aws_iam_saml_provider` | Provider ARN | `iam:ListSAMLProviders`. Records the expiry date, not the metadata document. Providers named `AWSSSO_…` belong to IAM Identity Center and are external |
 | `aws_iam_account_password_policy` | `iam-account-password-policy` | `iam:GetAccountPasswordPolicy` |
 | `aws_kms_key` | Key UUID or `mrk-` ID | `kms:ListKeys`, `kms:DescribeKey` |
 | `aws_kms_alias` | Full `alias/…` name | `kms:ListAliases` |

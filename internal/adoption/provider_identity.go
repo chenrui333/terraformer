@@ -97,6 +97,50 @@ func (i *instance) directKey(typ string, s scope) (string, error) {
 	return id, nil
 }
 
+// settingKey returns the ID of a setting whose state also has an ARN. The ARN is
+// optional, but one that differs in any part names another object. The scope
+// also counts for an ID that this version cannot read.
+func (i *instance) settingKey(typ, raw string, s scope, partition *string) (string, error) {
+	id := i.Attributes.ID
+	if raw == "" {
+		return id, nil
+	}
+	arn := strings.SplitN(raw, ":", 6)
+	if len(arn) != 6 {
+		return "", conflict
+	}
+	service, region, kind, name := "", s.Region, "", id
+	switch typ {
+	case "aws_cloudfront_function":
+		service, region, kind = "cloudfront", "", "function/"
+	case "aws_cloudfront_key_value_store":
+		service, region, kind = "cloudfront", "", "key-value-store/"
+	case "aws_route53_resolver_firewall_domain_list":
+		service, kind = "route53resolver", "firewall-domain-list/"
+	case "aws_route53_resolver_dnssec_config":
+		// This ARN has the VPC instead of the ID.
+		service, kind, name = "route53resolver", "resolver-dnssec-config/", i.Attributes.ResourceID
+		if !validID("aws_vpc", name) {
+			name = ""
+		}
+	case "aws_ec2_transit_gateway_policy_table":
+		service, kind = "ec2", "transit-gateway-policy-table/"
+	case "aws_backup_vault_policy", "aws_backup_vault_notifications":
+		service, kind = "backup", "backup-vault:"
+	case "aws_db_proxy_default_target_group":
+		// AWS generates this name, and nothing else in the state has it.
+		service, kind = "rds", "target-group:"
+		name = strings.TrimPrefix(arn[5], kind)
+	}
+	if arn[0] != "arn" || !s.acceptPartition(arn[1], partition) || arn[2] != service || arn[3] != region || arn[4] != s.Account {
+		return "", conflict
+	}
+	if validID(typ, id) && (name == "" || arn[5] != kind+name) {
+		return "", conflict
+	}
+	return id, nil
+}
+
 // unscopedKey checks an ARN that names no account.
 func (i *instance) unscopedKey(typ, want string) error {
 	if validID(typ, i.Attributes.ID) && conflicts(i.Attributes.ARN, want) {
@@ -476,6 +520,36 @@ func (i *instance) functionURLKey(function, qualifier string, s scope) (string, 
 	}
 	name, alias, _ := strings.Cut(id, "/")
 	if conflicts(qualifier, alias) || conflicts(function, prefix+name) && (alias == "" || function != prefix+name+":"+alias) {
+		return "", conflict
+	}
+	return id, nil
+}
+
+// functionConfigKey reads a state ID of FUNCTION, separator and QUALIFIER. The
+// function is spelled as configured, so it can be an ARN. A partial ARN stays
+// unresolved. The unpublished version is the function without a qualifier.
+func (i *instance) functionConfigKey(typ, separator, joined, function, qualifier string, s scope) (string, error) {
+	prefix := s.arn("lambda") + "function:"
+	key, version, qualified := strings.Cut(strings.TrimPrefix(i.Attributes.ID, prefix), separator)
+	if !validID("aws_lambda_function", key) || qualified != (version != "") {
+		return "", nil
+	}
+	if conflicts(strings.TrimPrefix(function, prefix), key) || conflicts(qualifier, version) {
+		return "", conflict
+	}
+	if qualified && version != "$LATEST" {
+		key += joined + version
+	}
+	if !validID(typ, key) {
+		return "", nil
+	}
+	return key, nil
+}
+
+// joinedKey checks an ID against the attributes that the provider joins to it.
+func joinedKey(id, separator, first, second string) (string, error) {
+	one, two, _ := strings.Cut(id, separator)
+	if conflicts(first, one) || conflicts(second, two) {
 		return "", conflict
 	}
 	return id, nil

@@ -69,11 +69,23 @@ func TestScalingStateIdentities(t *testing.T) {
 // setting can carry its expected owner and IAM names ignore case.
 func TestAddedStateIdentities(t *testing.T) {
 	const role = "arn:aws:iam::" + testAccount + ":role/data/import"
+	const function = "arn:aws:lambda:us-east-1:" + testAccount + ":function:web"
 	for _, tc := range []struct{ kind, region, observed, id, attrs string }{
 		{"aws_s3_bucket_logging", "us-east-1", "audit", "audit," + testAccount, `,"bucket":"audit","expected_bucket_owner":"` + testAccount + `"`},
 		{"aws_s3_bucket_cors_configuration", "us-east-1", "audit", "audit," + testAccount, `,"bucket":"audit"`},
 		{"aws_s3_bucket_object_lock_configuration", "us-east-1", "audit", "audit", `,"bucket":"audit"`},
 		{"aws_s3_bucket_notification", "us-east-1", "audit", "audit", `,"bucket":"audit"`},
+		{"aws_s3_bucket_accelerate_configuration", "us-east-1", "audit", "audit," + testAccount, `,"bucket":"audit"`},
+		{"aws_s3_bucket_request_payment_configuration", "us-east-1", "audit", "audit", `,"bucket":"audit"`},
+		{"aws_s3_bucket_website_configuration", "us-east-1", "audit", "audit," + testAccount, `,"expected_bucket_owner":"` + testAccount + `"`},
+		{"aws_s3_bucket_inventory", "us-east-1", "audit:weekly", "audit:weekly", `,"bucket":"audit","name":"weekly"`},
+		{"aws_lambda_function_event_invoke_config", "us-east-1", "web", "web", `,"function_name":"web"`},
+		{"aws_lambda_function_event_invoke_config", "us-east-1", "web", "web:$LATEST", ``},
+		{"aws_lambda_function_event_invoke_config", "us-east-1", "web/live", "web:live", `,"qualifier":"live"`},
+		{"aws_lambda_function_event_invoke_config", "us-east-1", "web/live", function + ":live", ``},
+		{"aws_lambda_provisioned_concurrency_config", "us-east-1", "web,live", "web,live", ``},
+		{"aws_lambda_provisioned_concurrency_config", "us-east-1", "web,live", function + ",live", ``},
+		{"aws_route53_resolver_firewall_rule", "us-east-1", "rslvr-frg-0123456789abcdef:rslvr-fdl-0123456789abcdef", "rslvr-frg-0123456789abcdef:rslvr-fdl-0123456789abcdef", ``},
 		{"aws_s3_access_point", "us-east-1", testAccount + ":app", testAccount + ":app", `,"account_id":"` + testAccount + `","arn":"arn:aws:s3:us-east-1:` + testAccount + `:accesspoint/app"`},
 		{"aws_rds_cluster_role_association", "us-east-1", "orders," + role, "orders," + role, `,"role_arn":"` + role + `"`},
 		{"aws_db_instance_role_association", "us-east-1", "app," + role, "app," + role, ``},
@@ -112,10 +124,32 @@ func TestAddedTypesWithoutProvenAbsence(t *testing.T) {
 		"aws_s3_access_point":                     testAccount + ":logs--use1-az1--xa-s3",
 		"aws_lambda_alias":                        function + ":live",
 		"aws_lambda_function_url":                 "web",
+
+		"aws_s3_bucket_metric":                      "logs--use1-az1--x-s3:all",
+		"aws_s3_bucket_website_configuration":       "logs",
+		"aws_lambda_function_event_invoke_config":   "web:live",
+		"aws_lambda_provisioned_concurrency_config": "web,live",
 	} {
 		r, err := reviewState(t, "us-east-1", identityRows(kind), kind+` "attributes":{"id":"`+id+`"}`)
 		if err != nil || len(r.Findings) != 1 || r.Findings[0].Status != "unsupported" || len(r.Findings[0].Owners) != 1 {
 			t.Errorf("%s: %+v, %v", kind, r, err)
+		}
+	}
+}
+
+// The function of these IDs can be an ARN. One of another account or region
+// contradicts the binding of the state, and a partial one proves nothing.
+func TestFunctionSettingsOfAnotherScope(t *testing.T) {
+	for kind, separator := range map[string]string{"aws_lambda_function_event_invoke_config": ":", "aws_lambda_provisioned_concurrency_config": ","} {
+		observed := map[string]string{":": "web/live", ",": "web,live"}[separator]
+		for _, function := range []string{"arn:aws:lambda:us-east-1:210987654321:function:web", "arn:aws:lambda:us-west-2:" + testAccount + ":function:web"} {
+			if r, err := reviewState(t, "us-east-1", identityRows(kind, observed), kind+` "attributes":{"id":"`+function+separator+`live"}`); err == nil {
+				t.Errorf("%s of %s: %+v", kind, function, r)
+			}
+		}
+		r, err := reviewState(t, "us-east-1", identityRows(kind, observed), kind+` "attributes":{"id":"`+testAccount+":function:web"+separator+`live"}`)
+		if err != nil || r.Findings[0].Status == "managed" || r.Unsupported == 0 {
+			t.Errorf("%s of a partial ARN: %+v, %v", kind, r, err)
 		}
 	}
 }

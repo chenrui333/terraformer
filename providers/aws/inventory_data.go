@@ -397,7 +397,7 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 		}
 		for _, b := range p.Buckets {
 			name := aws.ToString(b.Name)
-			if name == "" || aws.ToString(b.BucketRegion) != cfg.Region {
+			if name == "" || aws.ToString(b.BucketRegion) != cfg.Region || b.BucketArn != nil && *b.BucketArn != "arn:"+inventory.AWSPartition(cfg.Region)+":s3:::"+name {
 				c.Status = inventory.Incomplete
 				continue
 			}

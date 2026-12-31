@@ -167,8 +167,13 @@ func inventoryBucketMetadata(ctx context.Context, client *s3.Client, c *inventor
 		if fields = bucketLockFields(out.ObjectLockConfiguration); fields == nil {
 			return errDataShape
 		}
+	case "aws_s3_bucket_analytics_configuration", "aws_s3_bucket_intelligent_tiering_configuration", "aws_s3_bucket_inventory", "aws_s3_bucket_metric":
+		return bucketConfigurations(ctx, client, c, account, name)
 	default:
-		return errDataShape
+		var err error
+		if fields, err = bucketSetting(ctx, client, c.Type, account, name); err != nil || fields == nil {
+			return err
+		}
 	}
 	// ExpectedBucketOwner verifies the bucket, not who manages the setting.
 	r := inventory.Resource{ID: name, Name: name, Ownership: "unknown", Config: fields}
