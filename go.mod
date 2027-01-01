@@ -425,7 +425,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cbs v1.3.239
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.240
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn v1.3.173
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.237
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.241
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.234
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.241
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.241
