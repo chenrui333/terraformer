@@ -34,8 +34,8 @@ require (
 	github.com/avast/retry-go/v5 v5.0.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.4 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.19 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.22 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.22 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.23 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.23 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.22 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.34 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.23 // indirect
@@ -253,7 +253,7 @@ require (
 	github.com/PaloAltoNetworks/pango v0.10.2
 	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
-	github.com/aws/aws-sdk-go-v2 v1.51.4
+	github.com/aws/aws-sdk-go-v2 v1.51.5
 	github.com/aws/aws-sdk-go-v2/config v1.34.5
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.5
 	github.com/aws/aws-sdk-go-v2/service/accessanalyzer v1.59.5
@@ -291,7 +291,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.83.2
 	github.com/aws/aws-sdk-go-v2/service/comprehend v1.52.5
 	github.com/aws/aws-sdk-go-v2/service/configservice v1.78.5
-	github.com/aws/aws-sdk-go-v2/service/connect v1.225.0
+	github.com/aws/aws-sdk-go-v2/service/connect v1.228.0
 	github.com/aws/aws-sdk-go-v2/service/customerprofiles v1.79.5
 	github.com/aws/aws-sdk-go-v2/service/databasemigrationservice v1.77.5
 	github.com/aws/aws-sdk-go-v2/service/datapipeline v1.44.5
@@ -326,10 +326,10 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/lakeformation v1.62.5
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.122.4
 	github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.5
-	github.com/aws/aws-sdk-go-v2/service/mediaconvert v1.111.3
-	github.com/aws/aws-sdk-go-v2/service/medialive v1.122.0
+	github.com/aws/aws-sdk-go-v2/service/mediaconvert v1.112.2
+	github.com/aws/aws-sdk-go-v2/service/medialive v1.123.2
 	github.com/aws/aws-sdk-go-v2/service/mediapackage v1.50.5
-	github.com/aws/aws-sdk-go-v2/service/mediapackagev2 v1.55.4
+	github.com/aws/aws-sdk-go-v2/service/mediapackagev2 v1.56.1
 	github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.5
 	github.com/aws/aws-sdk-go-v2/service/mq v1.47.5
 	github.com/aws/aws-sdk-go-v2/service/mwaa v1.52.5
@@ -354,7 +354,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.5
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.84.5
 	github.com/aws/aws-sdk-go-v2/service/s3tables v1.31.5
-	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.302.0
+	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.304.0
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.5
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.5
 	github.com/aws/aws-sdk-go-v2/service/securityhub v1.92.3
@@ -371,9 +371,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/transcribe v1.70.5
 	github.com/aws/aws-sdk-go-v2/service/vpclattice v1.36.5
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.5
-	github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.1
+	github.com/aws/aws-sdk-go-v2/service/workspaces v1.92.2
 	github.com/aws/aws-sdk-go-v2/service/xray v1.48.5
-	github.com/aws/smithy-go v1.33.1
+	github.com/aws/smithy-go v1.34.0
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/ddelnano/terraform-provider-mikrotik/client v0.0.0-20260811171324-606dce9e6e21
